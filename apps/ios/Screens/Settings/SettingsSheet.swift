@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// Settings: a centered title with a close circle, then grouped `surface` cards of 60 pt rows
 /// with a leading outline icon and a trailing chevron.
