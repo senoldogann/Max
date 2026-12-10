@@ -52,10 +52,6 @@ class FakeSession:
 
     def __init__(self, cdp: FakeCdp) -> None:
         self.cdp = cdp
-        self.started = False
-
-    async def start(self) -> None:
-        self.started = True
 
     async def new_cdp_session(self) -> CDPSession:
         return cast(CDPSession, self.cdp)
@@ -71,7 +67,6 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
 
         hub = BrowserLiveHub(provide_session)
         subscription = await hub.subscribe(640, 400)
-        assert session.started
         assert hub.is_capturing
         assert cdp.commands == [
             (

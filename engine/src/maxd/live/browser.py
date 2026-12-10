@@ -241,7 +241,6 @@ class BrowserLiveHub:
         session = self._session
         if not isinstance(session, ChromeSession):
             session = await session()
-        await session.start()
         cdp = await session.new_cdp_session()
         self._cdp = cdp
         cdp.on("Page.screencastFrame", self._on_screencast_frame)

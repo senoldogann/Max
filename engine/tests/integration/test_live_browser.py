@@ -2,10 +2,12 @@
 
 import asyncio
 import json
+import os
+import signal
 import socket
 import threading
 import time
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,10 +20,14 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from websockets.asyncio.client import ClientConnection, connect
 
+from maxd.agent.run_context import RunContext
+from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.gate import FullAutoGate
 from maxd.api import create_app, create_app_with_browser
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub, FrameType, StreamKind, decode_frame
+from maxd.live import browser as live_browser
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 
@@ -215,3 +221,83 @@ def test_lifespan_closes_hub_before_browser(
     with TestClient(app):
         pass
     assert order == ["hub", "browser"]
+
+
+def _test_browser(tmp_path: Path) -> BrowserService:
+    return BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+
+
+@pytest.mark.parametrize("reopen", [False, True])
+def test_live_recovers_after_its_page_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reopen: bool
+) -> None:
+    if reopen:
+        monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 60)
+
+    async def run(url: str) -> None:
+        browser = _test_browser(tmp_path)
+        tools = BrowserTools(browser, FullAutoGate())
+        run_context = RunContext("fixture", "full_auto", None)
+        hub = BrowserLiveHub(browser.session)
+        try:
+            assert not (await tools.navigate(run_context, {"url": url})).is_error
+            first = await hub.subscribe(640, 400)
+            assert decode_frame(await asyncio.wait_for(first.get(), 4)).stream is StreamKind.BROWSER
+            session = await browser.session()
+            page = session._page  # pyright: ignore[reportPrivateUsage]
+            assert page is not None
+            await page.close()
+            if reopen:
+                await hub.unsubscribe(first)
+                watcher = await hub.subscribe(640, 400)
+            else:
+                watcher = first
+            # The original CDP handle cannot produce a frame for the new page.
+            # Wait for the new shared page as well as a frame, not a buffered one.
+            async with asyncio.timeout(6):
+                while session._page is page:  # pyright: ignore[reportPrivateUsage]
+                    await asyncio.sleep(0.01)
+                assert decode_frame(await watcher.get()).stream is StreamKind.BROWSER
+            look = await tools.look(run_context, {})
+            assert not look.is_error, look.text
+            assert 'url="about:blank"' in look.text
+        finally:
+            await hub.close()
+            await browser.close()
+
+    with serve_page() as url:
+        asyncio.run(run(url))
+
+
+def test_browser_look_relaunches_after_browser_process_dies(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        service = _test_browser(tmp_path)
+        tools = BrowserTools(service, FullAutoGate())
+        run_context = RunContext("fixture", "full_auto", None)
+        try:
+            assert not (await tools.navigate(run_context, {"url": url})).is_error
+            session = await service.session()
+            page = session._page  # pyright: ignore[reportPrivateUsage]
+            assert page is not None
+            browser = page.context.browser
+            assert browser is not None
+            cdp = await browser.new_browser_cdp_session()
+            send = cast(Callable[[str], Awaitable[object]], getattr(cdp, "send"))  # noqa: B009
+            reply = cast(
+                dict[str, list[dict[str, int | str]]], await send("SystemInfo.getProcessInfo")
+            )
+            pid = next(item["id"] for item in reply["processInfo"] if item["type"] == "browser")
+            assert isinstance(pid, int) and pid > 1
+            disconnected = asyncio.Event()
+            browser.once("disconnected", lambda _: disconnected.set())
+            os.kill(pid, signal.SIGKILL)
+            await asyncio.wait_for(disconnected.wait(), 5)
+            look = await tools.look(run_context, {})
+            assert not look.is_error, look.text
+            assert 'url="about:blank"' in look.text
+            assert not (await tools.navigate(run_context, {"url": url})).is_error
+        finally:
+            await service.close()
+
+    with serve_page() as url:
+        asyncio.run(run(url))
