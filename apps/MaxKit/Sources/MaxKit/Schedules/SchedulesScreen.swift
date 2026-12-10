@@ -4,18 +4,36 @@ import SwiftUI
 /// delete in the row menu, and "Create a schedule". See `docs/design.md`,
 /// "Screens and components → Profile sheet" for the glyphs.
 public struct SchedulesScreen: View {
+    /// Whether the screen names itself. A host that already names it
+    /// (the iOS profile segment bar) embeds it without the title.
+    private enum Title {
+        case shown
+        case embedded
+    }
+
     @Bindable private var session: SchedulesSession
+    private let title: Title
     @State private var showCreate = false
     @State private var deletingSchedule: Schedule?
 
     public init(session: SchedulesSession) {
         self.session = session
+        self.title = .shown
+    }
+
+    /// The screen without its large "Schedules" title, for a host that
+    /// already names the segment.
+    public init(embeddedSession session: SchedulesSession) {
+        self.session = session
+        self.title = .embedded
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-                MaxTheme.text("Schedules", style: .screenTitle)
+                if title == .shown {
+                    MaxTheme.text("Schedules", style: .screenTitle)
+                }
                 content
             }
             .padding(MaxTheme.Spacing.screenMargin)

@@ -35,4 +35,34 @@ final class MemoryDocumentTests: XCTestCase {
         XCTAssertEqual(memorySizeLine(bytes: 0, budgetBytes: 16_384, locale: locale), "0 bytes of 16 KB")
         XCTAssertEqual(memorySizeLine(bytes: 2048, budgetBytes: nil, locale: locale), "2 KB")
     }
+
+    func testFirstLineSkipsBlanksAndHeadingMarks() {
+        XCTAssertEqual(memoryFirstLine(content: "# Soul\n\nWords."), "Soul")
+        XCTAssertEqual(memoryFirstLine(content: "\n  Plain words.  \nMore"), "Plain words.")
+        XCTAssertEqual(memoryFirstLine(content: "## Notes\n"), "Notes")
+        XCTAssertEqual(memoryFirstLine(content: "#hashtag\n"), "#hashtag")
+        XCTAssertEqual(memoryFirstLine(content: ""), "This file is empty.")
+        XCTAssertEqual(memoryFirstLine(content: "\n \n"), "This file is empty.")
+    }
+
+    func testUpdatedText() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Helsinki")!
+        let now = ISO8601DateFormatter().date(from: "2026-12-10T08:40:00Z")!
+        XCTAssertEqual(
+            memoryUpdatedText(
+                updatedAt: "2026-12-10T08:39:30Z", now: now, calendar: calendar
+            ),
+            "Updated just now"
+        )
+        XCTAssertEqual(
+            memoryUpdatedText(
+                updatedAt: "2026-12-10T08:34:59.500Z", now: now, calendar: calendar
+            ),
+            "Updated 5 min ago"
+        )
+        XCTAssertNil(
+            memoryUpdatedText(updatedAt: "not a date", now: now, calendar: calendar)
+        )
+    }
 }

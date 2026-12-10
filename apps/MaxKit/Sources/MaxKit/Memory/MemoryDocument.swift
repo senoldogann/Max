@@ -6,6 +6,14 @@ public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Co
 
     public var id: String { rawValue }
 
+    /// The row title: "Soul" or "Memory".
+    public var title: String {
+        switch self {
+        case .soul: "Soul"
+        case .memory: "Memory"
+        }
+    }
+
     public var name: String {
         switch self {
         case .soul: "SOUL.md"
@@ -49,4 +57,36 @@ public func memorySizeLine(bytes: Int, budgetBytes: Int?, locale: Locale) -> Str
     }
     guard let budgetBytes else { return format(bytes) }
     return "\(format(bytes)) of \(format(budgetBytes))"
+}
+
+/// The first line of a document, for its profile row: the first
+/// non-empty line, trimmed, without a heading's `#` marks. An empty
+/// document says so instead of showing a blank row.
+public func memoryFirstLine(content: String) -> String {
+    for rawLine in content.components(separatedBy: .newlines) {
+        var line = rawLine.trimmingCharacters(in: .whitespaces)
+        let level = line.prefix(while: { $0 == "#" }).count
+        if (1...6).contains(level), line.dropFirst(level).first == " " {
+            line = String(line.dropFirst(level + 1))
+                .trimmingCharacters(in: .whitespaces)
+        }
+        if !line.isEmpty {
+            return line
+        }
+    }
+    return "This file is empty."
+}
+
+/// "Updated …" for a document's `updated_at`, in the activity rows'
+/// relative words. Nil when the timestamp does not parse, so the row
+/// shows no time rather than a raw timestamp.
+public func memoryUpdatedText(updatedAt: String, now: Date, calendar: Calendar) -> String? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let whole = ISO8601DateFormatter()
+    whole.formatOptions = [.withInternetDateTime]
+    guard let date = fractional.date(from: updatedAt) ?? whole.date(from: updatedAt) else {
+        return nil
+    }
+    return "Updated \(relativeTimeText(date, now: now, calendar: calendar))"
 }

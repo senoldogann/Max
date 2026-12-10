@@ -3,7 +3,7 @@ import MaxKit
 
 /// Static sample content for the iOS screens that have no real data yet:
 /// Feed, Ideas, Library, the drawer, and the profile segments other than
-/// Activity and Schedules. Nothing here touches the network or the engine models.
+/// Activity, Schedules and Soul and Memory. Nothing here touches the network or the engine models.
 enum SampleData {
 
     struct FeedItem: Identifiable, Sendable {
@@ -35,14 +35,6 @@ enum SampleData {
         let id = UUID()
         let title: String
         let asked: String
-    }
-
-    struct ProfileCard: Identifiable, Sendable {
-        let id = UUID()
-        let title: String
-        let summary: String
-        let updated: String
-        let icon: MaxIcon
     }
 
     // MARK: - Feed
@@ -119,11 +111,6 @@ enum SampleData {
     static let approvals: [ApprovalItem] = [
         ApprovalItem(title: "Send the invoice to Acme", asked: "Asked 4 minutes ago"),
         ApprovalItem(title: "Delete 12 old notes", asked: "Asked yesterday"),
-    ]
-
-    static let soulAndMemory: [ProfileCard] = [
-        ProfileCard(title: "Soul", summary: "Who Max is for the owner", updated: "Updated 12 Nov", icon: .heart),
-        ProfileCard(title: "Memory", summary: "Facts Max keeps between chats", updated: "Updated 2 Dec", icon: .chat),
     ]
 
     // MARK: - Drawer

@@ -2,8 +2,8 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet: close and share circles, the avatar with its edit badge, the name and the
-/// connection status, and the five-segment bar. Activity and Schedules run the shared MaxKit
-/// screens on the connection's client, or show why there is no connection; the other segments
+/// connection status, and the five-segment bar. Activity, Schedules and Soul and Memory run
+/// on the connection's client, or show why there is no connection; the other segments
 /// still show static samples. The header stays fixed so those screens scroll themselves
 /// instead of nesting inside the sheet's scroll view.
 struct ProfileSheet: View {
@@ -127,7 +127,7 @@ struct ProfileSheet: View {
             }
         case .schedules:
             if let schedulesSession {
-                SchedulesScreen(session: schedulesSession)
+                SchedulesScreen(embeddedSession: schedulesSession)
             } else {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
@@ -136,7 +136,11 @@ struct ProfileSheet: View {
         case .liveView:
             sampleScroll { LiveViewSample() }
         case .soulAndMemory:
-            sampleScroll { SoulAndMemorySample() }
+            if case .connected(let client) = connection {
+                SoulAndMemorySegment(client: client)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+            }
         }
     }
 
