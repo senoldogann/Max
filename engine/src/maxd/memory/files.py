@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 MEMORY_BUDGET_BYTES = 16 * 1024
 
 # engine/src/maxd/memory/files.py -> repo root, where defaults/ lives.
-_DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[4] / "defaults"
+DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[4] / "defaults"
 
 _FILE_NAMES = ("SOUL.md", "MEMORY.md")
 
@@ -31,9 +31,9 @@ class MemoryContents:
 class MemoryFiles:
     """Adapter over the owner's SOUL.md and MEMORY.md in the data dir."""
 
-    def __init__(self, data_dir: Path, templates_dir: Path | None = None) -> None:
+    def __init__(self, data_dir: Path, templates_dir: Path) -> None:
         self._data_dir = data_dir
-        self._templates_dir = _DEFAULT_TEMPLATES_DIR if templates_dir is None else templates_dir
+        self._templates_dir = templates_dir
 
     def ensure_seeded(self) -> None:
         """Copy each template into the data dir only when the file is missing.

@@ -30,7 +30,7 @@ from maxd.api.responses import (
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub
-from maxd.memory import MemoryFiles
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -109,7 +109,7 @@ async def _execute_run(
     terminal = False
     try:
         # Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
-        contents = MemoryFiles(data_dir).read()
+        contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
         system_prompt = build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
         async for event in provider.stream(history, system_prompt):
             run_store.append_event(run_id, event)
@@ -341,7 +341,7 @@ def _create_app(
 
     # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
-    MemoryFiles(settings.data_dir).ensure_seeded()
+    MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
     token_store = DeviceTokenStore(settings.database_path)
     token_store.initialize()
     conversation_store = ConversationStore(settings.database_path)
