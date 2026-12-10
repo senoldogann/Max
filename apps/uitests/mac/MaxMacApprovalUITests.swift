@@ -11,8 +11,12 @@ import XCTest
 /// prime test (`MAX_E2E_OFFLINE_PRIME=1`), then run-ui-tests.sh kills
 /// maxd through its pid file and runs the read-only test
 /// (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
-/// allowed to signal another process. In the shared chat phase every
-/// test here skips. See `apps/uitests/README.md`.
+/// allowed to signal another process. The live-offline pair (task 111)
+/// runs in its own phase on the chat fixture: the prime test sends one
+/// turn and leaves the app running, the script kills maxd, and the
+/// attach test watches the not-reachable line appear while the chat is
+/// open. In the shared chat phase every test here skips. See
+/// `apps/uitests/README.md`.
 final class MaxMacApprovalUITests: XCTestCase {
 
     /// Turkish labels, each the `tr` value of a shipped MaxKit string.
@@ -32,6 +36,8 @@ final class MaxMacApprovalUITests: XCTestCase {
     /// The fixture's allowed text; the denied text is its counterpart.
     private static let allowedText = "İzin verildi, devam ediyorum."
     private static let deniedText = "E2E reddedildi: izin verilmedi, duruyorum."
+    /// The Mac app's bundle id, for attaching to the prime test's app.
+    private static let macBundleIdentifier = "dev.senoldogan.max"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -120,13 +126,71 @@ final class MaxMacApprovalUITests: XCTestCase {
         XCTAssertFalse(composer.isEnabled, "composer is editable on cached history")
     }
 
+    /// Live-offline prime (task 111): one chat turn against the live
+    /// maxd, then leave the app running: run-ui-tests.sh kills maxd
+    /// next, and the attach test joins this same app instead of
+    /// relaunching, so it watches the loss happen while the chat is open.
+    @MainActor
+    func testOfflineLivePrime() throws {
+        let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_LIVE_PRIME")
+        let app = E2EHarness.launch(dataDirectory: dataDirectory)
+        E2EHarness.sendMessageAndAwaitReply(in: app)
+        // The mic control returns only when the run ended, so the chat
+        // is idle when maxd is killed.
+        XCTAssertTrue(
+            app.buttons[Label.record].waitForExistence(timeout: 15),
+            "run did not finish before going offline"
+        )
+        // No terminate: the app stays up for the attach test. The next
+        // launch() would terminate it, and this test never launches again.
+    }
+
+    /// Live-offline (task 111): maxd is already dead (run-ui-tests.sh
+    /// killed it through its pid file after the prime test), and the
+    /// chat is still open, so the watch's lost transition must put the
+    /// not-reachable line under the composer and disable it, within
+    /// 10 s. The app is the prime test's app, attached to, not
+    /// relaunched: a relaunch would show the cached history instead of
+    /// the live loss.
+    @MainActor
+    func testOfflineLiveNoticesKilledMaxd() throws {
+        try requireFlag("MAX_E2E_OFFLINE_LIVE")
+        // Attach to the running app: this initializer never launches,
+        // so the prime test's app keeps running under it.
+        let app = XCUIApplication(bundleIdentifier: Self.macBundleIdentifier)
+        XCTAssertTrue(
+            app.waitForExistence(timeout: 10),
+            "the prime test's app is not running; it quit when the first invocation ended?"
+        )
+        // The caption carries its text as the value only (see the
+        // read-only test); no sidebar row in this phase can hold it,
+        // so the value match is safe.
+        let notReachable = app.staticTexts
+            .matching(NSPredicate(format: "value CONTAINS %@", Label.notReachable)).firstMatch
+        XCTAssertTrue(
+            notReachable.waitForExistence(timeout: 10),
+            "'\(Label.notReachable)' did not appear within 10 s of the kill. Accessibility tree:\n\(app.debugDescription)"
+        )
+        // The loss must not wipe the transcript the chat was showing.
+        assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
+        let composer = E2EHarness.composer(in: app)
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing after the loss")
+        XCTAssertFalse(composer.isEnabled, "composer is still editable after maxd died")
+    }
+
     // MARK: - Phase, API and UI helpers
+
+    /// Skips unless this is the test's phase.
+    @MainActor
+    private func requireFlag(_ flag: String) throws {
+        let value = ProcessInfo.processInfo.environment[flag] ?? ""
+        try XCTSkipUnless(value == "1", "\(flag) is not 1; not this test's phase.")
+    }
 
     /// The data directory, or a skip when this phase is not the test's.
     @MainActor
     private func requirePhase(_ flag: String) throws -> String {
-        let value = ProcessInfo.processInfo.environment[flag] ?? ""
-        try XCTSkipUnless(value == "1", "\(flag) is not 1; not this test's phase.")
+        try requireFlag(flag)
         return try E2EHarness.requireDataDirectory()
     }
 

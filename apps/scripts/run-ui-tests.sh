@@ -172,7 +172,7 @@ run_phase "$apps_dir/uitests/fixtures/chat-reply.json" \
   -only-testing:MaxMacUITests/MaxMacPairingUITests
 unset MAX_PAIRING_CODE_SECONDS MAX_PAIRING_CONFIRM_SECONDS
 
-# The offline phase (task 102, Mac only, last): prime the cached
+# The offline phase (task 102, Mac only): prime the cached
 # history against the live maxd, kill maxd here -- the Mac test runner
 # may not be allowed to signal another process -- then relaunch onto
 # the read-only cache. The pid file names the e2e-maxd.sh this phase
@@ -190,3 +190,26 @@ offline_mac() {
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryIsReadOnly
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" offline_mac
+
+# The live-offline phase (task 111, Mac only, last): prime the chat
+# against the live maxd and leave the app running, kill maxd here --
+# the Mac test runner may not be allowed to signal another process --
+# then attach to the still-running app and watch the not-reachable
+# line appear while the chat is open. The pid file names the
+# e2e-maxd.sh this phase started; its trap stops maxd and keeps the
+# data directory, and run_phase's stop_maxd then only removes the
+# directory. The attach test never launches, so it never terminates
+# the prime test's app; a launch there would hide the live loss
+# behind a relaunch onto the cached history.
+offline_live_mac() {
+  TEST_RUNNER_MAX_E2E_OFFLINE_LIVE_PRIME=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineLivePrime
+  kill "$(cat "$data_dir/e2e-maxd.pid")"
+  wait "$maxd_script" 2>/dev/null || true
+  maxd_script=""
+  TEST_RUNNER_MAX_E2E_OFFLINE_LIVE=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineLiveNoticesKilledMaxd
+}
+run_phase "$apps_dir/uitests/fixtures/chat-reply.json" offline_live_mac
