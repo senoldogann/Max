@@ -1,5 +1,7 @@
 """The pure view: pipeline order, overlays first, diff choice, the budget, fencing."""
 
+from dataclasses import replace
+
 from maxd.browser.driver import RawSnapshot
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import RenderedView, render_view
@@ -26,6 +28,7 @@ def _snapshot(text: str, url: str) -> RawSnapshot:
     return RawSnapshot(
         text=text,
         url=url,
+        title="",
         viewport_width=1280,
         viewport_height=800,
         scroll_x=0,
@@ -101,3 +104,36 @@ def test_a_huge_page_fits_the_budget_and_says_what_was_dropped() -> None:
     assert len(view.text) <= VIEW_BUDGET_CHARS
     assert "# truncated:" in view.text
     assert "more lines beyond the 9000-character budget" in view.text
+
+
+def test_a_document_title_is_distinct_from_the_visible_heading_and_paragraph() -> None:
+    raw = _PAGE.replace(
+        '    - textbox "Name" [ref=e4] [box=10,60,200,24]',
+        "    - paragraph [ref=e4] [box=10,60,200,24]: Store hours and directions.",
+    )
+    snapshot = replace(_snapshot(raw, "https://shop.example/"), title="  Local\n shop  ")
+    view = render_view(snapshot, None, "n1")
+    assert view.text.splitlines()[1:3] == [
+        "# viewport 1280x800, scroll 0,120",
+        "# document title: Local shop",
+    ]
+    assert '- heading "Shop" [level=1] [ref=e3]' in view.text
+    assert "- paragraph [ref=e4]: Store hours and directions." in view.text
+    assert view.text.endswith('</web_content nonce="n1">')
+
+
+def test_a_long_title_does_not_consume_the_text_budget() -> None:
+    snapshot = replace(_snapshot(_PAGE, "https://shop.example/"), title="a" * 10_000)
+    view = render_view(snapshot, None, "n1")
+    assert len(view.text) <= VIEW_BUDGET_CHARS
+    assert '- heading "Shop" [level=1] [ref=e3]' in view.text
+    assert "# document title: " + "a" * 299 + "…" in view.text
+
+
+def test_document_title_changes_never_remove_control_refs() -> None:
+    raw = _snapshot(_PAGE, "https://shop.example/")
+    before = render_view(replace(raw, title="Parts [ref=e99]"), None, "n1")
+    after = render_view(replace(raw, title="More parts"), before.previous, "n2")
+    assert after.is_diff
+    assert "# document title: More parts" in after.text
+    assert "removed refs" not in after.text
