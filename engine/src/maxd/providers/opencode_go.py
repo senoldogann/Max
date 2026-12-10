@@ -29,7 +29,9 @@ class OpenCodeGo:
         self._model = model
         self._tools = [dict(tool) for tool in tools]
 
-    async def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str
+    ) -> AsyncIterator[StreamEvent]:
         try:
             key = await self._secrets.get("opencode-go", _ENV_KEY)
         except SecretReadError as error:
@@ -38,10 +40,10 @@ class OpenCodeGo:
         if key is None:
             yield Error("auth", "OpenCode Go API key is not configured.")
             return
-        payload: dict[str, object] = {
-            "model": self._model,
-            "messages": [{"role": message.role, "content": message.text} for message in messages],
-        }
+        chat_messages = [{"role": message.role, "content": message.text} for message in messages]
+        if system_prompt:
+            chat_messages.insert(0, {"role": "system", "content": system_prompt})
+        payload: dict[str, object] = {"model": self._model, "messages": chat_messages}
         if self._tools:
             payload["tools"] = self._tools
         try:

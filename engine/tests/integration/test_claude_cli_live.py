@@ -22,7 +22,6 @@ def test_a_short_run_streams_text_usage_and_done(tmp_path: Path) -> None:
     assert _CLAUDE is not None
     provider = ClaudeSubscriptionProvider(
         executable=Path(_CLAUDE),
-        system_prompt=BASE_SYSTEM_PROMPT,
         cwd=tmp_path,
         mcp_connection=None,
     )
@@ -33,7 +32,7 @@ def test_a_short_run_streams_text_usage_and_done(tmp_path: Path) -> None:
     ]
 
     async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream(history)]
+        return [event async for event in provider.stream(history, BASE_SYSTEM_PROMPT)]
 
     events = asyncio.run(collect())
     text = "".join(event.text for event in events if isinstance(event, TextDelta))

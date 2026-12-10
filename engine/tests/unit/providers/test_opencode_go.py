@@ -1,3 +1,4 @@
+import json
 import unittest
 
 import httpx
@@ -19,14 +20,20 @@ _REPLY = (
 
 class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
     async def test_protocol_events(self) -> None:
-        def reply(_request: httpx.Request) -> httpx.Response:
+        sent: list[bytes] = []
+
+        def reply(request: httpx.Request) -> httpx.Response:
+            sent.append(request.content)
             return httpx.Response(200, text=_REPLY)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
             provider: Provider = OpenCodeGo(
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
-            events = [event async for event in provider.stream([ChatMessage("user", "weather")])]
+            events = [
+                event
+                async for event in provider.stream([ChatMessage("user", "weather")], "be brief")
+            ]
         self.assertEqual(
             events,
             [
@@ -34,6 +41,15 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
                 ToolCall("call1", "weather", '{"city":"Oulu"}'),
                 Usage(12, 3),
                 Done(),
+            ],
+        )
+
+        payload = json.loads(sent[0])
+        self.assertEqual(
+            payload["messages"],
+            [
+                {"role": "system", "content": "be brief"},
+                {"role": "user", "content": "weather"},
             ],
         )
 
@@ -45,7 +61,7 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
             provider = OpenCodeGo(
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
-            events = [event async for event in provider.stream([ChatMessage("user", "hi")])]
+            events = [event async for event in provider.stream([ChatMessage("user", "hi")], "")]
         self.assertEqual(
             events,
             [Error("entitlement", "The key does not have access to OpenCode Go or this model.")],

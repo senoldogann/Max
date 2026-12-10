@@ -109,7 +109,7 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
 async def _integration(tmp_path: Path) -> None:
     gate = _RecordingGate()
     mcp = _make_mcp(tmp_path, gate)
-    provider = ClaudeSubscriptionProvider(Path("never-started"), "", tmp_path, None)
+    provider = ClaudeSubscriptionProvider(Path("never-started"), tmp_path, None)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -159,12 +159,15 @@ async def _live(tmp_path: Path, executable: Path) -> None:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         connection = McpConnection(site + MCP_PATH, mcp.token)
-        provider = ClaudeSubscriptionProvider(
-            executable, "Use only Max's MCP browser tools.", tmp_path, connection
-        )
+        provider = ClaudeSubscriptionProvider(executable, tmp_path, connection)
         async with _serve(listener, _app(tmp_path, mcp, provider)), asyncio.timeout(90):
             prompt = f"Use browser_navigate to open {site}/fixture and reply with the page heading."
-            events = [event async for event in provider.stream([ChatMessage("user", prompt)])]
+            events = [
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", prompt)], "Use only Max's MCP browser tools."
+                )
+            ]
     assert isinstance(events[-1], Done)
     assert any(isinstance(event, ToolCall) and event.name == "browser_navigate" for event in events)
     assert "Max fixture heading" in "".join(

@@ -11,7 +11,6 @@ import httpx
 import uvicorn
 from fastapi import FastAPI
 
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import FullAutoGate
@@ -94,7 +93,6 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
         connection = McpConnection(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.token)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
-            system_prompt=BASE_SYSTEM_PROMPT,
             cwd=config.cwd,
             mcp_connection=connection,
         )
