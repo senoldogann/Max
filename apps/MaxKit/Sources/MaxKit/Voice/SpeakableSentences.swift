@@ -87,10 +87,12 @@ private func strippingMarkdown(_ text: String) -> String {
 }
 
 private func strippingLineMarkers(_ line: String) -> String {
-    var text = line.trimmingCharacters(in: .whitespaces)
-    if ["---", "***", "___"].contains(text) {
+    if ["---", "***", "___"].contains(line.trimmingCharacters(in: .whitespaces)) {
         return ""
     }
+    // Only the leading indent goes: a streamed line's trailing space separates it
+    // from the next delta.
+    var text = String(line.drop(while: { $0 == " " || $0 == "\t" }))
     let markers = [
         #"^#{1,6}\s+"#, #"^>\s?"#, #"^[-*+]\s+"#, #"^\d+[.)]\s+"#,
     ]

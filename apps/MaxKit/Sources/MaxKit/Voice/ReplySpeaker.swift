@@ -38,6 +38,11 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
     public override init() {
         super.init()
         synthesizer.delegate = self
+        #if os(iOS)
+        // Dictation leaves the app's audio session in the record category, which
+        // cannot play; the synthesizer manages a playback session of its own.
+        synthesizer.usesApplicationAudioSession = false
+        #endif
     }
 
     public func enqueue(_ sentence: String, language: String) {

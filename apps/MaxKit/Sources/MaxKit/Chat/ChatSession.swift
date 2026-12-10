@@ -208,15 +208,15 @@ public final class ChatSession {
         case .textDelta(let text):
             speechBuffer += text
             enqueueSpeakable(language: language, isFinal: false)
-        case .toolCall:
-            // The reply pauses for the tool; what it said so far is complete.
+        case .toolCall, .approvalRequested:
+            // The reply pauses for a tool or the owner's decision; what it said so far is complete.
             enqueueSpeakable(language: language, isFinal: true)
         case .done:
             enqueueSpeakable(language: language, isFinal: true)
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .usage:
+        case .usage, .approvalResolved:
             break
         }
     }
