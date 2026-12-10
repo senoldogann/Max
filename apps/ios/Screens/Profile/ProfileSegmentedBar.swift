@@ -26,11 +26,11 @@ struct ProfileSegmentedBar: View {
 
         var label: String {
             switch self {
-            case .activity: return "Activity"
-            case .approvals: return "Approvals"
-            case .liveView: return "Live view"
-            case .schedules: return "Schedules"
-            case .soulAndMemory: return "Soul and Memory"
+            case .activity: return String(localized: "Activity")
+            case .approvals: return String(localized: "Approvals")
+            case .liveView: return String(localized: "Live view")
+            case .schedules: return String(localized: "Schedules")
+            case .soulAndMemory: return String(localized: "Soul and Memory")
             }
         }
     }

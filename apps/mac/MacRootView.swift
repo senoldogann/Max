@@ -5,6 +5,7 @@ import SwiftUI
 enum InspectorPanel: Equatable {
     case live
     case memory
+    case approvals
 }
 
 /// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
@@ -22,13 +23,13 @@ struct MacRootView: View {
 
         var title: String {
             switch self {
-            case .chat: return "Chat"
-            case .activity: return "Activity"
-            case .feed: return "Feed"
-            case .ideas: return "Ideas"
-            case .goals: return "Goals"
-            case .schedules: return "Schedules"
-            case .library: return "Library"
+            case .chat: return String(localized: "Chat")
+            case .activity: return String(localized: "Activity")
+            case .feed: return String(localized: "Feed")
+            case .ideas: return String(localized: "Ideas")
+            case .goals: return String(localized: "Goals")
+            case .schedules: return String(localized: "Schedules")
+            case .library: return String(localized: "Library")
             }
         }
 
@@ -46,9 +47,15 @@ struct MacRootView: View {
     }
 
     @State private var selection: Destination? = .chat
-    @State private var connection: MacConnection = .unavailable("Starting Max…")
+    @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
     @State private var activitySession: ActivitySession?
+    @State private var feedSession: FeedSession?
+    @State private var ideasSession: IdeasSession?
     @State private var schedulesSession: SchedulesSession?
+    @State private var approvalsSession: ApprovalsSession?
+    /// Owned by the app; polls for pending approvals and posts the waiting
+    /// notification. The root only hears its clicks and decisions.
+    let approvalNotifier: ApprovalNotifier
     /// The sidebar's side chats; nil while offline, which hides the section.
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
@@ -112,6 +119,16 @@ struct MacRootView: View {
         .task { await connect() }
         .onAppear {
             Task { await reloadSideChats() }
+            if approvalNotifier.consumeOpenRequest() {
+                openApprovalsPanel()
+            }
+        }
+        .onChange(of: approvalNotifier.openRequestCount) { _, _ in
+            _ = approvalNotifier.consumeOpenRequest()
+            openApprovalsPanel()
+        }
+        .onChange(of: approvalNotifier.decisionCount) { _, _ in
+            Task { await approvalsSession?.load() }
         }
         .onChange(of: connection.session?.transcript.isRunning) { wasRunning, isRunning in
             // A send finished (or its chat was left): titles and previews moved.
@@ -165,11 +182,18 @@ struct MacRootView: View {
         let next = await MacConnection.connect()
         if case .ready(_, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
+            feedSession = FeedSession(client: client, limit: 50)
+            ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
+            approvalsSession = ApprovalsSession(client: client)
+            approvalNotifier.start(client: client)
             sideChatList = SideChatList(client: client)
         } else {
             activitySession = nil
+            feedSession = nil
+            ideasSession = nil
             schedulesSession = nil
+            approvalsSession = nil
             sideChatList = nil
         }
         connection = next
@@ -182,6 +206,10 @@ struct MacRootView: View {
         switch (selection, connection) {
         case (.activity, .ready(_, _, _, _)):
             activityColumn
+        case (.feed, .ready(_, _, _, _)):
+            feedColumn
+        case (.ideas, .ready(_, _, _, _)):
+            ideasColumn
         case (.chat, .ready(let session, let live, _, let client)):
             ChatScreen(session: session)
                 .toolbar {
@@ -195,6 +223,17 @@ struct MacRootView: View {
                     Button("Soul and Memory", systemImage: "doc.text") {
                         toggleInspector(.memory)
                     }
+                    Button {
+                        toggleInspector(.approvals)
+                    } label: {
+                        Label {
+                            Text("Approvals")
+                        } icon: {
+                            MaxIcon.shieldCheck.image
+                        }
+                    }
+                    .help("Approvals")
+                    .accessibilityLabel("Approvals")
                 }
                 .inspector(isPresented: $showInspector) {
                     Group {
@@ -204,6 +243,15 @@ struct MacRootView: View {
                                 .padding(MaxTheme.Spacing.screenMargin)
                         case .memory:
                             MemoryInspector(client: client)
+                        case .approvals:
+                            if let approvalsSession {
+                                ApprovalsInspector(
+                                    session: approvalsSession, chatSession: session
+                                )
+                            } else {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         }
                     }
                     .inspectorColumnWidth(min: 280, ideal: 360)
@@ -214,6 +262,9 @@ struct MacRootView: View {
             schedulesColumn
         case (.chat, .offline(let session, _)):
             offlineChat(session: session)
+        case (.feed, .unavailable(let reason)), (.ideas, .unavailable(let reason)),
+            (.feed, .offline(_, let reason)), (.ideas, .offline(_, let reason)):
+            unavailableView(reason: reason)
         case (_, .needsUpdate(let message)):
             ContentUnavailableView(
                 "Update Max",
@@ -257,6 +308,13 @@ struct MacRootView: View {
         )
     }
 
+    /// A waiting-notification click: the chat, with the Approvals panel open.
+    private func openApprovalsPanel() {
+        selection = .chat
+        inspectorPanel = .approvals
+        showInspector = true
+    }
+
     private func toggleInspector(_ panel: InspectorPanel) {
         if showInspector && inspectorPanel == panel {
             showInspector = false
@@ -291,100 +349,38 @@ struct MacRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
-}
 
-/// The local maxd the Mac app talks to, or why it cannot.
-enum MacConnection {
-    case ready(ChatSession, LiveViewModel, GoalsSession, MaxClient)
-    /// maxd did not answer, but the chat can still open on its cached history.
-    case offline(ChatSession, String)
-    /// The engine's API version does not match this app; the message says which side to update.
-    case needsUpdate(String)
-    case unavailable(String)
-
-    /// maxd listens on loopback only; the app reads the device token maxd writes for it.
-    static let engineURL = URL(string: "http://127.0.0.1:8770")
-
-    /// Reads the device token, then checks the engine's API version before the chat opens.
-    /// A connection failure still opens the chat, on its cached history.
-    @MainActor
-    static func connect() async -> MacConnection {
-        guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
-        guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
-            preconditionFailure("the engine URL literal is invalid")
-        }
-        do {
-            let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
-            let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
-            return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
-        } catch {
-            return .unavailable(error.localizedDescription)
+    /// The feed screen, or a short wait while its session is made.
+    @ViewBuilder
+    private var feedColumn: some View {
+        if let feedSession {
+            MacFeedScreen(session: feedSession, onOpenConversation: openSideChat)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    /// Checks the engine's API version. A connection failure opens the chat on
-    /// its cached history; any other failure leaves the app unavailable.
-    @MainActor
-    private static func connect(client: MaxClient, token: String, liveBaseURL: URL) async -> MacConnection {
-        let server: VersionOut
-        do {
-            server = try await client.serverInfo()
-        } catch {
-            if isConnectionError(error) {
-                return .offline(chatSession(client: client), error.localizedDescription)
-            }
-            return .unavailable(error.localizedDescription)
+    /// The ideas screen, or a short wait while its session is made.
+    @ViewBuilder
+    private var ideasColumn: some View {
+        if let ideasSession {
+            MacIdeasScreen(
+                session: ideasSession,
+                onOpenConversation: openSideChat,
+                onOpenSchedules: { selection = .schedules }
+            )
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        switch compatibility(server: server, client: .current) {
-        case .ok:
-            let live = LiveViewModel(
-                client: LiveClient(session: .shared),
-                baseURL: liveBaseURL,
-                token: token,
-                maxWidth: 1280,
-                maxHeight: 800
-            )
-            return .ready(
-                chatSession(client: client),
-                live,
-                GoalsSession(client: client),
-                client
-            )
-        case .updateMac:
-            return .needsUpdate(
-                "Update Max on the Mac. The engine speaks API version "
-                    + "\(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
-            )
-        case .updateApp:
-            return .needsUpdate(
-                "Update this app. This app speaks API version "
-                    + "\(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
-            )
-        }
-    }
-
-    /// The app's chat: replies spoken through the system voice, history cached
-    /// in the user's Caches folder.
-    @MainActor
-    private static func chatSession(client: MaxClient) -> ChatSession {
-        ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory())
-    }
-
-    var session: ChatSession? {
-        switch self {
-        case .ready(let session, _, _, _), .offline(let session, _):
-            return session
-        case .needsUpdate, .unavailable:
-            return nil
-        }
-    }
-
-    var goals: GoalsSession? {
-        if case .ready(_, _, let goals, _) = self { return goals }
-        return nil
     }
 }
 
 #Preview {
-    MacRootView(showInspector: .constant(false), inspectorPanel: .constant(.live))
+    MacRootView(
+        approvalNotifier: ApprovalNotifier(),
+        showInspector: .constant(false),
+        inspectorPanel: .constant(.live)
+    )
 }

@@ -55,7 +55,9 @@ jobs:
 
       - name: MaxKit tests
         working-directory: apps/MaxKit
-        run: swift test
+        # The native build system copies Localizable.xcstrings without compiling it, so catalog
+        # lookups fall back to the keys; Swift Build compiles it, as Swift 6.4 does by default.
+        run: swift test --build-system swiftbuild
 
       - name: Build the iOS app
         working-directory: apps

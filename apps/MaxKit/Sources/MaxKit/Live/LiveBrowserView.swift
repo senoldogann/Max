@@ -2,11 +2,13 @@ import Foundation
 import ImageIO
 import SwiftUI
 
-/// The age of a frame as a short caption, for example "3s ago".
-public func liveFrameAgeText(captureDate: Date, now: Date) -> String {
+/// The age of a frame as a short caption, for example "3s ago", in the given locale.
+public func liveFrameAgeText(captureDate: Date, now: Date, locale: Locale) -> String {
     let seconds = max(0, Int(now.timeIntervalSince(captureDate)))
-    if seconds == 0 { return "just now" }
-    return "\(seconds)s ago"
+    if seconds == 0 {
+        return String(localized: LocalizedStringResource("just now", locale: locale, bundle: .module))
+    }
+    return String(localized: LocalizedStringResource("\(seconds)s ago", locale: locale, bundle: .module))
 }
 
 /// Decodes a JPEG payload into a `CGImage` off the main actor. Returns nil
@@ -112,17 +114,17 @@ public struct LiveBrowserView: View {
         Group {
             if let image = model.latestFrameImage, let frame = model.latestFrame {
                 VStack(alignment: .leading, spacing: 8) {
-                    Image(image, scale: 1, label: Text("Browser"))
+                    Image(image, scale: 1, label: Text("Browser", bundle: .module))
                         .resizable()
                         .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
                     caption(frame: frame)
                 }
             } else if let error = model.errorMessage {
-                MaxTheme.text(error, style: .caption, color: .destructive)
+                MaxTheme.verbatim(error, style: .caption, color: .destructive)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                MaxTheme.text("Max is not using the browser", style: .caption)
+                MaxTheme.text(localized("Max is not using the browser"), style: .caption)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -136,8 +138,8 @@ public struct LiveBrowserView: View {
                 Circle()
                     .fill(MaxTheme.ColorToken.statusGreen.color)
                     .frame(width: 8, height: 8)
-                MaxTheme.text("Live", style: .caption)
-                MaxTheme.text(liveFrameAgeText(captureDate: frame.captureDate, now: context.date), style: .caption)
+                MaxTheme.text(localized("Live"), style: .caption)
+                MaxTheme.verbatim(liveFrameAgeText(captureDate: frame.captureDate, now: context.date, locale: .current), style: .caption)
             }
         }
     }

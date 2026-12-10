@@ -26,11 +26,24 @@ final class AppearanceChoiceTests: XCTestCase {
     func testTitlesAndIcons() {
         XCTAssertEqual(
             AppearanceChoice.allCases.map(\.title),
-            ["System", "Light", "Dark"]
+            [String(localized: "System", bundle: .module), String(localized: "Light", bundle: .module), String(localized: "Dark", bundle: .module)]
         )
         XCTAssertEqual(
             AppearanceChoice.allCases.map(\.icon),
             [.monitor, .sun, .moon]
         )
     }
+
+    /// The choices' English copy, pinned in en_US.
+    func testTitlesAreEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("System"), "System")
+        XCTAssertEqual(englishString("Light"), "Light")
+        XCTAssertEqual(englishString("Dark"), "Dark")
+    }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

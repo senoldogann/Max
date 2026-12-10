@@ -10,7 +10,7 @@ public struct ActionCard: View {
     private let icon: MaxIcon
     private let title: String
     private let caption: String
-    private let actionTitle: String
+    private let actionTitle: LocalizedStringResource
     private let isDone: Bool
     private let action: () -> Void
 
@@ -18,7 +18,7 @@ public struct ActionCard: View {
         icon: MaxIcon,
         title: String,
         caption: String,
-        actionTitle: String,
+        actionTitle: LocalizedStringResource,
         isDone: Bool,
         action: @escaping () -> Void
     ) {
@@ -46,15 +46,15 @@ public struct ActionCard: View {
         HStack(alignment: .top, spacing: 12) {
             ChatCardIcon(icon: icon)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(title, style: .rowTitle)
-                MaxTheme.text(caption, style: .caption)
+                MaxTheme.verbatim(title, style: .rowTitle)
+                MaxTheme.verbatim(caption, style: .caption)
             }
         }
     }
 
     private var actionButton: some View {
         ChatCardButton(
-            title: isDone ? "Done" : actionTitle,
+            title: isDone ? localized("Done") : actionTitle,
             fill: .surfaceMuted, ink: isDone ? .textTertiary : .textPrimary,
             action: action
         )

@@ -119,15 +119,15 @@ final class LiveFrameTests: XCTestCase {
     func testFrameAgeText() {
         let capture = Date(timeIntervalSince1970: 1_795_000_000)
         XCTAssertEqual(
-            liveFrameAgeText(captureDate: capture, now: capture),
+            liveFrameAgeText(captureDate: capture, now: capture, locale: Locale(identifier: "en_US")),
             "just now"
         )
         XCTAssertEqual(
-            liveFrameAgeText(captureDate: capture, now: capture.addingTimeInterval(3)),
+            liveFrameAgeText(captureDate: capture, now: capture.addingTimeInterval(3), locale: Locale(identifier: "en_US")),
             "3s ago"
         )
         XCTAssertEqual(
-            liveFrameAgeText(captureDate: capture, now: capture.addingTimeInterval(-5)),
+            liveFrameAgeText(captureDate: capture, now: capture.addingTimeInterval(-5), locale: Locale(identifier: "en_US")),
             "just now"
         )
     }

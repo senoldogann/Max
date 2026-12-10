@@ -157,10 +157,10 @@ public enum ApprovalCategory: String, Codable, Equatable, Sendable {
     /// The label the approval card shows for this category.
     public var label: String {
         switch self {
-        case .payment: return "Payment"
-        case .send: return "Send"
-        case .delete: return "Delete"
-        case .systemSettings: return "System settings"
+        case .payment: return String(localized: "Payment", bundle: .module)
+        case .send: return String(localized: "Send", bundle: .module)
+        case .delete: return String(localized: "Delete", bundle: .module)
+        case .systemSettings: return String(localized: "System settings", bundle: .module)
         }
     }
 }

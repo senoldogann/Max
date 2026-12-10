@@ -68,8 +68,8 @@ public final class MemoryDocumentSession: Identifiable {
         } catch {
             if !Task.isCancelled {
                 issue = conflict && editing
-                    ? "Couldn’t load the new version. Your draft is still here."
-                    : "Couldn’t open this file."
+                    ? String(localized: "Couldn’t load the new version. Your draft is still here.", bundle: .module)
+                    : String(localized: "Couldn’t open this file.", bundle: .module)
             }
         }
     }
@@ -90,16 +90,16 @@ public final class MemoryDocumentSession: Identifiable {
             switch status {
             case 409:
                 conflict = true
-                issue = "Max changed this file while you were editing."
+                issue = String(localized: "Max changed this file while you were editing.", bundle: .module)
             case 413:
-                issue = "This file is over 64 KB. Shorten it before saving."
+                issue = String(localized: "This file is over 64 KB. Shorten it before saving.", bundle: .module)
             case 422 where file == .soul:
-                issue = "SOUL.md can’t be empty."
+                issue = String(localized: "SOUL.md can’t be empty.", bundle: .module)
             default:
-                issue = "Couldn’t save. Your draft is still here."
+                issue = String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
             }
         } catch {
-            issue = "Couldn’t save. Your draft is still here."
+            issue = String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
         }
     }
 }

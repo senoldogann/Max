@@ -1,83 +1,14 @@
 import Foundation
-import MaxKit
 
-/// Static sample content for the iOS screens that have no real data yet:
-/// Feed, Ideas and Library. Nothing here touches the network or the engine models.
+/// Static sample content for the iOS screen that has no real data yet:
+/// Library. Nothing here touches the network or the engine models.
 enum SampleData {
-
-    struct FeedItem: Identifiable, Sendable {
-        let id = UUID()
-        let title: String
-        let subtitle: String
-        let icon: MaxIcon
-    }
-
-    struct FeedSection: Identifiable, Sendable {
-        let id = UUID()
-        let title: String
-        let items: [FeedItem]
-    }
 
     struct FileItem: Identifiable, Sendable {
         let id = UUID()
         let name: String
         let kind: String
     }
-
-    // MARK: - Feed
-
-    static let feedSections: [FeedSection] = [
-        FeedSection(
-            title: "For you",
-            items: [
-                FeedItem(
-                    title: "A quieter way to keep a daily log",
-                    subtitle: "Max can write the day's notes from your messages, then ask you one question before saving them.",
-                    icon: .ideas
-                ),
-                FeedItem(
-                    title: "Reading a long thread in one pass",
-                    subtitle: "Ask for the decisions, the open questions and the people who own them. Max keeps the answer short.",
-                    icon: .chat
-                ),
-            ]
-        ),
-        FeedSection(
-            title: "Following",
-            items: [
-                FeedItem(
-                    title: "What a good schedule looks like",
-                    subtitle: "A schedule that runs at a fixed time needs a fixed result. Max asks for both before it saves one.",
-                    icon: .goals
-                ),
-                FeedItem(
-                    title: "Approvals before actions",
-                    subtitle: "Paying, sending and deleting pause for your yes. Everything else runs, and Max says what it did.",
-                    icon: .library
-                ),
-            ]
-        ),
-    ]
-
-    // MARK: - Ideas
-
-    static let ideaSections: [FeedSection] = [
-        FeedSection(
-            title: "Try this week",
-            items: [
-                FeedItem(
-                    title: "Let Max sort the receipts folder",
-                    subtitle: "Max reads each file, names it by vendor and month, and leaves the ones it cannot place for you.",
-                    icon: .fileText
-                ),
-                FeedItem(
-                    title: "A Friday note to yourself",
-                    subtitle: "Every Friday at 17:00 Max lists what got done, what slipped and what is next.",
-                    icon: .alarmClock
-                ),
-            ]
-        ),
-    ]
 
     // MARK: - Library
 

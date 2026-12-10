@@ -17,7 +17,7 @@ public struct GoalsScreen: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-                MaxTheme.text("Goals", style: .screenTitle)
+                MaxTheme.text(localized("Goals"), style: .screenTitle)
                 content
             }
             .padding(MaxTheme.Spacing.screenMargin)
@@ -36,10 +36,12 @@ public struct GoalsScreen: View {
             titleVisibility: .visible,
             presenting: deletingGoal
         ) { goal in
-            Button("Delete", role: .destructive) {
+            Button(role: .destructive) {
                 Task { await session.delete(goal) }
+            } label: {
+                Text("Delete", bundle: .module)
             }
-            Button("Cancel", role: .cancel) {}
+            Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
         } message: { goal in
             Text("\(goal.title) will be deleted.")
         }
@@ -59,13 +61,15 @@ public struct GoalsScreen: View {
         if session.isLoading && session.goals.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
-                .accessibilityLabel("Loading goals")
+                .accessibilityLabel(Text(localized("Loading goals")))
         } else if let failure = session.failure, session.goals.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                MaxTheme.text(failure, style: .body, color: .destructive)
+                MaxTheme.verbatim(failure, style: .body, color: .destructive)
                     .textSelection(.enabled)
-                Button("Try again") {
+                Button {
                     Task { await session.load() }
+                } label: {
+                    Text("Try again", bundle: .module)
                 }
             }
         } else {
@@ -78,7 +82,7 @@ public struct GoalsScreen: View {
                 .accessibilityHidden(true)
             createSection
             if let failure = session.failure {
-                MaxTheme.text(failure, style: .caption, color: .destructive)
+                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
                     .textSelection(.enabled)
             }
         }
@@ -94,14 +98,14 @@ public struct GoalsScreen: View {
                     }
                 }
             } label: {
-                MaxTheme.text(section.title, style: .rowTitle)
+                MaxTheme.verbatim(section.title, style: .rowTitle)
             }
             .tint(MaxTheme.ColorToken.textPrimary.color)
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 GoalSectionHeader(section: section)
                 if section.goals.isEmpty {
-                    MaxTheme.text("Nothing is tracked yet", style: .rowSubtitle)
+                    MaxTheme.text(localized("Nothing is tracked yet"), style: .rowSubtitle)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(section.goals) { goal in
@@ -124,10 +128,9 @@ public struct GoalsScreen: View {
 
     private var createSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            MaxTheme.text("Create a goal", style: .rowTitle)
+            MaxTheme.text(localized("Create a goal"), style: .rowTitle)
             MaxTheme.text(
-                "Pick a category and tell me a little about what you want. "
-                    + "I'll make a plan that grows with you.",
+                localized("Pick a category and tell me a little about what you want. I'll make a plan that grows with you."),
                 style: .rowSubtitle
             )
             VStack(spacing: 0) {
@@ -153,7 +156,7 @@ public struct GoalsScreen: View {
                     )
                     .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                MaxTheme.text(category.rawValue, style: .body)
+                MaxTheme.verbatim(category.label, style: .body)
                 Spacer(minLength: 8)
                 MaxIcon.plus.image
                     .renderingMode(.template)
@@ -169,7 +172,7 @@ public struct GoalsScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Create a goal: \(category.rawValue)")
+        .accessibilityLabel(Text(localized("Create a goal: \(category.label)")))
     }
 }
 
@@ -200,7 +203,7 @@ struct GoalSectionHeader: View {
                 }
                 .accessibilityHidden(true)
             }
-            MaxTheme.text(section.title, style: .rowTitle)
+            MaxTheme.verbatim(section.title, style: .rowTitle)
         }
     }
 }
@@ -221,14 +224,14 @@ struct GoalRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(toggleLabel)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(goal.title, style: .rowTitle)
-                MaxTheme.text(subtitle, style: .rowSubtitle)
+                MaxTheme.verbatim(goal.title, style: .rowTitle)
+                MaxTheme.verbatim(subtitle, style: .rowSubtitle)
                     .lineLimit(2)
             }
             Spacer(minLength: 8)
             Menu {
-                Button("Edit", action: onEdit)
-                Button("Delete", role: .destructive, action: onDelete)
+                Button(action: onEdit) { Text("Edit", bundle: .module) }
+                Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
             } label: {
                 MaxIcon.more.image
                     .renderingMode(.template)
@@ -240,7 +243,7 @@ struct GoalRow: View {
             }
             .menuIndicator(.hidden)
             .buttonStyle(.plain)
-            .accessibilityLabel("Options for \(goal.title)")
+            .accessibilityLabel(Text(localized("Options for \(goal.title)")))
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
         .accessibilityElement(children: .contain)
@@ -248,11 +251,14 @@ struct GoalRow: View {
 
     /// The progress note, or the category when the agent left no note yet.
     private var subtitle: String {
-        goal.progressNote.isEmpty ? goal.category : goal.progressNote
+        if !goal.progressNote.isEmpty { return goal.progressNote }
+        return GoalCategory(rawValue: goal.category)?.label ?? goal.category
     }
 
     private var toggleLabel: String {
-        goal.status == .done ? "Mark \(goal.title) as not done" : "Mark \(goal.title) as done"
+        goal.status == .done
+            ? String(localized: "Mark \(goal.title) as not done", bundle: .module)
+            : String(localized: "Mark \(goal.title) as done", bundle: .module)
     }
 }
 
@@ -295,6 +301,19 @@ enum GoalCategory: String, CaseIterable, Identifiable {
     case somethingElse = "Something else"
 
     var id: String { rawValue }
+
+    /// The category as the owner reads it, from the MaxKit catalog.
+    var label: String {
+        switch self {
+        case .health: return String(localized: "Health", bundle: .module)
+        case .relationships: return String(localized: "Relationships", bundle: .module)
+        case .money: return String(localized: "Money", bundle: .module)
+        case .career: return String(localized: "Career", bundle: .module)
+        case .interests: return String(localized: "Interests", bundle: .module)
+        case .productivity: return String(localized: "Productivity", bundle: .module)
+        case .somethingElse: return String(localized: "Something else", bundle: .module)
+        }
+    }
 
     var icon: MaxIcon {
         switch self {

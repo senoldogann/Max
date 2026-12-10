@@ -72,8 +72,8 @@ final class MenuBarSession {
             let stopped = try await client.stopAllRuns()
             resultText =
                 stopped.isEmpty
-                ? "Nothing was running."
-                : "Stopped \(stopped.count) \(stopped.count == 1 ? "run" : "runs")."
+                ? String(localized: "Nothing was running.")
+                : String(localized: "Stopped \(stopped.count) runs.")
         } catch {
             resultText = error.localizedDescription
         }

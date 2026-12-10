@@ -134,7 +134,7 @@ struct DrawerView: View {
                     .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
-                MaxTheme.text(tab.title, style: .body)
+                MaxTheme.verbatim(tab.title, style: .body)
                 Spacer(minLength: 0)
             }
             .frame(height: MaxTheme.Spacing.drawerRowHeight)
@@ -208,7 +208,7 @@ struct DrawerView: View {
                 }
             }
             if let failure = sideChatsFailure {
-                MaxTheme.text(failure, style: .caption, color: .destructive)
+                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
             }
         }
     }
@@ -218,10 +218,10 @@ struct DrawerView: View {
             onOpenSideChat(chat.id)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(chat.title, style: .body)
+                MaxTheme.verbatim(chat.title, style: .body)
                     .lineLimit(1)
                 if let preview = chat.preview {
-                    MaxTheme.text(preview, style: .rowSubtitle, color: .textSecondary)
+                    MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)
                         .lineLimit(1)
                 }
             }
@@ -255,14 +255,14 @@ struct DrawerView: View {
         HStack(spacing: 12) {
             CircleIconButton(
                 icon: .settings,
-                label: "Open settings",
+                label: String(localized: "Open settings"),
                 diameter: drawerButtonSize,
                 action: onSettings
             )
             searchField
             CircleIconButton(
                 icon: .squarePen,
-                label: "Start a new chat",
+                label: String(localized: "Start a new chat"),
                 diameter: drawerButtonSize,
                 action: onNewChat
             )

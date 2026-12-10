@@ -9,12 +9,12 @@ public enum OnboardingStepState: String, Equatable, Sendable {
     case missing
     case notAsked = "not_asked"
 
-    /// The short status under a step's title, in English.
+    /// The short status under a step's title, in the current locale.
     public var label: String {
         switch self {
-        case .done: return "Done"
-        case .missing: return "Missing"
-        case .notAsked: return "Not asked"
+        case .done: return String(localized: "Done", bundle: .module)
+        case .missing: return String(localized: "Missing", bundle: .module)
+        case .notAsked: return String(localized: "Not asked", bundle: .module)
         }
     }
 }
@@ -66,9 +66,12 @@ public func dictationStepState(installed: Bool) -> OnboardingStepState {
 /// What one grant lets Max do. The owner reads this next to the grant's status.
 func onboardingDetail(for row: PermissionRow) -> String {
     switch row.pane {
-    case .accessibility: return "Lets Max read and control other apps."
-    case .screenRecording: return "Lets Max see the screen for desktop work."
-    case .automation: return "Lets Max script this app."
+    case .accessibility:
+        return String(localized: "Lets Max read and control other apps.", bundle: .module)
+    case .screenRecording:
+        return String(localized: "Lets Max see the screen for desktop work.", bundle: .module)
+    case .automation:
+        return String(localized: "Lets Max script this app.", bundle: .module)
     }
 }
 
@@ -90,8 +93,10 @@ public func onboardingSteps(
     }
     let dictation = OnboardingStep(
         id: "dictation-model",
-        title: "Dictation model",
-        detail: "The on-device model for your dictation language.",
+        title: String(localized: "Dictation model", bundle: .module),
+        detail: String(
+            localized: "The on-device model for your dictation language.", bundle: .module
+        ),
         state: dictationStepState(installed: dictationModelInstalled),
         pane: nil
     )
@@ -106,18 +111,23 @@ public func onboardingIsComplete(_ steps: [OnboardingStep]) -> Bool {
 /// The status line for the dictation model row.
 public func dictationModelStatusText(_ state: DictationModelState) -> String {
     switch state {
-    case .unknown: return "Checking…"
-    case .installed: return "Installed"
-    case .missing: return "Not installed"
-    case .downloading: return "Downloading…"
-    case .failed(let cause): return "Could not download. \(cause)"
+    case .unknown: return String(localized: "Checking…", bundle: .module)
+    case .installed: return String(localized: "Installed", bundle: .module)
+    case .missing: return String(localized: "Not installed", bundle: .module)
+    case .downloading: return String(localized: "Downloading…", bundle: .module)
+    case .failed(let cause):
+        return String(localized: "Could not download. \(cause)", bundle: .module)
     }
 }
 
-/// The language name for a stored dictation setting.
+/// The language name for a stored dictation setting, in that language's own name.
+///
+/// Verbatim, never looked up in a catalog: "Türkçe" must stay "Türkçe" and
+/// "English" must stay "English" in every UI locale, so the owner always
+/// recognises their own language.
 public func dictationLanguageName(stored: String) -> String {
     switch stored {
-    case "tr-TR": return "Turkish"
+    case "tr-TR": return "Türkçe"
     case "en-US": return "English"
     default: return stored
     }

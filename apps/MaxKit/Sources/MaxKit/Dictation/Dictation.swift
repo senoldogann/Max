@@ -56,17 +56,17 @@ extension DictationError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .microphoneDenied:
-            return "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone."
+            return String(localized: "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone.", bundle: .module)
         case .microphoneUnavailable:
-            return "Max could not find a microphone on this device."
+            return String(localized: "Max could not find a microphone on this device.", bundle: .module)
         case .modelDownloadFailed(let cause):
-            return "Max could not download the dictation model. Check the connection and try again. \(cause)"
+            return String(localized: "Max could not download the dictation model. Check the connection and try again. \(cause)", bundle: .module)
         case .startFailed(let cause):
-            return "Max could not start dictation. \(cause)"
+            return String(localized: "Max could not start dictation. \(cause)", bundle: .module)
         case .stopFailed(let cause):
-            return "Max could not finish dictation. \(cause)"
+            return String(localized: "Max could not finish dictation. \(cause)", bundle: .module)
         case .noAudioFormat:
-            return "Max could not find an audio format for this dictation model."
+            return String(localized: "Max could not find an audio format for this dictation model.", bundle: .module)
         }
     }
 }

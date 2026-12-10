@@ -70,7 +70,7 @@ final class ActivityTests: XCTestCase {
             XCTAssertEqual(error as? ActivityMappingError, .unknownKind("memory"))
             XCTAssertEqual(
                 (error as? ActivityMappingError)?.errorDescription,
-                "the activity feed returned an unknown kind: memory"
+                String(localized: "the activity feed returned an unknown kind: \("memory")", bundle: .module)
             )
         }
     }
@@ -121,7 +121,7 @@ final class ActivityTests: XCTestCase {
     func testRelativeTimeText() throws {
         let now = try isoDate("2026-12-10T12:00:00+00:00")
         func text(_ time: String) throws -> String {
-            try relativeTimeText(isoDate(time), now: now, calendar: calendar)
+            try relativeTimeText(isoDate(time), now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
         }
 
         XCTAssertEqual(try text("2026-12-10T11:59:30+00:00"), "just now")
@@ -131,6 +131,26 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(try text("2026-12-10T09:05:00+00:00"), "Today 09:05")
         XCTAssertEqual(try text("2026-12-09T14:05:00+00:00"), "Yesterday 14:05")
         XCTAssertEqual(try text("2026-11-01T14:05:00+00:00"), "1 Nov 2026")
+    }
+
+    // MARK: - English copy
+
+    /// The mapping errors' English copy, resolved from the catalog in
+    /// en_US: the descriptions above compare against the catalog in the
+    /// machine's locale, so this test pins the keys' English values.
+    func testMappingErrorDescriptionsAreEnglishInEnglishLocale() {
+        XCTAssertEqual(
+            englishString("the activity feed returned an unknown kind: \("memory")"),
+            "the activity feed returned an unknown kind: memory"
+        )
+        XCTAssertEqual(
+            englishString("the activity feed returned an unknown icon: \("sparkles")"),
+            "the activity feed returned an unknown icon: sparkles"
+        )
+        XCTAssertEqual(
+            englishString("the activity feed returned an invalid time: \("yesterday")"),
+            "the activity feed returned an invalid time: yesterday"
+        )
     }
 
     // MARK: - Integration
@@ -204,4 +224,10 @@ final class ActivityTests: XCTestCase {
       }
     ]
     """#
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

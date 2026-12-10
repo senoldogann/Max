@@ -32,8 +32,8 @@ public struct ApprovalCard: View {
         HStack(alignment: .top, spacing: 12) {
             ChatCardIcon(icon: categoryIcon)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text("Allow Max to continue?", style: .rowTitle)
-                MaxTheme.text(approval.summary, style: .rowSubtitle)
+                MaxTheme.text(localized("Allow Max to continue?"), style: .rowTitle)
+                MaxTheme.verbatim(approval.summary, style: .rowSubtitle)
                     .textSelection(.enabled)
             }
         }
@@ -46,8 +46,8 @@ public struct ApprovalCard: View {
 
     private var details: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            MaxTheme.text("Category", style: .caption)
-            MaxTheme.text(approval.category.label, style: .caption, color: .textPrimary)
+            MaxTheme.text(localized("Category"), style: .caption)
+            MaxTheme.verbatim(approval.category.label, style: .caption, color: .textPrimary)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -61,11 +61,11 @@ public struct ApprovalCard: View {
         case .pending:
             VStack(alignment: .leading, spacing: 8) {
                 VStack(spacing: 4) {
-                    ChatCardButton(title: "Allow", fill: .link, ink: nil) { onDecide(true) }
+                    ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
                     Button {
                         onDecide(false)
                     } label: {
-                        MaxTheme.text("Deny", style: .body, color: .textPrimary)
+                        MaxTheme.text(localized("Deny"), style: .body, color: .textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -73,16 +73,16 @@ public struct ApprovalCard: View {
                 }
                 .disabled(approval.isDeciding)
                 if let error = approval.decisionError {
-                    MaxTheme.text(error, style: .caption, color: .destructive)
+                    MaxTheme.verbatim(error, style: .caption, color: .destructive)
                         .textSelection(.enabled)
                 }
             }
         case .allowed:
-            MaxTheme.text("Allowed", style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Allowed"), style: .caption, color: .textSecondary)
         case .denied:
-            MaxTheme.text("Denied", style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Denied"), style: .caption, color: .textSecondary)
         case .expired:
-            MaxTheme.text("Expired", style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Expired"), style: .caption, color: .textSecondary)
         }
     }
 }

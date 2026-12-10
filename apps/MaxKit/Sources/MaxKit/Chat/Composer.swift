@@ -51,9 +51,8 @@ public struct Composer: View {
     public var body: some View {
         HStack(spacing: 10) {
             attachControl
-            TextField(
-                "Message", text: $text,
-                prompt: MaxTheme.text("Message", style: .body, color: .textTertiary),
+            TextField(localized("Message"), text: $text,
+                prompt: MaxTheme.text(localized("Message"), style: .body, color: .textTertiary),
                 axis: .vertical
             )
                 .textFieldStyle(.plain)
@@ -62,7 +61,7 @@ public struct Composer: View {
                 .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
                 .onSubmit { send() }
                 .disabled(isRecording)
-                .accessibilityLabel("Message")
+                .accessibilityLabel(Text(localized("Message")))
             trailingControl
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
@@ -90,7 +89,7 @@ public struct Composer: View {
                 icon(.plus, color: MaxTheme.ColorToken.textSecondary.color)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Add an attachment")
+            .accessibilityLabel(Text(localized("Add an attachment")))
         } else {
             icon(.plus, color: MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
@@ -105,7 +104,7 @@ public struct Composer: View {
                     .frame(width: Self.controlSize, height: Self.controlSize)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Stop dictation")
+            .accessibilityLabel(Text(localized("Stop dictation")))
         } else if ComposerSendRule.canSend(text) {
             Button { send() } label: {
                 icon(.send, color: MaxTheme.ColorToken.userBubble.contrastingColor)
@@ -113,14 +112,14 @@ public struct Composer: View {
                     .background(MaxTheme.ColorToken.userBubble.color, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Send")
+            .accessibilityLabel(Text(localized("Send")))
         } else {
             Button(action: onMic) {
                 icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color)
                     .frame(width: Self.controlSize, height: Self.controlSize)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Record a voice message")
+            .accessibilityLabel(Text(localized("Record a voice message")))
         }
     }
 

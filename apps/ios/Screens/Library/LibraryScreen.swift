@@ -11,6 +11,14 @@ struct LibraryScreen: View {
         case media = "Media"
 
         var id: String { rawValue }
+
+        /// The segment as the owner reads it, from the app catalog.
+        var label: String {
+            switch self {
+            case .files: return String(localized: "Files")
+            case .media: return String(localized: "Media")
+            }
+        }
     }
 
     @State private var segment: Segment = .files
@@ -36,8 +44,8 @@ struct LibraryScreen: View {
                 Button {
                     segment = option
                 } label: {
-                    MaxTheme.text(
-                        option.rawValue,
+                    MaxTheme.verbatim(
+                        option.label,
                         style: .namePill,
                         color: segment == option ? .textPrimary : .textSecondary
                     )
@@ -51,7 +59,7 @@ struct LibraryScreen: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(option.rawValue)
+                .accessibilityLabel(option.label)
                 .accessibilityAddTraits(segment == option ? [.isSelected] : [])
             }
         }
@@ -88,8 +96,8 @@ struct LibraryRow: View {
         HStack(spacing: 12) {
             glyphTile
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(item.name, style: .rowTitle)
-                MaxTheme.text(item.kind, style: .caption)
+                MaxTheme.verbatim(item.name, style: .rowTitle)
+                MaxTheme.verbatim(item.kind, style: .caption)
             }
             Spacer(minLength: 8)
             Button {

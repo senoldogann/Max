@@ -7,13 +7,20 @@ struct MaxMacApp: App {
     @State private var showInspector = false
     @State private var inspectorPanel: InspectorPanel = .live
     @State private var menuSession = MenuBarSession()
+    /// Owned by the app so approval polling runs while Max runs, whichever
+    /// window is open; the root view hears its notification clicks.
+    @State private var approvalNotifier = ApprovalNotifier()
     /// Shared so Settings can reopen the welcome window with the same state.
     @State private var onboardingSession = OnboardingSession()
     @AppStorage("appearance") private var appearance: AppearanceChoice = .system
 
     var body: some Scene {
         WindowGroup(id: "main") {
-            MacRootView(showInspector: $showInspector, inspectorPanel: $inspectorPanel)
+            MacRootView(
+                approvalNotifier: approvalNotifier,
+                showInspector: $showInspector,
+                inspectorPanel: $inspectorPanel
+            )
                 .modifier(OnboardingLauncher(session: onboardingSession))
                 .preferredColorScheme(colorScheme(for: appearance))
         }

@@ -69,8 +69,8 @@ struct MacPermissionsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.title)
                 Text(row.status.label).foregroundStyle(.secondary)
-                if row.pane.rawValue != row.title {
-                    Text(row.pane.rawValue).font(.caption).foregroundStyle(.secondary)
+                if row.pane.label != row.title {
+                    Text(row.pane.label).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -79,7 +79,7 @@ struct MacPermissionsView: View {
                 Button("Open System Settings") {
                     openURL(url)
                 }
-                .accessibilityLabel("Open System Settings for \(row.pane.rawValue)")
+                .accessibilityLabel("Open System Settings for \(row.pane.label)")
             }
         }
     }
@@ -96,7 +96,7 @@ struct MacPermissionsView: View {
             }
             guard let client else {
                 rows = []
-                issue = "Couldn’t connect to Max. Open Max and try again."
+                issue = String(localized: "Couldn’t connect to Max. Open Max and try again.")
                 return
             }
             let permissions = try await client.permissions()
@@ -107,7 +107,9 @@ struct MacPermissionsView: View {
             guard !Task.isCancelled else { return }
             client = nil
             rows = []
-            issue = "Couldn’t read these permissions. You can check them in System Settings → Privacy & Security."
+            issue = String(
+                localized: "Couldn’t read these permissions. You can check them in System Settings → Privacy & Security."
+            )
         }
     }
 }

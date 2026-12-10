@@ -3,7 +3,7 @@
 import pytest
 
 from maxd.live.control import KeyFrame, Stop, Watch, parse_control
-from maxd.live.desktop_frames import DesktopPicture, desktop_frame, unpack_key_payload
+from maxd.live.desktop_frames import DesktopPicture, desktop_frame, desktop_size, unpack_key_payload
 from maxd.live.frames import FrameType, StreamKind, decode_frame, encode_frame
 
 
@@ -49,3 +49,9 @@ def test_each_watch_selects_one_kind_and_validates_dimensions() -> None:
         {"watch": "wireless"},
     ):
         assert isinstance(parse_control(invalid), str)
+
+
+def test_large_and_tall_displays_fit_even_native_encoding_limits() -> None:
+    assert desktop_size((4000, 2500), (999999, 999999)) == (1280, 800)
+    assert desktop_size((1000, 2000), (800, 800)) == (400, 800)
+    assert desktop_size((119, 65), (1280, 800)) == (118, 64)

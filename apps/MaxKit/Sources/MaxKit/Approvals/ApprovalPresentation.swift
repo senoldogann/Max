@@ -31,16 +31,16 @@ public func approvalRowPresentation(for approval: Approval) -> ApprovalRowPresen
     let statusColor: MaxTheme.ColorToken
     switch approval.status {
     case .pending:
-        statusText = "Pending"
+        statusText = String(localized: "Pending", bundle: .module)
         statusColor = .badgeYellow
     case .allowed:
-        statusText = "Allowed"
+        statusText = String(localized: "Allowed", bundle: .module)
         statusColor = .statusGreen
     case .denied:
-        statusText = "Denied"
+        statusText = String(localized: "Denied", bundle: .module)
         statusColor = .destructive
     case .expired:
-        statusText = "Expired"
+        statusText = String(localized: "Expired", bundle: .module)
         statusColor = .textTertiary
     }
     return ApprovalRowPresentation(

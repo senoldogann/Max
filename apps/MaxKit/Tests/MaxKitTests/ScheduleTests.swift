@@ -21,7 +21,8 @@ final class ScheduleTests: XCTestCase {
     private func subtitle(_ schedule: Schedule, goals: [Goal]) -> String {
         scheduleSubtitle(
             schedule, goals: goals,
-            calendar: Calendar(identifier: .gregorian)
+            calendar: Calendar(identifier: .gregorian),
+            locale: Locale(identifier: "en_US")
         )
     }
 

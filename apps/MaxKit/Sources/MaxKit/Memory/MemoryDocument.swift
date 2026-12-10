@@ -9,8 +9,8 @@ public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Co
     /// The row title: "Soul" or "Memory".
     public var title: String {
         switch self {
-        case .soul: "Soul"
-        case .memory: "Memory"
+        case .soul: return String(localized: "Soul", bundle: .module)
+        case .memory: return String(localized: "Memory", bundle: .module)
         }
     }
 
@@ -23,8 +23,16 @@ public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Co
 
     public var about: String {
         switch self {
-        case .soul: "Who Max is and how Max works with you. Max tells you when it changes this file."
-        case .memory: "What Max remembers about you. Max keeps it under its size budget."
+        case .soul:
+            return String(
+                localized: "Who Max is and how Max works with you. Max tells you when it changes this file.",
+                bundle: .module
+            )
+        case .memory:
+            return String(
+                localized: "What Max remembers about you. Max keeps it under its size budget.",
+                bundle: .module
+            )
         }
     }
 }
@@ -48,7 +56,7 @@ public struct MemoryDocument: Decodable, Equatable, Sendable {
 public func memorySizeLine(bytes: Int, budgetBytes: Int?, locale: Locale) -> String {
     func format(_ count: Int) -> String {
         if count < 1024 {
-            return "\(count.formatted(.number.locale(locale))) bytes"
+            return String(localized: LocalizedStringResource("\(count) bytes", locale: locale, bundle: .module))
         }
         let number = (Double(count) / 1024).formatted(
             .number.precision(.fractionLength(0...1)).locale(locale)
@@ -56,7 +64,11 @@ public func memorySizeLine(bytes: Int, budgetBytes: Int?, locale: Locale) -> Str
         return "\(number) KB"
     }
     guard let budgetBytes else { return format(bytes) }
-    return "\(format(bytes)) of \(format(budgetBytes))"
+    return String(
+        localized: LocalizedStringResource(
+            "\(format(bytes)) of \(format(budgetBytes))", locale: locale, bundle: .module
+        )
+    )
 }
 
 /// The first line of a document, for its profile row: the first
@@ -74,17 +86,24 @@ public func memoryFirstLine(content: String) -> String {
             return line
         }
     }
-    return "This file is empty."
+    return String(localized: "This file is empty.", bundle: .module)
 }
 
 /// "Updated …" for a document's `updated_at`, in the activity rows'
 /// relative words. Nil when the timestamp does not parse, so the row
 /// shows no time rather than a raw timestamp.
-public func memoryUpdatedText(updatedAt: String, now: Date, calendar: Calendar) -> String? {
+public func memoryUpdatedText(
+    updatedAt: String, now: Date, calendar: Calendar, locale: Locale
+) -> String? {
     guard let date = memoryDocumentDate(updatedAt: updatedAt) else {
         return nil
     }
-    return "Updated \(relativeTimeText(date, now: now, calendar: calendar))"
+    return String(
+        localized: LocalizedStringResource(
+            "Updated \(relativeTimeText(date, now: now, calendar: calendar, locale: locale))",
+            locale: locale, bundle: .module
+        )
+    )
 }
 
 /// The `dd.MM.yy` date on a Soul or Memory card, in the calendar's

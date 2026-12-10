@@ -1,0 +1,96 @@
+import Foundation
+import MaxKit
+
+/// The local maxd the Mac app talks to, or why it cannot.
+enum MacConnection {
+    case ready(ChatSession, LiveViewModel, GoalsSession, MaxClient)
+    /// maxd did not answer, but the chat can still open on its cached history.
+    case offline(ChatSession, String)
+    /// The engine's API version does not match this app; the message says which side to update.
+    case needsUpdate(String)
+    case unavailable(String)
+
+    /// maxd listens on loopback only; the app reads the device token maxd writes for it.
+    static let engineURL = URL(string: "http://127.0.0.1:8770")
+
+    /// Reads the device token, then checks the engine's API version before the chat opens.
+    /// A connection failure still opens the chat, on its cached history.
+    @MainActor
+    static func connect() async -> MacConnection {
+        guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
+        guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
+            preconditionFailure("the engine URL literal is invalid")
+        }
+        do {
+            let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
+            let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
+            return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
+        } catch {
+            return .unavailable(error.localizedDescription)
+        }
+    }
+
+    /// Checks the engine's API version. A connection failure opens the chat on
+    /// its cached history; any other failure leaves the app unavailable.
+    @MainActor
+    private static func connect(client: MaxClient, token: String, liveBaseURL: URL) async -> MacConnection {
+        let server: VersionOut
+        do {
+            server = try await client.serverInfo()
+        } catch {
+            if isConnectionError(error) {
+                return .offline(chatSession(client: client), error.localizedDescription)
+            }
+            return .unavailable(error.localizedDescription)
+        }
+        switch compatibility(server: server, client: .current) {
+        case .ok:
+            let live = LiveViewModel(
+                client: LiveClient(session: .shared),
+                baseURL: liveBaseURL,
+                token: token,
+                maxWidth: 1280,
+                maxHeight: 800
+            )
+            return .ready(
+                chatSession(client: client),
+                live,
+                GoalsSession(client: client),
+                client
+            )
+        case .updateMac:
+            return .needsUpdate(
+                String(
+                    localized: "Update Max on the Mac. The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                )
+            )
+        case .updateApp:
+            return .needsUpdate(
+                String(
+                    localized: "Update this app. This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                )
+            )
+        }
+    }
+
+    /// The app's chat: replies spoken through the system voice, history cached
+    /// in the user's Caches folder.
+    @MainActor
+    private static func chatSession(client: MaxClient) -> ChatSession {
+        ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory())
+    }
+
+    var session: ChatSession? {
+        switch self {
+        case .ready(let session, _, _, _), .offline(let session, _):
+            return session
+        case .needsUpdate, .unavailable:
+            return nil
+        }
+    }
+
+    var goals: GoalsSession? {
+        if case .ready(_, _, let goals, _) = self { return goals }
+        return nil
+    }
+}

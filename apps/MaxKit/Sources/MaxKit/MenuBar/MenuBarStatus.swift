@@ -15,13 +15,14 @@ public enum MenuBarStatus: Equatable, Sendable {
     /// maxd is not reachable, so the app knows nothing about runs.
     case notRunning
 
-    /// The status line, in English.
+    /// The status line, in the current locale.
     public var title: String {
         switch self {
         case .unknown: return "Max"
-        case .idle: return "Max is idle"
-        case .working(let count): return "Max is working (\(count) \(count == 1 ? "run" : "runs"))"
-        case .notRunning: return "Max is not running"
+        case .idle: return String(localized: "Max is idle", bundle: .module)
+        case .working(let count):
+            return String(localized: "Max is working (\(count) runs)", bundle: .module)
+        case .notRunning: return String(localized: "Max is not running", bundle: .module)
         }
     }
 
@@ -71,5 +72,5 @@ public func menuBarStatus(
 
 /// The question the inline confirmation asks before it stops every run.
 public func stopEverythingQuestion(count: Int) -> String {
-    count == 1 ? "Stop 1 run?" : "Stop \(count) runs?"
+    String(localized: "Stop \(count) runs?", bundle: .module)
 }

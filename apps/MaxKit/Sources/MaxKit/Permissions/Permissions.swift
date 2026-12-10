@@ -7,9 +7,9 @@ public enum PermissionState: String, Decodable, Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .granted: "Granted"
-        case .denied: "Not granted"
-        case .notAsked: "Not asked"
+        case .granted: return String(localized: "Granted", bundle: .module)
+        case .denied: return String(localized: "Not granted", bundle: .module)
+        case .notAsked: return String(localized: "Not asked", bundle: .module)
         }
     }
 }
@@ -40,6 +40,17 @@ public enum PermissionPane: String, Hashable, Sendable {
     case screenRecording = "Screen & System Audio Recording"
     case automation = "Automation"
 
+    /// The pane as the owner reads it, from the MaxKit catalog.
+    /// The raw value stays English: it is the pane's identity.
+    public var label: String {
+        switch self {
+        case .accessibility: return String(localized: "Accessibility", bundle: .module)
+        case .screenRecording:
+            return String(localized: "Screen & System Audio Recording", bundle: .module)
+        case .automation: return String(localized: "Automation", bundle: .module)
+        }
+    }
+
     /// Local settings links. Values never come from the engine or a tool.
     public var settingsURL: URL? {
         let target: String
@@ -62,16 +73,17 @@ public struct PermissionRow: Identifiable, Equatable, Sendable {
 public func permissionRows(_ permissions: Permissions) -> [PermissionRow] {
     [
         PermissionRow(
-            id: "accessibility", title: "Accessibility",
+            id: "accessibility", title: String(localized: "Accessibility", bundle: .module),
             status: permissions.accessibility, pane: .accessibility
         ),
         PermissionRow(
-            id: "screen-recording", title: "Screen Recording",
+            id: "screen-recording", title: String(localized: "Screen Recording", bundle: .module),
             status: permissions.screenRecording, pane: .screenRecording
         ),
     ] + permissions.automation.map { item in
         PermissionRow(
-            id: "automation:\(item.bundleID)", title: "Automation: \(item.bundleID)",
+            id: "automation:\(item.bundleID)",
+            title: String(localized: "Automation: \(item.bundleID)", bundle: .module),
             status: item.status, pane: .automation
         )
     }
@@ -99,15 +111,15 @@ public func permissionStatusPresentation(
     switch state {
     case .granted:
         return PermissionStatusPresentation(
-            text: "Granted", colorToken: .statusGreen, showsDot: true
+            text: String(localized: "Granted", bundle: .module), colorToken: .statusGreen, showsDot: true
         )
     case .denied:
         return PermissionStatusPresentation(
-            text: "Not granted", colorToken: .textSecondary, showsDot: false
+            text: String(localized: "Not granted", bundle: .module), colorToken: .textSecondary, showsDot: false
         )
     case .notAsked:
         return PermissionStatusPresentation(
-            text: "Unknown", colorToken: .textTertiary, showsDot: false
+            text: String(localized: "Unknown", bundle: .module), colorToken: .textTertiary, showsDot: false
         )
     }
 }

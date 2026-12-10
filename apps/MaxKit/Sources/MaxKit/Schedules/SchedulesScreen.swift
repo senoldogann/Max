@@ -32,7 +32,7 @@ public struct SchedulesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 if title == .shown {
-                    MaxTheme.text("Schedules", style: .screenTitle)
+                    MaxTheme.text(localized("Schedules"), style: .screenTitle)
                 }
                 content
             }
@@ -49,10 +49,12 @@ public struct SchedulesScreen: View {
             titleVisibility: .visible,
             presenting: deletingSchedule
         ) { schedule in
-            Button("Delete", role: .destructive) {
+            Button(role: .destructive) {
                 Task { _ = await session.delete(schedule) }
+            } label: {
+                Text("Delete", bundle: .module)
             }
-            Button("Cancel", role: .cancel) {}
+            Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
         } message: { schedule in
             Text("\(schedule.prompt) will be deleted.")
         }
@@ -72,13 +74,15 @@ public struct SchedulesScreen: View {
         if session.isLoading && session.schedules.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
-                .accessibilityLabel("Loading schedules")
+                .accessibilityLabel(Text(localized("Loading schedules")))
         } else if let failure = session.failure, session.schedules.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                MaxTheme.text(failure, style: .body, color: .destructive)
+                MaxTheme.verbatim(failure, style: .body, color: .destructive)
                     .textSelection(.enabled)
-                Button("Try again") {
+                Button {
                     Task { await session.load() }
+                } label: {
+                    Text("Try again", bundle: .module)
                 }
             }
         } else {
@@ -87,7 +91,8 @@ public struct SchedulesScreen: View {
                     ScheduleRow(
                         schedule: schedule,
                         subtitle: scheduleSubtitle(
-                            schedule, goals: session.goals, calendar: Calendar.current
+                            schedule, goals: session.goals, calendar: Calendar.current,
+                            locale: .current
                         ),
                         onEnabled: { enabled in
                             Task { await session.setEnabled(schedule, enabled: enabled) }
@@ -98,7 +103,7 @@ public struct SchedulesScreen: View {
             }
             createRow
             if let failure = session.failure {
-                MaxTheme.text(failure, style: .caption, color: .destructive)
+                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
                     .textSelection(.enabled)
             }
         }
@@ -118,14 +123,14 @@ public struct SchedulesScreen: View {
                         height: MaxTheme.Spacing.rowIconSize
                     )
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                MaxTheme.text("Create a schedule", style: .body)
+                MaxTheme.text(localized("Create a schedule"), style: .body)
                 Spacer(minLength: 8)
             }
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Create a schedule")
+        .accessibilityLabel(Text(localized("Create a schedule")))
     }
 }
 
@@ -141,22 +146,23 @@ struct ScheduleRow: View {
         HStack(alignment: .top, spacing: 12) {
             glyph
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(schedule.prompt, style: .rowTitle)
+                MaxTheme.verbatim(schedule.prompt, style: .rowTitle)
                     .lineLimit(1)
-                MaxTheme.text(subtitle, style: .rowSubtitle)
+                MaxTheme.verbatim(subtitle, style: .rowSubtitle)
             }
             Spacer(minLength: 8)
             Toggle(
-                "Enabled",
                 isOn: Binding(
                     get: { schedule.enabled },
                     set: { onEnabled($0) }
                 )
-            )
+            ) {
+                MaxTheme.text(localized("Enabled"), style: .body)
+            }
             .labelsHidden()
-            .accessibilityLabel("Enabled for \(schedule.prompt)")
+            .accessibilityLabel(Text(localized("Enabled for \(schedule.prompt)")))
             Menu {
-                Button("Delete", role: .destructive, action: onDelete)
+                Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
             } label: {
                 MaxIcon.more.image
                     .renderingMode(.template)
@@ -168,7 +174,7 @@ struct ScheduleRow: View {
             }
             .menuIndicator(.hidden)
             .buttonStyle(.plain)
-            .accessibilityLabel("Options for \(schedule.prompt)")
+            .accessibilityLabel(Text(localized("Options for \(schedule.prompt)")))
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
         .accessibilityElement(children: .contain)
@@ -223,36 +229,35 @@ private struct CreateScheduleSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            MaxTheme.text("Create a schedule", style: .sheetTitle)
+            MaxTheme.text(localized("Create a schedule"), style: .sheetTitle)
                 .frame(maxWidth: .infinity, alignment: .center)
-            field("Prompt") {
-                TextField("What should Max do?", text: $prompt)
+            field(localized("Prompt")) {
+                TextField(localized("What should Max do?"), text: $prompt)
             }
-            Picker("Kind", selection: $kind) {
-                Text("Repeat").tag(ScheduleKind.cron)
-                Text("Once").tag(ScheduleKind.once)
+            Picker(localized("Kind"), selection: $kind) {
+                Text(localized("Repeat")).tag(ScheduleKind.cron)
+                Text(localized("Once")).tag(ScheduleKind.once)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             if kind == .cron {
-                field("Cron") {
+                field(localized("Cron")) {
                     TextField("0 9 * * 1-5", text: $cron)
                     MaxTheme.text(
-                        "minute hour day month weekday", style: .caption
+                        localized("minute hour day month weekday"), style: .caption
                     )
                 }
             } else {
-                DatePicker(
-                    "Run at", selection: $runAt,
+                DatePicker(localized("Run at"), selection: $runAt,
                     displayedComponents: [.date, .hourAndMinute]
                 )
             }
-            field("Timezone") {
-                TextField("Timezone", text: $timezone)
+            field(localized("Timezone")) {
+                TextField(localized("Timezone"), text: $timezone)
             }
-            field("Goal") {
-                Picker("Goal", selection: $goalID) {
-                    Text("None").tag(String?.none)
+            field(localized("Goal")) {
+                Picker(localized("Goal"), selection: $goalID) {
+                    Text(localized("None")).tag(String?.none)
                     ForEach(session.goals) { goal in
                         Text(goal.title).tag(String?.some(goal.id))
                     }
@@ -260,12 +265,14 @@ private struct CreateScheduleSheet: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
             }
-            Toggle("Needs desktop", isOn: $needsDesktop)
+            Toggle(isOn: $needsDesktop) {
+                MaxTheme.text(localized("Needs desktop"), style: .body)
+            }
             MaxTheme.text(
-                "Scheduled work runs without asking for now.", style: .caption
+                localized("Scheduled work runs without asking for now."), style: .caption
             )
             if let failure = session.sheetFailure {
-                MaxTheme.text(failure, style: .caption, color: .destructive)
+                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
                     .textSelection(.enabled)
             }
             buttons
@@ -275,14 +282,16 @@ private struct CreateScheduleSheet: View {
 
     private var buttons: some View {
         HStack(spacing: 12) {
-            Button("Cancel") { dismiss() }
+            Button { dismiss() } label: { Text("Cancel", bundle: .module) }
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity)
-            Button("Create schedule") {
+            Button {
                 guard let spec else { return }
                 Task {
                     if await session.create(spec) { dismiss() }
                 }
+            } label: {
+                Text(localized("Create schedule"))
             }
             .buttonStyle(.borderedProminent)
             .frame(maxWidth: .infinity)
@@ -323,7 +332,7 @@ private struct CreateScheduleSheet: View {
 
     @ViewBuilder
     private func field<Content: View>(
-        _ title: String, @ViewBuilder content: () -> Content
+        _ title: LocalizedStringResource, @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             MaxTheme.text(title, style: .caption)
