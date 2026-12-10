@@ -3,12 +3,19 @@
 import asyncio
 import contextlib
 import json
+import logging
 from typing import cast
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from maxd.live import BrowserLiveHub, LiveSubscription
+from maxd.live import BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
 from maxd.store import DeviceTokenStore
+
+# The browser could not start (or died and could not restart): the watcher
+# gets a JSON error, then the socket closes with this code instead of 1011.
+BROWSER_UNAVAILABLE_CODE = 4500
+
+logger = logging.getLogger(__name__)
 
 
 def _live_dimension(message: dict[str, object], name: str, default: int) -> int | None:
@@ -58,6 +65,13 @@ async def _send_live_frames(
             frame = await subscription.get()
             async with send_lock:
                 await websocket.send_bytes(frame)
+    except LiveSubscriptionClosed as closed:
+        if closed.error is None:
+            return
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+            async with send_lock:
+                await websocket.send_text(json.dumps({"error": closed.error}))
+                await websocket.close(code=BROWSER_UNAVAILABLE_CODE)
     except (RuntimeError, WebSocketDisconnect):
         return
 
@@ -127,7 +141,15 @@ def register_live_route(app: FastAPI, token_store: DeviceTokenStore, hub: Browse
                     await send_error(size)
                     continue
                 await stop_watching()
-                subscription = await hub.subscribe(*size)
+                try:
+                    subscription = await hub.subscribe(*size)
+                except Exception:
+                    # Chrome cannot start: a JSON error and a 4xxx close,
+                    # not an unhandled 1011.
+                    logger.exception("live_subscribe_failed")
+                    await send_error("browser unavailable")
+                    await websocket.close(code=BROWSER_UNAVAILABLE_CODE)
+                    return
                 sender = asyncio.create_task(_send_live_frames(websocket, subscription, send_lock))
         except WebSocketDisconnect:
             pass

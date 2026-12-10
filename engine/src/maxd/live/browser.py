@@ -5,7 +5,10 @@ Capture runs only while someone watches: the first subscriber starts
 acknowledged, frames beyond ``MAX_FPS`` are dropped so the stream stays
 inside the live-view bitrate budget, and each subscriber keeps only the
 newest frame, so a slow socket drops frames instead of queueing them without
-bound.
+bound. While capture runs a watchdog probes the CDP session; if the browser
+closed or restarted under it, capture restarts on the current session for the
+remaining watchers, or their subscriptions end with an error when Chrome
+cannot start again. The screencast never holds the browser actions lock.
 """
 
 import asyncio
@@ -41,25 +44,57 @@ MAX_DIMENSION = 4096
 # 60 fps on an animated page, about 3.5 Mbit/s at quality 70; pacing to a
 # little over 30 keeps the floor with margin and halves the bitrate.
 MAX_FPS = 32
+# How often the watchdog probes the CDP session while capture runs, so a
+# browser that closed or restarted under the screencast is noticed even
+# though no frame (and therefore no ack) arrives to fail.
+PROBE_INTERVAL_SECONDS = 1.0
+BROWSER_UNAVAILABLE = "browser unavailable"
+
+
+class LiveSubscriptionClosed(Exception):
+    """A subscription ended; ``error`` is what the watcher should be told."""
+
+    def __init__(self, error: str | None) -> None:
+        super().__init__(error or "live view closed")
+        self.error = error
 
 
 class LiveSubscription:
     """One watcher's newest-frame mailbox."""
 
     def __init__(self) -> None:
-        self._queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1)
+        self._queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=1)
+        self._closed = False
+        self._error: str | None = None
 
     def offer(self, frame: bytes) -> None:
         """Keep ``frame``, dropping any older frame not yet sent."""
+        if self._closed:
+            return
         if self._queue.full():
             with contextlib.suppress(asyncio.QueueEmpty):
                 self._queue.get_nowait()
         with contextlib.suppress(asyncio.QueueFull):
             self._queue.put_nowait(frame)
 
+    def close(self, error: str | None) -> None:
+        """End the subscription; a waiting ``get`` raises with ``error``."""
+        if self._closed:
+            return
+        self._closed = True
+        self._error = error
+        if self._queue.full():
+            with contextlib.suppress(asyncio.QueueEmpty):
+                self._queue.get_nowait()
+        with contextlib.suppress(asyncio.QueueFull):
+            self._queue.put_nowait(None)
+
     async def get(self) -> bytes:
         """Wait for the newest frame not yet delivered to this watcher."""
-        return await self._queue.get()
+        frame = await self._queue.get()
+        if frame is None:
+            raise LiveSubscriptionClosed(self._error)
+        return frame
 
 
 def _jpeg_size(payload: bytes) -> tuple[int, int] | None:
@@ -125,6 +160,8 @@ class BrowserLiveHub:
         self._sequence = 0
         self._next_due = 0.0
         self._ack_tasks: set[asyncio.Task[None]] = set()
+        self._closed = False
+        self._watchdog: asyncio.Task[None] | None = None
 
     @property
     def is_capturing(self) -> bool:
@@ -148,17 +185,29 @@ class BrowserLiveHub:
         height = min(max_height, MAX_DIMENSION)
         subscription = LiveSubscription()
         async with self._lock:
+            if self._closed:
+                raise RuntimeError("live hub is closed")
             self._watchers.add(subscription)
             try:
                 if not self._capturing:
                     await self._start_capture(width, height)
+                elif not await self._capture_is_live():
+                    # The browser closed or restarted under the old CDP
+                    # session: capture again on the current session, at the
+                    # largest size anyone watching asked for.
+                    wanted = (max(width, self._max_width), max(height, self._max_height))
+                    await self._stop_capture()
+                    await self._start_capture(*wanted)
                 elif width > self._max_width or height > self._max_height:
                     await self._restart_capture(
                         max(width, self._max_width), max(height, self._max_height)
                     )
             except BaseException:
                 self._watchers.discard(subscription)
-                if not self._watchers:
+                if not self._capturing:
+                    # Capture is down and could not restart: the remaining
+                    # watchers get an error instead of a frozen stream.
+                    self._end_watchers(BROWSER_UNAVAILABLE)
                     await self._stop_capture()
                 raise
         return subscription
@@ -169,6 +218,23 @@ class BrowserLiveHub:
             self._watchers.discard(subscription)
             if not self._watchers and self._capturing:
                 await self._stop_capture()
+
+    async def close(self) -> None:
+        """Stop the screencast, detach CDP and end every subscription.
+
+        Called from the app lifespan before the browser service closes, so
+        capture never outlives the session it is attached to. Idempotent;
+        subscribing afterwards fails.
+        """
+        async with self._lock:
+            self._closed = True
+            self._end_watchers(None)
+            await self._stop_capture()
+
+    def _end_watchers(self, error: str | None) -> None:
+        watchers, self._watchers = self._watchers, set()
+        for watcher in watchers:
+            watcher.close(error)
 
     async def _start_capture(self, width: int, height: int) -> None:
         session = self._session
@@ -188,14 +254,20 @@ class BrowserLiveHub:
         self._capturing = True
         self._max_width = width
         self._max_height = height
+        if self._watchdog is None or self._watchdog.done():
+            self._watchdog = asyncio.create_task(self._watch_capture())
 
     async def _restart_capture(self, width: int, height: int) -> None:
         cdp = self._cdp
         if cdp is None:
             await self._start_capture(width, height)
             return
-        await _cdp_send(cdp, "Page.stopScreencast", {})
-        await self._send_start(cdp, width, height)
+        try:
+            await _cdp_send(cdp, "Page.stopScreencast", {})
+            await self._send_start(cdp, width, height)
+        except BaseException:
+            await self._stop_capture()
+            raise
         self._max_width = width
         self._max_height = height
 
@@ -217,6 +289,10 @@ class BrowserLiveHub:
         self._capturing = False
         self._max_width = 0
         self._max_height = 0
+        watchdog = self._watchdog
+        if watchdog is not None and watchdog is not asyncio.current_task():
+            self._watchdog = None
+            watchdog.cancel()
         if cdp is None:
             return
         try:
@@ -227,6 +303,37 @@ class BrowserLiveHub:
             await cdp.detach()
         except PlaywrightError as error:
             logger.warning("live_browser_detach_failed", extra={"error": str(error)})
+
+    async def _capture_is_live(self) -> bool:
+        """Whether the CDP session capture runs on still answers."""
+        cdp = self._cdp
+        if cdp is None:
+            return False
+        try:
+            await _cdp_send(cdp, "Page.getLayoutMetrics", {})
+        except PlaywrightError as error:
+            logger.warning("live_browser_stale_session", extra={"error": str(error)})
+            return False
+        return True
+
+    async def _watch_capture(self) -> None:
+        """Probe capture while it runs; recover a stale session in place."""
+        while True:
+            await asyncio.sleep(PROBE_INTERVAL_SECONDS)
+            async with self._lock:
+                if not self._capturing or not self._watchers:
+                    return
+                if await self._capture_is_live():
+                    continue
+                wanted = (self._max_width, self._max_height)
+                await self._stop_capture()
+                try:
+                    await self._start_capture(*wanted)
+                except Exception:
+                    logger.exception("live_browser_restart_failed")
+                    self._end_watchers(BROWSER_UNAVAILABLE)
+                    await self._stop_capture()
+                    return
 
     def _on_screencast_frame(self, params: dict[str, object]) -> None:
         cdp = self._cdp
