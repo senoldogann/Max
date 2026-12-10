@@ -41,7 +41,7 @@ struct IOSRootView: View {
         }
     }
 
-    private let connection: IOSConnection
+    @State private var connection: IOSConnection
     @State private var chatSession: ChatSession?
     @State private var sideChatList: SideChatList?
     @State private var goalsSession: GoalsSession?
@@ -64,7 +64,7 @@ struct IOSRootView: View {
     }
 
     init(connection: IOSConnection) {
-        self.connection = connection
+        _connection = State(initialValue: connection)
         if case .connected(let client) = connection {
             _chatSession = State(initialValue: ChatSession(
                 client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
@@ -82,12 +82,40 @@ struct IOSRootView: View {
         }
     }
 
+    /// Pairing finished: connect on the new client and rebuild the sessions.
+    private func paired(_ client: MaxClient) {
+        connection = .connected(client)
+        chatSession = ChatSession(
+            client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
+        )
+        sideChatList = SideChatList(client: client)
+        goalsSession = GoalsSession(client: client)
+        Task { await chatSession?.start() }
+    }
+
+    /// This iPhone unpaired itself: drop the sessions, show pairing again.
+    private func unpaired() {
+        isSettingsPresented = false
+        connection = .unpaired
+        chatSession = nil
+        sideChatList = nil
+        goalsSession = nil
+    }
+
     /// The chat session's live state, sleeping without a connection.
     private var avatarState: AvatarState {
         chatSession?.avatarState ?? .sleeping
     }
 
     var body: some View {
+        if case .unpaired = connection {
+            PairingScreen(onPaired: paired)
+        } else {
+            connectedBody
+        }
+    }
+
+    private var connectedBody: some View {
         ZStack(alignment: .leading) {
             mainScreen
             if isDrawerPresented {
@@ -107,7 +135,7 @@ struct IOSRootView: View {
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheet(connection: connection)
+            SettingsSheet(connection: connection, onUnpaired: unpaired)
                 .presentationDetents([.large])
         }
     }

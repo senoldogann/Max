@@ -92,11 +92,17 @@ private struct DrawerViewPreview: View {
 }
 
 #Preview("Settings, light") {
-    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+    SettingsSheet(
+        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        onUnpaired: {}
+    )
 }
 
 #Preview("Settings, dark") {
-    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+    SettingsSheet(
+        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        onUnpaired: {}
+    )
         .preferredColorScheme(.dark)
 }
 #endif

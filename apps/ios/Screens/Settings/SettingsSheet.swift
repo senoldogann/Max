@@ -10,6 +10,8 @@ import MaxKit
 struct SettingsSheet: View {
 
     let connection: IOSConnection
+    /// Called after this iPhone unpairs itself in Devices.
+    let onUnpaired: () -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -33,6 +35,8 @@ struct SettingsSheet: View {
                     AppearanceSettingsView()
                 case "Permissions":
                     PermissionsSettingsView(connection: connection)
+                case "Devices":
+                    DevicesSettingsView(connection: connection, onUnpaired: onUnpaired)
                 default:
                     SettingsPlaceholderView(item: item)
                 }

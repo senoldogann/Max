@@ -1,0 +1,176 @@
+import SwiftUI
+import MaxKit
+
+/// Settings → Devices: the same device list as the Mac. The current paired
+/// device can unpair itself, which revokes it on maxd and clears the
+/// Keychain, returning the app to the pairing screen.
+struct DevicesSettingsView: View {
+
+    let connection: IOSConnection
+    /// Called after this iPhone unpairs itself.
+    let onUnpaired: () -> Void
+
+    @State private var devices: [Device]?
+    @State private var failure: String?
+    @State private var isUnpairPresented = false
+
+    var body: some View {
+        content
+            .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+            .navigationTitle("Devices")
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await load() }
+            .alert(
+                Text(verbatim: String(localized: "Unpair this iPhone?")),
+                isPresented: $isUnpairPresented
+            ) {
+                Button(String(localized: "Unpair this iPhone"), role: .destructive) {
+                    Task { await unpair() }
+                }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch connection {
+        case .unavailable(let reason):
+            IOSUnavailableView(reason: reason)
+        case .unpaired:
+            IOSUnavailableView(
+                reason: String(localized: "Pair this iPhone with Max on your Mac.")
+            )
+        case .connected:
+            if let devices {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        card(rows: devices)
+                        if currentPairedDevice != nil {
+                            unpairButton
+                        }
+                        if let failure {
+                            MaxTheme.verbatim(failure, style: .body, color: .destructive)
+                        }
+                    }
+                    .padding(MaxTheme.Spacing.screenMargin)
+                }
+                .scrollIndicators(.hidden)
+            } else if let failure {
+                errorView(failure)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel("Loading devices")
+            }
+        }
+    }
+
+    private var currentPairedDevice: Device? {
+        devices?.first(where: { $0.current && $0.kind == .paired })
+    }
+
+    private var unpairButton: some View {
+        Button(role: .destructive) {
+            isUnpairPresented = true
+        } label: {
+            MaxTheme.text("Unpair this iPhone", style: .body, color: .destructive)
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.vertical, 10)
+                .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func errorView(_ failure: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MaxTheme.verbatim(failure, style: .body, color: .destructive)
+                .textSelection(.enabled)
+            Button {
+                Task { await load() }
+            } label: {
+                MaxTheme.text("Try again", style: .body)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.vertical, 10)
+                    .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(MaxTheme.Spacing.screenMargin)
+    }
+
+    private func load() async {
+        guard case .connected(let client) = connection else { return }
+        do {
+            devices = try await client.devices()
+            failure = nil
+        } catch {
+            if !Task.isCancelled {
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    /// Revokes this device on maxd and clears the Keychain. On failure the
+    /// pairing stays, so the owner can try again.
+    private func unpair() async {
+        guard case .connected(let client) = connection,
+            let device = currentPairedDevice
+        else { return }
+        do {
+            try await client.revokeDevice(id: device.id)
+        } catch {
+            failure = error.localizedDescription
+            return
+        }
+        PairedDeviceStore.clear()
+        onUnpaired()
+    }
+
+    private func card(rows: [Device]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows) { row in
+                rowContent(row)
+                if row.id != rows.last?.id {
+                    RowDivider().padding(.leading, MaxTheme.Spacing.screenMargin)
+                }
+            }
+        }
+        .background(
+            MaxTheme.ColorToken.surface.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+        )
+    }
+
+    private func rowContent(_ device: Device) -> some View {
+        let presentation = deviceRowPresentation(
+            for: device, now: Date(), calendar: .current, locale: .current
+        )
+        return HStack(spacing: 12) {
+            presentation.icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                MaxTheme.verbatim(device.name, style: .body)
+                    .lineLimit(1)
+                MaxTheme.verbatim(
+                    "\(presentation.kindText) · \(presentation.lastSeenText)",
+                    style: .rowSubtitle
+                )
+                .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+        }
+        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .accessibilityElement(children: .combine)
+    }
+}

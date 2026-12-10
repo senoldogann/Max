@@ -4,34 +4,45 @@ import SwiftUI
 
 /// The maxd the iOS app talks to, or why it cannot.
 ///
-/// Pairing over Tailscale is not built yet, so a device is always
-/// unavailable. The Simulator shares the Mac's loopback and filesystem, so
+/// A paired iPhone connects to the stored https tailnet URL with its
+/// Keychain token. An unpaired iPhone shows the pairing screen. The
+/// Simulator shares the Mac's loopback and filesystem, so without a pairing
 /// a Simulator build reads the same local device token file the Mac app
 /// reads and connects to maxd on loopback; the lead passes the data
 /// directory with `SIMCTL_CHILD_MAX_DATA_DIR`. That code is compiled only
 /// for the Simulator, so a device build has no path to the token file.
 enum IOSConnection {
     case connected(MaxClient)
+    /// No paired token: show the pairing screen.
+    case unpaired
     case unavailable(String)
 
-    /// Reads the local device token in the Simulator; unavailable on a device.
+    /// The paired connection when a token is stored, else the Simulator's
+    /// local connection, else unpaired.
     static func connect() -> IOSConnection {
+        if let credentials = PairedDeviceStore.load() {
+            return .connected(
+                MaxClient(
+                    baseURL: credentials.baseURL,
+                    deviceToken: credentials.token,
+                    session: .shared
+                )
+            )
+        }
         #if targetEnvironment(simulator)
             guard let engineURL = URL(string: "http://127.0.0.1:8770") else {
                 preconditionFailure("the engine URL literal is invalid")
             }
-            do {
-                let token = try LocalDeviceToken.read(
-                    dataDirectory: LocalDeviceToken.defaultDataDirectory()
-                )
+            if let token = try? LocalDeviceToken.read(
+                dataDirectory: LocalDeviceToken.defaultDataDirectory()
+            ) {
                 return .connected(
                     MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
                 )
-            } catch {
-                return .unavailable(error.localizedDescription)
             }
+            return .unpaired
         #else
-            return .unavailable(String(localized: "Pair this iPhone with Max on your Mac."))
+            return .unpaired
         #endif
     }
 
