@@ -137,7 +137,7 @@ struct GoalCheckbox: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
             .strokeBorder(
-                isDone ? MaxTheme.ColorToken.textPrimary.color : MaxTheme.ColorToken.separator.color,
+                isDone ? MaxTheme.ColorToken.textPrimary.color : MaxTheme.ColorToken.controlStroke.color,
                 lineWidth: 1.5
             )
             .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)

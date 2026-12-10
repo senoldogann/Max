@@ -6,6 +6,8 @@ import SwiftUI
 public struct GoalsScreen: View {
     @Bindable private var session: GoalsSession
     @State private var showCreate = false
+    @State private var editingGoal: Goal?
+    @State private var deletingGoal: Goal?
 
     public init(session: GoalsSession) {
         self.session = session
@@ -24,6 +26,31 @@ public struct GoalsScreen: View {
         .sheet(isPresented: $showCreate) {
             CreateGoalSheet(session: session)
         }
+        .sheet(item: $editingGoal) { goal in
+            EditGoalSheet(session: session, goal: goal)
+        }
+        .confirmationDialog(
+            "Delete this goal?",
+            isPresented: deleteConfirmationPresented,
+            titleVisibility: .visible,
+            presenting: deletingGoal
+        ) { goal in
+            Button("Delete", role: .destructive) {
+                Task { await session.delete(goal) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { goal in
+            Text("\(goal.title) will be deleted.")
+        }
+    }
+
+    private var deleteConfirmationPresented: Binding<Bool> {
+        Binding(
+            get: { deletingGoal != nil },
+            set: { isPresented in
+                if !isPresented { deletingGoal = nil }
+            }
+        )
     }
 
     @ViewBuilder
@@ -46,9 +73,12 @@ public struct GoalsScreen: View {
                     GoalSectionHeader(section: section)
                     VStack(spacing: 0) {
                         ForEach(section.goals) { goal in
-                            GoalRow(goal: goal) {
-                                Task { await session.toggle(goal) }
-                            }
+                            GoalRow(
+                                goal: goal,
+                                onToggle: { Task { await session.toggle(goal) } },
+                                onEdit: { editingGoal = goal },
+                                onDelete: { deletingGoal = goal }
+                            )
                         }
                     }
                 }
@@ -116,10 +146,13 @@ struct GoalSectionHeader: View {
     }
 }
 
-/// One goal row: the square checkbox, the title and the progress note.
+/// One goal row: the square checkbox, the title, the progress note and the
+/// trailing ellipsis menu.
 struct GoalRow: View {
     let goal: Goal
     let onToggle: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -133,6 +166,21 @@ struct GoalRow: View {
                 MaxTheme.text(subtitle, style: .rowSubtitle)
             }
             Spacer(minLength: 8)
+            Menu {
+                Button("Edit", action: onEdit)
+                Button("Delete", role: .destructive, action: onDelete)
+            } label: {
+                MaxIcon.more.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
+                    .contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Options for \(goal.title)")
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
         .accessibilityElement(children: .contain)
@@ -155,7 +203,9 @@ struct GoalCheckbox: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
             .strokeBorder(
-                isDone ? MaxTheme.ColorToken.textPrimary.color : MaxTheme.ColorToken.separator.color,
+                isDone
+                    ? MaxTheme.ColorToken.textPrimary.color
+                    : MaxTheme.ColorToken.controlStroke.color,
                 lineWidth: 1.5
             )
             .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
@@ -173,7 +223,7 @@ struct GoalCheckbox: View {
     }
 }
 
-/// The goal categories from `docs/design.md`, for the create sheet.
+/// The goal categories from `docs/design.md`, for the create and edit sheets.
 private enum GoalCategory: String, CaseIterable, Identifiable {
     case health = "Health"
     case people = "People"
@@ -202,14 +252,72 @@ private enum GoalCategory: String, CaseIterable, Identifiable {
 private struct CreateGoalSheet: View {
     let session: GoalsSession
 
+    var body: some View {
+        GoalEditorSheet(
+            session: session,
+            heading: "Create a goal",
+            saveTitle: "Create goal",
+            title: "",
+            category: GoalCategory.health.rawValue,
+            tracking: true
+        ) { title, category, tracking in
+            await session.create(title: title, category: category, tracking: tracking)
+        }
+    }
+}
+
+/// The small sheet for editing a goal: title, category and the tracking toggle.
+private struct EditGoalSheet: View {
+    let session: GoalsSession
+    let goal: Goal
+
+    var body: some View {
+        GoalEditorSheet(
+            session: session,
+            heading: "Edit goal",
+            saveTitle: "Save",
+            title: goal.title,
+            category: goal.category,
+            tracking: goal.status == .tracking
+        ) { title, category, tracking in
+            await session.edit(goal, title: title, category: category, tracking: tracking)
+        }
+    }
+}
+
+/// The shared goal form. Saving returns true when the sheet can close.
+private struct GoalEditorSheet: View {
+    let session: GoalsSession
+    let heading: String
+    let saveTitle: String
+    let onSave: (String, String, Bool) async -> Bool
+
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var category = GoalCategory.health
-    @State private var tracking = true
+    @State private var title: String
+    @State private var category: String
+    @State private var tracking: Bool
+
+    init(
+        session: GoalsSession,
+        heading: String,
+        saveTitle: String,
+        title: String,
+        category: String,
+        tracking: Bool,
+        onSave: @escaping (String, String, Bool) async -> Bool
+    ) {
+        self.session = session
+        self.heading = heading
+        self.saveTitle = saveTitle
+        self.onSave = onSave
+        _title = State(initialValue: title)
+        _category = State(initialValue: category)
+        _tracking = State(initialValue: tracking)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            MaxTheme.text("Create a goal", style: .sheetTitle)
+            MaxTheme.text(heading, style: .sheetTitle)
                 .frame(maxWidth: .infinity, alignment: .center)
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.text("Title", style: .caption)
@@ -218,11 +326,11 @@ private struct CreateGoalSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.text("Category", style: .caption)
                 Picker("Category", selection: $category) {
-                    ForEach(GoalCategory.allCases) { item in
+                    ForEach(categoryOptions, id: \.self) { item in
                         Label {
-                            Text(item.rawValue)
+                            Text(item)
                         } icon: {
-                            item.icon.image
+                            (GoalCategory(rawValue: item)?.icon ?? .circleDot).image
                                 .renderingMode(.template)
                                 .resizable()
                                 .scaledToFit()
@@ -243,14 +351,14 @@ private struct CreateGoalSheet: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.bordered)
                     .frame(maxWidth: .infinity)
-                Button("Create goal") {
+                Button(saveTitle) {
                     Task {
-                        let created = await session.create(
-                            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                            category: category.rawValue,
-                            tracking: tracking
+                        let saved = await onSave(
+                            title.trimmingCharacters(in: .whitespacesAndNewlines),
+                            category,
+                            tracking
                         )
-                        if created { dismiss() }
+                        if saved { dismiss() }
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -259,5 +367,14 @@ private struct CreateGoalSheet: View {
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)
+    }
+
+    /// The design's categories, plus the goal's own when the agent used another one.
+    private var categoryOptions: [String] {
+        var options = GoalCategory.allCases.map(\.rawValue)
+        if !options.contains(category) {
+            options.append(category)
+        }
+        return options
     }
 }

@@ -128,6 +128,18 @@ final class GoalTests: XCTestCase {
         )
     }
 
+    // MARK: - Editing
+
+    func testEditedGoalStatusFollowsTheTrackingToggle() {
+        XCTAssertEqual(editedGoalStatus(current: .active, tracking: true), .tracking)
+        XCTAssertEqual(editedGoalStatus(current: .done, tracking: true), .tracking)
+        XCTAssertEqual(editedGoalStatus(current: .tracking, tracking: true), .tracking)
+        XCTAssertEqual(editedGoalStatus(current: .tracking, tracking: false), .active)
+        XCTAssertEqual(editedGoalStatus(current: .active, tracking: false), .active)
+        // Editing a done goal without turning tracking on keeps it done.
+        XCTAssertEqual(editedGoalStatus(current: .done, tracking: false), .done)
+    }
+
     func testSectionsOmitEmptyGroups() {
         XCTAssertEqual(goalSections([]), [])
         XCTAssertEqual(

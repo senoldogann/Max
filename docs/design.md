@@ -24,6 +24,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `textTertiary` | `#A1A1A6` | `#6B6B70` | placeholders, section headers |
 | `userBubble` | `#111111` | `#F5F5F5` | owner's chat bubble (inverted text) |
 | `separator` | `#E6E6E8` | `#2C2C2E` | list dividers |
+| `controlStroke` | `#C7C7CC` | `#48484A` | unchecked checkbox and other control outlines |
 | `link` | `#2F6FDE` | `#5A93F0` | inline links, PR/issue refs |
 | `statusGreen` | `#34A853` | same | connected, "Tracking" section dot |
 | `statusBlue` | `#2F6FDE` | same | "Goals" section dot |
