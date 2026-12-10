@@ -29,26 +29,38 @@ public enum SideChatSearch {
 /// answer is shown as it arrives, minus the open chat, because a local match on the
 /// title and preview would drop rows the engine found in an older message.
 public func sideChatRows(
-    from conversations: [ConversationOut], excluding openID: String?
+    from conversations: [ConversationOut], excluding openID: String?, locale: Locale
 ) -> [DrawerSideChat] {
     conversations
         .filter { $0.id != openID }
-        .map(drawerSideChat(from:))
+        .map { drawerSideChat(from: $0, locale: locale) }
         .sorted(by: newestActivityFirst)
 }
 
-/// The row for one conversation: the display title, else the stored title, else "New chat";
-/// the preview as one line; and its last activity.
-public func drawerSideChat(from conversation: ConversationOut) -> DrawerSideChat {
+/// The row for one conversation: the display title, else the stored title, else the
+/// localized fallback for the conversation's origin; the preview as one line; and
+/// its last activity.
+public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -> DrawerSideChat {
     let title = [conversation.displayTitle, conversation.title]
         .compactMap { $0.flatMap(oneLineText) }
-        .first ?? String(localized: "New chat", bundle: .module)
+        .first ?? fallbackTitle(for: conversation.origin, locale: locale)
     return DrawerSideChat(
         id: conversation.id,
         title: title,
         preview: conversation.preview.flatMap(oneLineText),
         activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt)
     )
+}
+
+/// The title for a conversation with neither a display title nor a stored
+/// one: a scheduled run reads as scheduled work, a chat as a new chat.
+private func fallbackTitle(for origin: ConversationOrigin, locale: Locale) -> String {
+    switch origin {
+    case .scheduled:
+        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+    case .chat:
+        return String(localized: LocalizedStringResource("New chat", locale: locale, bundle: .module))
+    }
 }
 
 /// The search text to send: trimmed, and nil when nothing is left.

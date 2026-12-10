@@ -66,14 +66,57 @@ targets:
       - package: MaxKit
         product: MaxKit
 
-# Schemes list app targets only. MaxKit is a Swift package product and is built
-# through the app that depends on it, so it must not appear as a scheme target.
+  # UI tests drive the app against a real local maxd with the scripted
+  # provider; see uitests/README.md. They skip without MAX_DATA_DIR.
+  MaxIOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: uitests/shared
+      - path: uitests/ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.uitests.ios
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MaxIOS
+        # XCTestCase members are nonisolated; tests opt into the main actor.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+    dependencies:
+      - target: MaxIOS
+
+  MaxMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: uitests/shared
+      - path: uitests/mac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.uitests.mac
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MaxMac
+        # XCTestCase members are nonisolated; tests opt into the main actor.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+    dependencies:
+      - target: MaxMac
+
+# MaxKit is a Swift package product and is built through the app that depends
+# on it, so it must not appear as a scheme target. The UI test bundles are
+# scheme test targets, built for testing only.
 schemes:
   MaxIOS:
     build:
       targets:
         MaxIOS: all
+        MaxIOSUITests: [test]
+    test:
+      targets:
+        - MaxIOSUITests
   MaxMac:
     build:
       targets:
         MaxMac: all
+        MaxMacUITests: [test]
+    test:
+      targets:
+        - MaxMacUITests

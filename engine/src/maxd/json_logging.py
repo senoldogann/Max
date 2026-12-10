@@ -112,3 +112,6 @@ def configure_logging(level: int, log_dir: Path) -> None:
     root = logging.getLogger()
     root.handlers = [stdout_handler, file_handler]
     root.setLevel(level)
+    # The MCP SDK logs every session close and request type at info, several
+    # lines per tool call. Its warnings and errors still come through.
+    logging.getLogger("mcp").setLevel(max(level, logging.WARNING))

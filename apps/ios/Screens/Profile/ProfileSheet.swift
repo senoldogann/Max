@@ -151,7 +151,11 @@ struct ProfileSheet: View {
             if let activitySession {
                 // The screen loads only until it has loaded once, so ask
                 // again each time the segment appears to keep the rows fresh.
-                ActivityScreen(session: activitySession)
+                // A row waiting on an approval opens the Approvals segment,
+                // the same sheet keyed by segment the root view presents.
+                ActivityScreen(session: activitySession, onOpenApproval: { _ in
+                    segment = .approvals
+                })
                     .task { await activitySession.load() }
             } else {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")

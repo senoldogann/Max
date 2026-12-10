@@ -1,5 +1,6 @@
 """Side chat endpoints use the existing device gate and SQLite history."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -8,8 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.schedules.due import DueSlot
+from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
-from maxd.store import ConversationStore, DeviceTokenStore
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
+from maxd.store.goals import ScheduleStore
+from maxd.store.run_queue import MessageRun, enqueue
 
 PATH = "/v1/conversations"
 
@@ -41,6 +46,7 @@ def test_lists_by_last_message_or_creation(
             "title": None,
             "created_at": first.created_at,
             "approval_mode": "full_auto",
+            "origin": "chat",
             "display_title": "Çay planı ☕",
             "last_message_at": reply.created_at,
             "preview": "One two",
@@ -50,6 +56,7 @@ def test_lists_by_last_message_or_creation(
             "title": None,
             "created_at": empty.created_at,
             "approval_mode": "full_auto",
+            "origin": "chat",
             "display_title": None,
             "last_message_at": None,
             "preview": None,
@@ -105,6 +112,7 @@ def test_rename_keeps_activity_and_requires_device_auth(
             "title": "Çay 🍵",
             "created_at": chat.created_at,
             "approval_mode": "full_auto",
+            "origin": "chat",
             "display_title": "Çay 🍵",
             "last_message_at": message.created_at,
             "preview": "History",
@@ -119,3 +127,66 @@ def test_rename_keeps_activity_and_requires_device_auth(
         created = client.post(PATH, json={})
         assert created.status_code == 201
         assert created.json()["display_title"] is None
+        assert created.json()["origin"] == "chat"
+
+
+def test_origin_is_scheduled_only_for_a_scheduled_slots_conversation(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    chat = store.create_conversation("Mine")
+    # A later ordinary run in the owner's chat keeps it a chat.
+    RunStore(store.database_path).create_run(chat.id)
+    at = datetime.fromisoformat("2026-12-10T09:00:00Z")
+    schedule = ScheduleStore(store.database_path).create(
+        ScheduleSpec(prompt="Summarize", kind="once", run_at=at, approval_mode="full_auto"),
+        datetime(2026, 12, 10, 8, 0, tzinfo=UTC),
+    )
+    scheduled_run = enqueue(
+        store.database_path,
+        MessageRun(None, schedule.prompt, schedule.provider, "full_auto", DueSlot(schedule, at)),
+    )
+    assert scheduled_run is not None
+    with client:
+        rows = client.get(PATH).json()
+    assert {row["id"]: row["origin"] for row in rows} == {
+        chat.id: "chat",
+        scheduled_run.conversation_id: "scheduled",
+    }
+    # A scheduled conversation has no stored title: the list shows the
+    # schedule's prompt, and the apps show their localized fallback when
+    # there is no prompt left.
+    scheduled_row = next(row for row in rows if row["id"] == scheduled_run.conversation_id)
+    assert scheduled_row["title"] is None
+    assert scheduled_row["display_title"] == "Summarize"
+    # The store reads the same origin back for one conversation.
+    assert store.get_conversation(chat.id) is not None
+    assert store.get_conversation(scheduled_run.conversation_id) is not None
+    origins = {summary.id: summary.origin for summary in store.list_conversations(None)}
+    assert origins == {chat.id: "chat", scheduled_run.conversation_id: "scheduled"}
+
+
+def test_a_legacy_scheduled_title_reads_as_no_title(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    at = datetime.fromisoformat("2026-12-10T09:00:00Z")
+    schedule = ScheduleStore(store.database_path).create(
+        ScheduleSpec(prompt="Summarize", kind="once", run_at=at, approval_mode="full_auto"),
+        datetime(2026, 12, 10, 8, 0, tzinfo=UTC),
+    )
+    scheduled_run = enqueue(
+        store.database_path,
+        MessageRun(None, schedule.prompt, schedule.provider, "full_auto", DueSlot(schedule, at)),
+    )
+    assert scheduled_run is not None
+    # A row the scheduler used to name "Scheduled work" still sits in the store.
+    with connect(store.database_path) as db:
+        db.execute(
+            "UPDATE conversations SET title = ? WHERE id = ?",
+            ("Scheduled work", scheduled_run.conversation_id),
+        )
+    with client:
+        [row] = client.get(PATH).json()
+    assert row["title"] is None
+    assert row["display_title"] == "Summarize"

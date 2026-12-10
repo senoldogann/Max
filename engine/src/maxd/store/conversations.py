@@ -6,7 +6,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
@@ -21,14 +21,23 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+#: Where a conversation came from: the owner started it (``chat``), or a
+#: scheduled slot created it (``scheduled``). Derived, never stored: a
+#: conversation is scheduled exactly when one of its runs carries a
+#: ``schedule_id``. The apps open the newest ``chat`` conversation on a cold
+#: connect, so a scheduled run never becomes the main chat.
+ConversationOrigin = Literal["chat", "scheduled"]
+
+
 @dataclass(frozen=True, slots=True)
 class Conversation:
-    """A conversation row."""
+    """A conversation row, with its derived origin."""
 
     id: str
     title: str | None
     created_at: str
     approval_mode: ApprovalMode
+    origin: ConversationOrigin
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +60,9 @@ class Message:
     created_at: str
 
 
-def _row_to_conversation(row: tuple[str, str | None, str, ApprovalMode]) -> Conversation:
+def _row_to_conversation(
+    row: tuple[str, str | None, str, ApprovalMode, ConversationOrigin],
+) -> Conversation:
     return Conversation(*row)
 
 
@@ -78,9 +89,18 @@ WITH ranked AS (
            ) AS first_user
     FROM messages
     WHERE :id IS NULL OR conversation_id = :id
+),
+-- One pass over runs for the whole list; a per-row EXISTS rescans runs for
+-- every conversation, because runs has no conversation_id index.
+scheduled AS (
+    SELECT DISTINCT conversation_id FROM runs
+    WHERE schedule_id IS NOT NULL AND (:id IS NULL OR conversation_id = :id)
 )
-SELECT c.id, c.title, c.created_at, c.approval_mode, first.text, last.created_at, last.text
+SELECT c.id, c.title, c.created_at, c.approval_mode,
+       CASE WHEN s.conversation_id IS NOT NULL THEN 'scheduled' ELSE 'chat' END,
+       first.text, last.created_at, last.text
 FROM conversations c
+LEFT JOIN scheduled s ON s.conversation_id = c.id
 LEFT JOIN ranked oldest ON oldest.conversation_id = c.id
     AND oldest.first_user = 1 AND oldest.role = 'user'
 LEFT JOIN ranked newest ON newest.conversation_id = c.id AND newest.latest = 1
@@ -95,29 +115,57 @@ ORDER BY coalesce(last.created_at, c.created_at) DESC, c.id DESC
 """
 
 
+#: One row of the summaries query, in select order.
+_SummaryRow = tuple[
+    str, str | None, str, ApprovalMode, ConversationOrigin, str | None, str | None, str | None
+]
+
+
+#: The title the scheduler used to store on a scheduled conversation.
+#: Older rows still carry it; the list reads it as no title, so the
+#: schedule's prompt shows instead, or the apps' localized fallback.
+LEGACY_SCHEDULED_TITLE = "Scheduled work"
+
+
+def _stored_title(title: str | None, origin: ConversationOrigin) -> str | None:
+    """Drop the engine's own fallback title from a scheduled conversation.
+
+    A scheduled conversation the scheduler named ``LEGACY_SCHEDULED_TITLE``
+    reads as unnamed, so the list shows the schedule's prompt; a title the
+    owner set stays as it is.
+    """
+    if origin == "scheduled" and title == LEGACY_SCHEDULED_TITLE:
+        return None
+    return title
+
+
 def _summaries(
     connection: sqlite3.Connection, query: str | None, conversation_id: str | None
 ) -> list[ConversationSummary]:
     connection.create_function("search_matches", 3, search_matches, deterministic=True)
     folded, turkish = search_keys(query or "")
     rows = cast(
-        "list[tuple[str, str | None, str, ApprovalMode, str | None, str | None, str | None]]",
+        "list[_SummaryRow]",
         connection.execute(
             _SUMMARIES, {"query": folded, "turkish_query": turkish, "id": conversation_id}
         ).fetchall(),
     )
-    return [
-        ConversationSummary(
-            id=key,
-            title=title,
-            created_at=created,
-            approval_mode=mode,
-            display_title=display_title(title, first_text),
-            last_message_at=last_at,
-            preview=message_preview(last_text),
+    summaries: list[ConversationSummary] = []
+    for key, title, created, mode, origin, first_text, last_at, last_text in rows:
+        stored = _stored_title(title, origin)
+        summaries.append(
+            ConversationSummary(
+                id=key,
+                title=stored,
+                created_at=created,
+                approval_mode=mode,
+                origin=origin,
+                display_title=display_title(stored, first_text),
+                last_message_at=last_at,
+                preview=message_preview(last_text),
+            )
         )
-        for key, title, created, mode, first_text, last_at, last_text in rows
-    ]
+    return summaries
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +182,11 @@ class ConversationStore:
         """Create a conversation and return it."""
         self.initialize()
         conversation = Conversation(
-            id=_new_id(), title=title, created_at=_utc_now(), approval_mode="full_auto"
+            id=_new_id(),
+            title=title,
+            created_at=_utc_now(),
+            approval_mode="full_auto",
+            origin="chat",
         )
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
@@ -170,9 +222,14 @@ class ConversationStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             row = cast(
-                "tuple[str, str | None, str, ApprovalMode] | None",
+                "tuple[str, str | None, str, ApprovalMode, ConversationOrigin] | None",
                 connection.execute(
-                    "SELECT id, title, created_at, approval_mode FROM conversations WHERE id = ?",
+                    "SELECT id, title, created_at, approval_mode,"
+                    " CASE WHEN EXISTS (SELECT 1 FROM runs r"
+                    " WHERE r.conversation_id = conversations.id"
+                    " AND r.schedule_id IS NOT NULL)"
+                    " THEN 'scheduled' ELSE 'chat' END"
+                    " FROM conversations WHERE id = ?",
                     (conversation_id,),
                 ).fetchone(),
             )

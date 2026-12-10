@@ -7,9 +7,9 @@ struct MaxMacApp: App {
     @State private var showInspector = false
     @State private var inspectorPanel: InspectorPanel = .live
     @State private var menuSession = MenuBarSession()
-    /// Owned by the app so approval polling runs while Max runs, whichever
-    /// window is open; the root view hears its notification clicks.
-    @State private var approvalNotifier = ApprovalNotifier()
+    /// Owned by the app and started with it, so approval polling runs while
+    /// Max runs, whichever window is open; the root view hears its clicks.
+    @State private var approvalNotifier: ApprovalNotifier
     /// Shared so Settings can reopen the welcome window with the same state.
     @State private var onboardingSession = OnboardingSession()
     /// Owned by the app and started with it, so a device asking to pair is
@@ -18,6 +18,9 @@ struct MaxMacApp: App {
     @AppStorage("appearance") private var appearance: AppearanceChoice = .system
 
     init() {
+        let approvalNotifier = ApprovalNotifier()
+        approvalNotifier.start()
+        _approvalNotifier = State(initialValue: approvalNotifier)
         let pairingNotifier = PairingNotifier()
         pairingNotifier.start()
         _pairingNotifier = State(initialValue: pairingNotifier)

@@ -1,0 +1,192 @@
+"""The listener's request records contain only low-cardinality metadata."""
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+from typing import cast
+
+import httpx
+import pytest
+from fastapi import HTTPException, Response
+from starlette.types import Receive, Scope, Send
+
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.tools.registry import ToolRegistry
+from maxd.api import create_app
+from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.api.listeners import Listeners
+from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
+from maxd.json_logging import configure_logging
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.consolidation import MemoryConsolidation
+from maxd.providers.claude_cli import ClaudeSubscriptionProvider
+from maxd.settings import Settings
+from maxd.store import ConversationStore, DeviceTokenStore
+from maxd.store.approvals import ApprovalStore
+
+
+def _snapshot(path: Path) -> list[dict[str, object]]:
+    return [
+        cast("dict[str, object]", json.loads(line))
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+
+
+def _request_records(records: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [record for record in records if record["message"] == "http_request"]
+
+
+def test_request_logs_are_selective_and_safe_on_both_listeners(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings.from_env(
+        {"MAX_LOG_DIR": str(tmp_path / "logs"), "MAX_DATA_DIR": str(tmp_path)}
+    )
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    conversation = ConversationStore(settings.database_path).create_conversation("Original")
+    headers = {"Authorization": f"Bearer {token}"}
+    listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
+
+    @app.get("/fixture/failure/{value}")
+    async def failure(value: str) -> None:
+        raise HTTPException(503, detail=value)
+
+    @app.get("/fixture/exception/{value}")
+    async def exception(value: str) -> None:
+        raise RuntimeError(value)
+
+    async def scenario() -> None:
+        async with (
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=listener, raise_app_exceptions=False),
+                base_url=f"http://127.0.0.1:{settings.port}",
+            ) as mac,
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=listener),
+                base_url=f"http://127.0.0.1:{settings.tailnet_port}",
+            ) as phone,
+        ):
+            assert (
+                await mac.get("/v1/approvals?status=pending", headers=headers)
+            ).status_code == 200
+            assert (await phone.get("/v1/approvals", headers=headers)).status_code == 200
+            assert (await phone.get("/v1/approvals", headers=_WRONG)).status_code == 401
+            assert _snapshot(settings.log_dir / "maxd.log") == []
+            result = await phone.patch(
+                f"/v1/conversations/{conversation.id}?q=private-query",
+                json={"title": "private-body"},
+                headers=headers,
+            )
+            assert result.status_code == 200
+            assert (await mac.post("/v1/conversations", json={}, headers=_WRONG)).status_code == 401
+            assert (await mac.post("/private-unmatched", headers=headers)).status_code == 404
+            assert (await mac.get("/fixture/failure/private-id")).status_code == 503
+            assert (await mac.get("/fixture/exception/private-exception")).status_code == 500
+
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    monkeypatch.setattr(logging.getLogger("httpx"), "disabled", True)
+    configure_logging(logging.INFO, settings.log_dir)
+    try:
+        asyncio.run(scenario())
+        records = _snapshot(settings.log_dir / "maxd.log")
+        output = capsys.readouterr()
+        assert output.err == ""
+        assert [json.loads(line) for line in output.out.splitlines()] == records
+        requests = _request_records(records)
+        assert [(r["level"], r["method"], r["path"], r["status"]) for r in requests] == [
+            ("info", "PATCH", "/v1/conversations/{conversation_id}", 200),
+            ("info", "POST", "/v1/conversations", 401),
+            ("info", "POST", "<unmatched>", 404),
+            ("warning", "GET", "/fixture/failure/{value}", 503),
+            ("warning", "GET", "/fixture/exception/{value}", 500),
+        ]
+        for record in requests:
+            assert isinstance(record.get("duration_ms"), int | float)
+            assert cast("float", record["duration_ms"]) >= 0
+            assert set(record) == {
+                "timestamp",
+                "level",
+                "logger",
+                "message",
+                "method",
+                "path",
+                "status",
+                "duration_ms",
+            }
+        for private in (token, conversation.id, "private-", "Authorization"):
+            assert private not in output.out
+    finally:
+        for handler in root.handlers:
+            handler.close()
+        root.handlers = handlers
+        root.setLevel(level)
+
+
+_WRONG = {"Authorization": "Bearer private-wrong-token"}
+
+
+def test_only_mcp_server_errors_write_access_records(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    browser = BrowserService(BrowserConfig(tmp_path / "profile"))
+    tools = LocalMcp(browser, ToolRegistry(()), RunTokens())
+    tidy = LocalMcp(browser, ToolRegistry(()), RunTokens())
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    app = create_app_with_maintenance(
+        settings,
+        ClaudeSubscriptionProvider(tmp_path / "not-started", tmp_path),
+        tools,
+        ApprovalBroker(ApprovalStore(settings.database_path), 10),
+        MemoryMaintenance(MemoryConsolidation(tmp_path, files), tidy),
+    )
+    listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
+    caplog.set_level(logging.INFO, logger="maxd.api.listeners")
+
+    async def unavailable(scope: Scope, receive: Receive, send: Send) -> None:
+        await Response(status_code=503)(scope, receive, send)
+
+    async def scenario() -> None:
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=listener),
+                base_url=f"http://127.0.0.1:{settings.port}",
+            ) as client,
+        ):
+            for path, endpoint in ((MCP_PATH, tools), (MEMORY_MCP_PATH, tidy)):
+                token = endpoint.tokens.mint(RunContext("fixture", "full_auto", None))
+                headers = {
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json, text/event-stream",
+                }
+                ready = await client.post(
+                    path, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=headers
+                )
+                assert ready.status_code == 200 and ready.json()["result"]["tools"] == []
+                assert (await client.post(path, headers=_WRONG)).status_code == 401
+                monkeypatch.setattr(endpoint.sessions, "handle_request", unavailable)
+                assert (await client.post(path, headers=headers)).status_code == 503
+                # A path only logs as a transport on the listener where it is registered.
+                absent = await client.post(f"http://127.0.0.1:{settings.tailnet_port}{path}")
+                assert absent.status_code == 404
+
+    asyncio.run(scenario())
+    requests = [
+        cast("dict[str, object]", record.__dict__)
+        for record in caplog.records
+        if record.msg == "http_request"
+    ]
+    assert [(r["levelname"], r["path"], r["status"]) for r in requests] == [
+        ("WARNING", MCP_PATH, 503),
+        ("INFO", "<unmatched>", 404),
+        ("WARNING", MEMORY_MCP_PATH, 503),
+        ("INFO", "<unmatched>", 404),
+    ]

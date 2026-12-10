@@ -483,6 +483,22 @@
         }
       }
     },
+    "Finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitti."
+          }
+        }
+      }
+    },
     "Goals" : {
       "localizations" : {
         "en" : {
@@ -661,6 +677,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+          }
+        }
+      }
+    },
+    "Max is blocked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max is blocked"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max engellendi"
+          }
+        }
+      }
+    },
+    "Max is waiting for you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max is waiting for you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max seni bekliyor"
           }
         }
       }
@@ -905,6 +953,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'teki kodu tara"
+          }
+        }
+      }
+    },
+    "Scheduled work" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled work"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış iş"
           }
         }
       }

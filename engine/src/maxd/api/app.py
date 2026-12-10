@@ -11,7 +11,6 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.responses import EventSourceResponse
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, Field
-from starlette.routing import Route
 
 from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
@@ -19,11 +18,13 @@ from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.conversations import register_conversations
+from maxd.api.devices import register_push_token
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.ideas import register_ideas
 from maxd.api.lifespan import engine_lifespan
+from maxd.api.listeners import McpTransportRoute
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
@@ -336,9 +337,9 @@ def _create_app(
     app.state.tailnet_app = tailnet
     app.state.browser = browser
     if mcp is not None:
-        app.router.routes.append(Route(MCP_PATH, endpoint=mcp))
+        app.router.routes.append(McpTransportRoute(MCP_PATH, endpoint=mcp))
     if memory is not None:
-        app.router.routes.append(Route(MEMORY_MCP_PATH, endpoint=memory.mcp))
+        app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
     app.state.token_store = token_store
     app.state.provider = provider
@@ -371,6 +372,7 @@ def _create_app(
     register_ideas(protected, ideas, schedules, schedules_changed)
     register_memory(protected, files)
     register_permissions(protected)
+    register_push_token(protected, token_store)
 
     register_devices(protected, sessions, pairing)
     for surface in (app, tailnet):

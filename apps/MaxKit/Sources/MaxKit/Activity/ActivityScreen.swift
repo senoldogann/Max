@@ -1,11 +1,16 @@
 import SwiftUI
 
 /// The activity column: what Max did, newest first, with a 56 pt tinted icon circle per row.
+///
+/// A row waiting on an approval opens that approval through `onOpenApproval`;
+/// every other row is plain text.
 public struct ActivityScreen: View {
     @Bindable private var session: ActivitySession
+    private let onOpenApproval: (String) -> Void
 
-    public init(session: ActivitySession) {
+    public init(session: ActivitySession, onOpenApproval: @escaping (String) -> Void) {
         self.session = session
+        self.onOpenApproval = onOpenApproval
     }
 
     public var body: some View {
@@ -22,7 +27,7 @@ public struct ActivityScreen: View {
                     emptyLine
                 } else {
                     ForEach(session.items) { item in
-                        ActivityRow(item: item)
+                        ActivityRow(item: item, onOpenApproval: onOpenApproval)
                         Divider().overlay(MaxTheme.ColorToken.separator.color)
                     }
                 }
@@ -42,10 +47,11 @@ public struct ActivityScreen: View {
             }
             .disabled(session.isLoading)
         }
+        // Reloads on every appearance, not only the first: a row left from an
+        // earlier visit could still say a run waits, and open an approval the
+        // owner already answered.
         .task {
-            if !session.hasLoaded {
-                await session.load()
-            }
+            await session.load()
         }
     }
 
@@ -64,13 +70,32 @@ public struct ActivityScreen: View {
 }
 
 /// One timeline row: the tinted icon circle, the title, the detail and the time.
+///
+/// A row carrying an approval id is a button that opens that approval; the
+/// rest stay plain rows.
 private struct ActivityRow: View {
     let item: ActivityItem
+    let onOpenApproval: (String) -> Void
 
     var body: some View {
+        if let approvalID = item.approvalID {
+            Button {
+                onOpenApproval(approvalID)
+            } label: {
+                rowContent
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(localized("Opens the approval")))
+        } else {
+            rowContent
+        }
+    }
+
+    private var rowContent: some View {
         let style = activityRowStyle(for: item.kind)
         let timeText = relativeTimeText(item.time, now: .now, calendar: .current, locale: .current)
-        HStack(alignment: .top, spacing: 12) {
+        let detailText = activityDetailText(for: item, locale: .current)
+        return HStack(alignment: .top, spacing: 12) {
             ZStack {
                 Circle()
                     .fill(style.tint.color.opacity(MaxTheme.Spacing.sectionDotOpacity))
@@ -82,9 +107,11 @@ private struct ActivityRow: View {
                 height: MaxTheme.Spacing.leadingAvatarSize
             )
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(item.title, style: .rowTitle)
-                if !item.detail.isEmpty {
-                    MaxTheme.verbatim(item.detail, style: .rowSubtitle)
+                MaxTheme.verbatim(activityTitleText(for: item, locale: .current), style: .rowTitle)
+                if !detailText.isEmpty {
+                    // A long approval summary stays whole for VoiceOver; the row shows two lines.
+                    MaxTheme.verbatim(detailText, style: .rowSubtitle)
+                        .lineLimit(2)
                 }
                 MaxTheme.verbatim(timeText, style: .caption)
             }
@@ -98,8 +125,10 @@ private struct ActivityRow: View {
     /// The row read as one sentence, so a screen reader does not stop on the glyph.
     /// The parts are already localized or dynamic, so the sentence itself is verbatim.
     private func accessibilityText(timeText: String) -> Text {
-        let detail = item.detail.isEmpty ? "" : ", \(item.detail)"
-        return Text(verbatim: "\(kindLabel(item.kind)), \(item.title)\(detail), \(timeText)")
+        let detail = activityDetailText(for: item, locale: .current)
+        let suffix = detail.isEmpty ? "" : ", \(detail)"
+        let title = activityTitleText(for: item, locale: .current)
+        return Text(verbatim: "\(kindLabel(item.kind)), \(title)\(suffix), \(timeText)")
     }
 
     private func kindLabel(_ kind: ActivityKind) -> String {
@@ -124,7 +153,7 @@ private struct ActivityPreview: View {
     var body: some View {
         Group {
             if let session {
-                ActivityScreen(session: session)
+                ActivityScreen(session: session, onOpenApproval: { _ in })
             } else {
                 ProgressView()
             }

@@ -3,15 +3,20 @@ import Foundation
 import MaxKit
 import Observation
 import UserNotifications
+import os
 
 /// Polls maxd for pending approvals and posts a local notification when a
 /// new one appears while the main window is not key, so a scheduled run
 /// waiting on the owner is noticed with no chat open.
 ///
-/// Owned by the app, so polling runs for the life of the app, not of one
-/// window. Each approval notifies at most once: its id is remembered before
-/// the notification is posted, and a reconnect keeps the remembered ids.
-/// Permission is asked the first time an approval arrives, never at launch.
+/// Owned by the app and started when the app starts, so polling runs for
+/// the life of the app, not of one window: a scheduled run can wait while
+/// only Settings or the menu bar is open. It connects on its own and
+/// reconnects when polls keep failing, because maxd may have restarted and
+/// written a new local token. Each approval notifies at most once: its id
+/// is remembered before the notification is posted, and a reconnect keeps
+/// the remembered ids. Permission is asked the first time an approval
+/// arrives, never at launch.
 @MainActor
 @Observable
 final class ApprovalNotifier: NSObject {
@@ -26,13 +31,19 @@ final class ApprovalNotifier: NSObject {
 
     private var client: MaxClient?
     private var pollTask: Task<Void, Never>?
+    private var failedPolls = 0
     private var seenIDs: Set<String> = []
     /// Ids with a delivered notification still up, so it can be taken down
     /// once the approval is decided somewhere else.
     private var notifiedIDs: Set<String> = []
-    /// Decisions clicked before the first connection, as when a notification
-    /// outlives the app and its Allow relaunches Max; sent on `start`.
+    /// Decisions clicked while maxd's token could not be read, as when a
+    /// notification outlives the app and its Allow relaunches Max before
+    /// maxd is up; sent once a poll connects.
     private var queuedDecisions: [(id: String, allow: Bool)] = []
+    /// Guards the queued-decision flush against a second one starting while
+    /// the first is awaiting maxd, which would send a decision twice.
+    private var isFlushingQueuedDecisions = false
+    private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
 
     private nonisolated static let categoryID = "approval-waiting"
     private static let allowActionID = "approval-allow"
@@ -58,19 +69,9 @@ final class ApprovalNotifier: NSObject {
         center.setNotificationCategories([category])
     }
 
-    /// Starts polling with this client, or swaps the client after a
-    /// reconnect. The remembered ids survive the swap.
-    func start(client: MaxClient) {
-        self.client = client
-        if !queuedDecisions.isEmpty {
-            let queued = queuedDecisions
-            queuedDecisions = []
-            Task {
-                for decision in queued {
-                    await decide(id: decision.id, allow: decision.allow)
-                }
-            }
-        }
+    /// Starts polling, once. Later calls are no-ops, so opening the main
+    /// window never starts a second poller.
+    func start() {
         guard pollTask == nil else { return }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -89,15 +90,25 @@ final class ApprovalNotifier: NSObject {
 
     /// One poll: notify about approvals never seen before, and take down
     /// notifications whose approval is no longer pending. A failed poll
-    /// changes nothing; the next one retries.
+    /// changes nothing; the next one retries. After three failed polls in
+    /// a row the next one rereads maxd's token. Queued decisions go out
+    /// once a poll succeeds, so they are sent with a token maxd accepts.
     private func pollOnce() async {
-        guard let client else { return }
+        guard let client = connectedClient() else { return }
         let pending: [Approval]
         do {
             pending = try await client.listApprovals(status: .pending, limit: 30)
         } catch {
+            logger.warning("approval poll failed: \(error.localizedDescription, privacy: .public)")
+            failedPolls += 1
+            if failedPolls >= 3 {
+                self.client = nil
+                failedPolls = 0
+            }
             return
         }
+        failedPolls = 0
+        await flushQueuedDecisions()
         takeDownDecidedNotifications(pending: pending)
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)
         seenIDs.formUnion(fresh.map(\.id))
@@ -152,17 +163,73 @@ final class ApprovalNotifier: NSObject {
         } catch {
             // The id stays seen, so a failed post never retries as a second
             // notification for the same approval.
+            logger.warning(
+                "approval notification failed: \(error.localizedDescription, privacy: .public)"
+            )
         }
     }
 
-    /// Sends a decision made from a notification's Allow or Deny action.
+    /// The client, made from maxd's current token file when there is none.
+    private func connectedClient() -> MaxClient? {
+        if let client { return client }
+        do {
+            let connected = try MacConnection.localClient()
+            client = connected
+            return connected
+        } catch {
+            logger.warning(
+                "approvals could not read maxd's token: \(error.localizedDescription, privacy: .public)"
+            )
+            return nil
+        }
+    }
+
+    /// Sends the decisions clicked while there was no client, oldest first.
+    /// Their ids are marked seen first, so the poll that flushed them does
+    /// not post a fresh notification for an approval just decided.
+    private func flushQueuedDecisions() async {
+        guard !isFlushingQueuedDecisions, !queuedDecisions.isEmpty,
+            let client = connectedClient()
+        else { return }
+        isFlushingQueuedDecisions = true
+        defer { isFlushingQueuedDecisions = false }
+        let queued = queuedDecisions
+        queuedDecisions = []
+        seenIDs.formUnion(queued.map(\.id))
+        for decision in queued {
+            await send(decision, with: client)
+        }
+    }
+
+    /// Sends a decision made from a notification's Allow or Deny action, or
+    /// queues it until a poll connects when maxd's token cannot be read yet.
     private func decide(id: String, allow: Bool) async {
-        guard let client else {
+        guard let client = connectedClient() else {
             queuedDecisions.append((id: id, allow: allow))
             return
         }
-        notifiedIDs.remove(id)
-        _ = try? await client.decideApproval(id: id, allow: allow)
+        await send((id: id, allow: allow), with: client)
+    }
+
+    /// A decision that could not reach maxd at all (it is down or still
+    /// starting, as when a notification's Allow relaunched Max) is queued
+    /// again and sent after the next successful poll. Any other failure,
+    /// such as a 409 for an approval decided elsewhere, is final.
+    private func send(_ decision: (id: String, allow: Bool), with client: MaxClient) async {
+        notifiedIDs.remove(decision.id)
+        do {
+            _ = try await client.decideApproval(id: decision.id, allow: decision.allow)
+        } catch where isConnectionError(error) {
+            logger.warning(
+                "approval decision queued, maxd unreachable: \(error.localizedDescription, privacy: .public)"
+            )
+            queuedDecisions.append(decision)
+            return
+        } catch {
+            logger.warning(
+                "approval decision failed: \(error.localizedDescription, privacy: .public)"
+            )
+        }
         decisionCount += 1
     }
 

@@ -11,14 +11,19 @@ from maxd.store.db import connect
 
 type FeedStatus = Literal["done", "failed", "interrupted"]
 
+#: What a feed row's title is: the run's prompt, or the engine's own
+#: fallback when no prompt is left. The apps format the fallback from
+#: their catalog, so a Turkish screen never shows the English text in
+#: ``title``; ``title`` keeps that English text for older clients.
+type FeedTitleKind = Literal["prompt", "scheduled"]
+
 _QUERY = """
 WITH recent AS (
     SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status,
-           coalesce(
-               (SELECT m.text FROM messages m WHERE m.conversation_id = r.conversation_id
-                    AND m.created_at = r.created_at AND m.role = 'user' ORDER BY m.id LIMIT 1),
-               s.prompt, 'Scheduled work'
-           ) AS title
+           (SELECT m.text FROM messages m WHERE m.conversation_id = r.conversation_id
+                AND m.created_at = r.created_at AND m.role = 'user' ORDER BY m.id LIMIT 1)
+               AS first_text,
+           s.prompt AS schedule_prompt
     FROM runs r
     LEFT JOIN schedules s ON s.id = r.schedule_id
     WHERE r.schedule_id IS NOT NULL AND r.finished_at IS NOT NULL
@@ -26,9 +31,10 @@ WITH recent AS (
     ORDER BY r.finished_at DESC, r.id DESC
     LIMIT ?
 )
-SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status, r.title,
+SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status,
+       r.first_text, r.schedule_prompt,
        e.type, json_extract(e.data, '$.text'), json_extract(e.data, '$.code'),
-       json_extract(e.data, '$.message')
+       json_extract(e.data, '$.message'), json_extract(e.data, '$.starts_turn')
 FROM recent r
 LEFT JOIN run_events e ON e.run_id = r.id AND (
     (r.status = 'done' AND e.type = 'text_delta') OR (r.status = 'error' AND e.type = 'error')
@@ -36,7 +42,20 @@ LEFT JOIN run_events e ON e.run_id = r.id AND (
 ORDER BY r.finished_at DESC, r.id DESC, e.id
 """
 
-type _Row = tuple[str, str, str, str, str, str, str | None, str | None, str | None, str | None]
+type _Row = tuple[
+    str,
+    str,
+    str,
+    str,
+    str,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    int | None,
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +66,7 @@ class FeedItem:
     finished_at: str
     status: FeedStatus
     title: str
+    title_kind: FeedTitleKind
     summary: str
 
 
@@ -57,19 +77,28 @@ class _Result:
     conversation_id: str
     finished_at: str
     status: FeedStatus
-    title: str
+    first_text: str | None
+    schedule_prompt: str | None
     chunks: list[str] = field(default_factory=list)
     failure: str = ""
 
     def finish(self) -> FeedItem:
         text = "".join(self.chunks) if self.status == "done" else self.failure
+        prompt = self.first_text or self.schedule_prompt
+        if prompt:
+            title_kind: FeedTitleKind = "prompt"
+            title = short_line(prompt, 120)
+        else:
+            title_kind = "scheduled"
+            title = "Scheduled work"
         return FeedItem(
             self.id,
             self.schedule_id,
             self.conversation_id,
             self.finished_at,
             self.status,
-            short_line(self.title, 120),
+            title,
+            title_kind,
             feed_summary(text),
         )
 
@@ -79,14 +108,35 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
     results: dict[str, _Result] = {}
     with closing(connect(database_path)) as db:
         for raw in db.execute(_QUERY, (limit,)):
-            run, schedule, chat, finished, status, title, kind, delta, code, error = cast(_Row, raw)
+            (
+                run,
+                schedule,
+                chat,
+                finished,
+                status,
+                first_text,
+                schedule_prompt,
+                kind,
+                delta,
+                code,
+                error,
+                starts_turn,
+            ) = cast(_Row, raw)
             result = results.get(run)
             if result is None:
                 result = _Result(
-                    run, schedule, chat, finished, "done" if status == "done" else "failed", title
+                    run,
+                    schedule,
+                    chat,
+                    finished,
+                    "done" if status == "done" else "failed",
+                    first_text,
+                    schedule_prompt,
                 )
                 results[run] = result
             if kind == "text_delta" and delta is not None:
+                if starts_turn == 1:
+                    result.chunks.clear()
                 result.chunks.append(delta)
             elif kind == "error":
                 result.status = "interrupted" if code == "interrupted" else "failed"

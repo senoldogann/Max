@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.settings import PushEnvironment
 from maxd.store.db import connect, initialize_database
 
 type DeviceKind = Literal["local", "paired"]
@@ -21,6 +22,14 @@ PAIR_APPROVAL_SECONDS = 120
 def hash_token(token: str) -> str:
     """Hash a device token for storage and comparison."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class PushTarget:
+    """One active device's APNs token and the Apple environment it belongs to."""
+
+    token: str
+    environment: PushEnvironment
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +132,52 @@ class DeviceTokenStore:
                 ).fetchall(),
             )
         return [Device(*row) for row in rows]
+
+    def set_push_token(self, device_id: int, token: str, environment: PushEnvironment) -> bool:
+        """Store the caller's APNs token; False when the device is not active.
+
+        One Apple device token belongs to one phone, so the same token is
+        cleared from any other row in the same transaction: a re-paired phone
+        gets each push once.
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "UPDATE devices SET push_token = NULL, push_environment = NULL"
+                " WHERE push_token = ? AND id != ? AND revoked_at IS NULL",
+                (token, device_id),
+            )
+            row = connection.execute(
+                "UPDATE devices SET push_token = ?, push_environment = ?"
+                " WHERE id = ? AND revoked_at IS NULL RETURNING id",
+                (token, environment, device_id),
+            ).fetchone()
+        return row is not None
+
+    def push_targets(self) -> list[PushTarget]:
+        """Every active device that can receive a push, oldest row first."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[tuple[str, str]]",
+                connection.execute(
+                    "SELECT push_token, push_environment FROM devices"
+                    " WHERE revoked_at IS NULL AND pending_until IS NULL"
+                    " AND push_token IS NOT NULL AND push_environment IS NOT NULL ORDER BY id"
+                ).fetchall(),
+            )
+        return [
+            PushTarget(token, cast(PushEnvironment, environment)) for token, environment in rows
+        ]
+
+    def clear_push_token(self, token: str) -> None:
+        """Forget a token Apple reported as unregistered."""
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "UPDATE devices SET push_token = NULL, push_environment = NULL"
+                " WHERE push_token = ?",
+                (token,),
+            )
 
     def create_pending(self, name: str, login: str | None, now: datetime) -> tuple[int, str]:
         token = secrets.token_urlsafe(32)

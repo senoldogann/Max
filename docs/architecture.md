@@ -73,8 +73,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
   `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
-  title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder)
-  and last-message preview. Its optional `query` matches chat names and messages case-insensitively.
+  title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder),
+  last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation
+  carries a `schedule_id`; each scheduled slot gets its own conversation). A scheduled conversation has no
+  stored title, so the list shows the schedule's prompt as its display title; when there is no prompt left
+  the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
+  before this change reads as no title. On a cold connect the apps open the
+  newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
+  matches chat names and messages case-insensitively.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
@@ -112,8 +118,20 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   in `ask_risky` wait up to ten minutes for one paired-device decision. Denying or timing out prevents other
   risky attempts in that run. Approval summaries quote the resolved target and leave typed contents out.
   Pending approvals expire when the run stops or on engine recovery. A scheduled `ask_risky` run asks the same
-  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name, and it
-  continues or fails once the owner decides.
+  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name and
+  carries the approval's id, so the apps open the Approvals panel on that approval from the row, and it
+  continues or fails once the owner decides. When the approval resolves, the same row becomes the run's
+  finish row and drops the id. The row's `detail` keeps the English sentence for older clients. `state`
+  says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
+  `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
+  prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
+  rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
+  the error message for a failed one). `title_kind` says what a row's `title` is: the run's prompt, or
+  one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
+  restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
+  their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
+  A row without its `title_kind`, or with one the apps do not know, fails to decode instead of falling
+  back to English.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
@@ -172,9 +190,19 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.
+  needed (actionable), run blocked. Each device stores the APNs environment of its build with its push token, so
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  window, and only for runs the owner can open. A finished push carries the prompt excerpt as its title; when the
+  run has no prompt left the phone looks the "Scheduled work" title up in its own catalog, and when the run left
+  no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
-  from the original schedule prompt and summaries from that run, not later messages in the same chat.
+  from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
+  earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's
+  prompt or the engine's own fallback when no prompt is left; the apps format the fallback from their catalog,
+  and `title` keeps the English text for older clients. A row without its `title_kind`, or with one the apps
+  do not know, fails to decode instead of falling back to English. The Claude CLI stream puts a blank line
+  between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
+  recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
   check can start one visible Activity run per UTC day after 09:00; it skips a fresh install with no goals
   or personal memory. `POST /v1/ideas/refresh` starts or joins one run and returns its id. The Ideas list
@@ -192,7 +220,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   tells the owner. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
   instead of failing quietly. One version number for the whole repo.
-- **Logs:** structured JSON lines in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields, secrets never logged.
+- **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
+  secrets never logged. HTTP request records report method, route template, response status and time to
+  response headers. Writes log at info, including rejected mutations; server errors log at warning.
+  Other reads, including rejected polls, do not log an access line. Local MCP transport records only 5xx responses.
 
 ## Apps
 

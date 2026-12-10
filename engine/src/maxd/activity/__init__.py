@@ -6,6 +6,8 @@ from maxd.activity.feed import (
     ActivityIcon,
     ActivityItem,
     ActivityKind,
+    ActivityState,
+    ActivityTitleKind,
     activity_items,
     prompt_excerpt,
 )
@@ -16,6 +18,8 @@ __all__ = [
     "ActivityIcon",
     "ActivityItem",
     "ActivityKind",
+    "ActivityState",
+    "ActivityTitleKind",
     "activity_items",
     "prompt_excerpt",
 ]
