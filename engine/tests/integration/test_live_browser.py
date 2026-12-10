@@ -74,6 +74,18 @@ def test_live_requires_device_token(tmp_path: Path) -> None:
     assert caught.value.code == 4401
 
 
+def test_live_rejects_a_binary_first_message(tmp_path: Path) -> None:
+    app = create_app(Settings(data_dir=tmp_path), None)
+    client = TestClient(app)
+    with (
+        pytest.raises(WebSocketDisconnect) as caught,
+        client.websocket_connect("/v1/live") as websocket,
+    ):
+        websocket.send_bytes(b"\x00")
+        websocket.receive_text()
+    assert caught.value.code == 4401
+
+
 def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     session = ChromeSession(

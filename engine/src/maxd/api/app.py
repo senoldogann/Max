@@ -1,30 +1,21 @@
 """FastAPI application factory."""
 
 import asyncio
-import contextlib
-import json
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
 
-from fastapi import (
-    APIRouter,
-    Depends,
-    FastAPI,
-    HTTPException,
-    Request,
-    WebSocket,
-    WebSocketDisconnect,
-)
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from maxd import __version__
 from maxd.api.auth import require_device_token
+from maxd.api.live import register_live_route
 from maxd.api.sse import format_sse_event
 from maxd.browser.driver import BrowserConfig, ChromeSession
-from maxd.live import BrowserLiveHub, LiveSubscription
+from maxd.live import BrowserLiveHub
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -236,102 +227,6 @@ def _register_run_events_route(
         )
 
 
-def _live_dimension(message: dict[str, object], name: str, default: int) -> int | None:
-    value = message.get(name, default)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        return None
-    return value
-
-
-async def _send_live_frames(
-    websocket: WebSocket, subscription: LiveSubscription, send_lock: asyncio.Lock
-) -> None:
-    """Forward newest frames to one watcher until cancelled or disconnected."""
-    try:
-        while True:
-            frame = await subscription.get()
-            async with send_lock:
-                await websocket.send_bytes(frame)
-    except (RuntimeError, WebSocketDisconnect):
-        return
-
-
-def _register_live_route(app: FastAPI, token_store: DeviceTokenStore, hub: BrowserLiveHub) -> None:
-    """Register ``GET /v1/live``, the binary live-view WebSocket.
-
-    Browsers cannot set headers on a WebSocket, so the device token travels
-    as the first message instead of in a header or the query string (where
-    it would land in access logs): connect, send ``{"token": "..."}``, then
-    ``{"watch": "browser", "max_width": 1280, "max_height": 800}``. Binary
-    messages are live frames (see ``maxd.live.frames``). Send
-    ``{"stop": true}`` to stop watching; capture stops when the last
-    watcher stops or disconnects.
-    """
-
-    @app.websocket("/v1/live")
-    async def live(websocket: WebSocket) -> None:
-        await websocket.accept()
-        send_lock = asyncio.Lock()
-        subscription: LiveSubscription | None = None
-        sender: asyncio.Task[None] | None = None
-
-        async def stop_watching() -> None:
-            nonlocal subscription, sender
-            if sender is not None:
-                sender.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await sender
-                sender = None
-            if subscription is not None:
-                await hub.unsubscribe(subscription)
-                subscription = None
-
-        try:
-            try:
-                first = await asyncio.wait_for(websocket.receive_text(), timeout=10)
-                auth = cast(object, json.loads(first))
-            except (TimeoutError, ValueError, WebSocketDisconnect):
-                await websocket.close(code=4401)
-                return
-            token = cast(dict[str, object], auth).get("token") if isinstance(auth, dict) else None
-            if not isinstance(token, str) or not token_store.verify(token):
-                await websocket.close(code=4401)
-                return
-            while True:
-                raw = await websocket.receive_text()
-                try:
-                    message = cast(object, json.loads(raw))
-                except ValueError:
-                    message = None
-                if not isinstance(message, dict):
-                    async with send_lock:
-                        await websocket.send_text('{"error": "expected a JSON object"}')
-                    continue
-                fields = cast(dict[str, object], message)
-                if fields.get("stop") is True:
-                    await stop_watching()
-                    continue
-                if fields.get("watch") != "browser":
-                    async with send_lock:
-                        await websocket.send_text('{"error": "expected watch browser or stop"}')
-                    continue
-                max_width = _live_dimension(fields, "max_width", 1280)
-                max_height = _live_dimension(fields, "max_height", 800)
-                if max_width is None or max_height is None:
-                    async with send_lock:
-                        await websocket.send_text(
-                            '{"error": "max_width and max_height must be positive integers"}'
-                        )
-                    continue
-                await stop_watching()
-                subscription = await hub.subscribe(max_width, max_height)
-                sender = asyncio.create_task(_send_live_frames(websocket, subscription, send_lock))
-        except WebSocketDisconnect:
-            pass
-        finally:
-            await stop_watching()
-
-
 def create_app(
     settings: Settings,
     provider: Provider | None,
@@ -380,7 +275,7 @@ def create_app(
     _register_conversation_routes(protected, conversation_store)
     _register_message_route(protected, conversation_store, run_store, settings)
     _register_run_events_route(protected, run_store, settings)
-    _register_live_route(app, token_store, live_hub)
+    register_live_route(app, token_store, live_hub)
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})
