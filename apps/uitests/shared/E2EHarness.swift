@@ -115,6 +115,19 @@ enum E2EHarness {
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
+    /// The first non-button element whose accessibility label contains `text`.
+    ///
+    /// Sidebar and menu rows are buttons that preview a chat's last reply, so
+    /// a chat from an earlier test in the same phase would otherwise satisfy a
+    /// lookup meant for the open transcript.
+    static func transcriptElement(containingLabel text: String, in app: XCUIApplication) -> XCUIElement {
+        let predicate = NSPredicate(
+            format: "label CONTAINS %@ AND elementType != %d",
+            text, XCUIElement.ElementType.button.rawValue
+        )
+        return app.descendants(matching: .any).matching(predicate).firstMatch
+    }
+
     /// Types `outgoingText` into the composer, sends it, and waits for the
     /// scripted reply to appear. Shared by the Mac and iOS chat tests.
     static func sendMessageAndAwaitReply(in app: XCUIApplication) {

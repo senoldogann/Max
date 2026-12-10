@@ -46,7 +46,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         decide(Label.allow, in: app)
         assertText(Self.allowedText, in: app, timeout: 8)
         XCTAssertFalse(
-            E2EHarness.element(containingLabel: Self.deniedText, in: app).exists,
+            E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app).exists,
             "denied text appeared after Allow"
         )
     }
@@ -60,7 +60,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         decide(Label.deny, in: app)
         assertText(Self.deniedText, in: app, timeout: 8)
         XCTAssertFalse(
-            E2EHarness.element(containingLabel: Self.allowedText, in: app).exists,
+            E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app).exists,
             "allowed text appeared after Deny"
         )
     }
@@ -203,7 +203,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     /// An element whose label contains `text` appears within `timeout`.
     @MainActor
     private func assertText(_ text: String, in app: XCUIApplication, timeout: TimeInterval) {
-        let element = E2EHarness.element(containingLabel: text, in: app)
+        let element = E2EHarness.transcriptElement(containingLabel: text, in: app)
         XCTAssertTrue(
             element.waitForExistence(timeout: timeout),
             "'\(text)' did not appear. Accessibility tree:\n\(app.debugDescription)"
