@@ -57,7 +57,7 @@ struct ApprovalsSegment: View {
                 style: .caption
             )
             if let error = chatSession.approvalModeError {
-                MaxTheme.text(error, style: .caption, color: .destructive)
+                MaxTheme.verbatim(error, style: .caption, color: .destructive)
                     .textSelection(.enabled)
             }
         }
@@ -91,9 +91,9 @@ struct ApprovalsSegment: View {
             HStack(alignment: .top, spacing: 12) {
                 ChatCardIcon(icon: presentation.icon)
                 VStack(alignment: .leading, spacing: 4) {
-                    MaxTheme.text(approval.summary, style: .body)
+                    MaxTheme.verbatim(approval.summary, style: .body)
                         .textSelection(.enabled)
-                    MaxTheme.text(metaLine(approval), style: .caption)
+                    MaxTheme.verbatim(metaLine(approval), style: .caption)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -150,12 +150,12 @@ struct ApprovalsSegment: View {
         return HStack(alignment: .top, spacing: 12) {
             ChatCardIcon(icon: presentation.icon)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(approval.summary, style: .body)
+                MaxTheme.verbatim(approval.summary, style: .body)
                 HStack(spacing: 6) {
-                    MaxTheme.text(
+                    MaxTheme.verbatim(
                         presentation.statusText, style: .caption, color: presentation.statusColor
                     )
-                    MaxTheme.text(metaLine(approval), style: .caption)
+                    MaxTheme.verbatim(metaLine(approval), style: .caption)
                 }
             }
             Spacer(minLength: 0)
@@ -169,13 +169,13 @@ struct ApprovalsSegment: View {
         guard let date = approvalDisplayDate(approval) else {
             return approval.category.label
         }
-        let time = relativeTimeText(date, now: .now, calendar: .current)
+        let time = relativeTimeText(date, now: .now, calendar: .current, locale: .current)
         return "\(approval.category.label) · \(time)"
     }
 
     private func errorLine(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            MaxTheme.text(text, style: .caption, color: .destructive)
+            MaxTheme.verbatim(text, style: .caption, color: .destructive)
                 .textSelection(.enabled)
             Button("Try again") {
                 Task { await session.load() }

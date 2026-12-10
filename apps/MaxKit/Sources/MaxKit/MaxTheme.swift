@@ -201,10 +201,11 @@ public enum MaxTheme {
     /// A `foregroundStyle` applied to the result of `text(_:style:)` does not win over the style's own
     /// color, so callers that need a different color pass it here.
     public static func text(_ resource: LocalizedStringResource, style: TextStyle, color: ColorToken) -> Text {
-        // Uppercase styles need the resolved string first; other styles keep the
-        // resource so the text follows the locale while the view is alive.
+        // Uppercase styles need the resolved string first, uppercased with the resource's
+        // locale so Turkish keeps its dotted İ; other styles keep the resource so the text
+        // follows the locale while the view is alive.
         let content = style.isUppercase
-            ? Text(verbatim: String(localized: resource).uppercased())
+            ? Text(verbatim: String(localized: resource).uppercased(with: resource.locale))
             : Text(resource)
         return styled(content, style: style, color: color)
     }
@@ -218,7 +219,7 @@ public enum MaxTheme {
     /// Verbatim text drawn in another color token.
     public static func verbatim(_ string: String, style: TextStyle, color: ColorToken) -> Text {
         styled(
-            Text(verbatim: style.isUppercase ? string.uppercased() : string),
+            Text(verbatim: style.isUppercase ? string.uppercased(with: .current) : string),
             style: style,
             color: color
         )

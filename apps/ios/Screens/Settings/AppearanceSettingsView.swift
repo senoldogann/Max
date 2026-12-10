@@ -51,7 +51,7 @@ struct AppearanceSettingsView: View {
                     )
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
-                MaxTheme.text(choice.title, style: .body)
+                MaxTheme.verbatim(choice.title, style: .body)
                 Spacer(minLength: 8)
                 if choice == appearance {
                     MaxIcon.check.image

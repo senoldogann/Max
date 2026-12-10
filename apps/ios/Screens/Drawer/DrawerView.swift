@@ -208,7 +208,7 @@ struct DrawerView: View {
                 }
             }
             if let failure = sideChatsFailure {
-                MaxTheme.text(failure, style: .caption, color: .destructive)
+                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
             }
         }
     }
@@ -218,10 +218,10 @@ struct DrawerView: View {
             onOpenSideChat(chat.id)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(chat.title, style: .body)
+                MaxTheme.verbatim(chat.title, style: .body)
                     .lineLimit(1)
                 if let preview = chat.preview {
-                    MaxTheme.text(preview, style: .rowSubtitle, color: .textSecondary)
+                    MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)
                         .lineLimit(1)
                 }
             }

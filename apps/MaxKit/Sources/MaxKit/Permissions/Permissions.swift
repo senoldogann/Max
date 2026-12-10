@@ -111,15 +111,15 @@ public func permissionStatusPresentation(
     switch state {
     case .granted:
         return PermissionStatusPresentation(
-            text: "Granted", colorToken: .statusGreen, showsDot: true
+            text: String(localized: "Granted", bundle: .module), colorToken: .statusGreen, showsDot: true
         )
     case .denied:
         return PermissionStatusPresentation(
-            text: "Not granted", colorToken: .textSecondary, showsDot: false
+            text: String(localized: "Not granted", bundle: .module), colorToken: .textSecondary, showsDot: false
         )
     case .notAsked:
         return PermissionStatusPresentation(
-            text: "Unknown", colorToken: .textTertiary, showsDot: false
+            text: String(localized: "Unknown", bundle: .module), colorToken: .textTertiary, showsDot: false
         )
     }
 }

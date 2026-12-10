@@ -42,17 +42,17 @@ final class PermissionsTests: XCTestCase {
 
     func testStatusPresentationForEachGrantState() {
         let granted = permissionStatusPresentation(for: .granted)
-        XCTAssertEqual(granted.text, "Granted")
+        XCTAssertEqual(granted.text, String(localized: "Granted", bundle: .module))
         XCTAssertEqual(granted.colorToken, .statusGreen)
         XCTAssertTrue(granted.showsDot)
 
         let denied = permissionStatusPresentation(for: .denied)
-        XCTAssertEqual(denied.text, "Not granted")
+        XCTAssertEqual(denied.text, String(localized: "Not granted", bundle: .module))
         XCTAssertEqual(denied.colorToken, .textSecondary)
         XCTAssertFalse(denied.showsDot)
 
         let notAsked = permissionStatusPresentation(for: .notAsked)
-        XCTAssertEqual(notAsked.text, "Unknown")
+        XCTAssertEqual(notAsked.text, String(localized: "Unknown", bundle: .module))
         XCTAssertEqual(notAsked.colorToken, .textTertiary)
         XCTAssertFalse(notAsked.showsDot)
     }
@@ -70,6 +70,7 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(englishString("Granted"), "Granted")
         XCTAssertEqual(englishString("Not granted"), "Not granted")
         XCTAssertEqual(englishString("Not asked"), "Not asked")
+        XCTAssertEqual(englishString("Unknown"), "Unknown")
     }
 }
 

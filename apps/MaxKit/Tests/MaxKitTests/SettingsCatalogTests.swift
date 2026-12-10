@@ -69,11 +69,19 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(englishString("Data controls"), "Data controls")
     }
 
-    /// A row identifier is its title, so the sheet's navigation path stays unique.
+    /// Row identifiers are unique, so the sheet's navigation path stays unique.
     func testRowIdentifiersAreUnique() {
         let identifiers = SettingsCatalog.rows.map(\.id)
 
         XCTAssertEqual(Set(identifiers).count, identifiers.count)
+    }
+
+    /// The sheet routes on the English identifiers, so they hold in every language
+    /// while the titles follow the locale.
+    func testRoutedIdentifiersAreEnglishInEveryLanguage() {
+        let identifiers = Set(SettingsCatalog.rows.map(\.id))
+
+        XCTAssertTrue(identifiers.isSuperset(of: ["Appearance", "Permissions"]))
     }
 }
 
