@@ -44,6 +44,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case hand = "hand"
     case bell = "bell"
     case brush = "brush"
+    case sun = "sun"
+    case moon = "moon"
     case globe = "globe"
     case scanFace = "scan-face"
     case alarmClock = "alarm-clock"

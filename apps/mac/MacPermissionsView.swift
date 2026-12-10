@@ -5,6 +5,7 @@ struct MacPermissionsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
+    @AppStorage("appearance") private var appearance: AppearanceChoice = .system
     @State private var rows: [PermissionRow] = []
     @State private var loading = false
     @State private var issue: String?
@@ -12,6 +13,16 @@ struct MacPermissionsView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearanceChoice.allCases, id: \.self) { choice in
+                        Text(choice.title).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("System follows this Mac; Light and Dark pin Max to one appearance.")
+                    .foregroundStyle(.secondary)
+            }
             Section("Permissions") {
                 Text("Max reads these settings without changing them.")
                     .foregroundStyle(.secondary)
