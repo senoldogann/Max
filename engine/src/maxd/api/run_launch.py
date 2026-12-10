@@ -85,6 +85,8 @@ class RunLauncher:
         self.settings = settings
         self.provider = provider
         self.tasks: set[asyncio.Task[None]] = set()
+        # The tasks by run id, so a stop can cancel the one that owns a run.
+        self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
 
     def _launch(self, message: MessageRun, failure: str | None) -> str | None:
@@ -108,8 +110,14 @@ class RunLauncher:
             )
         )
         self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
+        self._run_tasks[run.id] = task
+        task.add_done_callback(lambda done: self._forget(run.id, done))
         return run.id
+
+    def _forget(self, run_id: str, _task: asyncio.Task[None]) -> None:
+        """Drop a finished task from both registries."""
+        self.tasks.discard(_task)
+        self._run_tasks.pop(run_id, None)
 
     def interactive(self, conversation_id: str, text: str) -> str | None:
         return self._launch(
@@ -138,6 +146,35 @@ class RunLauncher:
         schedule = due.schedule
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
         self._launch(message, self._scheduled_error(due))
+
+    async def stop(self, run_id: str, message: str) -> str:
+        """Stop one run: cancel its task, then record the reason on it.
+
+        Returns ``missing`` when no run has this id, ``not_running`` when it
+        has already finished, and ``stopped`` otherwise. A run with no task,
+        such as one queued before a restart, is recorded as stopped too.
+        """
+        run_store = RunStore(self.settings.database_path)
+        if run_store.get_run(run_id) is None:
+            return "missing"
+        task = self._run_tasks.get(run_id)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        run = run_store.get_run(run_id)
+        if run is None or run.status not in ("queued", "running"):
+            return "not_running"
+        run_store.interrupt_run(run_id, message)
+        return "stopped"
+
+    async def stop_all(self, message: str) -> list[str]:
+        """Stop every run in flight and return the ids that stopped."""
+        run_store = RunStore(self.settings.database_path)
+        stopped: list[str] = []
+        for run in run_store.list_in_flight():
+            if await self.stop(run.id, message) == "stopped":
+                stopped.append(run.id)
+        return stopped
 
     async def close(self) -> None:
         active = tuple(self.tasks)
