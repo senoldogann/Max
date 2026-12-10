@@ -14,6 +14,7 @@ from maxd.approvals.types import ApprovalCategory, ApprovalResolution
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
 from maxd.schedules.models import ApprovalMode
+from maxd.store.conversations import ConversationOrigin
 
 
 class ConversationOut(BaseModel):
@@ -26,6 +27,9 @@ class ConversationOut(BaseModel):
     last_message_at: str | None
     preview: str | None
     approval_mode: ApprovalMode
+    #: ``chat`` for the owner's own conversations, ``scheduled`` for the
+    #: conversation a scheduled slot created. Derived from the runs.
+    origin: ConversationOrigin
 
 
 class MessageFailureOut(BaseModel):
