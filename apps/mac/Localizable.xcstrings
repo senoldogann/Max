@@ -49,12 +49,42 @@
         }
       }
     },
+    "Allow" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin ver"
+          }
+        }
+      }
+    },
     "Appearance" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Görünüm"
+          }
+        }
+      }
+    },
+    "Approvals" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar"
+          }
+        }
+      }
+    },
+    "Ask before risky actions" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riskli işlemlerden önce sor"
           }
         }
       }
@@ -249,6 +279,16 @@
         }
       }
     },
+    "Deny" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reddet"
+          }
+        }
+      }
+    },
     "Dictation" : {
       "localizations" : {
         "en" : {
@@ -409,6 +449,16 @@
         }
       }
     },
+    "History" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmiş"
+          }
+        }
+      }
+    },
     "Ideas" : {
       "localizations" : {
         "en" : {
@@ -505,6 +555,26 @@
         }
       }
     },
+    "Loading approvals" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar yükleniyor"
+          }
+        }
+      }
+    },
+    "Max asks before paying, sending, deleting or changing system settings in this chat." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+          }
+        }
+      }
+    },
     "Max does its work through maxd, so macOS asks for these grants once." : {
       "localizations" : {
         "en" : {
@@ -533,6 +603,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max çalışmıyor"
+          }
+        }
+      }
+    },
+    "Max is waiting for you" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max seni bekliyor"
           }
         }
       }
@@ -575,6 +655,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeni sohbet"
+          }
+        }
+      }
+    },
+    "No approvals yet." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz onay yok."
           }
         }
       }
@@ -1163,6 +1253,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 ile 120 karakter arasında olmalı."
+          }
+        }
+      }
+    },
+    "Waiting for you" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekliyor"
           }
         }
       }
