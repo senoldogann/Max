@@ -1,0 +1,105 @@
+from contextlib import closing
+from pathlib import Path
+from typing import cast
+
+import httpx
+from fastapi.testclient import TestClient
+
+from maxd.api import create_app
+from maxd.settings import Settings
+from maxd.store import MIGRATIONS, DeviceTokenStore, connect
+
+
+def _client(tmp_path: Path) -> httpx.Client:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    return cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+
+
+def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        goal = client.post("/v1/goals", json={"title": "Plan week", "category": "Life"})
+        assert goal.status_code == 201
+        key = cast(str, goal.json()["id"])
+        goal_url = f"/v1/goals/{key}"
+        updated = client.patch(goal_url, json={"status": "active", "progress_note": "Booked"})
+        assert updated.json()["progress_note"] == "Booked"
+        assert client.get("/v1/goals").json() == [updated.json()]
+        assert client.get(goal_url).json()["status"] == "active"
+
+        schedule = client.post(
+            "/v1/schedules",
+            json={
+                "goal_id": key,
+                "prompt": "Make a plan",
+                "kind": "cron",
+                "cron": "0 9 * * 1",
+                "needs_desktop": True,
+                "approval_mode": "ask_risky",
+                "timezone": "Europe/Istanbul",
+            },
+        )
+        assert schedule.status_code == 201
+        assert schedule.json()["provider"] == "claude-subscription"
+        assert schedule.json()["last_slot"] is None
+        schedule_url = f"/v1/schedules/{schedule.json()['id']}"
+        assert client.get(schedule_url).json() == schedule.json()
+        assert client.get("/v1/schedules", params={"goal_id": key}).json() == [schedule.json()]
+        assert client.delete(goal_url).status_code == 409
+        changed = client.patch(
+            schedule_url,
+            json={
+                "kind": "once",
+                "cron": None,
+                "run_at": "2026-12-31T12:00:00+02:00",
+                "goal_id": None,
+                "enabled": False,
+            },
+        )
+        assert changed.status_code == 200
+        assert changed.json()["run_at"] == "2026-12-31T10:00:00Z"
+        assert changed.json()["enabled"] is False
+        assert client.get("/v1/schedules", params={"goal_id": key}).json() == []
+        assert client.delete(goal_url).status_code == 204
+        assert client.get(goal_url).status_code == 404
+        assert client.delete(schedule_url).status_code == 204
+        assert client.get(schedule_url).status_code == 404
+
+
+def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.headers.pop("Authorization")
+        for path in ("/v1/goals", "/v1/schedules"):
+            for method in ("GET", "POST"):
+                assert client.request(method, path).status_code == 401
+            for method in ("GET", "PATCH", "DELETE"):
+                assert client.request(method, f"{path}/example").status_code == 401
+    with _client(tmp_path) as client:
+        base = {"prompt": "Plan", "kind": "cron", "cron": "0 9 * * *"}
+        for update, field in (
+            ({"timezone": "Mars/Missing"}, "timezone"),
+            ({"cron": "60 9 * * *"}, "cron"),
+            ({"cron": None}, "cron"),
+            ({"kind": "once", "cron": None, "run_at": "2026-12-31T09:00:00"}, "run_at"),
+            ({"goal_id": "missing"}, "goal_id"),
+        ):
+            response = client.post("/v1/schedules", json=base | update)
+            assert response.status_code == 422, response.text
+            assert response.json()["detail"][0]["loc"] == ["body", field]
+        assert client.get("/v1/schedules").json() == []
+
+
+def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    with closing(connect(settings.database_path)) as db, db:
+        db.executescript(";\n".join(MIGRATIONS[:2]))
+        db.execute("PRAGMA user_version = 2")
+        db.execute("INSERT INTO conversations VALUES ('older', 'Old chat', '2026-12-01')")
+    for _ in range(2):
+        with _client(tmp_path) as client:
+            assert client.get("/v1/goals").json() == []
+            assert client.get("/v1/conversations").json()[0]["id"] == "older"
+    with closing(connect(settings.database_path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []

@@ -48,6 +48,37 @@ MIGRATIONS: tuple[str, ...] = (
         created_at TEXT NOT NULL
     )
     """,
+    """
+    CREATE TABLE goals (
+        id TEXT PRIMARY KEY NOT NULL,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('tracking', 'active', 'done')),
+        progress_note TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE schedules (
+        id TEXT PRIMARY KEY NOT NULL,
+        goal_id TEXT REFERENCES goals(id) ON DELETE RESTRICT,
+        prompt TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('cron', 'once')),
+        cron TEXT,
+        run_at TEXT,
+        timezone TEXT NOT NULL,
+        needs_desktop INTEGER NOT NULL CHECK (needs_desktop IN (0, 1)),
+        approval_mode TEXT NOT NULL CHECK (approval_mode IN ('full_auto', 'ask_risky')),
+        provider TEXT NOT NULL
+            CHECK (provider IN ('claude-subscription', 'claude-api', 'opencode-go')),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        last_slot TEXT,
+        created_at TEXT NOT NULL,
+        CHECK (
+            (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
+            OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)
+        )
+    );
+    CREATE INDEX schedules_goal_id ON schedules(goal_id);
+    """,
 )
 
 
@@ -59,13 +90,32 @@ def connect(database_path: Path) -> sqlite3.Connection:
     return connection
 
 
+def _version(connection: sqlite3.Connection) -> int:
+    return cast(int, connection.execute("PRAGMA user_version").fetchone()[0])
+
+
+def _execute_migration(connection: sqlite3.Connection, sql: str) -> None:
+    # executescript would commit the open transaction before running the migration.
+    # Split the trusted migration source only at complete SQLite statements.
+    start = 0
+    for end, char in enumerate(sql, start=1):
+        if char == ";" and sqlite3.complete_statement(sql[start:end]):
+            connection.execute(sql[start:end])
+            start = end
+    if sql[start:].strip():
+        connection.execute(sql[start:])
+
+
 def migrate(connection: sqlite3.Connection) -> None:
-    """Apply every migration newer than the database user_version."""
-    version = cast(int, connection.execute("PRAGMA user_version").fetchone()[0])
-    for index, sql in enumerate(MIGRATIONS[version:], start=version + 1):
-        with connection:
-            connection.executescript(sql)
-            connection.execute(f"PRAGMA user_version = {index}")
+    """Apply schema and version changes in one transaction on the slow path."""
+    if _version(connection) >= len(MIGRATIONS):
+        return
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        stored = _version(connection)
+        for version, sql in enumerate(MIGRATIONS[stored:], start=stored + 1):
+            _execute_migration(connection, sql)
+            connection.execute(f"PRAGMA user_version = {version}")
 
 
 def initialize_database(database_path: Path) -> None:
