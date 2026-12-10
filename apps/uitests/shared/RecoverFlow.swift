@@ -2,7 +2,7 @@ import XCTest
 
 /// The recover flow shared by the Mac and iOS tests (task 116): one
 /// turn, an unsent draft, kill, the not-reachable line, restart, and
-/// within 10 s the line is gone, the composer is enabled, the draft is
+/// within 10 s of maxd answering again the line is gone, the composer is enabled, the draft is
 /// still there, and sending it round-trips against the restarted maxd.
 /// Both platform classes call this from their phase-guarded test; the
 /// only platform difference is the iOS foreground note, kept in the
@@ -23,9 +23,9 @@ enum RecoverFlow {
         let killed = Date()
         try await E2EHarness.postSignal("offline-recover-kill")
         awaitNotReachable(in: app, since: killed)
-        let restarted = Date()
         try await E2EHarness.postSignal("offline-recover-restart")
-        awaitRecovered(in: app, since: restarted)
+        try await E2EHarness.awaitMaxdUp(timeout: 60)
+        awaitRecovered(in: app, since: Date())
         assertDraft(draftText, in: app)
         sendDraftAndAwaitReply(in: app)
     }
@@ -65,7 +65,7 @@ enum RecoverFlow {
     }
 
     /// The watch's live transition must take the line away and enable the
-    /// composer again, within 10 s of the restart signal.
+    /// composer again, within 10 s of the restarted maxd answering.
     private static func awaitRecovered(in app: XCUIApplication, since signalled: Date) {
         let notReachable = E2EHarness.notReachableElement(in: app)
         XCTAssertTrue(

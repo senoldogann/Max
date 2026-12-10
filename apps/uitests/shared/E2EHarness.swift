@@ -173,6 +173,25 @@ enum E2EHarness {
         )
     }
 
+    /// Waits until the restarted e2e maxd answers its public health route.
+    /// The script starts maxd only after the restart signal, and a cold
+    /// `uv run` on a CI runner took 11 s (CI on #140), so the app's own
+    /// recovery budget is measured from the moment maxd is up, not from
+    /// the signal.
+    static func awaitMaxdUp(timeout: TimeInterval) async throws {
+        let health = URL(string: "http://127.0.0.1:8770/v1/health")!
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let (_, response) = try? await URLSession.shared.data(from: health),
+                (response as? HTTPURLResponse)?.statusCode == 200
+            {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        XCTFail("the restarted maxd did not answer /v1/health within \(Int(timeout)) s")
+    }
+
     /// Types `outgoingText` into the composer, sends it, and waits for the
     /// scripted reply to appear. Shared by the Mac and iOS chat tests.
     static func sendMessageAndAwaitReply(in app: XCUIApplication) {
