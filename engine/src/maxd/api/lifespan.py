@@ -21,6 +21,7 @@ def engine_lifespan(
     schedules: ScheduleStore,
     runs: RunLauncher,
     clock: Clock,
+    schedules_changed: asyncio.Event,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
@@ -30,7 +31,8 @@ def engine_lifespan(
             if mcp is not None:
                 await stack.enter_async_context(mcp.sessions.run())
             stack.push_async_callback(runs.close)
-            worker = asyncio.create_task(Scheduler(schedules, runs.scheduled, clock).run())
+            scheduler = Scheduler(schedules, runs.scheduled, clock, schedules_changed)
+            worker = asyncio.create_task(scheduler.run(), name="schedule-loop")
             try:
                 yield
             finally:

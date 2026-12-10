@@ -117,8 +117,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
   records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
   numeric fields in the schedule's IANA timezone: nonexistent local minutes are skipped, and repeated minutes
-  run once at their earlier occurrence. The lifespan scheduler checks at least once a minute while the Mac is awake.
-  After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
+  run once at their earlier occurrence. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
+  stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
   are stored together before the model is invoked. A provider mismatch or a locked or sleeping display for a
   desktop schedule is recorded as a run error. Until per-run approvals are wired, an `ask_risky` schedule also
   records an error rather than executing as `full_auto`.

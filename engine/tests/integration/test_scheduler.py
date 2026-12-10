@@ -7,15 +7,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
+import httpx
 import pytest
 
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.run_launch import RunLauncher
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage, Done, StreamEvent, TextDelta
-from maxd.schedules.models import ScheduleSpec
+from maxd.schedules import scheduler as scheduling
+from maxd.schedules.due import DueSlot
+from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.settings import Settings
-from maxd.store import RunStore, connect
+from maxd.store import DeviceTokenStore, RunStore, connect
 from maxd.store.goals import ScheduleStore
 
 
@@ -167,5 +171,110 @@ def test_blocked_schedule_records_error_without_calling_provider(
             assert run.schedule_id == schedule_id
             [event] = store.list_events(run_id, 0)
             assert event.type == "error" and message in str(event.data["message"])
+
+    asyncio.run(scenario())
+
+
+def test_schedule_mutations_reschedule_without_advancing_clock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = RecordingProvider()
+        clock = FakeClock("2026-12-10T08:59:47Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client,
+        ):
+            assert await clock.slept() == 60.0
+            created = await client.post(
+                "/v1/schedules",
+                json={
+                    "prompt": "Never start",
+                    "kind": "once",
+                    "run_at": "2026-12-10T09:00:00Z",
+                    "approval_mode": "full_auto",
+                },
+            )
+            assert created.status_code == 201
+            assert await clock.slept() == 13.0
+            url = f"/v1/schedules/{created.json()['id']}"
+            patched = await client.patch(url, json={"run_at": "2026-12-10T08:59:54Z"})
+            assert patched.status_code == 200
+            assert await clock.slept() == 7.0
+            removed = await client.delete(url)
+            assert removed.status_code == 204
+            assert await clock.slept() == 60.0
+            assert clock.now() == _time("2026-12-10T08:59:47Z")
+            assert not provider.messages
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("phase", ["fire", "slot"])
+def test_failed_schedule_is_logged_and_other_schedule_still_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    phase: str,
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = RecordingProvider()
+        clock = FakeClock("2026-12-10T09:00:00Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, provider)
+        good_id = _seed(
+            settings,
+            ScheduleSpec(prompt="Good", kind="once", run_at=clock.now(), approval_mode="full_auto"),
+        )
+        bad_id = _seed(
+            settings,
+            ScheduleSpec(
+                prompt="Bad",
+                kind="once",
+                run_at=_time("2026-12-10T08:59:00Z"),
+                approval_mode="full_auto",
+            ),
+        )
+        original_fire = RunLauncher.scheduled
+        original_slots = scheduling.due_slots
+
+        def fail_fire(launcher: RunLauncher, due: DueSlot) -> None:
+            if due.schedule.id == bad_id:
+                raise RuntimeError("fixture cannot enqueue")
+            original_fire(launcher, due)
+
+        def fail_math(rows: list[ScheduleOut], now: datetime) -> list[DueSlot]:
+            if any(row.id == bad_id for row in rows):
+                raise ValueError("fixture cannot calculate")
+            return original_slots(rows, now)
+
+        if phase == "fire":
+            monkeypatch.setattr(RunLauncher, "scheduled", fail_fire)
+        else:
+            monkeypatch.setattr(scheduling, "due_slots", fail_math)
+        async with app.router.lifespan_context(app):
+            assert await clock.slept() == 60.0
+            [run_id] = _runs(settings)
+            run = RunStore(settings.database_path).get_run(run_id)
+            assert run is not None and run.schedule_id == good_id and run.status == "done"
+            assert any(
+                rec.message == f"schedule_{phase}_failed"
+                and getattr(rec, "schedule_id", None) == bad_id
+                and rec.exc_info
+                for rec in caplog.records
+            )
+            await clock.advance("2026-12-10T09:01:00Z")
+            assert await clock.slept() == 60.0
+            assert _runs(settings) == [run_id]
 
     asyncio.run(scenario())
