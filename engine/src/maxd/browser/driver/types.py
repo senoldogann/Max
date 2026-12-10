@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Self
+
+from maxd.settings import Settings
 
 StepAction = Literal["click", "type", "press", "select", "scroll", "wait_for"]
 
@@ -46,6 +48,11 @@ class BrowserConfig:
     viewport_height: int = 800
     navigation_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> Self:
+        """The production config: branded Chrome on the Max profile."""
+        return cls(profile_dir=settings.chrome_profile_dir)
 
 
 @dataclass(frozen=True)
