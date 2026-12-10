@@ -72,7 +72,7 @@ struct MacRootView: View {
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
     private func connect() async {
         let next = await MacConnection.connect()
-        if case .ready(_, _, let client) = next {
+        if case .ready(_, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
         } else {
             activitySession = nil
@@ -84,9 +84,9 @@ struct MacRootView: View {
     @ViewBuilder
     private var detail: some View {
         switch (selection, connection) {
-        case (.activity, .ready(_, _, _)):
+        case (.activity, .ready(_, _, _, _)):
             activityColumn
-        case (.chat, .ready(let session, let live, _)):
+        case (.chat, .ready(let session, let live, _, _)):
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
@@ -102,13 +102,15 @@ struct MacRootView: View {
                         .padding(MaxTheme.Spacing.screenMargin)
                         .inspectorColumnWidth(min: 280, ideal: 360)
                 }
-        case (.chat, .needsUpdate(let message)):
+        case (.goals, .ready(_, _, let goals, _)):
+            GoalsScreen(session: goals)
+        case (_, .needsUpdate(let message)):
             ContentUnavailableView(
                 "Update Max",
                 systemImage: "arrow.down.circle",
                 description: Text(message)
             )
-        case (.chat, .unavailable(let reason)):
+        case (_, .unavailable(let reason)):
             ContentUnavailableView(
                 "Max is not running",
                 systemImage: "bolt.horizontal.circle",
@@ -137,7 +139,7 @@ struct MacRootView: View {
 
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
-    case ready(ChatSession, LiveViewModel, MaxClient)
+    case ready(ChatSession, LiveViewModel, GoalsSession, MaxClient)
     /// The engine's API version does not match this app; the message says which side to update.
     case needsUpdate(String)
     case unavailable(String)
@@ -165,7 +167,12 @@ enum MacConnection {
                     maxWidth: 1280,
                     maxHeight: 800
                 )
-                return .ready(ChatSession(client: client), live, client)
+                return .ready(
+                    ChatSession(client: client),
+                    live,
+                    GoalsSession(client: client),
+                    client
+                )
             case .updateMac:
                 return .needsUpdate(
                     "Update Max on the Mac. The engine speaks API version "
@@ -183,7 +190,12 @@ enum MacConnection {
     }
 
     var session: ChatSession? {
-        if case .ready(let session, _, _) = self { return session }
+        if case .ready(let session, _, _, _) = self { return session }
+        return nil
+    }
+
+    var goals: GoalsSession? {
+        if case .ready(_, _, let goals, _) = self { return goals }
         return nil
     }
 }
