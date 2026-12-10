@@ -121,6 +121,31 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE conversations ADD COLUMN title_kind TEXT NOT NULL DEFAULT 'literal'
         CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy'));
     """,
+    """
+    CREATE TABLE problem_reports (
+        id TEXT PRIMARY KEY NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('ios', 'macos')),
+        body_json TEXT NOT NULL,
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        engine_version TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        body_sha256 TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+        closed_by TEXT CHECK (length(closed_by) <= 512),
+        closed_at TEXT,
+        screenshot_bytes INTEGER NOT NULL CHECK (screenshot_bytes BETWEEN 0 AND 4194304),
+        has_screenshot INTEGER NOT NULL CHECK (has_screenshot = (screenshot_bytes > 0)),
+        CHECK (status = 'open' OR has_screenshot = 0)
+    );
+    CREATE INDEX problem_reports_status_received ON problem_reports(status, received_at);
+    CREATE TABLE problem_report_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+    CREATE INDEX problem_report_admissions_device_window
+        ON problem_report_admissions(device_id, received_at);
+    CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(received_at);
+    """,
 )
 
 
@@ -128,6 +153,13 @@ def connect(database_path: Path) -> sqlite3.Connection:
     """Open the store, creating its directory if needed."""
     database_path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(database_path)
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def connect_existing(database_path: Path) -> sqlite3.Connection:
+    """Open an existing store with writes allowed but never create or migrate it."""
+    connection = sqlite3.connect(database_path.resolve().as_uri() + "?mode=rw", uri=True)
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 

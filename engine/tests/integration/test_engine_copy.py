@@ -19,9 +19,10 @@ from maxd.store.db import MIGRATIONS, connect, initialize_database
 def test_a_preexisting_exact_title_stays_owner_text_on_migration(tmp_path: Path) -> None:
     db = tmp_path / "maxd.sqlite3"
     with closing(connect(db)) as connection, connection:
-        for step in MIGRATIONS[:-1]:
+        before_title_kind = 7
+        for step in MIGRATIONS[:before_title_kind]:
             connection.executescript(step)
-        connection.execute(f"PRAGMA user_version={len(MIGRATIONS) - 1}")
+        connection.execute(f"PRAGMA user_version={before_title_kind}")
         connection.execute(
             "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
             ("old", "Generate ideas", "2026-12-10T00:00:00+00:00"),

@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 maxd = "maxd.main:main"
+maxd-reports = "maxd.report_cli:main"
 
 [build-system]
 requires = ["hatchling"]

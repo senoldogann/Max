@@ -2,21 +2,16 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import EventSourceResponse
-from fastapi.sse import ServerSentEvent
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
-from maxd.api.auth import device_sessions, require_device_token
+from maxd.api.auth import require_device_token
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_push_token
 from maxd.api.feed import register_feed
@@ -29,15 +24,15 @@ from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.permissions import register_permissions
+from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
     CreatedRun,
     HealthOut,
-    RunEventOut,
     StoppedRunsOut,
     VersionOut,
-    run_event_from_json,
 )
+from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
@@ -64,62 +59,12 @@ from maxd.store.run_queue import latest_finished_for_prompt
 logger = logging.getLogger(__name__)
 
 API_VERSION = 2
-POLL_INTERVAL_SECONDS = 0.05
 
 
 class CreateMessageBody(BaseModel):
     """Body of ``POST /v1/conversations/{id}/messages``."""
 
     text: str = Field(min_length=1)
-
-
-def _parse_last_event_id(request: Request) -> int:
-    """Read the resume offset from ``Last-Event-ID``; 0 when absent.
-
-    A present header that is not a non-negative integer is a client error:
-    silently resuming from 0 would replay events the client already saw.
-    """
-    raw = request.headers.get("last-event-id", "")
-    if not raw:
-        return 0
-    try:
-        value = int(raw)
-    except ValueError:
-        raise HTTPException(
-            status_code=400,
-            detail="Last-Event-ID must be a non-negative integer",
-        ) from None
-    if value < 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Last-Event-ID must be a non-negative integer",
-        )
-    return value
-
-
-async def _stream_run_events(
-    database_path: Path, run_id: str, last_event_id: int, revoked: asyncio.Event
-) -> AsyncIterator[tuple[int, RunEventOut]]:
-    """Yield persisted events after ``last_event_id``, then new ones live.
-
-    The stream ends after the run's ``done`` or ``error`` event. Because
-    events are persisted before they are sent, resuming from an id replays
-    exactly the events after it, with no gaps and no repeats.
-    """
-    run_store = RunStore(database_path)
-    sent_id = last_event_id
-    while not revoked.is_set():
-        for event in run_store.list_events(run_id, sent_id):
-            if revoked.is_set():
-                return
-            yield event.id, run_event_from_json(event.data)
-            sent_id = event.id
-            if event.type in ("done", "error"):
-                return
-        run = run_store.get_run(run_id)
-        if run is not None and run.status in ("done", "error"):
-            return
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
@@ -160,61 +105,6 @@ def _register_run_stop_routes(
         if outcome == "finished":
             raise HTTPException(status_code=409, detail="This run has already finished.")
         return Response(status_code=204)
-
-
-def _register_run_events_route(
-    protected: APIRouter, run_store: RunStore, settings: Settings
-) -> None:
-    """Register the resumable SSE route for run events."""
-
-    def _resolve_resume(request: Request, run_id: str) -> int:
-        """Resolve the run and resume offset before streaming starts.
-
-        A dependency, so a missing run or an invalid ``Last-Event-ID``
-        fails with a plain error response instead of a broken stream: the
-        generator endpoint below only starts iterating once this returns.
-        """
-        if run_store.get_run(run_id) is None:
-            raise HTTPException(status_code=404, detail="run not found")
-        return _parse_last_event_id(request)
-
-    @protected.get(
-        "/v1/runs/{run_id}/events",
-        response_class=EventSourceResponse,
-        responses={
-            200: {
-                "model": RunEventOut,
-                "description": (
-                    "Run events as server-sent events. Each frame's data is "
-                    "one RunEventOut, discriminated on ``type``; the frame "
-                    "id is the event's monotonic id, so a dropped connection "
-                    "resumes from ``Last-Event-ID``."
-                ),
-            },
-            400: {
-                "description": "Last-Event-ID is not a non-negative integer.",
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"detail": {"type": "string"}},
-                        }
-                    }
-                },
-            },
-        },
-    )
-    async def run_events(
-        request: Request,
-        run_id: str,
-        last_event_id: Annotated[int, Depends(_resolve_resume)],
-        device_id: Annotated[int, Depends(require_device_token)],
-    ) -> AsyncIterator[ServerSentEvent]:
-        with device_sessions(request).watch(device_id) as revoked:
-            async for event_id, event in _stream_run_events(
-                settings.database_path, run_id, last_event_id, revoked
-            ):
-                yield ServerSentEvent(data=event, event=event.type, id=str(event_id))
 
 
 def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
@@ -380,7 +270,7 @@ def _create_app(
 
     register_conversations(protected, conversation_store, run_store)
     _register_message_route(protected, launcher)
-    _register_run_events_route(protected, run_store, settings)
+    register_run_events(protected, run_store, settings)
     _register_run_stop_routes(protected, launcher, run_store)
     register_live_route(app, sessions, live_hub, desktop)
     register_live_route(tailnet, sessions, live_hub, desktop)
@@ -393,6 +283,7 @@ def _create_app(
     register_memory(protected, files)
     register_permissions(protected)
     register_push_token(protected, token_store)
+    register_reports(protected, settings)
 
     register_devices(protected, sessions, pairing)
     for surface in (app, tailnet):
