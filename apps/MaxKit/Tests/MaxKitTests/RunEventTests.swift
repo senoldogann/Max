@@ -97,11 +97,12 @@ final class RunEventTests: XCTestCase {
         let decoder = JSONDecoder()
         let conversation = try decoder.decode(
             ConversationOut.self,
-            from: Data(#"{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z"}"#.utf8)
+            from: Data(#"{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z","origin":"chat"}"#.utf8)
         )
         XCTAssertEqual(conversation.id, "c1")
         XCTAssertEqual(conversation.title, "Chat")
         XCTAssertEqual(conversation.createdAt, "2026-12-10T04:00:00Z")
+        XCTAssertEqual(conversation.origin, .chat)
 
         let message = try decoder.decode(
             MessageOut.self,

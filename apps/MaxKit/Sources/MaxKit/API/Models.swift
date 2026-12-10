@@ -1,5 +1,14 @@
 import Foundation
 
+/// Where a conversation came from, mirroring the engine's `ConversationOrigin`:
+/// the owner started it, or a scheduled slot created it. Required on the wire:
+/// the apps and the engine ship together, so an unknown or missing origin is a
+/// decoding error, not a chat.
+public enum ConversationOrigin: String, Codable, Equatable, Sendable {
+    case chat
+    case scheduled
+}
+
 /// One conversation, as returned by the conversation routes.
 ///
 /// `displayTitle`, `lastMessageAt`, `preview` and `approvalMode` are optional because
@@ -17,6 +26,9 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     public var preview: String?
     /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
     public var approvalMode: String?
+    /// `chat` for the owner's own conversations, `scheduled` for a scheduled
+    /// run's. A cold connect opens the newest `chat` one.
+    public var origin: ConversationOrigin
 
     public init(
         id: String,
@@ -25,7 +37,8 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         displayTitle: String?,
         lastMessageAt: String?,
         preview: String?,
-        approvalMode: String?
+        approvalMode: String?,
+        origin: ConversationOrigin
     ) {
         self.id = id
         self.title = title
@@ -34,6 +47,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         self.lastMessageAt = lastMessageAt
         self.preview = preview
         self.approvalMode = approvalMode
+        self.origin = origin
     }
 
     enum CodingKeys: String, CodingKey {
@@ -44,6 +58,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case lastMessageAt = "last_message_at"
         case preview
         case approvalMode = "approval_mode"
+        case origin
     }
 }
 

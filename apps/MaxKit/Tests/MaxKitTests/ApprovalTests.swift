@@ -195,7 +195,7 @@ final class ApprovalTests: XCTestCase {
     private func conversation(mode: String?) -> ConversationOut {
         ConversationOut(
             id: "c1", title: nil, createdAt: "2026-12-10T04:30:00+00:00",
-            displayTitle: nil, lastMessageAt: nil, preview: nil, approvalMode: mode
+            displayTitle: nil, lastMessageAt: nil, preview: nil, approvalMode: mode, origin: .chat
         )
     }
 
