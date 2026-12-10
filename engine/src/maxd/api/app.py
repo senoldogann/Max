@@ -304,7 +304,12 @@ def _create_app(
     schedules = ScheduleStore(settings.database_path)
     schedules_changed = asyncio.Event()
     clock = SystemClock()
-    pairing = Pairing(token_store, clock.now)
+    pairing = Pairing(
+        token_store,
+        clock.now,
+        code_seconds=settings.pairing_code_seconds,
+        confirm_seconds=settings.pairing_confirm_seconds,
+    )
     sessions = DeviceSessions(token_store, clock.now)
     access = (
         RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens) if mcp else None
