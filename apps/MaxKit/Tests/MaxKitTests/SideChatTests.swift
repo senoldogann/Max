@@ -9,11 +9,11 @@ final class SideChatTests: XCTestCase {
     // MARK: - Row model
 
     func testAnEmptyListHasNoRows() {
-        XCTAssertEqual(sideChatRows(from: [], excluding: nil), [])
+        XCTAssertEqual(sideChatRows(from: [], excluding: nil, locale: Locale(identifier: "en_US")), [])
     }
 
     func testTheOpenChatIsNotARow() {
-        let rows = sideChatRows(from: [conversation("open"), conversation("other")], excluding: "open")
+        let rows = sideChatRows(from: [conversation("open"), conversation("other")], excluding: "open", locale: Locale(identifier: "en_US"))
         XCTAssertEqual(rows.map(\.id), ["other"])
     }
 
@@ -23,7 +23,7 @@ final class SideChatTests: XCTestCase {
                 conversation("open", displayTitle: "Same title"),
                 conversation("other", displayTitle: "Same title"),
             ],
-            excluding: "open"
+            excluding: "open", locale: Locale(identifier: "en_US")
         )
         XCTAssertEqual(rows.map(\.id), ["other"])
     }
@@ -36,7 +36,7 @@ final class SideChatTests: XCTestCase {
                 conversation("a", displayTitle: "Invoices"),
                 conversation("b", displayTitle: "Rota", preview: "Send the report to Ada"),
             ],
-            excluding: nil
+            excluding: nil, locale: Locale(identifier: "en_US")
         )
         XCTAssertEqual(Set(rows.map(\.id)), ["a", "b"])
     }
@@ -48,7 +48,7 @@ final class SideChatTests: XCTestCase {
                 conversation("new", createdAt: "2026-12-10T09:00:00Z"),
                 conversation("middle", createdAt: "2026-12-10T08:00:00Z"),
             ],
-            excluding: nil
+            excluding: nil, locale: Locale(identifier: "en_US")
         )
         XCTAssertEqual(rows.map(\.id), ["new", "middle", "old"])
     }
@@ -63,7 +63,7 @@ final class SideChatTests: XCTestCase {
                     lastMessageAt: "2026-12-10T10:00:00Z"
                 ),
             ],
-            excluding: nil
+            excluding: nil, locale: Locale(identifier: "en_US")
         )
         XCTAssertEqual(rows.map(\.id), ["talked-late", "created-late"])
     }
@@ -71,30 +71,63 @@ final class SideChatTests: XCTestCase {
     func testARowWithoutADateComesLast() {
         let rows = sideChatRows(
             from: [conversation("undated", createdAt: "not a date"), conversation("dated")],
-            excluding: nil
+            excluding: nil, locale: Locale(identifier: "en_US")
         )
         XCTAssertEqual(rows.map(\.id), ["dated", "undated"])
         XCTAssertNil(rows.last?.activityAt)
     }
 
     func testTheDisplayTitleWinsThenTheStoredTitleThenNewChat() {
-        XCTAssertEqual(drawerSideChat(from: conversation("a", displayTitle: "Shown")).title, "Shown")
+        XCTAssertEqual(drawerSideChat(from: conversation("a", displayTitle: "Shown"), locale: Locale(identifier: "en_US")).title, "Shown")
         XCTAssertEqual(
-            drawerSideChat(from: conversation("b", title: "Stored", displayTitle: nil)).title,
+            drawerSideChat(from: conversation("b", title: "Stored", displayTitle: nil), locale: Locale(identifier: "en_US")).title,
             "Stored"
         )
-        XCTAssertEqual(drawerSideChat(from: conversation("c", title: nil)).title, String(localized: "New chat", bundle: .module))
-        XCTAssertEqual(drawerSideChat(from: conversation("d", displayTitle: "  ")).title, String(localized: "New chat", bundle: .module))
+        XCTAssertEqual(drawerSideChat(from: conversation("c", title: nil), locale: Locale(identifier: "en_US")).title, "New chat")
+        XCTAssertEqual(drawerSideChat(from: conversation("d", displayTitle: "  "), locale: Locale(identifier: "en_US")).title, "New chat")
+    }
+
+    func testAScheduledRowWithoutATitleReadsAsScheduledWork() {
+        let turkish = Locale(identifier: "tr")
+        let english = Locale(identifier: "en_US")
+        XCTAssertEqual(
+            drawerSideChat(
+                from: conversation("s", origin: .scheduled), locale: turkish
+            ).title,
+            "Zamanlanmış iş"
+        )
+        XCTAssertEqual(
+            drawerSideChat(
+                from: conversation("s", origin: .scheduled), locale: english
+            ).title,
+            "Scheduled work"
+        )
+        XCTAssertEqual(
+            drawerSideChat(
+                from: conversation("c", origin: .chat), locale: turkish
+            ).title,
+            "Yeni sohbet"
+        )
+    }
+
+    func testAStoredTitleWinsForAScheduledRowToo() {
+        XCTAssertEqual(
+            drawerSideChat(
+                from: conversation("s", title: "Morning brief", origin: .scheduled),
+                locale: Locale(identifier: "tr")
+            ).title,
+            "Morning brief"
+        )
     }
 
     func testThePreviewIsOneLine() {
-        let row = drawerSideChat(from: conversation("a", preview: "  First line\nsecond\tline  "))
+        let row = drawerSideChat(from: conversation("a", preview: "  First line\nsecond\tline  "), locale: Locale(identifier: "en_US"))
         XCTAssertEqual(row.preview, "First line second line")
     }
 
     func testAnEmptyPreviewIsNil() {
-        XCTAssertNil(drawerSideChat(from: conversation("a", preview: " \n ")).preview)
-        XCTAssertNil(drawerSideChat(from: conversation("b", preview: nil)).preview)
+        XCTAssertNil(drawerSideChat(from: conversation("a", preview: " \n "), locale: Locale(identifier: "en_US")).preview)
+        XCTAssertNil(drawerSideChat(from: conversation("b", preview: nil), locale: Locale(identifier: "en_US")).preview)
     }
 
     // MARK: - Search field
@@ -124,7 +157,7 @@ final class SideChatTests: XCTestCase {
         XCTAssertNil(conversation.lastMessageAt)
         XCTAssertNil(conversation.preview)
         XCTAssertNil(conversation.approvalMode)
-        XCTAssertEqual(drawerSideChat(from: conversation).title, String(localized: "New chat", bundle: .module))
+        XCTAssertEqual(drawerSideChat(from: conversation, locale: Locale(identifier: "en_US")).title, "New chat")
     }
 
     func testAConversationWithTheNewFieldsDecodes() throws {
@@ -139,7 +172,7 @@ final class SideChatTests: XCTestCase {
         XCTAssertEqual(conversation.approvalMode, "ask_risky")
         XCTAssertEqual(conversation.origin, .scheduled)
         XCTAssertEqual(
-            drawerSideChat(from: conversation).activityAt,
+            drawerSideChat(from: conversation, locale: Locale(identifier: "en_US")).activityAt,
             ISO8601DateFormatter().date(from: "2026-12-10T10:00:00Z")
         )
     }
@@ -171,6 +204,7 @@ final class SideChatTests: XCTestCase {
     /// The fallback title's English copy, pinned in en_US.
     func testTheFallbackTitleIsEnglishInEnglishLocale() {
         XCTAssertEqual(englishString("New chat"), "New chat")
+        XCTAssertEqual(englishString("Scheduled work"), "Scheduled work")
     }
 }
 

@@ -72,7 +72,7 @@ class PushNotifier:
         if record.schedule_id is None:
             return
         title = self._title(record)
-        summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or "Finished."
+        summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
         self._start(
             lambda: finished_payload(record.id, record.conversation_id, title, summary), PLAIN
         )
@@ -109,10 +109,12 @@ class PushNotifier:
         schedule = self._schedules.get(record.schedule_id) if record.schedule_id else None
         return schedule is not None and schedule.needs_desktop
 
-    def _title(self, record: Run) -> str:
+    def _title(self, record: Run) -> str | None:
+        """The prompt excerpt for the finished push, or nothing when the
+        schedule is gone: the phone then shows its localized fallback."""
         schedule = self._schedules.get(record.schedule_id) if record.schedule_id else None
         prompt = prompt_excerpt(schedule.prompt) if schedule is not None else ""
-        return prompt or "Scheduled work"
+        return prompt or None
 
     def _start(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
         task = asyncio.create_task(self._deliver(build, options))

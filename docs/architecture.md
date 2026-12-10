@@ -75,7 +75,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
   title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder),
   last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation
-  carries a `schedule_id`; each scheduled slot gets its own conversation). On a cold connect the apps open the
+  carries a `schedule_id`; each scheduled slot gets its own conversation). A scheduled conversation has no
+  stored title, so the list shows the schedule's prompt as its display title; when there is no prompt left
+  the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
+  before this change reads as no title. On a cold connect the apps open the
   newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
   matches chat names and messages case-insensitively.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
@@ -123,7 +126,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
   prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
   rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
-  the error message for a failed one).
+  the error message for a failed one). `title_kind` says what a row's `title` is: the run's prompt, or
+  one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
+  restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
+  their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
+  A row without its `title_kind`, or with one the apps do not know, fails to decode instead of falling
+  back to English.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
@@ -153,7 +161,28 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   is on screen; it offers "bring to front". Capture runs only while someone watches. Takeover from the phone sends
   taps, scrolls and text, then hands back. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
-  This does not resize the browser viewport or screenshots. Benchmark
+  The browser preview does not resize the browser viewport or screenshots.
+  **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
+  optional maximum dimensions, `{"request_key_frame":true}` to resynchronize, or `{"stop":true}`.
+  The desktop client sends cumulative `{"desktop_ack":sequence}` for the latest frame enqueued to its
+  decoder, at least every 100 ms while receiving. At most five desktop frames are in flight. A full window
+  drops new frames; after 500 ms without ACK progress the host waits until outstanding frames are acknowledged.
+  Delivery after a gap starts with a forced key frame. Invalid, backwards or future ACKs close with 1008.
+  The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
+  browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
+  A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
+  A delta payload is one AVCC access unit. NAL lengths are four-byte big-endian. After a drop, the viewer
+  waits for a new key frame. The first viewer's dimensions set the shared capture, capped at 1280 × 800.
+  The desktop path checks the active display, lock state and Screen Recording without prompting; desktop
+  errors send a JSON `code` and `error` before closing with 4501. Missing grants use `screen_recording_required`.
+  Five seconds with no complete or explicit idle sample ends a frozen capture with `desktop_unavailable`.
+  If native stop times out, the adapter detaches its output and invalidates the encoder; it logs the failure
+  rather than claiming that macOS completed the stop.
+  The encoder targets 36 fps and 1.5 Mbit/s, with no B-frames. On a granted, unlocked test Mac,
+  use `uv run python bench/live_desktop.py` from `engine/` to measure fps, bitrate and encode p50/p95
+  over the real WebSocket. The native test is opt-in: `MAX_RUN_DESKTOP_LIVE=1 uv run pytest -m mac
+  tests/integration/test_desktop_live_mac.py`. Browser JPEG and its messages are unchanged.
+  Benchmark
   the stream with `bench/live_browser.py --headless` and compare click latency with
   `bench/browser_act.py --headless --motion` with and without `--live`.
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
@@ -184,10 +213,15 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked. Each device stores the APNs environment of its build with its push token, so
   the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
-  window, and only for runs the owner can open.
+  window, and only for runs the owner can open. A finished push carries the prompt excerpt as its title; when the
+  run has no prompt left the phone looks the "Scheduled work" title up in its own catalog, and when the run left
+  no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
   from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
-  earlier narrated steps or later messages in the same chat. The Claude CLI stream puts a blank line
+  earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's
+  prompt or the engine's own fallback when no prompt is left; the apps format the fallback from their catalog,
+  and `title` keeps the English text for older clients. A row without its `title_kind`, or with one the apps
+  do not know, fails to decode instead of falling back to English. The Claude CLI stream puts a blank line
   between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
   recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in

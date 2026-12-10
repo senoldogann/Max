@@ -76,6 +76,18 @@ def test_a_finished_run_matches_the_contract_exactly() -> None:
     assert set(_alert(payload)) == {"title", "body"}
 
 
+def test_a_finished_run_without_a_prompt_or_reply_uses_localized_fallbacks() -> None:
+    payload = finished_payload("run-1", "conv-1", None, None)
+    assert _alert(payload) == {"title-loc-key": "Scheduled work", "body-loc-key": "Finished."}
+    assert payload["kind"] == "run_finished"
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_finished_run_without_a_reply_keeps_its_prompt_title() -> None:
+    payload = finished_payload("run-1", "conv-1", "Check the inbox", None)
+    assert _alert(payload) == {"title": "Check the inbox", "body-loc-key": "Finished."}
+
+
 def test_a_blocked_run_matches_the_contract_exactly() -> None:
     payload = blocked_payload("run-1", "The five-hour limit is used up.")
     assert payload == {

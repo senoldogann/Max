@@ -121,6 +121,24 @@ _SummaryRow = tuple[
 ]
 
 
+#: The title the scheduler used to store on a scheduled conversation.
+#: Older rows still carry it; the list reads it as no title, so the
+#: schedule's prompt shows instead, or the apps' localized fallback.
+LEGACY_SCHEDULED_TITLE = "Scheduled work"
+
+
+def _stored_title(title: str | None, origin: ConversationOrigin) -> str | None:
+    """Drop the engine's own fallback title from a scheduled conversation.
+
+    A scheduled conversation the scheduler named ``LEGACY_SCHEDULED_TITLE``
+    reads as unnamed, so the list shows the schedule's prompt; a title the
+    owner set stays as it is.
+    """
+    if origin == "scheduled" and title == LEGACY_SCHEDULED_TITLE:
+        return None
+    return title
+
+
 def _summaries(
     connection: sqlite3.Connection, query: str | None, conversation_id: str | None
 ) -> list[ConversationSummary]:
@@ -132,19 +150,22 @@ def _summaries(
             _SUMMARIES, {"query": folded, "turkish_query": turkish, "id": conversation_id}
         ).fetchall(),
     )
-    return [
-        ConversationSummary(
-            id=key,
-            title=title,
-            created_at=created,
-            approval_mode=mode,
-            origin=origin,
-            display_title=display_title(title, first_text),
-            last_message_at=last_at,
-            preview=message_preview(last_text),
+    summaries: list[ConversationSummary] = []
+    for key, title, created, mode, origin, first_text, last_at, last_text in rows:
+        stored = _stored_title(title, origin)
+        summaries.append(
+            ConversationSummary(
+                id=key,
+                title=stored,
+                created_at=created,
+                approval_mode=mode,
+                origin=origin,
+                display_title=display_title(stored, first_text),
+                last_message_at=last_at,
+                preview=message_preview(last_text),
+            )
         )
-        for key, title, created, mode, origin, first_text, last_at, last_text in rows
-    ]
+    return summaries
 
 
 @dataclass(frozen=True, slots=True)

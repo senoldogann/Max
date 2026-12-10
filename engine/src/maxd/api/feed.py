@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
 
-from maxd.store.feed import FeedStatus, list_feed
+from maxd.store.feed import FeedStatus, FeedTitleKind, list_feed
 
 
 class FeedItemOut(BaseModel):
@@ -15,6 +15,7 @@ class FeedItemOut(BaseModel):
     id: str
     schedule_id: str
     title: str
+    title_kind: FeedTitleKind
     summary: str
     status: FeedStatus
     finished_at: str

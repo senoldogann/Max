@@ -17,6 +17,11 @@
 set -eu
 
 script_file=${1:?usage: e2e-maxd.sh <script.json> [data-dir]}
+# maxd starts from engine/, so a relative script path must be made absolute here.
+case "$script_file" in
+  /*) ;;
+  *) script_file="$PWD/$script_file" ;;
+esac
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 
 port_in_use() {

@@ -7,7 +7,7 @@ from pathlib import Path
 from maxd.pairing.sessions import DeviceSessions
 from maxd.store import MIGRATIONS, DeviceTokenStore, connect
 from maxd.store.local_token import ensure_local_token
-from maxd.store.tokens import hash_token
+from maxd.store.tokens import PAIR_APPROVAL_SECONDS, hash_token
 
 
 def test_legacy_rows_are_local_and_token_rotation_revokes_them(tmp_path: Path) -> None:
@@ -35,7 +35,9 @@ def test_pending_access_expires_and_cannot_be_approved_late(tmp_path: Path) -> N
     store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
     store.initialize()
     now = datetime.now(UTC)
-    device_id, token = store.create_pending("Phone", "owner@example.test", now)
+    device_id, token = store.create_pending(
+        "Phone", "owner@example.test", now, PAIR_APPROVAL_SECONDS
+    )
     assert not store.verify(token)
     pending = store.lookup(token)
     assert pending is not None and pending.kind == "paired"
@@ -44,6 +46,16 @@ def test_pending_access_expires_and_cannot_be_approved_late(tmp_path: Path) -> N
     assert not store.decide(device_id, allow=True, now=late)
     assert store.pending(late) == []
     assert store.lookup(token) is None
+
+
+def test_pending_approval_window_is_configurable(tmp_path: Path) -> None:
+    store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
+    store.initialize()
+    now = datetime.now(UTC)
+    device_id, _ = store.create_pending("Phone", "owner@example.test", now, approval_seconds=5)
+    assert [row.id for row in store.pending(now + timedelta(seconds=4))] == [device_id]
+    assert store.pending(now + timedelta(seconds=5)) == []
+    assert not store.decide(device_id, allow=True, now=now + timedelta(seconds=5))
 
 
 def test_last_seen_is_refreshed_at_most_every_five_minutes(tmp_path: Path) -> None:
