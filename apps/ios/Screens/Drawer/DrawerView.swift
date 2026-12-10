@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// The drawer behind the menu button: the assistant's name, "Create space", the channels,
 /// the side chats, and the footer with settings, search and compose.
