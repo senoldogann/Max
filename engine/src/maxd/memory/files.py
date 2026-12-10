@@ -2,13 +2,19 @@
 
 The copies in the data dir are the source of truth and the owner may edit
 them while maxd runs, so seeding never overwrites an existing file and
-:meth:`MemoryFiles.read` goes back to disk on every run.
+:meth:`MemoryFiles.read` goes back to disk on every run. Agent writes go
+through the same adapter and replace a file atomically, so a run never
+reads a half-written SOUL.md or MEMORY.md.
 """
 
 import logging
+import os
 import shutil
+import stat
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +23,34 @@ MEMORY_BUDGET_BYTES = 16 * 1024
 # engine/src/maxd/memory/files.py -> repo root, where defaults/ lives.
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[4] / "defaults"
 
-_FILE_NAMES = ("SOUL.md", "MEMORY.md")
+type MemoryFile = Literal["soul", "memory"]
+
+_FILE_NAME_BY_KEY: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
+_FILE_NAMES = tuple(_FILE_NAME_BY_KEY.values())
+
+
+def normalize_trailing_newline(content: str) -> str:
+    """Return ``content`` ending in exactly one newline; empty stays empty."""
+    stripped = content.rstrip("\r\n")
+    return f"{stripped}\n" if stripped else ""
+
+
+def append_bullet_line(existing: str, text: str) -> str:
+    """Return ``existing`` plus ``text`` as one Markdown bullet line.
+
+    Whitespace in ``text`` collapses to single spaces, so a multi-line
+    note still lands as a single bullet, and a leading ``- `` the caller
+    already wrote is not doubled. Existing content is kept as it is,
+    apart from the newline that separates it from the new bullet.
+    """
+    line = " ".join(text.split()).removeprefix("- ")
+    if not line:
+        raise ValueError("a memory bullet needs text")
+    bullet = f"- {line}\n"
+    if not existing:
+        return bullet
+    separator = "" if existing.endswith("\n") else "\n"
+    return f"{existing}{separator}{bullet}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,3 +99,33 @@ class MemoryFiles:
                 },
             )
         return MemoryContents(soul=soul, memory=memory_bytes.decode("utf-8"))
+
+    def write(self, file: MemoryFile, content: str) -> int:
+        """Replace one memory file atomically; return its size in bytes."""
+        path = self._data_dir / _FILE_NAME_BY_KEY[file]
+        return self._write_atomically(path, normalize_trailing_newline(content))
+
+    def append_memory(self, text: str) -> int:
+        """Append a bullet to MEMORY.md atomically; return its size in bytes."""
+        path = self._data_dir / _FILE_NAME_BY_KEY["memory"]
+        existing = path.read_text(encoding="utf-8") if path.exists() else ""
+        return self._write_atomically(path, append_bullet_line(existing, text))
+
+    def _write_atomically(self, path: Path, content: str) -> int:
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        descriptor, temp_name = tempfile.mkstemp(
+            dir=self._data_dir, prefix=f".{path.name}.", suffix=".tmp"
+        )
+        temp_path = Path(temp_name)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+                _ = handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if path.exists():
+                temp_path.chmod(stat.S_IMODE(path.stat().st_mode))
+            os.replace(temp_path, path)
+        except BaseException:
+            temp_path.unlink(missing_ok=True)
+            raise
+        return len(content.encode("utf-8"))
