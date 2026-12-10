@@ -6,11 +6,12 @@ from collections.abc import Sequence
 from importlib import import_module
 from typing import Protocol, cast
 
+from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity
 from maxd.desktop.ax import AX, Walk, app_element, attribute, read_node, set_timeout
 from maxd.desktop.input import Step
 from maxd.desktop.native_input import Events, click, keyboard, scroll
 from maxd.desktop.screen import DisplayAPI, require_ready
-from maxd.desktop.service import DesktopError, Snapshot
+from maxd.desktop.service import DesktopError, PreparedControl, Snapshot
 from maxd.desktop.view import AxNode, label_of
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
@@ -156,13 +157,12 @@ class MacDriver:
         if (
             node.secure()
             or not node.enabled
-            or (node.role, node.subrole, label_of(node), node.frame)
-            != (expected.role, expected.subrole, label_of(expected), expected.frame)
+            or (node.subrole, node.frame) != (expected.subrole, expected.frame)
         ):
-            raise DesktopError("This Mac control changed. Look again.")
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
         return node
 
-    def perform(self, snapshot: Snapshot, key: int, step: Step) -> None:
+    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         ax, events, _, workspace = self._interfaces()
         current = workspace.frontmostApplication()
         if (
@@ -170,16 +170,22 @@ class MacDriver:
             or (current.processIdentifier(), self._bundle(current)) != (snapshot.pid, snapshot.app)
             or self._pid != snapshot.pid
         ):
-            raise DesktopError("Bring that Mac app to the front and look again.")
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
         found = self._elements.get(key)
         if found is None:
             raise DesktopError("This Mac control is no longer available. Look again.")
         element, expected = found
         root = app_element(ax, snapshot.pid)
         node = self._guard(ax, root, element, expected)
-        if step.action == "click":
-            click(ax, events, snapshot.pid, element, node)
-        elif step.action == "scroll" and step.delta is not None:
-            scroll(ax, events, snapshot.pid, element, node, step.delta)
-        else:
-            keyboard(ax, events, snapshot.pid, root, element, node, step)
+
+        def perform() -> None:
+            if step.action == "click":
+                click(ax, events, snapshot.pid, element, node)
+            elif step.action == "scroll" and step.delta is not None:
+                scroll(ax, events, snapshot.pid, element, node, step.delta)
+            else:
+                keyboard(ax, events, snapshot.pid, root, element, node, step)
+
+        return PreparedControl(
+            ActionIdentity(self._bundle(current), node.role, label_of(node), ()), perform
+        )

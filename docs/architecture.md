@@ -91,6 +91,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   its own temporary MCP token in its environment; Max keeps only the token's hash and revokes it before
   recording the terminal event, including when a run fails or is cancelled. Tool handlers receive the verified
   context from the HTTP request. This is the context plumbing only; it does not turn on per-run approvals.
+  Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
+  and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
   "Allow" dialog and schedules run unattended. Onboarding seeds that profile once by importing the owner's cookies
   (Chrome must be quit for the copy; the profile uses the real Keychain key). The owner can re-import any time, and

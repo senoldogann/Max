@@ -8,9 +8,12 @@ from collections.abc import Mapping, Sequence
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page
 
+from maxd.action_identity import TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.browser.driver.identity import focused, form_fields
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
 from maxd.browser.driver.types import (
     ActResult,
+    ApprovalTargetChangedError,
     BrowserDriverError,
     ElementRef,
     StaleRefError,
@@ -93,12 +96,16 @@ async def run_steps(
     steps: Sequence[Step],
     issued_refs: Mapping[str, ElementRef],
     action_timeout_ms: int,
+    approved: Sequence[ActionIdentity] | None,
 ) -> ActResult:
     """Run steps in order, settling after each; stop at the first failure."""
     validate_steps(steps)
+    if approved is not None and len(approved) != len(steps):
+        raise ValueError("Each step must have a resolved target.")
     results: list[StepResult] = []
     for index, step in enumerate(steps):
-        result = await _run_step(page, index, step, issued_refs, action_timeout_ms)
+        identity = approved[index] if approved is not None else None
+        result = await _run_step(page, index, step, issued_refs, action_timeout_ms, identity)
         results.append(result)
         if not result.ok:
             break
@@ -114,10 +121,12 @@ async def _run_step(
     step: Step,
     issued_refs: Mapping[str, ElementRef],
     action_timeout_ms: int,
+    approved: ActionIdentity | None,
 ) -> StepResult:
     started = time.monotonic()
     try:
-        await _execute(page, step, issued_refs, action_timeout_ms)
+        locator = await _checked_locator(page, step, issued_refs, action_timeout_ms, approved)
+        await _execute(page, step, locator, action_timeout_ms)
     except BrowserDriverError as error:
         return _failed(index, step, started, error)
     except PlaywrightError as error:
@@ -154,49 +163,67 @@ def _not_actionable(step: Step, error: PlaywrightError) -> TargetNotActionableEr
     return TargetNotActionableError(f"{step.action} on {target} was not actionable: {error}")
 
 
-async def _execute(
+async def _checked_locator(
     page: Page,
     step: Step,
     issued_refs: Mapping[str, ElementRef],
-    action_timeout_ms: int,
-) -> None:
+    timeout_ms: int,
+    approved: ActionIdentity | None,
+) -> Locator | None:
+    if approved is not None and page.url != approved.surface:
+        raise ApprovalTargetChangedError(TARGET_CHANGED)
+    locator: Locator | None = None
+    element: ElementRef | None = None
+    try:
+        if step.ref is not None:
+            locator = await _resolve(page, step.ref, issued_refs, timeout_ms)
+            element = issued_refs[step.ref]  # _resolve matched fresh role and name
+        elif approved is not None and step.action == "press":
+            locator, element = await focused(page, timeout_ms)
+        if approved is not None:
+            fields = await form_fields(locator, step, timeout_ms)
+            current = ActionIdentity(
+                page.url,
+                element.role if element else None,
+                element.name if element else None,
+                fields,
+            )
+            if not matches_identity(approved, current):
+                raise ApprovalTargetChangedError(TARGET_CHANGED)
+    except (StaleRefError, PlaywrightError) as error:
+        if approved is not None:
+            raise ApprovalTargetChangedError(TARGET_CHANGED) from error
+        raise
+    return locator if step.ref is not None else None
+
+
+async def _execute(page: Page, step: Step, locator: Locator | None, timeout_ms: int) -> None:
     match step.action:
         case "click":
-            locator = await _resolve(
-                page, _require(step.ref, "click needs a ref"), issued_refs, action_timeout_ms
-            )
-            await locator.click(timeout=action_timeout_ms)
+            assert locator is not None
+            await locator.click(timeout=timeout_ms)
         case "type":
-            locator = await _resolve(
-                page, _require(step.ref, "type needs a ref"), issued_refs, action_timeout_ms
-            )
-            await _type_text(
-                page, locator, _require(step.text, "type needs text"), action_timeout_ms
-            )
+            assert locator is not None
+            await _type_text(page, locator, _require(step.text, "type needs text"), timeout_ms)
         case "press":
             key = _require(step.key, "press needs a key")
-            if step.ref is None:
+            if locator is None:
                 await page.keyboard.press(key)
             else:
-                locator = await _resolve(page, step.ref, issued_refs, action_timeout_ms)
-                await locator.press(key, timeout=action_timeout_ms)
+                await locator.press(key, timeout=timeout_ms)
         case "select":
-            locator = await _resolve(
-                page, _require(step.ref, "select needs a ref"), issued_refs, action_timeout_ms
-            )
-            # Playwright matches the option by value or by label.
+            assert locator is not None
             await locator.select_option(
-                _require(step.option, "select needs an option"), timeout=action_timeout_ms
+                _require(step.option, "select needs an option"), timeout=timeout_ms
             )
         case "scroll":
-            if step.ref is None:
+            if locator is None:
                 await page.mouse.wheel(step.scroll_x, step.scroll_y)
             else:
-                locator = await _resolve(page, step.ref, issued_refs, action_timeout_ms)
-                await locator.scroll_into_view_if_needed(timeout=action_timeout_ms)
+                await locator.scroll_into_view_if_needed(timeout=timeout_ms)
         case "wait_for":
             text = _require(step.text, "wait_for needs text")
-            await page.get_by_text(text).first.wait_for(state="visible", timeout=action_timeout_ms)
+            await page.get_by_text(text).first.wait_for(state="visible", timeout=timeout_ms)
 
 
 async def _resolve(
@@ -218,7 +245,7 @@ async def _resolve(
     issued = issued_refs.get(ref)
     if issued is None:
         raise StaleRefError(f"ref {ref} is not in the latest snapshot; take a new snapshot")
-    raw = await page.aria_snapshot(mode="ai", boxes=True, timeout=action_timeout_ms)
+    raw = await page.aria_snapshot(mode="ai", timeout=action_timeout_ms)
     current = parse_snapshot_refs(raw).get(ref)
     if current != issued:
         raise StaleRefError(

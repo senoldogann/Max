@@ -23,11 +23,14 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public let role: Role
     public let text: String
     public let date: Date
+    /// Why the reply to this message never arrived, shown under it; nil when it did.
+    public let failure: String?
 
-    public init(id: UUID = UUID(), role: Role, text: String, date: Date = .now) {
+    public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id
         self.role = role
         self.text = text
         self.date = date
+        self.failure = failure
     }
 }

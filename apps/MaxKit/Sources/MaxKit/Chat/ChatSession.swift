@@ -17,7 +17,13 @@ public func chatMessage(from message: MessageOut) throws -> ChatMessage {
     case "assistant": role = .assistant
     default: throw ChatMappingError.unknownRole(message.role)
     }
-    return ChatMessage(id: try uuid(fromHex: message.id), role: role, text: message.text, date: try isoDate(message.createdAt))
+    return ChatMessage(
+        id: try uuid(fromHex: message.id),
+        role: role,
+        text: message.text,
+        date: try isoDate(message.createdAt),
+        failure: message.failure.map(failureCaption(for:))
+    )
 }
 
 func uuid(fromHex hex: String) throws -> UUID {

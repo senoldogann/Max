@@ -1,6 +1,6 @@
 """Approval seam shared by Max tool handlers."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
@@ -14,6 +14,8 @@ class ToolTarget:
     name: str | None = None
     app_bundle_id: str | None = None
     key: str | None = None
+    text: str | None = field(default=None, repr=False)
+    fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

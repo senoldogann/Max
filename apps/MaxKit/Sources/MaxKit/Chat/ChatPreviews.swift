@@ -5,24 +5,32 @@ import SwiftUI
 private enum ChatPreviewData {
     static let conversation: [ChatMessage] = [
         ChatMessage(
+            id: UUID(),
             role: .assistant,
             text: "Good morning. The **Acme** connector is set up, and I opened the dashboard you asked for.",
-            date: Date.now.addingTimeInterval(-7_200)
+            date: Date.now.addingTimeInterval(-7_200),
+            failure: nil
         ),
         ChatMessage(
+            id: UUID(),
             role: .owner,
             text: "Teşekkürler. Bu sabahın özetini görebilir miyim?",
-            date: Date.now.addingTimeInterval(-6_000)
+            date: Date.now.addingTimeInterval(-6_000),
+            failure: nil
         ),
         ChatMessage(
+            id: UUID(),
             role: .assistant,
             text: "Üç yeni e-posta var. İkisi fatura, biri toplantı daveti. Toplantıyı *takvime* ekledim; ayrıntılar `messages` klasöründe.",
-            date: Date.now.addingTimeInterval(-5_400)
+            date: Date.now.addingTimeInterval(-5_400),
+            failure: nil
         ),
         ChatMessage(
+            id: UUID(),
             role: .owner,
             text: "Perfect. Please send the invoices summary to Ada tomorrow at 09:00.",
-            date: Date.now.addingTimeInterval(-300)
+            date: Date.now.addingTimeInterval(-300),
+            failure: nil
         ),
     ]
 }
