@@ -89,7 +89,7 @@ struct IOSRootView: View {
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheet()
+            SettingsSheet(connection: connection)
                 .presentationDetents([.large])
         }
     }

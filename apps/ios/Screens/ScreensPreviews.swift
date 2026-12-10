@@ -106,11 +106,11 @@ private var drawerPreview: some View {
 }
 
 #Preview("Settings, light") {
-    SettingsSheet()
+    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
 }
 
 #Preview("Settings, dark") {
-    SettingsSheet()
+    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
         .preferredColorScheme(.dark)
 }
 #endif

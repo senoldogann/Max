@@ -5,8 +5,11 @@ import MaxKit
 /// of 60 pt rows with a leading outline icon and a trailing chevron.
 ///
 /// The sheet is `surfaceMuted`, so the white cards stand out. See `docs/design.md`, "Settings".
-/// A row with no screen yet pushes a placeholder page.
+/// Permissions pushes its screen on the connection; a row with no screen
+/// yet pushes a placeholder page.
 struct SettingsSheet: View {
+
+    let connection: IOSConnection
 
     @Environment(\.dismiss) private var dismiss
 
@@ -25,9 +28,12 @@ struct SettingsSheet: View {
             .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsItem.self) { item in
-                if item.title == "Appearance" {
+                switch item.id {
+                case "Appearance":
                     AppearanceSettingsView()
-                } else {
+                case "Permissions":
+                    PermissionsSettingsView(connection: connection)
+                default:
                     SettingsPlaceholderView(item: item)
                 }
             }
