@@ -50,7 +50,7 @@ def test_lists_by_last_message_or_creation(
             "title": None,
             "created_at": empty.created_at,
             "approval_mode": "full_auto",
-            "display_title": "New chat",
+            "display_title": None,
             "last_message_at": None,
             "preview": None,
         },
@@ -118,4 +118,4 @@ def test_rename_keeps_activity_and_requires_device_auth(
         assert (mode_only["title"], mode_only["approval_mode"]) == ("Both", "full_auto")
         created = client.post(PATH, json={})
         assert created.status_code == 201
-        assert created.json()["display_title"] == "New chat"
+        assert created.json()["display_title"] is None

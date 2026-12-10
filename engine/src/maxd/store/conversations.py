@@ -35,7 +35,7 @@ class Conversation:
 class ConversationSummary(Conversation):
     """The conversation row plus the fields needed by the chat list."""
 
-    display_title: str
+    display_title: str | None
     last_message_at: str | None
     preview: str | None
 
@@ -87,7 +87,7 @@ LEFT JOIN ranked newest ON newest.conversation_id = c.id AND newest.latest = 1
 LEFT JOIN messages first ON first.id = oldest.id
 LEFT JOIN messages last ON last.id = newest.id
 WHERE (:id IS NULL OR c.id = :id)
-    AND (:query = '' OR search_matches(display_title(c.title, first.text), :query, :turkish_query)
+    AND (:query = '' OR search_matches(coalesce(c.title, ''), :query, :turkish_query)
          OR c.id IN (
              SELECT conversation_id FROM messages WHERE search_matches(text, :query, :turkish_query)
          ))
@@ -99,7 +99,6 @@ def _summaries(
     connection: sqlite3.Connection, query: str | None, conversation_id: str | None
 ) -> list[ConversationSummary]:
     connection.create_function("search_matches", 3, search_matches, deterministic=True)
-    connection.create_function("display_title", 2, display_title, deterministic=True)
     folded, turkish = search_keys(query or "")
     rows = cast(
         "list[tuple[str, str | None, str, ApprovalMode, str | None, str | None, str | None]]",

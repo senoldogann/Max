@@ -14,13 +14,16 @@ def _shorten(text: str, limit: int) -> str:
     return head.rstrip() + "…"
 
 
-def display_title(title: str | None, first_user_text: str | None) -> str:
-    """Use the stored name or the first user message's first line."""
+def display_title(title: str | None, first_user_text: str | None) -> str | None:
+    """Use the stored name or the first user message's first line.
+
+    A chat with neither has no display title; the apps show their own localized placeholder.
+    """
     if title is not None:
         return title
     lines = (first_user_text or "").splitlines()
     first_line = " ".join(lines[0].split()) if lines else ""
-    return _shorten(first_line, 60) or "New chat"
+    return _shorten(first_line, 60) or None
 
 
 def message_preview(text: str | None) -> str | None:
