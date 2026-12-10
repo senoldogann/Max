@@ -21,9 +21,11 @@
  * The home directory comes from getpwuid, not $HOME, because a launchd agent
  * can start with a minimal environment. maxd is execed with no arguments
  * and an explicit, minimal environment: HOME, USER and LOGNAME from the
- * account, a PATH that can find `claude` and `uv`, and LANG copied from
- * this process when set. MAX_DATA_DIR is not honoured here; maxd's own
- * default is the same directory, and test setups run maxd directly.
+ * account, a PATH that can find `claude` and `uv` wherever their installers
+ * put them (~/.local/bin, Homebrew on Apple silicon, Homebrew on Intel),
+ * and LANG copied from this process when set. MAX_DATA_DIR is not honoured
+ * here; maxd's own default is the same directory, and test setups run
+ * maxd directly.
  *
  * Stdout and stderr go to ~/Library/Logs/Max/agent.log, which this program
  * opens itself and dup2s onto 1 and 2 before starting maxd, so maxd
@@ -147,7 +149,8 @@ int main(void) {
   if (!setting(home, sizeof home, "HOME", account->pw_dir) ||
       !setting(user, sizeof user, "USER", account->pw_name) ||
       !setting(logname, sizeof logname, "LOGNAME", account->pw_name) ||
-      snprintf(path, sizeof path, "PATH=/usr/bin:/bin:/usr/sbin:/sbin:%s/.local/bin",
+      snprintf(path, sizeof path,
+               "PATH=%s/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
                account->pw_dir) >= (int)sizeof path) {
     fprintf(stderr, "MaxAgent: environment for %s is too long\n", program);
     return 78;

@@ -39,6 +39,9 @@ From `engine/`:
   move it — so the privacy grants stay with MaxAgent. In development, make `engine` a symlink to the
   checkout and sync the venv there:
   `ln -s <repo>/engine "$HOME/Library/Application Support/Max/engine"`, then `uv sync` in the repo.
+  The checkout must sit outside `~/Desktop`, `~/Documents` and `~/Downloads`: MaxAgent has no grant for
+  those folders, so maxd's Python blocks on its first file read there. maxd also reads `defaults/` next
+  to `engine/`, so the symlink must point into a full checkout.
   The agent's stdout and stderr go to `~/Library/Logs/Max/agent.log` (rotated to `agent.log.1` at
   launcher start when over 10 MB). The plist has no `StandardOutPath`/`StandardErrorPath` — launchd does
   not expand `~` in them, and a bundled plist cannot carry a per-user absolute path — so MaxAgent opens
