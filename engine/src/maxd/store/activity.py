@@ -1,8 +1,9 @@
 """Read the rows the activity feed derives from.
 
-Only the newest finished runs are loaded, with just the events, first user
-messages and schedule prompts those runs need, so the feed stays a cheap
-read over the existing tables instead of a parallel log.
+Only the newest finished runs, plus scheduled runs waiting on an approval,
+are loaded, with just the events, first user messages and schedule prompts
+those runs need, so the feed stays a cheap read over the existing tables
+instead of a parallel log.
 """
 
 import json
@@ -49,13 +50,21 @@ class ActivityStore:
     database_path: Path
 
     def list_items(self, limit: int) -> list[ActivityItem]:
-        """The newest ``limit`` activity items, newest first."""
+        """The newest ``limit`` activity items, newest first.
+
+        A scheduled run that is waiting for an approval is an item too, so
+        the owner sees why it has not finished.
+        """
         initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection:
             run_rows = cast(
                 "list[_RunRow]",
                 connection.execute(
-                    f"SELECT {_RUN_COLUMNS} FROM runs WHERE status IN ('done', 'error')"
+                    f"SELECT {_RUN_COLUMNS} FROM runs"
+                    " WHERE status IN ('done', 'error')"
+                    " OR (status = 'running' AND schedule_id IS NOT NULL"
+                    " AND EXISTS (SELECT 1 FROM approvals a"
+                    " WHERE a.run_id = runs.id AND a.status = 'pending'))"
                     " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC"
                     " LIMIT ?",
                     (limit,),
@@ -70,7 +79,8 @@ class ActivityStore:
                 connection.execute(
                     "SELECT id, run_id, type, data, created_at FROM run_events"
                     f" WHERE run_id IN ({_placeholders(run_ids)})"
-                    " AND type IN ('tool_call', 'error') ORDER BY id ASC",
+                    " AND type IN ('tool_call', 'error', 'approval_requested', 'approval_resolved')"
+                    " ORDER BY id ASC",
                     run_ids,
                 ).fetchall(),
             )
