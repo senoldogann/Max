@@ -10,7 +10,9 @@ from pydantic import AwareDatetime, BaseModel, ValidationError
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.responses import CreatedRun
 from maxd.ideas.models import StoredIdea
+from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
+from maxd.settings import ProviderName as EngineProviderName
 from maxd.store import ConversationStore
 from maxd.store.goals import ScheduleStore
 
@@ -34,6 +36,25 @@ class AcceptedChatIdea(BaseModel):
 class AcceptedScheduleIdea(BaseModel):
     kind: Literal["schedule"]
     schedule_id: str
+
+
+class UnsupportedScheduleProviderError(ValueError):
+    """The engine provider cannot run schedules (the scripted test provider)."""
+
+
+def schedule_provider(provider: EngineProviderName) -> ScheduleProviderName:
+    """Map the engine provider to the provider stored on a schedule.
+
+    The scripted test provider is refused: a scheduled run would consume
+    script turns out of order and break the e2e script's determinism.
+    """
+    match provider:
+        case "claude-subscription" | "opencode-go":
+            return provider
+        case "scripted":
+            raise UnsupportedScheduleProviderError(
+                "The scripted test provider cannot run schedules."
+            )
 
 
 def _out(idea: StoredIdea) -> IdeaOut:
@@ -65,12 +86,18 @@ def _accept(
     spec = idea.spec
     launcher = ideas.launcher
     if spec.kind == "schedule":
+        try:
+            provider = schedule_provider(launcher.settings.provider)
+        except UnsupportedScheduleProviderError:
+            raise HTTPException(
+                503, detail="The scripted test provider cannot run schedules."
+            ) from None
         schedule = schedules.create(
             ScheduleSpec(
                 prompt=spec.prompt,
                 kind="cron",
                 cron=spec.cron,
-                provider=launcher.settings.provider,
+                provider=provider,
                 approval_mode="ask_risky",
                 enabled=False,
             ),

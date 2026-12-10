@@ -56,6 +56,8 @@ def test_chat_run_detail_dedupes_tool_names_in_order() -> None:
     assert item.icon == "chat"
     assert item.title == "Book the flight"
     assert item.detail == "browser_navigate, browser_act"
+    assert item.state == "finished"
+    assert item.approval_summary is None
     assert item.time == "2026-12-10T02:00:00+00:00"
     assert item.conversation_id == "conv-a"
     assert item.approval_id is None
@@ -70,6 +72,8 @@ def test_scheduled_run_uses_schedule_prompt_and_clock_icon() -> None:
     assert items[0].icon == "clock"
     assert items[0].title == "Check the inbox every morning"
     assert items[0].detail == ""
+    assert items[0].state == "finished"
+    assert items[0].approval_summary is None
 
 
 def test_scheduled_run_falls_back_to_first_message_when_schedule_is_gone() -> None:
@@ -99,6 +103,8 @@ def test_failed_and_interrupted_runs_carry_the_error_message() -> None:
         ("i", "interrupted", "alert", "maxd stopped"),
         ("f", "failed", "alert", "try again"),
     ]
+    assert [item.state for item in items] == ["interrupted", "failed"]
+    assert [item.approval_summary for item in items] == [None, None]
 
 
 def test_in_flight_runs_are_skipped_and_newest_comes_first() -> None:
@@ -226,6 +232,8 @@ def test_scheduled_run_waiting_for_an_approval_shows_the_wait() -> None:
     assert (item.id, item.kind, item.icon) == ("s", "scheduled", "clock")
     assert item.title == "Check the inbox"
     assert item.detail == WAITING_PREFIX + 'Send: click "Send reply"'
+    assert item.state == "waiting"
+    assert item.approval_summary == 'Send: click "Send reply"'
     assert item.time == "2026-12-10T01:00:00+00:00"
     assert item.approval_id == "ap-1"
 
@@ -241,6 +249,8 @@ def test_waiting_row_carries_the_last_unresolved_approval_id() -> None:
     assert len(items) == 1
     assert items[0].approval_id == "ap-2"
     assert items[0].detail == WAITING_PREFIX + "Pay: confirm"
+    assert items[0].state == "waiting"
+    assert items[0].approval_summary == "Pay: confirm"
 
 
 def test_finished_row_drops_the_approval_id_once_it_resolves() -> None:
@@ -255,6 +265,8 @@ def test_finished_row_drops_the_approval_id_once_it_resolves() -> None:
     assert items[0].kind == "scheduled"
     assert items[0].detail == "browser_act"
     assert items[0].approval_id is None
+    assert items[0].state == "finished"
+    assert items[0].approval_summary is None
 
 
 def test_resolved_approval_leaves_a_running_run_out_of_the_feed() -> None:
@@ -276,3 +288,7 @@ def test_a_long_waiting_detail_is_trimmed() -> None:
     assert len(items[0].detail) == 120
     assert items[0].detail.startswith(WAITING_PREFIX)
     assert items[0].detail.endswith("…")
+    assert items[0].state == "waiting"
+    # The structured summary stays raw: the apps cut the localized row
+    # themselves, so no words are lost to the English prefix's length.
+    assert items[0].approval_summary == "x" * 200
