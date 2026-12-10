@@ -37,6 +37,10 @@ private struct CreateMessageRequest: Encodable {
     var text: String
 }
 
+private struct ApprovalDecisionRequest: Encodable {
+    var allow: Bool
+}
+
 /// The engine's answer to a stop-everything call.
 private struct StoppedRunsOut: Decodable {
     var stopped: [String]
@@ -92,6 +96,18 @@ public actor MaxClient {
             .post,
             path: "v1/conversations/\(conversationID)/messages",
             body: CreateMessageRequest(text: text)
+        )
+    }
+
+    // MARK: - Approvals
+
+    /// Allows or denies one pending approval. maxd answers 409 when the
+    /// approval is no longer pending or its run has ended.
+    public func decideApproval(id: String, allow: Bool) async throws -> Approval {
+        try await perform(
+            .post,
+            path: "v1/approvals/\(id)/decision",
+            body: ApprovalDecisionRequest(allow: allow)
         )
     }
 
