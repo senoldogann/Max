@@ -134,6 +134,13 @@ start_maxd() {
   ready_file="$data_dir.ready"
   TEST_RUNNER_MAX_DATA_DIR="$data_dir"
   export TEST_RUNNER_MAX_DATA_DIR
+  start_maxd_on "$1"
+}
+
+# start_maxd_on <fixture>: start maxd on the data_dir already set (the
+# stopped phase creates its directory before maxd exists), and wait
+# until it is ready.
+start_maxd_on() {
   "$apps_dir/scripts/e2e-maxd.sh" "$1" "$data_dir" >"$ready_file" &
   maxd_script=$!
 
@@ -347,7 +354,7 @@ kill_live_maxd() {
   maxd_script=""
 }
 
-# The live-offline phase (task 111, Mac only, last): one test, one
+# The live-offline phase (task 111, Mac only): one test, one
 # xcodebuild invocation. The test sends one turn against the live
 # maxd, POSTs offline-live-ready to the script's one-shot listener on
 # 127.0.0.1:8772 -- the sandboxed test runner cannot write the signal
@@ -365,3 +372,39 @@ offline_live_mac() {
   unset TEST_RUNNER_MAX_E2E_OFFLINE_LIVE
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" offline_live_mac
+
+# Start the e2e maxd on the data directory the stopped phase already
+# created, so the token file lands where the running app looks.
+start_stopped_maxd() {
+  start_maxd_on "$apps_dir/uitests/fixtures/chat-reply.json"
+}
+
+# The stopped phase (task 112, Mac only, last): no maxd at all first,
+# so it cannot use run_phase, which starts maxd before its command.
+# The ports must be free -- a foreign maxd is never killed, the phase
+# refuses to run -- and the data directory starts empty, so the app
+# has no token to read and stops on the not-running screen. data_dir
+# is set before run_signalled_test: start_signal_listener writes the
+# signal file into it, and the helper polls for it there. The test
+# presses Try again while maxd is down (the failure path), POSTs
+# stopped-ready to the listener, and the on-signal command starts
+# maxd on that same directory so the test can press Try again in the
+# same app instance and recover.
+stopped_mac() {
+  if port_in_use 8770 || port_in_use 8771; then
+    echo "refusing the stopped phase: something already listens on 127.0.0.1:8770/8771" >&2
+    echo "stop the running maxd first; the phase never kills a maxd it did not start" >&2
+    exit 1
+  fi
+  data_dir=$(mktemp -d "${TMPDIR:-/tmp}/max-ui.XXXXXX")
+  ready_file="$data_dir.ready"
+  TEST_RUNNER_MAX_DATA_DIR="$data_dir"
+  export TEST_RUNNER_MAX_DATA_DIR
+  export TEST_RUNNER_MAX_E2E_STOPPED=1
+  run_signalled_test "stopped-ready" \
+    "MaxMacUITests/MaxMacStoppedUITests/testStoppedScreenTryAgainRecoversWhenMaxdStarts" \
+    start_stopped_maxd
+  unset TEST_RUNNER_MAX_E2E_STOPPED
+  stop_maxd
+}
+stopped_mac
