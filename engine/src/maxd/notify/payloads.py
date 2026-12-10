@@ -1,0 +1,88 @@
+"""APNs payloads for the three pushes Max sends; pure, so no key or network."""
+
+import json
+
+from maxd.json_types import JsonObject
+
+#: Apple rejects a payload larger than this many bytes.
+MAX_PAYLOAD_BYTES = 4096
+BODY_LIMIT = 160
+TITLE_LIMIT = 64
+
+#: The category the apps register for the Allow and Deny actions.
+APPROVAL_CATEGORY = "APPROVAL"
+
+#: Localization keys for the fixed titles. The apps look them up in their
+#: string catalog, so the engine never ships an English title to the screen.
+APPROVAL_TITLE_KEY = "Max is waiting for you"
+BLOCKED_TITLE_KEY = "Max is blocked"
+
+#: The custom key every payload carries, so a client decodes without guessing.
+KIND_APPROVAL = "approval"
+KIND_RUN_FINISHED = "run_finished"
+KIND_RUN_BLOCKED = "run_blocked"
+
+
+def cut_on_word(text: str, limit: int) -> str:
+    """Collapse whitespace, then cut on a word boundary inside ``limit``.
+
+    A single word longer than the limit has no boundary to cut on and ends
+    with the ellipsis at the limit.
+    """
+    flat = " ".join(text.split())
+    if len(flat) <= limit:
+        return flat
+    head = flat[: limit - 1]
+    if flat[limit - 1] != " " and " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return head.rstrip() + "…"
+
+
+def _body(text: str) -> str:
+    return cut_on_word(text, BODY_LIMIT)
+
+
+def _aps(alert: JsonObject, category: str | None) -> JsonObject:
+    aps: JsonObject = {"alert": alert, "sound": "default"}
+    if category is not None:
+        aps["category"] = category
+    return aps
+
+
+def approval_payload(approval_id: str, summary: str) -> JsonObject:
+    """An actionable push: the app shows Allow and Deny for this approval."""
+    body = _body(summary)
+    alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
+    return {
+        "aps": _aps(alert, APPROVAL_CATEGORY),
+        "kind": KIND_APPROVAL,
+        "approval_id": approval_id,
+        "summary": body,
+    }
+
+
+def finished_payload(run_id: str, conversation_id: str, title: str, summary: str) -> JsonObject:
+    """A scheduled run finished; the row opens its chat."""
+    alert: JsonObject = {"title": cut_on_word(title, TITLE_LIMIT), "body": _body(summary)}
+    return {
+        "aps": _aps(alert, None),
+        "kind": KIND_RUN_FINISHED,
+        "run_id": run_id,
+        "conversation_id": conversation_id,
+    }
+
+
+def blocked_payload(run_id: str, message: str) -> JsonObject:
+    """The provider's usage window is used up, so the run could not start."""
+    alert: JsonObject = {"title-loc-key": BLOCKED_TITLE_KEY, "body": _body(message)}
+    return {"aps": _aps(alert, None), "kind": KIND_RUN_BLOCKED, "run_id": run_id}
+
+
+def payload_size(payload: JsonObject) -> int:
+    """The payload's size in UTF-8 bytes, as Apple counts it."""
+    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+
+def fits(payload: JsonObject) -> bool:
+    """True when the payload is inside Apple's size limit."""
+    return payload_size(payload) <= MAX_PAYLOAD_BYTES

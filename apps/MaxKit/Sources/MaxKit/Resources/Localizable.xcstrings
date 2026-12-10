@@ -627,6 +627,22 @@
         }
       }
     },
+    "Code expired" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code expired"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodun süresi doldu"
+          }
+        }
+      }
+    },
     "Connectors" : {
       "localizations" : {
         "en" : {
@@ -1133,6 +1149,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Süresi doldu"
+          }
+        }
+      }
+    },
+    "Expires in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expires in %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içinde sona eriyor"
           }
         }
       }
@@ -1923,6 +1955,22 @@
         }
       }
     },
+    "Never seen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never seen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiç görülmedi"
+          }
+        }
+      }
+    },
     "New chat" : {
       "localizations" : {
         "tr" : {
@@ -2141,6 +2189,22 @@
         }
       }
     },
+    "Opens the approval" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the approval"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayı açar"
+          }
+        }
+      }
+    },
     "Options for %@" : {
       "localizations" : {
         "en" : {
@@ -2153,6 +2217,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ için seçenekler"
+          }
+        }
+      }
+    },
+    "Paired device" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired device"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlenmiş cihaz"
           }
         }
       }
@@ -2761,6 +2841,22 @@
         }
       }
     },
+    "This Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac"
+          }
+        }
+      }
+    },
     "This file is empty." : {
       "localizations" : {
         "en" : {
@@ -3103,6 +3199,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sesli görüşme açık"
+          }
+        }
+      }
+    },
+    "Waiting for your approval: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your approval: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayınızı bekliyor: %@"
           }
         }
       }
@@ -3571,6 +3683,22 @@
         }
       }
     },
+    "the activity feed returned a waiting row without its approval summary: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned a waiting row without its approval summary: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı onay özeti olmayan bekleyen bir satır döndürdü: %@"
+          }
+        }
+      }
+    },
     "the activity feed returned an invalid time: %@" : {
       "localizations" : {
         "en" : {
@@ -3615,6 +3743,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "etkinlik akışı bilinmeyen bir tür döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the activity feed returned an unknown state: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned an unknown state: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı bilinmeyen bir durum döndürdü: %@"
           }
         }
       }

@@ -1,6 +1,8 @@
 """App lifespans use a fake clock and provider; no actual browser, Mac or model calls."""
 
 import asyncio
+import json
+import shlex
 from collections.abc import AsyncIterator
 from contextlib import closing
 from datetime import UTC, datetime
@@ -15,6 +17,7 @@ from maxd.api import create_app
 from maxd.api.run_launch import RunLauncher
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
+from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.schedules import scheduler as scheduling
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleOut, ScheduleSpec
@@ -117,6 +120,74 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert len({run.conversation_id for run in runs if run}) == 2
         schedule = ScheduleStore(settings.database_path).get(schedule_id)
         assert schedule is not None and schedule.last_slot == _time("2026-12-13T09:00:00Z")
+
+    asyncio.run(scenario())
+
+
+def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Path(__file__).parents[1] / "unit/providers/fixtures/claude_reply_turns.jsonl"
+    executable = tmp_path / "fake-claude"
+    executable.write_text(f"#!/bin/sh\ncat >/dev/null\ncat {shlex.quote(str(fixture))}\n")
+    executable.chmod(0o700)
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        clock = FakeClock("2026-12-10T09:00:00Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, ClaudeSubscriptionProvider(executable, tmp_path))
+        token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+        _seed(
+            settings,
+            ScheduleSpec(
+                prompt="Review weekly notes",
+                kind="once",
+                run_at=clock.now(),
+                approval_mode="ask_risky",
+            ),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            chat = await client.post("/v1/conversations", json={"title": "My chat"})
+            assert chat.status_code == 201
+            original_chat_id = chat.json()["id"]
+            async with app.router.lifespan_context(app):
+                await clock.slept()
+                [run_id] = _runs(settings)
+                async with asyncio.timeout(5):
+                    stream = await client.get(f"/v1/runs/{run_id}/events")
+                assert stream.status_code == 200
+                events = [
+                    json.loads(line.removeprefix("data: "))
+                    for line in stream.text.splitlines()
+                    if line.startswith("data: ")
+                ]
+                assert [event for event in events if event["type"] == "text_delta"] == [
+                    {"type": "text_delta", "text": "I will "},
+                    {"type": "text_delta", "text": "check the notes."},
+                    {"type": "text_delta", "text": "\n\nThe weekly notes "},
+                    {"type": "text_delta", "text": "are ready."},
+                ]
+                assert events[-1]["type"] == "done"
+                feed = await client.get("/v1/feed?limit=1")
+                assert feed.status_code == 200
+                [item] = feed.json()
+                assert item["id"] == run_id
+                assert item["summary"] == "The weekly notes are ready."
+                scheduled_chat_id = item["conversation_id"]
+                assert scheduled_chat_id != original_chat_id
+                original = await client.get(f"/v1/conversations/{original_chat_id}/messages")
+                assert original.status_code == 200 and original.json() == []
+                scheduled = await client.get(f"/v1/conversations/{scheduled_chat_id}/messages")
+                assert scheduled.status_code == 200
+                assert [(message["role"], message["text"]) for message in scheduled.json()] == [
+                    ("user", "Review weekly notes"),
+                    ("assistant", "I will check the notes.\n\nThe weekly notes are ready."),
+                ]
 
     asyncio.run(scenario())
 

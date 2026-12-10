@@ -18,9 +18,9 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
+    ReplyStream,
     build_command,
     build_prompt,
-    parse_stream_line,
 )
 
 logger = logging.getLogger(__name__)
@@ -99,6 +99,7 @@ class ClaudeSubscriptionProvider:
         if stdin is None or stdout is None or stderr is None:
             raise RuntimeError("claude subprocess was started without pipes")
         stderr_task: asyncio.Task[bytes] = asyncio.create_task(stderr.read())
+        reply_stream = ReplyStream()
         try:
             stdin.write(prompt.encode())
             await stdin.drain()
@@ -106,7 +107,7 @@ class ClaudeSubscriptionProvider:
             async for raw in stdout:
                 try:
                     line = _redact_local_token(raw.decode(), mcp)
-                    events = parse_stream_line(line)
+                    events = reply_stream.parse(line)
                 except (UnicodeDecodeError, ValueError):
                     excerpt = _diagnostic(raw.decode(errors="replace"), mcp).strip()[:200]
                     logger.warning(

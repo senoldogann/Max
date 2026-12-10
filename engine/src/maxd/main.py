@@ -18,7 +18,13 @@ from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
-from maxd.api.app import MemoryMaintenance, create_app, create_app_with_maintenance
+from maxd.agent.tools.registry import ToolRegistry
+from maxd.api.app import (
+    MemoryMaintenance,
+    create_app,
+    create_app_with_approvals,
+    create_app_with_maintenance,
+)
 from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
@@ -28,13 +34,15 @@ from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation
+from maxd.notify.service import build_notifier
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
+from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
-from maxd.store.goals import GoalStore
+from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import ensure_local_token
 
 logger = logging.getLogger(__name__)
@@ -68,10 +76,20 @@ class OpenCodeGoConfig:
     model: str
 
 
-def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig:
+@dataclass(frozen=True, slots=True)
+class ScriptedConfig:
+    script_file: Path
+
+
+def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig | ScriptedConfig:
     """Select provider configuration without starting a process or network client."""
     if settings.provider == "opencode-go":
         return OpenCodeGoConfig(settings.opencode_go_model)
+    if settings.provider == "scripted":
+        script_file = settings.scripted_provider_file
+        if script_file is None:  # settings validation already refuses this
+            raise ValueError("MAX_PROVIDER=scripted also needs MAX_SCRIPTED_PROVIDER_FILE")
+        return ScriptedConfig(script_file)
     return ClaudeConfig(settings.data_dir)
 
 
@@ -79,7 +97,22 @@ async def _serve(settings: Settings, app: FastAPI) -> None:
     await serve_listeners(settings, app, cast(FastAPI, app.state.tailnet_app))
 
 
-async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> None:
+async def _run(
+    settings: Settings, config: ClaudeConfig | OpenCodeGoConfig | ScriptedConfig
+) -> None:
+    if isinstance(config, ScriptedConfig):
+        # Test mode only (settings refuse it otherwise): replay the script,
+        # with approval steps asked through the real gate and broker.
+        browser = BrowserService(BrowserConfig.from_settings(settings))
+        broker = ApprovalBroker(
+            ApprovalStore(settings.database_path), settings.approval_timeout_seconds
+        )
+        tokens = RunTokens()
+        gate = ApprovalGate(broker, tokens)
+        provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
+        mcp = LocalMcp(browser, ToolRegistry(()), tokens)
+        await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
+        return
     if isinstance(config, OpenCodeGoConfig):
         async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
             provider = OpenCodeGo(client, Secrets.system(), config.model, ())
@@ -113,7 +146,20 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
         app = create_app_with_maintenance(
             settings, claude_provider, mcp, broker, MemoryMaintenance(consolidation, tidy)
         )
-        await _serve(settings, app)
+        # Pushes are off unless the key id, the team id, the topic and the key
+        # are all present; this logs which one is missing and never fails.
+        notifier = await build_notifier(
+            settings,
+            Secrets.system(),
+            DeviceTokenStore(settings.database_path),
+            ScheduleStore(settings.database_path),
+            broker,
+        )
+        try:
+            await _serve(settings, app)
+        finally:
+            if notifier is not None:
+                await notifier.close()
     finally:
         await desktop.close()
 

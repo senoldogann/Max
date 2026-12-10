@@ -110,3 +110,26 @@ def test_cancellation_retires_a_native_start_that_completes_late() -> None:
         assert native.closed
 
     asyncio.run(verify())
+
+
+def test_desktop_start_preserves_error_posted_before_native_start_returns() -> None:
+    async def verify() -> None:
+        capture = _Capture()
+        fault = DesktopLiveError("desktop_locked", "Unlock first.")
+
+        def start(
+            _size: tuple[int, int],
+            _deliver: Callable[[DesktopPicture], None],
+            failed: Callable[[DesktopLiveError], None],
+        ) -> _Capture:
+            failed(fault)
+            return capture
+
+        hub = DesktopLiveHub(start)
+        with pytest.raises(DesktopLiveError) as caught:
+            await hub.subscribe(640, 480)
+        assert caught.value is fault
+        assert capture.closed
+        await hub.close()
+
+    asyncio.run(verify())

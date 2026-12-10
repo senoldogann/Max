@@ -106,7 +106,7 @@ private final class StubEngine: URLProtocol {
         case ("GET", "/v1/health"):
             body = #"{"status":"ok"}"#
         case ("GET", "/v1/conversations"):
-            body = #"[{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z"}]"#
+            body = #"[{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z","origin":"chat"}]"#
         case ("GET", "/v1/conversations/c1/messages"):
             body = "[]"
         case ("POST", "/v1/conversations/c1/messages"):

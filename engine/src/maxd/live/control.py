@@ -23,10 +23,17 @@ class KeyFrame:
     pass
 
 
-def parse_control(fields: Mapping[str, object]) -> Watch | Stop | KeyFrame | str:
+@dataclass(frozen=True, slots=True)
+class DesktopAck:
+    sequence: object
+
+
+def parse_control(fields: Mapping[str, object]) -> Watch | Stop | KeyFrame | DesktopAck | str:
     watch = fields.get("watch")
     stop = fields.get("stop") is True
     key = fields.get("request_key_frame") is True
+    if "desktop_ack" in fields:
+        return DesktopAck(fields["desktop_ack"] if len(fields) == 1 else None)
     if sum((watch is not None, stop, key)) != 1:
         return "expected watch browser, watch desktop, request key frame, or stop"
     if stop:

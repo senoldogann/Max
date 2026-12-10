@@ -66,6 +66,7 @@ def test_desktop_live_starts_key_then_deltas_and_can_refresh_key(tmp_path: Path)
             assert first.frame_type is FrameType.H264_KEY
             assert config[0] == 1 and config[4] & 3 == 3 and unit
             previous = first.sequence
+            await websocket.send(json.dumps({"desktop_ack": previous}))
             for _ in range(3):
                 message = await websocket.recv()
                 assert isinstance(message, bytes), message
@@ -76,11 +77,13 @@ def test_desktop_live_starts_key_then_deltas_and_can_refresh_key(tmp_path: Path)
                 assert (frame.width, frame.height) == (first.width, first.height)
                 assert frame.capture_timestamp_ms >= first.capture_timestamp_ms
                 previous = frame.sequence
+                await websocket.send(json.dumps({"desktop_ack": previous}))
             await websocket.send(json.dumps({"request_key_frame": True}))
             for _ in range(20):
                 message = await websocket.recv()
                 assert isinstance(message, bytes), message
                 frame = decode_frame(message)
+                await websocket.send(json.dumps({"desktop_ack": frame.sequence}))
                 if frame.frame_type is FrameType.H264_KEY:
                     assert unpack_key_payload(frame.payload)[0] == config
                     return

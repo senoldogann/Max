@@ -6,15 +6,16 @@ dynamic calls are kept here behind the typed desktop_capture interface.
 
 # basedpyright: reportAny=false, reportExplicitAny=false, reportUntypedBaseClass=false
 
+import logging
 import threading
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from importlib import import_module
 from typing import Any, cast
 
 from maxd.live.desktop_capture import DesktopLiveError
 from maxd.live.desktop_frames import DesktopPicture, desktop_size
+from maxd.live.desktop_lifetime import EncodeSlot, SampleHealth
 
 CM = import_module("CoreMedia")
 SCK = import_module("ScreenCaptureKit")
@@ -29,6 +30,7 @@ _LIMIT_BYTES_PER_SECOND = 220_000
 _PIXEL_FORMAT = 875704438  # 420v, native bi-planar YUV for the hardware encoder.
 _ANSWER_SECONDS = 5
 _USER_DECLINED = -3801
+_LOG = logging.getLogger(__name__)
 
 # Pass the session as its CF type, not an opaque pointer, for property configuration.
 objc.registerCFSignature(  # type: ignore[attr-defined]
@@ -161,6 +163,7 @@ class _Capture:
         self._stopped_by_mac = threading.Event()
         self._sample_lock = threading.Lock()
         self._sample: Any = None
+        self._health = SampleHealth(_ANSWER_SECONDS)
         self._slots = threading.BoundedSemaphore(2)
         self._wall_anchor = time.time_ns() - time.monotonic_ns()
         self._worker = threading.Thread(target=self._pulse, name="max-desktop-encoder", daemon=True)
@@ -204,12 +207,14 @@ class _Capture:
         if self._shutdown.is_set():
             return
         attachments = CM.CMSampleBufferGetSampleAttachmentsArray(sample, False)
-        if attachments:
-            status = attachments[0].get(SCK.SCStreamFrameInfoStatus)
-            if status is not None and status != SCK.SCFrameStatusComplete:
-                return
+        status = attachments[0].get(SCK.SCStreamFrameInfoStatus) if attachments else None
         with self._sample_lock:
-            self._sample = sample  # Keep the sample alive while its image buffer may be reused.
+            if status == SCK.SCFrameStatusIdle:
+                # A live but unchanged display can still use the last complete image.
+                self._health.observe(time.monotonic())
+            elif status is None or status == SCK.SCFrameStatusComplete:
+                self._health.observe(time.monotonic())
+                self._sample = sample
 
     def request_key(self) -> None:
         self._key.set()
@@ -224,7 +229,10 @@ class _Capture:
                 _require_display()
                 with self._sample_lock:
                     sample = self._sample
+                    stale = self._health.stale(time.monotonic())
                 if sample is not None:
+                    if stale:
+                        raise _unavailable("The Mac stopped delivering desktop frames.")
                     self._submit(sample)
                 elif time.monotonic() >= first_frame_deadline:
                     raise _unavailable("The Mac did not deliver a desktop frame.")
@@ -236,6 +244,7 @@ class _Capture:
         except DesktopLiveError as error:
             self._fail(error)
         except Exception:
+            _LOG.exception("desktop_live_native_capture_failed")
             self._fail(_unavailable("The Mac could not capture a live desktop frame."))
 
     def _submit(self, sample: Any) -> None:
@@ -246,31 +255,39 @@ class _Capture:
         if forced:
             self._key.clear()
         options = {VT.kVTEncodeFrameOptionKey_ForceKeyFrame: True} if forced else None
+        slot = EncodeSlot(self._slots.release)
         start = time.monotonic_ns()
         stamp = (self._wall_anchor + start) // 1_000_000
 
         def finished(status: int, _flags: int, output: Any) -> None:
-            self._slots.release()
+            if not slot.finish():
+                return
             if forced and output is None:
                 self._key.set()
             if not self._shutdown.is_set():
                 self._encoded(status, output, stamp, (time.monotonic_ns() - start) / 1e6)
 
-        status = VT.VTCompressionSessionEncodeFrameWithOutputHandler(
-            self._encoder,
-            pixels,
-            CM.CMTimeMake(start // 1000, 1_000_000),
-            CM.kCMTimeInvalid,
-            options,
-            None,
-            finished,
-        )[0]
+        try:
+            status = VT.VTCompressionSessionEncodeFrameWithOutputHandler(
+                self._encoder,
+                pixels,
+                CM.CMTimeMake(start // 1000, 1_000_000),
+                CM.kCMTimeInvalid,
+                options,
+                None,
+                finished,
+            )[0]
+        except Exception:
+            slot.finish()
+            raise
         if status != 0:
-            self._slots.release()
+            slot.finish()
+            _LOG.error("desktop_live_encode_rejected", extra={"status": status})
             self._fail(_unavailable("The H.264 encoder rejected a desktop frame."))
 
     def _encoded(self, status: int, output: Any, stamp: int, elapsed: float) -> None:
         if status != 0:
+            _LOG.error("desktop_live_encode_failed", extra={"status": status})
             self._fail(_unavailable("The Mac could not encode a live desktop frame."))
             return
         if output is None:
@@ -299,6 +316,7 @@ class _Capture:
         except DesktopLiveError as error:
             self._fail(error)
         except Exception:
+            _LOG.exception("desktop_live_native_frame_invalid")
             self._fail(_unavailable("The Mac returned an unreadable desktop frame."))
 
     def stream_stopped(self, code: int) -> None:
@@ -324,7 +342,18 @@ class _Capture:
                     self._stream.stopCaptureWithCompletionHandler_, "Screen capture did not stop."
                 )
         finally:
+            # Even if stopCapture never answers, stop using its samples and detach
+            # our output. The OS may still own the stream; do not claim it stopped.
             self._output.capture = None
+            try:
+                removed, error = self._stream.removeStreamOutput_type_error_(
+                    self._output, SCK.SCStreamOutputTypeScreen, None
+                )
+                if not removed:
+                    _check_error(error, "The Mac did not detach the desktop capture output.")
+                    raise _unavailable("The Mac did not detach the desktop capture output.")
+            except Exception:
+                _LOG.exception("desktop_live_output_detach_failed")
             VT.VTCompressionSessionInvalidate(self._encoder)
             with self._sample_lock:
                 self._sample = None
@@ -339,7 +368,9 @@ def open_desktop(
     try:
         capture.start()
     except BaseException:
-        with suppress(DesktopLiveError):
+        try:
             capture.close()
+        except Exception:
+            _LOG.exception("desktop_live_open_cleanup_failed")
         raise
     return capture

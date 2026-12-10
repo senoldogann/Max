@@ -1,6 +1,7 @@
 """Offline diagnostics through a fake, local Claude executable."""
 
 import asyncio
+import shlex
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from maxd.agent.tools.gate import FullAutoGate
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.service import BrowserService
 from maxd.json_logging import JsonFormatter
-from maxd.providers.base import ChatMessage, Error, StreamEvent
+from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 
 _TOKEN = "private-fixture-mcp-token"
@@ -32,6 +33,20 @@ def _fake_run(tmp_path: Path, script: str) -> list[StreamEvent]:
         ]
 
     return asyncio.run(collect())
+
+
+def test_provider_preserves_text_turns_but_ignores_thinking_and_nested_text(tmp_path: Path) -> None:
+    recording = Path(__file__).parent / "fixtures" / "claude_reply_turns.jsonl"
+    assert _fake_run(tmp_path, f"cat {shlex.quote(str(recording))}\n") == [
+        TextDelta("I will "),
+        TextDelta("check the notes."),
+        ToolCall("fixture-tool-browser_navigate", "browser_navigate", "{}"),
+        ToolCall("fixture-tool-browser_snapshot", "browser_snapshot", "{}"),
+        TextDelta("\n\nThe weekly notes ", starts_turn=True),
+        TextDelta("are ready."),
+        Usage(8, 5),
+        Done(),
+    ]
 
 
 def test_early_exit_keeps_redacted_stderr(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

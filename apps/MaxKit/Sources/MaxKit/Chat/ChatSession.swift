@@ -67,7 +67,8 @@ public final class ChatSession {
         await client.makeChatLiveView()
     }
 
-    /// Connects and opens the most recent conversation, or a new one.
+    /// Connects and opens the owner's most recent chat, or a new one. A
+    /// scheduled run's conversation never opens here; it opens from Feed.
     ///
     /// When maxd is unreachable and a cache exists, the cached transcript shows
     /// read-only instead, with the connection error still shown. With no cache,
@@ -77,7 +78,7 @@ public final class ChatSession {
         var openedApprovalMode: ApprovalMode?
         do {
             _ = try await client.health()
-            let conversation = try await latestConversation()
+            let conversation = try await mainChatToOpen()
             let stored = try await client.messages(conversationID: conversation.id)
             conversationID = conversation.id
             openedApprovalMode = conversationApprovalMode(conversation)
@@ -352,10 +353,11 @@ public final class ChatSession {
         transcript.pendingReactions = transcript.pendingReactions.filter { $0.state != state }
     }
 
-    /// The chat with the newest activity (maxd lists them in that order), or a new one.
-    private func latestConversation() async throws -> ConversationOut {
-        if let latest = try await client.conversations(query: nil).first {
-            return latest
+    /// The owner's chat with the newest activity, or a new one when there is
+    /// none yet (only scheduled conversations, or none at all).
+    private func mainChatToOpen() async throws -> ConversationOut {
+        if let main = mainChatConversation(from: try await client.conversations(query: nil)) {
+            return main
         }
         return try await client.createConversation(title: nil)
     }

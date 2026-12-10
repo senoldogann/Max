@@ -73,13 +73,16 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
   `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
-  title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder)
-  and last-message preview. Its optional `query` matches chat names and messages case-insensitively.
+  title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder),
+  last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation
+  carries a `schedule_id`; each scheduled slot gets its own conversation). On a cold connect the apps open the
+  newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
+  matches chat names and messages case-insensitively.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
-  `POST /v1/pairing`, list offers at `GET /v1/pairing/pending`, and approve or deny at
+  `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
   `pairing_pending` snapshots for the prompt. `POST /v1/pairing/exchange` is available on both
   listeners. It rate-limits attempts before parsing, caps requests at 4 KiB, and returns a pending credential. It cannot call the API
@@ -112,8 +115,15 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   in `ask_risky` wait up to ten minutes for one paired-device decision. Denying or timing out prevents other
   risky attempts in that run. Approval summaries quote the resolved target and leave typed contents out.
   Pending approvals expire when the run stops or on engine recovery. A scheduled `ask_risky` run asks the same
-  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name, and it
-  continues or fails once the owner decides.
+  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name and
+  carries the approval's id, so the apps open the Approvals panel on that approval from the row, and it
+  continues or fails once the owner decides. When the approval resolves, the same row becomes the run's
+  finish row and drops the id. The row's `detail` keeps the English sentence for older clients. `state`
+  says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
+  `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
+  prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
+  rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
+  the error message for a failed one).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
@@ -146,13 +156,20 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   The browser preview does not resize the browser viewport or screenshots.
   **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
   optional maximum dimensions, `{"request_key_frame":true}` to resynchronize, or `{"stop":true}`.
-  One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
+  The desktop client sends cumulative `{"desktop_ack":sequence}` for the latest frame enqueued to its
+  decoder, at least every 100 ms while receiving. At most five desktop frames are in flight. A full window
+  drops new frames; after 500 ms without ACK progress the host waits until outstanding frames are acknowledged.
+  Delivery after a gap starts with a forced key frame. Invalid, backwards or future ACKs close with 1008.
+  The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
   A delta payload is one AVCC access unit. NAL lengths are four-byte big-endian. After a drop, the viewer
   waits for a new key frame. The first viewer's dimensions set the shared capture, capped at 1280 × 800.
   The desktop path checks the active display, lock state and Screen Recording without prompting; desktop
   errors send a JSON `code` and `error` before closing with 4501. Missing grants use `screen_recording_required`.
+  Five seconds with no complete or explicit idle sample ends a frozen capture with `desktop_unavailable`.
+  If native stop times out, the adapter detaches its output and invalidates the encoder; it logs the failure
+  rather than claiming that macOS completed the stop.
   The encoder targets 36 fps and 1.5 Mbit/s, with no B-frames. On a granted, unlocked test Mac,
   use `uv run python bench/live_desktop.py` from `engine/` to measure fps, bitrate and encode p50/p95
   over the real WebSocket. The native test is opt-in: `MAX_RUN_DESKTOP_LIVE=1 uv run pytest -m mac
@@ -186,9 +203,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.
+  needed (actionable), run blocked. Each device stores the APNs environment of its build with its push token, so
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  window, and only for runs the owner can open.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
-  from the original schedule prompt and summaries from that run, not later messages in the same chat.
+  from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
+  earlier narrated steps or later messages in the same chat. The Claude CLI stream puts a blank line
+  between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
+  recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
   check can start one visible Activity run per UTC day after 09:00; it skips a fresh install with no goals
   or personal memory. `POST /v1/ideas/refresh` starts or joins one run and returns its id. The Ideas list
@@ -206,7 +228,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   tells the owner. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
   instead of failing quietly. One version number for the whole repo.
-- **Logs:** structured JSON lines in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields, secrets never logged.
+- **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
+  secrets never logged. HTTP request records report method, route template, response status and time to
+  response headers. Writes log at info, including rejected mutations; server errors log at warning.
+  Other reads, including rejected polls, do not log an access line. Local MCP transport records only 5xx responses.
 
 ## Apps
 

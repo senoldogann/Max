@@ -52,9 +52,10 @@ class ChatMessage:
 
 @dataclass(frozen=True, slots=True)
 class TextDelta:
-    """A piece of the assistant reply text."""
+    """A piece of the assistant reply text, optionally starting a later model turn."""
 
     text: str
+    starts_turn: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,8 +134,11 @@ class Provider(Protocol):
 def event_to_dict(event: RunEvent) -> JsonObject:
     """Serialise a stream event to its JSON object form."""
     match event:
-        case TextDelta(text=text):
-            return {"type": "text_delta", "text": text}
+        case TextDelta(text=text, starts_turn=starts_turn):
+            delta: JsonObject = {"type": "text_delta", "text": text}
+            if starts_turn:
+                delta["starts_turn"] = True
+            return delta
         case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
             data: JsonObject = {"type": "tool_call", "id": call_id, "name": name}
             if arguments_json is not None:
@@ -202,7 +206,7 @@ def event_from_dict(data: JsonObject) -> RunEvent:
     event_type = data.get("type")
     match event_type:
         case "text_delta":
-            return TextDelta(text=_require_string(data, "text"))
+            return TextDelta(_require_string(data, "text"), data.get("starts_turn") is True)
         case "tool_call":
             arguments = data.get("arguments_json")
             if arguments is not None and not isinstance(arguments, str):

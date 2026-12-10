@@ -2,26 +2,39 @@
 
 import asyncio
 import logging
+import time
 from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 
 from maxd.live.browser import LiveSubscriptionClosed
 from maxd.live.desktop_capture import DesktopCapture, DesktopLiveError, StartDesktop, start_desktop
 from maxd.live.desktop_frames import DesktopPicture, desktop_frame
+from maxd.live.desktop_window import DESKTOP_STALL_SECONDS, DesktopWindow
 from maxd.live.frames import encode_frame
 
 _LOG = logging.getLogger(__name__)
 _QUEUE_DEPTH = 5
 
 
+@dataclass(frozen=True, slots=True)
+class DesktopPacket:
+    wire: bytes
+    published_at: float
+
+
 class DesktopSubscription:
     """Preserve decode order; after a drop only a key frame may restart it."""
 
     def __init__(self) -> None:
-        self._queue: asyncio.Queue[bytes | DesktopLiveError | None] = asyncio.Queue(_QUEUE_DEPTH)
+        self._queue: asyncio.Queue[DesktopPacket | DesktopLiveError | None] = asyncio.Queue(
+            _QUEUE_DEPTH
+        )
         self._needs_key = True
         self._closed = False
+        self._window = DesktopWindow()
+        self._gap = False
 
     def reset(self) -> None:
         self._needs_key = True
@@ -32,13 +45,17 @@ class DesktopSubscription:
         """Return whether the viewer now needs the encoder to make a key."""
         if self._closed:
             return False
+        now = time.monotonic()
+        if self._window.blocked(now) or self._gap:
+            self._drop()
+            return False
         if self._queue.full():
             self.reset()
             if not key:
                 return True
         if self._needs_key and not key:
             return False
-        self._queue.put_nowait(frame)
+        self._queue.put_nowait(DesktopPacket(frame, now))
         self._needs_key = False
         return False
 
@@ -48,13 +65,47 @@ class DesktopSubscription:
             self.reset()
             self._queue.put_nowait(error)
 
-    async def get(self) -> bytes:
+    def _drop(self) -> None:
+        if not self._closed:
+            self._gap = True
+            self.reset()
+
+    def prepare_send(self, packet: DesktopPacket) -> bool:
+        if self._closed:
+            return False
+        now = time.monotonic()
+        if self._window.blocked(now) or now - packet.published_at >= DESKTOP_STALL_SECONDS:
+            self._drop()
+            return False
+        sequence = int.from_bytes(packet.wire[4:12], "big")
+        self._window.sent(sequence, now)
+        if self._window.full and not self._queue.empty():
+            self._drop()
+        return True
+
+    def needs_fresh_key(self) -> bool:
+        if not self._closed and self._gap and not self._window.blocked(time.monotonic()):
+            self._gap = False
+            return True
+        return False
+
+    def acknowledge(self, value: object) -> tuple[bool, bool]:
+        valid, resumed = self._window.acknowledge(value, time.monotonic())
+        # A stall can be detected by the ACK before another frame arrived.
+        if resumed:
+            self._drop()
+        return valid, valid and self.needs_fresh_key()
+
+    async def get_packet(self) -> DesktopPacket:
         result = await self._queue.get()
         if result is None:
             raise LiveSubscriptionClosed(None)
         if isinstance(result, DesktopLiveError):
             raise result
         return result
+
+    async def get(self) -> bytes:
+        return (await self.get_packet()).wire
 
 
 class DesktopLiveHub:
@@ -67,6 +118,7 @@ class DesktopLiveHub:
         self._generation: object | None = None
         self._watchers: set[DesktopSubscription] = set()
         self._retire: asyncio.Task[None] | None = None
+        self._startup_failure: DesktopLiveError | None = None
         self._closed = False
         self._sequence = 0
         self.encode_samples_ms: deque[float] = deque(maxlen=4096)
@@ -92,6 +144,7 @@ class DesktopLiveHub:
     async def _open(self, maximum: tuple[int, int]) -> None:
         identity = object()
         self._generation = identity
+        self._startup_failure = None
         loop = asyncio.get_running_loop()
         opening = asyncio.create_task(
             asyncio.to_thread(
@@ -111,13 +164,17 @@ class DesktopLiveHub:
             self._generation = None
             raise
         if self._generation is not identity:
+            error, self._startup_failure = self._startup_failure, None
             await self._stop()
+            if error is not None:
+                raise error
             raise DesktopLiveError("desktop_unavailable", "The Mac stopped desktop capture.")
 
     async def _close_opening(self, opening: asyncio.Task[DesktopCapture]) -> None:
         try:
             capture = await opening
         except Exception:
+            _LOG.exception("desktop_live_abandoned_open_failed")
             return
         await self._close_capture(capture)
 
@@ -125,7 +182,9 @@ class DesktopLiveHub:
         try:
             await asyncio.to_thread(capture.close)
         except Exception as error:
-            _LOG.warning("desktop_live_close_failed", extra={"kind": type(error).__name__})
+            _LOG.warning(
+                "desktop_live_close_failed", exc_info=True, extra={"kind": type(error).__name__}
+            )
 
     async def _stop(self) -> None:
         capture, self._capture = self._capture, None
@@ -176,6 +235,8 @@ class DesktopLiveHub:
         if identity is not self._generation:
             return
         self._generation = None
+        if self._capture is None:
+            self._startup_failure = error
         for viewer in self._watchers:
             viewer.close(error)
         self._watchers.clear()

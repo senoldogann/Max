@@ -1,0 +1,133 @@
+"""A real WebSocket may keep accepting frames while the app stops reading."""
+
+import asyncio
+import json
+import logging
+import socket
+import time
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from threading import Event, Thread
+
+import pytest
+import uvicorn
+from websockets.asyncio.client import connect
+
+from maxd.api import create_app
+from maxd.live.desktop import DesktopLiveHub
+from maxd.live.desktop_capture import DesktopCapture, DesktopLiveError
+from maxd.live.desktop_frames import DesktopPicture
+from maxd.live.desktop_window import DESKTOP_WINDOW_FRAMES
+from maxd.live.frames import FrameType, decode_frame
+from maxd.settings import Settings
+from maxd.store import DeviceTokenStore
+
+
+class _Ticker:
+    def __init__(self, deliver: Callable[[DesktopPicture], None]) -> None:
+        self._closed = Event()
+        self._key = Event()
+        self._deliver = deliver
+        self._thread = Thread(target=self._pulse, daemon=True)
+        self._thread.start()
+
+    def request_key(self) -> None:
+        self._key.set()
+
+    def _pulse(self) -> None:
+        while not self._closed.wait(1 / 36):
+            key = self._key.is_set()
+            self._key.clear()
+            self._deliver(
+                DesktopPicture(
+                    800,
+                    500,
+                    time.time_ns() // 1_000_000,
+                    key,
+                    b"config" if key else b"",
+                    b"sample",
+                    1.0,
+                )
+            )
+
+    def close(self) -> None:
+        self._closed.set()
+        self._thread.join(timeout=1)
+
+
+@asynccontextmanager
+async def _serve(path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[tuple[str, str]]:
+    def start(
+        _size: tuple[int, int],
+        deliver: Callable[[DesktopPicture], None],
+        _fail: Callable[[DesktopLiveError], None],
+    ) -> DesktopCapture:
+        return _Ticker(deliver)
+
+    hub = DesktopLiveHub(start)
+    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: hub)
+    settings = Settings(data_dir=path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("local stall test")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, interface="asgi3", log_level="warning"))
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with asyncio.timeout(5):
+                while not server.started:
+                    await asyncio.sleep(0.01)
+            yield f"ws://127.0.0.1:{port}/v1/live", token
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(task, 8)
+
+
+def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="maxd.live.desktop_window")
+
+    async def verify() -> None:
+        async with (
+            _serve(tmp_path, monkeypatch) as (endpoint, token),
+            connect(endpoint, proxy=None, max_queue=1) as websocket,
+            asyncio.timeout(14),
+        ):
+            await websocket.send(json.dumps({"token": token}))
+            await websocket.send(json.dumps({"watch": "desktop"}))
+
+            # No reads or ACKs for eight seconds; Uvicorn and TCP can accept much more than 5.
+            await asyncio.sleep(8)
+            sequences: list[int] = []
+            for _ in range(DESKTOP_WINDOW_FRAMES):
+                wire = await websocket.recv()
+                assert isinstance(wire, bytes)
+                sequences.append(decode_frame(wire).sequence)
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(websocket.recv(), 0.1)
+            await websocket.send(json.dumps({"desktop_ack": sequences[-2]}))
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(websocket.recv(), 0.1)
+
+            start = time.monotonic()
+            await websocket.send(json.dumps({"desktop_ack": sequences[-1]}))
+            wire = await asyncio.wait_for(websocket.recv(), 0.5)
+            assert isinstance(wire, bytes)
+            fresh = decode_frame(wire)
+            sample_age_ms = time.time_ns() // 1_000_000 - fresh.capture_timestamp_ms
+            assert fresh.frame_type is FrameType.H264_KEY
+            assert fresh.sequence > sequences[-1] + 1
+            assert 0 <= sample_age_ms < 500
+            recovery_ms = 1000 * (time.monotonic() - start)
+            print(
+                f"8s pause: {len(sequences)} buffered frames; "
+                f"fresh key {recovery_ms:.1f} ms after ACK, {sample_age_ms} ms old"
+            )
+
+    asyncio.run(verify())
+    messages = [row.message for row in caplog.records]
+    assert messages.count("desktop_stalled") == 1
+    assert messages.count("desktop_resumed") == 1
