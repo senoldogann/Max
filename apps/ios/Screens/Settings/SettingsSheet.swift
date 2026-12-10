@@ -25,7 +25,11 @@ struct SettingsSheet: View {
             .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsItem.self) { item in
-                SettingsPlaceholderView(item: item)
+                if item.title == "Appearance" {
+                    AppearanceSettingsView()
+                } else {
+                    SettingsPlaceholderView(item: item)
+                }
             }
         }
     }
