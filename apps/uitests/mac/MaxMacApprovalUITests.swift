@@ -106,7 +106,14 @@ final class MaxMacApprovalUITests: XCTestCase {
     func testOfflineHistoryIsReadOnly() throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
-        assertText(Label.notReachable, in: app, timeout: 25)
+        // The not-reachable caption carries its text as the value only. No
+        // sidebar row in this phase can contain it, so the value match is safe.
+        let notReachable = app.staticTexts
+            .matching(NSPredicate(format: "value CONTAINS %@", Label.notReachable)).firstMatch
+        XCTAssertTrue(
+            notReachable.waitForExistence(timeout: 25),
+            "'\(Label.notReachable)' did not appear. Accessibility tree:\n\(app.debugDescription)"
+        )
         assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
         let composer = E2EHarness.composer(in: app)
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing offline")
