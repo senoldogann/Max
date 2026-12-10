@@ -1,10 +1,11 @@
 import MaxKit
 import SwiftUI
 
-/// `NavigationSplitView` with the five destinations in the sidebar and the chat in the detail column.
+/// `NavigationSplitView` with the six destinations in the sidebar and the chat in the detail column.
 struct MacRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
+        case activity
         case feed
         case ideas
         case goals
@@ -15,6 +16,7 @@ struct MacRootView: View {
         var title: String {
             switch self {
             case .chat: return "Chat"
+            case .activity: return "Activity"
             case .feed: return "Feed"
             case .ideas: return "Ideas"
             case .goals: return "Goals"
@@ -25,6 +27,7 @@ struct MacRootView: View {
         var icon: MaxIcon {
             switch self {
             case .chat: return .chat
+            case .activity: return .list
             case .feed: return .feed
             case .ideas: return .ideas
             case .goals: return .goals
@@ -35,6 +38,7 @@ struct MacRootView: View {
 
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable("Starting Max…")
+    @State private var activitySession: ActivitySession?
     @State private var showLive = false
 
     var body: some View {
@@ -67,13 +71,21 @@ struct MacRootView: View {
 
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
     private func connect() async {
-        connection = await MacConnection.connect()
-        await connection.session?.start()
+        let next = await MacConnection.connect()
+        if case .ready(_, _, let client) = next {
+            activitySession = ActivitySession(client: client, limit: 50)
+        } else {
+            activitySession = nil
+        }
+        connection = next
+        await next.session?.start()
     }
 
     @ViewBuilder
     private var detail: some View {
         switch (selection, connection) {
+        case (.activity, .ready(_, _, _)):
+            activityColumn
         case (.chat, .ready(let session, let live, _)):
             ChatScreen(session: session)
                 .toolbar {
@@ -90,15 +102,13 @@ struct MacRootView: View {
                         .padding(MaxTheme.Spacing.screenMargin)
                         .inspectorColumnWidth(min: 280, ideal: 360)
                 }
-        case (.goals, .ready(_, _, let goals)):
-            GoalsScreen(session: goals)
-        case (_, .needsUpdate(let message)):
+        case (.chat, .needsUpdate(let message)):
             ContentUnavailableView(
                 "Update Max",
                 systemImage: "arrow.down.circle",
                 description: Text(message)
             )
-        case (_, .unavailable(let reason)):
+        case (.chat, .unavailable(let reason)):
             ContentUnavailableView(
                 "Max is not running",
                 systemImage: "bolt.horizontal.circle",
@@ -112,11 +122,22 @@ struct MacRootView: View {
             )
         }
     }
+
+    /// The activity screen, or a short wait while its session is made.
+    @ViewBuilder
+    private var activityColumn: some View {
+        if let activitySession {
+            ActivityScreen(session: activitySession)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 }
 
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
-    case ready(ChatSession, LiveViewModel, GoalsSession)
+    case ready(ChatSession, LiveViewModel, MaxClient)
     /// The engine's API version does not match this app; the message says which side to update.
     case needsUpdate(String)
     case unavailable(String)
@@ -144,7 +165,7 @@ enum MacConnection {
                     maxWidth: 1280,
                     maxHeight: 800
                 )
-                return .ready(ChatSession(client: client), live, GoalsSession(client: client))
+                return .ready(ChatSession(client: client), live, client)
             case .updateMac:
                 return .needsUpdate(
                     "Update Max on the Mac. The engine speaks API version "
@@ -163,11 +184,6 @@ enum MacConnection {
 
     var session: ChatSession? {
         if case .ready(let session, _, _) = self { return session }
-        return nil
-    }
-
-    var goals: GoalsSession? {
-        if case .ready(_, _, let goals) = self { return goals }
         return nil
     }
 }
