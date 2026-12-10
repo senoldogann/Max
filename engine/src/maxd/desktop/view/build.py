@@ -8,8 +8,16 @@ emit no line of their own but their children keep the parent's indent.
 """
 
 from dataclasses import dataclass
+from types import MappingProxyType
 
-from maxd.desktop.view.nodes import INTERACTIVE_ROLES, AxNode, DesktopView, ViewLimits, ViewNode
+from maxd.desktop.view.nodes import (
+    INTERACTIVE_ROLES,
+    AxNode,
+    DesktopView,
+    RefTable,
+    ViewLimits,
+    ViewNode,
+)
 
 _TEXT_ROLES: frozenset[str] = frozenset(
     {
@@ -150,19 +158,22 @@ def _outside(node: AxNode, strict: bool, limits: ViewLimits) -> bool:
     return limits.clip is not None and not node.frame.intersects(limits.clip)
 
 
-def build_view(root: AxNode, limits: ViewLimits) -> DesktopView:
-    """Walk ``root`` in reading order under ``limits`` and return the view with its refs.
+def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[DesktopView, RefTable]:
+    """Walk ``root`` in reading order under ``limits``; return the view and the ref table.
 
-    Refs are integers from ``limits.first_ref``, handed out to emitted nodes only, so the same
-    tree always builds the same view and ``a12`` names the same element across a render, a
-    skeleton and a diff of it. A node reached twice (a cycle or a shared child) is walked
-    once. The walk stops at ``max_nodes`` emitted nodes (``truncated``) and does not descend
-    past ``max_depth``.
+    Refs are stable per element key: an element already in ``refs`` keeps its ref wherever
+    it now sits in the tree, and a new element takes the table's next free ref, so inserting
+    a row above others shifts nothing and a diff lists only what really changed. Only
+    emitted nodes are tabled. The returned table keeps every entry it was given, so refs
+    are never reused within a conversation. An element reached twice (a cycle or a shared
+    child, the same key) is walked once. The walk stops at ``max_nodes`` emitted nodes
+    (``truncated``) and does not descend past ``max_depth``.
     """
     nodes: list[ViewNode] = []
     seen: set[int] = set()
     truncated: bool = False
-    next_ref: int = limits.first_ref
+    by_key: dict[int, int] = dict(refs.by_key)
+    next_ref: int = refs.next_ref
     stack: list[_Pending] = [_Pending(root, 0, 0, True)]
     while stack:
         if len(nodes) >= limits.max_nodes:
@@ -170,16 +181,22 @@ def build_view(root: AxNode, limits: ViewLimits) -> DesktopView:
             break
         pending: _Pending = stack.pop()
         node: AxNode = pending.node
-        if id(node) in seen or _outside(node, pending.strict, limits):
+        if node.key in seen or _outside(node, pending.strict, limits):
             continue
-        seen.add(id(node))
+        seen.add(node.key)
         label: str = label_of(node)
         value: str = value_of(node)
         indent: int = pending.indent
         if _emits(node, label, value):
+            ref: int | None = by_key.get(node.key)
+            if ref is None:
+                ref = next_ref
+                by_key[node.key] = ref
+                next_ref += 1
             nodes.append(
                 ViewNode(
-                    ref=next_ref,
+                    ref=ref,
+                    key=node.key,
                     role=node.role or "AXUnknown",
                     subrole=node.subrole,
                     label=label,
@@ -191,7 +208,6 @@ def build_view(root: AxNode, limits: ViewLimits) -> DesktopView:
                     actions=node.actions,
                 )
             )
-            next_ref += 1
             indent += 1
         if pending.depth < limits.max_depth:
             strict: bool = pending.strict and node.role not in _FREE_ROLES
@@ -199,4 +215,5 @@ def build_view(root: AxNode, limits: ViewLimits) -> DesktopView:
                 _Pending(child, pending.depth + 1, indent, strict)
                 for child in reversed(node.children)
             )
-    return DesktopView(nodes=tuple(nodes), truncated=truncated, limits=limits)
+    view = DesktopView(nodes=tuple(nodes), truncated=truncated, limits=limits)
+    return view, RefTable(by_key=MappingProxyType(by_key), next_ref=next_ref)

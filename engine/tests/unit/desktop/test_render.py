@@ -4,6 +4,7 @@ from maxd.desktop.view import (
     AxNode,
     DesktopView,
     Frame,
+    RefTable,
     ViewLimits,
     build_view,
     delta,
@@ -18,22 +19,38 @@ from maxd.desktop.view import (
 LIMITS: ViewLimits = ViewLimits(max_chars=100000)
 
 
+def view_of(root: AxNode, limits: ViewLimits = LIMITS) -> DesktopView:
+    view, _refs = build_view(root, limits, RefTable())
+    return view
+
+
 def mail_window(messages: int) -> AxNode:
     """A Mail-like dense window: a sidebar, a toolbar and a long message list."""
     sidebar: AxNode = AxNode(
         role="AXOutline",
+        key=501,
         title="Mailboxes",
         frame=Frame(0, 40, 220, 760),
         children=tuple(
-            AxNode(role="AXRow", children=(AxNode(role="AXStaticText", value=name),))
-            for name in ("Inbox", "Sent", "Drafts", "Archive", "Trash")
+            AxNode(
+                role="AXRow",
+                key=600 + index * 2,
+                children=(AxNode(role="AXStaticText", key=601 + index * 2, value=name),),
+            )
+            for index, name in enumerate(("Inbox", "Sent", "Drafts", "Archive", "Trash"))
         ),
     )
     toolbar: AxNode = AxNode(
         role="AXToolbar",
+        key=504,
         frame=Frame(0, 0, 1200, 40),
         children=tuple(
-            AxNode(role="AXButton", title=name, frame=Frame(10 + index * 90, 8, 80, 24))
+            AxNode(
+                role="AXButton",
+                key=700 + index,
+                title=name,
+                frame=Frame(10 + index * 90, 8, 80, 24),
+            )
             for index, name in enumerate(
                 ("Get Mail", "Compose", "Reply", "Archive", "Delete", "Search")
             )
@@ -42,21 +59,36 @@ def mail_window(messages: int) -> AxNode:
     rows: tuple[AxNode, ...] = tuple(
         AxNode(
             role="AXRow",
+            key=1000 + index * 10,
             frame=Frame(220, 40 + index * 44, 980, 44),
             children=(
                 AxNode(
-                    role="AXCell", children=(AxNode(role="AXStaticText", value=f"Sender {index}"),)
-                ),
-                AxNode(
                     role="AXCell",
+                    key=1001 + index * 10,
                     children=(
-                        AxNode(role="AXStaticText", value=f"Subject of message number {index}"),
+                        AxNode(role="AXStaticText", key=1002 + index * 10, value=f"Sender {index}"),
                     ),
                 ),
                 AxNode(
                     role="AXCell",
+                    key=1003 + index * 10,
                     children=(
-                        AxNode(role="AXStaticText", value="The first line of the message body."),
+                        AxNode(
+                            role="AXStaticText",
+                            key=1004 + index * 10,
+                            value=f"Subject of message number {index}",
+                        ),
+                    ),
+                ),
+                AxNode(
+                    role="AXCell",
+                    key=1005 + index * 10,
+                    children=(
+                        AxNode(
+                            role="AXStaticText",
+                            key=1006 + index * 10,
+                            value="The first line of the message body.",
+                        ),
                     ),
                 ),
             ),
@@ -64,24 +96,27 @@ def mail_window(messages: int) -> AxNode:
         for index in range(messages)
     )
     message_list: AxNode = AxNode(
-        role="AXTable", title="Messages", frame=Frame(220, 40, 980, 760), children=rows
+        role="AXTable", key=513, title="Messages", frame=Frame(220, 40, 980, 760), children=rows
     )
     return AxNode(
         role="AXWindow",
+        key=514,
         title="Inbox - Mail",
         frame=Frame(0, 0, 1200, 800),
-        children=(toolbar, AxNode(role="AXSplitGroup", children=(sidebar, message_list))),
+        children=(toolbar, AxNode(role="AXSplitGroup", key=515, children=(sidebar, message_list))),
     )
 
 
 def test_render_line_geometry_flags_and_scale() -> None:
-    view: DesktopView = build_view(
+    view: DesktopView = view_of(
         AxNode(
             role="AXWindow",
+            key=516,
             title="Mail",
             children=(
                 AxNode(
                     role="AXButton",
+                    key=517,
                     title="Send",
                     frame=Frame(90, 328, 60, 24),
                     enabled=False,
@@ -95,7 +130,7 @@ def test_render_line_geometry_flags_and_scale() -> None:
 
 
 def test_render_fits_the_budget_keeping_interactive_lines() -> None:
-    view: DesktopView = build_view(mail_window(60), ViewLimits(max_chars=1200))
+    view: DesktopView = view_of(mail_window(60), ViewLimits(max_chars=1200))
     body: str = render(view)
     assert len(body) <= 1200
     assert "more" in body
@@ -103,7 +138,7 @@ def test_render_fits_the_budget_keeping_interactive_lines() -> None:
 
 
 def test_skeleton_of_a_dense_window_is_at_least_ten_times_smaller() -> None:
-    view: DesktopView = build_view(mail_window(120), LIMITS)
+    view: DesktopView = view_of(mail_window(120), LIMITS)
     full: str = render(view)
     bones: DesktopView = skeleton(view)
     skeleton_text: str = render(bones)
@@ -121,12 +156,14 @@ def test_skeleton_of_a_dense_window_is_at_least_ten_times_smaller() -> None:
 def test_diff_shows_changed_and_removed_lines_only() -> None:
     def view_with(status: str, extra: bool) -> DesktopView:
         children: list[AxNode] = [
-            AxNode(role="AXButton", title="Send"),
-            AxNode(role="AXStaticText", value=status),
+            AxNode(role="AXButton", key=518, title="Send"),
+            AxNode(role="AXStaticText", key=519, value=status),
         ]
         if extra:
-            children.append(AxNode(role="AXButton", title="Archive"))
-        return build_view(AxNode(role="AXWindow", title="Mail", children=tuple(children)), LIMITS)
+            children.append(AxNode(role="AXButton", key=520, title="Archive"))
+        return view_of(
+            AxNode(role="AXWindow", key=521, title="Mail", children=tuple(children)), LIMITS
+        )
 
     before: DesktopView = view_with("Draft saved", True)
     after: DesktopView = view_with("Sending...", False)
@@ -138,15 +175,15 @@ def test_diff_shows_changed_and_removed_lines_only() -> None:
 
 
 def test_prefers_delta_only_for_a_big_view_with_a_small_change() -> None:
-    view: DesktopView = build_view(mail_window(30), LIMITS)
-    changed: DesktopView = build_view(mail_window(31), LIMITS)
+    view: DesktopView = view_of(mail_window(30), LIMITS)
+    changed: DesktopView = view_of(mail_window(31), LIMITS)
     assert prefers_delta(delta(view, changed), changed)
-    small: DesktopView = build_view(AxNode(role="AXWindow", title="Mail"), LIMITS)
+    small: DesktopView = view_of(AxNode(role="AXWindow", key=522, title="Mail"), LIMITS)
     assert not prefers_delta(delta(small, small), small)
 
 
 def test_search_matches_every_word_and_names_the_ancestor() -> None:
-    view: DesktopView = build_view(mail_window(10), LIMITS)
+    view: DesktopView = view_of(mail_window(10), LIMITS)
     hits, total = search(view, "subject message 7", 60)
     assert total == 1
     assert "Subject of message number 7" in hits[0]
