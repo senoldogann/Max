@@ -1,0 +1,140 @@
+import XCTest
+
+/// Shared launch and query helpers for the Max UI tests (task 91, slice 2).
+///
+/// The tests drive the real app against a real local maxd whose provider is
+/// the scripted one from slice 1. The runner passes the maxd data directory
+/// through the test process environment (`TEST_RUNNER_MAX_DATA_DIR` under
+/// `xcodebuild`, see `apps/uitests/README.md`); the harness forwards it to
+/// the app through `launchEnvironment`, which is how the app finds the
+/// local device token file. No Keychain and no pairing are involved.
+///
+/// Without `MAX_DATA_DIR` every test skips instead of failing, so a plain
+/// local `xcodebuild test` with no maxd running stays green.
+@MainActor
+enum E2EHarness {
+
+    /// Turkish labels the tests look for. Each one is the `tr` value of a
+    /// string that already ships in a String Catalog; the English key is in
+    /// the comment so a catalog rename is easy to trace.
+    enum Label {
+        /// Composer field, MaxKit "Message".
+        static let composer = "Mesaj Gönder"
+        /// Composer send button, MaxKit "Send".
+        static let send = "Gönder"
+        /// Sidebar / tab chat destination, "Chat".
+        static let mainChat = "Ana sohbet"
+        /// Sidebar activity destination, "Activity".
+        static let activity = "Etkinlik"
+        /// Activity toolbar button, MaxKit "Refresh".
+        static let refresh = "Yenile"
+        /// Activity empty state, MaxKit "Nothing yet. Ask Max something.".
+        static let activityEmpty = "Henüz bir şey yok. Max'e bir şey sor."
+        /// Approvals panel section for pending approvals, "Waiting for you".
+        static let waitingForYou = "Seni bekliyor"
+        /// Approvals panel allow button, "Allow".
+        static let allow = "İzin ver"
+    }
+
+    /// The reply `apps/uitests/fixtures/chat-reply.json` scripts. Keep the
+    /// two in step, or override per run with `MAX_E2E_REPLY_TEXT`.
+    static let defaultReplyText = "E2E yanıtı: scripted provider çalışıyor."
+
+    /// The outgoing message the chat tests type.
+    static let outgoingText = "E2E merhaba"
+
+    /// The maxd data directory, or a skip when the runner did not pass one.
+    static func requireDataDirectory() throws -> String {
+        let value = ProcessInfo.processInfo.environment["MAX_DATA_DIR"] ?? ""
+        guard !value.isEmpty else {
+            throw XCTSkip(
+                "MAX_DATA_DIR is not set; start maxd with apps/scripts/e2e-maxd.sh "
+                    + "and pass TEST_RUNNER_MAX_DATA_DIR to xcodebuild (see apps/uitests/README.md)."
+            )
+        }
+        return value
+    }
+
+    /// The reply text to wait for: the runner's override, else the fixture's.
+    static var expectedReplyText: String {
+        let override = ProcessInfo.processInfo.environment["MAX_E2E_REPLY_TEXT"] ?? ""
+        return override.isEmpty ? defaultReplyText : override
+    }
+
+    /// Launches the app under test in Turkish against the given maxd.
+    ///
+    /// `-onboardingDismissed YES` keeps the Mac first-launch window closed;
+    /// it is the same `UserDefaults` key the onboarding launcher reads.
+    /// With `dark`, `-appearance dark` pins the app's own appearance choice
+    /// (the `@AppStorage("appearance")` value both apps apply through
+    /// `preferredColorScheme`), so the variant does not depend on the
+    /// simulator or system appearance.
+    static func launch(dataDirectory: String, dark: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        app.launchArguments += [
+            "-AppleLanguages", "(tr)",
+            "-AppleLocale", "tr_TR",
+            "-onboardingDismissed", "YES",
+        ]
+        if dark {
+            app.launchArguments += ["-appearance", "dark"]
+        }
+        app.launch()
+        return app
+    }
+
+    /// Clicks on macOS, taps on iOS: the one interaction that differs.
+    static func activate(_ element: XCUIElement) {
+        #if os(macOS)
+            element.click()
+        #else
+            element.tap()
+        #endif
+    }
+
+    /// The composer field. A vertical-axis `TextField` surfaces as a text
+    /// field or a text view depending on platform, so match either by label.
+    static func composer(in app: XCUIApplication) -> XCUIElement {
+        let predicate = NSPredicate(
+            format: "label == %@ AND (elementType == %d OR elementType == %d)",
+            Label.composer,
+            Int(XCUIElement.ElementType.textField.rawValue),
+            Int(XCUIElement.ElementType.textView.rawValue)
+        )
+        return app.descendants(matching: .any).matching(predicate).firstMatch
+    }
+
+    /// The first element whose accessibility label contains `text`.
+    ///
+    /// Message bubbles label themselves with their text (assistant bubbles
+    /// verbatim), and activity rows label themselves with a sentence that
+    /// contains their detail, so a contains-match is the robust query.
+    static func element(containingLabel text: String, in app: XCUIApplication) -> XCUIElement {
+        let predicate = NSPredicate(format: "label CONTAINS %@", text)
+        return app.descendants(matching: .any).matching(predicate).firstMatch
+    }
+
+    /// Types `outgoingText` into the composer, sends it, and waits for the
+    /// scripted reply to appear. Shared by the Mac and iOS chat tests.
+    static func sendMessageAndAwaitReply(in app: XCUIApplication) {
+        let composer = composer(in: app)
+        XCTAssertTrue(
+            composer.waitForExistence(timeout: 20),
+            "composer '\(Label.composer)' did not appear; is maxd running on the "
+                + "MAX_DATA_DIR the runner passed?"
+        )
+        activate(composer)
+        composer.typeText(outgoingText)
+
+        let send = app.buttons[Label.send]
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button '\(Label.send)' missing")
+        activate(send)
+
+        let reply = element(containingLabel: expectedReplyText, in: app)
+        XCTAssertTrue(
+            reply.waitForExistence(timeout: 20),
+            "scripted reply '\(expectedReplyText)' did not appear"
+        )
+    }
+}
