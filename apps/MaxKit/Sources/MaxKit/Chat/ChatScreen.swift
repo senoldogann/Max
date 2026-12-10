@@ -8,7 +8,6 @@ public struct ChatScreen: View {
     @Bindable private var session: ChatSession
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
-    @State private var showsBrowser = false
     @State private var liveBrowser: LiveViewModel?
 
     public init(session: ChatSession) {
@@ -38,10 +37,8 @@ public struct ChatScreen: View {
             readOnlyStatus
         }
         .background(MaxTheme.ColorToken.background.color)
-        .sheet(isPresented: $showsBrowser, onDismiss: { liveBrowser = nil }) {
-            if let liveBrowser {
-                ChatBrowserSheet(model: liveBrowser)
-            }
+        .sheet(item: $liveBrowser) { model in
+            ChatBrowserSheet(model: model)
         }
     }
 
@@ -160,9 +157,8 @@ public struct ChatScreen: View {
     }
 
     private func openBrowser() async {
-        guard let model = await session.makeChatLiveView(), !showsBrowser else { return }
+        guard liveBrowser == nil, let model = await session.makeChatLiveView() else { return }
         liveBrowser = model
-        showsBrowser = true
     }
 
     private var typingIndicator: some View {

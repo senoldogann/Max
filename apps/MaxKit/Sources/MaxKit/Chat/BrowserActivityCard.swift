@@ -40,11 +40,15 @@ struct BrowserActivityCard: View {
 
 /// The daemon exposes the shared browser, not a run-specific frame. Opening the
 /// sheet is explicit; nothing takes screenshots just to render a chat bubble.
-struct ChatBrowserSheet: View {
+public struct ChatBrowserSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: LiveViewModel
 
-    var body: some View {
+    public init(model: LiveViewModel) {
+        self.model = model
+    }
+
+    public var body: some View {
         VStack(spacing: 12) {
             HStack {
                 MaxTheme.text("Shared browser", style: .sheetTitle)

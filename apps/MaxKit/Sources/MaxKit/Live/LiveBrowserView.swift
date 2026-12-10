@@ -26,7 +26,7 @@ private func decodeJPEG(_ data: Data) -> CGImage? {
 /// on screen: appearing starts the stream, disappearing stops it.
 @MainActor
 @Observable
-public final class LiveViewModel {
+public final class LiveViewModel: Identifiable {
     public private(set) var latestFrameImage: CGImage?
     public private(set) var latestFrame: LiveFrame?
     public private(set) var errorMessage: String?
