@@ -16,10 +16,14 @@ From the repository root, after `xcodegen generate` in `apps/`:
 apps/scripts/run-ui-tests.sh
 ```
 
-It starts a throwaway maxd with the chat fixture, runs the Mac suite and
-then the iOS suite on the newest available iPhone simulator, and stops maxd.
-CI runs the same script. The Mac suite needs Automation Mode; on a personal
-Mac the first run asks for the owner's password.
+It runs in phases, each with its own throwaway maxd and data directory,
+because the scripted provider's turns are consumed in order and some flows
+mutate engine state: first the chat fixture with the full Mac suite and
+then the full iOS suite on the newest available iPhone simulator, then the
+ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only the Mac
+ideas tests, then the ideas fixture again, fresh, with only the iOS ideas
+tests. CI runs the same script. The Mac suite needs Automation Mode; on a
+personal Mac the first run asks for the owner's password.
 
 To run one scheme by hand, start maxd yourself and pass the data directory
 through the `TEST_RUNNER_` prefix, which `xcodebuild` strips before handing
@@ -59,11 +63,67 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   run's activity row and asserts the Onaylar panel opens on its pending
   section. Guarded, see below.
 
+Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
+
+- `testIdeasRefreshDismissAndAccept` — one sequential flow against
+  `fixtures/ideas.json`: a refresh whose scripted run errors shows the
+  error state with "Tekrar dene"; the next refresh shows the batch (one
+  chat idea, one schedule idea, one to dismiss — the engine's minimum
+  batch of three); dismissing one idea survives an app relaunch;
+  accepting the schedule idea is a failure path under the scripted
+  provider (maxd answers 503, the error shows, the idea stays listed and
+  Schedules stays empty — there is no mapping to a real provider);
+  accepting the chat idea opens Chat on the new conversation with its
+  scripted reply. The schedule-accept success path (saved paused,
+  disabled, `ask_risky`) is covered by the engine integration test
+  `test_accept_dispatches_once_with_safe_permissions` in
+  `engine/tests/integration/test_ideas_api.py`.
+- `testFeedShowsEmptyState` — Akış shows its empty state. A finished
+  scheduled run cannot be seeded under the scripted provider (schedules
+  cannot run on it, and the schedule model has no "scripted"), so the
+  feed row flow is not covered end to end.
+
+Mac (`MaxMacPairingUITests`, sources in `mac/`, pairing API in
+`mac/PairingAPI.swift`):
+
+- `testPairingSheetShowsTailscaleSetupText` — opens Settings → Devices →
+  Pair an iPhone and asserts the sheet shows the Tailscale setup text
+  instead of a QR code (the e2e maxd has no `MAX_PUBLIC_URL`).
+- `testPairAndRevokeDevice` — creates a code through the local API,
+  exchanges it with URLSession as the phone does, answers Pair on the
+  floating panel, and asserts the device appears in the Devices list;
+  then revokes it with the confirmation and asserts it is gone, in the
+  list and in `GET /v1/devices`.
+- `testDontPairLeavesDeviceRevoked` — exchanges a code, answers Don't
+  pair, and asserts nothing is pending and no device was created.
+- `testExpiredCodeIsRefused` — creates a code, waits past its expiry,
+  and asserts the exchange is refused with nothing pending. API-only.
+- `testAppearanceSwitchKeepsChatWorking` — switches Appearance through
+  the Settings picker (Light, Dark, System) and sends a message after
+  each switch, asserting a new scripted reply lands each time.
+- `testTurkishLaunchArgumentsKeepRoutingWorking` — launches in English
+  and asserts the English composer, then relaunches in Turkish through
+  launch arguments and asserts a message still routes to a reply.
+
+The pairing class is guarded by `MAX_E2E_PAIRING=1` and runs in its own
+phase in `run-ui-tests.sh`, against a fresh maxd started with
+`MAX_PAIRING_CODE_SECONDS=10` and `MAX_PAIRING_CONFIRM_SECONDS=30`
+(test mode only, engine patch 94): the short windows keep the
+expired-code flow to seconds. The tests read the same values from the
+test process environment (`TEST_RUNNER_MAX_PAIRING_CODE_SECONDS` and
+`TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS`), defaulting to 10 and 30.
+
 iOS (`MaxIOSUITests`, sources in `ios/`):
 
 - `testChatSendAndScriptedReply` — the same chat flow in the Simulator.
 - `testChatLaunchesInDarkMode` — the same dark launch. This pins the app's
   appearance choice; it does not change the simulator's appearance.
+
+iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
+the same two tests as Mac, with iOS differences — row buttons are labelled
+per idea ("Yap: …" / "Kapat: …"), dismiss persistence is checked by
+leaving and returning to Fikirler (the screen reloads on appear), and
+the empty Schedules check goes through the profile sheet.
 
 All tests launch in Turkish (`-AppleLanguages (tr)`, `-AppleLocale
 tr_TR`) and look for the shipped Turkish labels. The Mac launch also
@@ -80,6 +140,16 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
   so the test skips unless the runner arranged that state itself. The row
   it taps is matched by the engine's English waiting detail ("Waiting for
   your approval: …"), which is not localized.
+- The ideas tests are guarded by `MAX_E2E_IDEAS=1`
+  (`TEST_RUNNER_MAX_E2E_IDEAS=1`) and need a fresh maxd running
+  `fixtures/ideas.json`; `run-ui-tests.sh` arranges that per platform.
+  To run one by hand, start maxd with that fixture and pass both
+  `TEST_RUNNER_MAX_DATA_DIR` and `TEST_RUNNER_MAX_E2E_IDEAS=1`, with
+  `-only-testing:MaxMacUITests/MaxMacIdeasUITests` (or the iOS class).
+  Accepting the schedule idea fails under the scripted provider (503:
+  it cannot run schedules), which the tests assert as the failure path;
+  the success path is covered at the API level by the engine integration
+  tests with a real provider configured.
 - A new conversation is `full_auto`, so an approval flow must first set
   `approval_mode` to `ask_risky` with `PATCH /v1/conversations/{id}`;
   otherwise a risky step never asks and the flow waits in vain.

@@ -14,6 +14,11 @@
 # such as `env TEST_RUNNER_...=1 xcodebuild ...`); start_maxd exports
 # TEST_RUNNER_MAX_DATA_DIR for the command, which xcodebuild strips to
 # MAX_DATA_DIR before handing it to the test runner.
+#
+# Phases: the chat fixture with both full suites (guarded tests for other
+# fixtures skip), then the ideas fixture with only the Mac ideas tests
+# (MAX_E2E_IDEAS=1), then the ideas fixture again, fresh, with only the
+# iOS ideas tests.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -117,3 +122,30 @@ chat_suites() {
     -project Max.xcodeproj -scheme MaxIOS -destination "platform=iOS Simulator,id=$iphone"
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" chat_suites
+
+# The ideas phases (task 104): one fresh ideas-fixture maxd per platform,
+# because the fixture's scripted turns are consumed in order and
+# accept/dismiss mutate the open ideas.
+run_phase "$apps_dir/uitests/fixtures/ideas.json" \
+  env TEST_RUNNER_MAX_E2E_IDEAS=1 xcodebuild test \
+  -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+  -only-testing:MaxMacUITests/MaxMacIdeasUITests
+run_phase "$apps_dir/uitests/fixtures/ideas.json" \
+  env TEST_RUNNER_MAX_E2E_IDEAS=1 xcodebuild test \
+  -project Max.xcodeproj -scheme MaxIOS -destination "platform=iOS Simulator,id=$iphone" \
+  -only-testing:MaxIOSUITests/MaxIOSIdeasUITests
+
+# The pairing phase (task 103): a fresh chat-fixture maxd with short
+# pairing windows (test mode only), so the expired-code and unanswered
+# flows finish in seconds; codes are one-time and the flows change device
+# state, so it cannot share the chat phase's maxd. start_maxd hands the
+# exported windows to maxd; the test reads the same values. Last phase,
+# so the exports need no undoing.
+export MAX_PAIRING_CODE_SECONDS=10 MAX_PAIRING_CONFIRM_SECONDS=30
+run_phase "$apps_dir/uitests/fixtures/chat-reply.json" \
+  env TEST_RUNNER_MAX_E2E_PAIRING=1 \
+  TEST_RUNNER_MAX_PAIRING_CODE_SECONDS="$MAX_PAIRING_CODE_SECONDS" \
+  TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS="$MAX_PAIRING_CONFIRM_SECONDS" \
+  xcodebuild test \
+  -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+  -only-testing:MaxMacUITests/MaxMacPairingUITests
