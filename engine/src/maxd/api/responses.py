@@ -50,6 +50,21 @@ class CreatedRun(BaseModel):
     run_id: str
 
 
+class ActiveRunOut(BaseModel):
+    """One in-flight run, as returned by ``GET /v1/runs/active``."""
+
+    id: str
+    conversation_id: str
+    schedule_id: str | None
+    created_at: str
+
+
+class StoppedRunsOut(BaseModel):
+    """The runs ``POST /v1/runs/stop`` stopped."""
+
+    stopped: list[str]
+
+
 class VersionOut(BaseModel):
     """The engine and API versions."""
 

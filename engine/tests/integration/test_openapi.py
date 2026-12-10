@@ -16,6 +16,8 @@ EXPECTED_SCHEMAS = (
     "ConversationOut",
     "MessageOut",
     "CreatedRun",
+    "ActiveRunOut",
+    "StoppedRunsOut",
     "VersionOut",
     "HealthOut",
     "TextDeltaEvent",
