@@ -12,3 +12,5 @@ dist/
 # Env and secrets
 .env
 .env.*
+# Brand motion sources (1280x720) stay outside git; the apps use the square clips
+assets/brand/animations/*/*-source-16x9.mp4
