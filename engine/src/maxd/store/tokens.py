@@ -134,9 +134,19 @@ class DeviceTokenStore:
         return [Device(*row) for row in rows]
 
     def set_push_token(self, device_id: int, token: str, environment: PushEnvironment) -> bool:
-        """Store the caller's APNs token; False when the device is not active."""
+        """Store the caller's APNs token; False when the device is not active.
+
+        One Apple device token belongs to one phone, so the same token is
+        cleared from any other row in the same transaction: a re-paired phone
+        gets each push once.
+        """
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "UPDATE devices SET push_token = NULL, push_environment = NULL"
+                " WHERE push_token = ? AND id != ? AND revoked_at IS NULL",
+                (token, device_id),
+            )
             row = connection.execute(
                 "UPDATE devices SET push_token = ?, push_environment = ?"
                 " WHERE id = ? AND revoked_at IS NULL RETURNING id",

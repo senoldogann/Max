@@ -7,7 +7,14 @@ import time
 from maxd.approvals.broker import ApprovalBroker
 from maxd.notify.notifier import PushNotifier
 from maxd.notify.sender import ApnsConfig, ApnsSender, http2_available
-from maxd.notify.token import ProviderToken
+from maxd.notify.token import (
+    ProviderToken,
+    TokenKeyError,
+    jwt_claims,
+    jwt_header,
+    read_key,
+    sign_token,
+)
 from maxd.providers.secrets import SecretReadError, Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -29,8 +36,8 @@ async def build_notifier(
 ) -> PushNotifier | None:
     """Attach pushes to the broker, or return None and say why.
 
-    The key, the key id and the team id are all needed. A missing one turns
-    pushes off for this process; it never fails a run or the startup.
+    The key, the key id and the team id are all needed. A missing or unusable
+    one turns pushes off for this process; it never fails a run or the startup.
     """
     if not settings.apns_configured:
         logger.info("push_disabled", extra={"reason": "missing_apns_settings"})
@@ -40,21 +47,34 @@ async def build_notifier(
         logger.info("push_disabled", extra={"reason": "missing_http2_package"})
         return None
     try:
-        key = await secrets.get(APNS_KEY_ACCOUNT, APNS_KEY_ENV)
+        text = await secrets.get(APNS_KEY_ACCOUNT, APNS_KEY_ENV)
     except SecretReadError as error:
         logger.warning("push_disabled", extra={"reason": str(error)})
         return None
-    if not key:
+    if not text:
         logger.info("push_disabled", extra={"reason": "missing_apns_key"})
+        return None
+    # The Keychain tool hands back a multi-line key hex-encoded; sign once here
+    # so an unusable key turns pushes off now, not on the first phone alert.
+    key = read_key(text)
+    try:
+        sign_token(
+            jwt_header(settings.apns_key_id),
+            jwt_claims(settings.apns_team_id, int(time.time())),
+            key,
+        )
+    except TokenKeyError as error:
+        logger.info("push_disabled", extra={"reason": type(error).__name__})
         return None
     config = ApnsConfig(
         key_id=settings.apns_key_id,
         team_id=settings.apns_team_id,
         topic=settings.apns_topic,
-        production=settings.apns_environment == "production",
     )
-    token = ProviderToken(config.key_id, config.team_id, key, time.monotonic)
-    notifier = PushNotifier(ApnsSender(config, token, None, asyncio.sleep), devices, schedules)
+    token = ProviderToken(config.key_id, config.team_id, key, time.time)
+    notifier = PushNotifier(
+        ApnsSender(config, token, None, asyncio.sleep), devices, schedules, broker.timeout_seconds
+    )
     broker.notify = notifier
-    logger.info("push_enabled", extra={"environment": settings.apns_environment})
+    logger.info("push_enabled")
     return notifier

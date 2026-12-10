@@ -21,11 +21,11 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.notify.notifier import PushNotifier
-from maxd.notify.sender import Delivery
+from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.settings import Settings
+from maxd.settings import PushEnvironment, Settings
 from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
@@ -33,8 +33,11 @@ from maxd.store.goals import ScheduleStore
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
 _PROMPT = "Check the inbox"
+_APPROVAL_SECONDS = 600.0
 _DEVICE_A = "ab" * 32
 _DEVICE_B = "cd" * 32
+
+_Sent = tuple[str, PushEnvironment, PushOptions, JsonObject]
 
 
 class _FinishingProvider:
@@ -82,15 +85,24 @@ class _RecordingSender:
     """A sender that records, and can fail the way a broken peer would."""
 
     def __init__(self, delivery: Delivery | None) -> None:
-        self.sent: list[tuple[str, JsonObject]] = []
+        self.sent: list[_Sent] = []
         self._delivery: Delivery | None = delivery
 
-    async def send(self, device_token: str, payload: JsonObject) -> Delivery:
-        self.sent.append((device_token, payload))
+    async def send(
+        self,
+        device_token: str,
+        environment: PushEnvironment,
+        options: PushOptions,
+        payload: JsonObject,
+    ) -> Delivery:
+        self.sent.append((device_token, environment, options, payload))
         delivery = self._delivery
         if delivery is None:
             raise RuntimeError("the peer is gone")
         return delivery
+
+    async def aclose(self) -> None:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +138,7 @@ def _build(
         devices.set_push_token(second, _DEVICE_B, "production")
     schedules = ScheduleStore(settings.database_path)
     sender = _RecordingSender(delivery)
-    notifier = PushNotifier(sender, devices, schedules)
+    notifier = PushNotifier(sender, devices, schedules, _APPROVAL_SECONDS)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
     broker.notify = notifier
     launcher = RunLauncher(
@@ -189,7 +201,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         devices.set_push_token(tablet, _DEVICE_B, "production")
         schedules = ScheduleStore(settings.database_path)
         sender = _RecordingSender("sent")
-        notifier = PushNotifier(sender, devices, schedules)
+        notifier = PushNotifier(sender, devices, schedules, _APPROVAL_SECONDS)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
         broker.notify = notifier
         run_tokens = RunTokens()
@@ -208,8 +220,11 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
 
         await _wait_sends(sender, 2)
         await notifier.wait_idle()
-        assert [token for token, _ in sender.sent] == [_DEVICE_A, _DEVICE_B]
-        [_, payload] = sender.sent[0]
+        assert [(token, environment) for token, environment, _, _ in sender.sent] == [
+            (_DEVICE_A, "sandbox"),
+            (_DEVICE_B, "production"),
+        ]
+        [_, _, options, payload] = sender.sent[0]
         aps = cast(JsonObject, payload["aps"])
         assert aps["category"] == "APPROVAL"
         assert "Send reply" in str(_alert(payload)["body"])
@@ -217,19 +232,17 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         assert payload["approval_id"] == pending.id
         assert payload["kind"] == "approval"
         assert payload["summary"] == _alert(payload)["body"]
-
-        # The same approval is never announced again.
-        await notifier.approval_needed(pending)
-        await notifier.wait_idle()
-        assert len(sender.sent) == 2
+        assert options.collapse_id == pending.id
+        assert options.expiration is not None
 
         assert broker.decide(pending.id, True, phone) is not None
         await _wait_finished(settings, run_id)
         await _wait_sends(sender, 4)
         await notifier.wait_idle()
-        assert [token for token, _ in sender.sent[2:]] == [_DEVICE_A, _DEVICE_B]
-        assert _alert(sender.sent[2][1])["title"] == _PROMPT
-        assert sender.sent[2][1]["kind"] == "run_finished"
+        assert [token for token, _, _, _ in sender.sent[2:]] == [_DEVICE_A, _DEVICE_B]
+        assert _alert(sender.sent[2][3])["title"] == _PROMPT
+        assert sender.sent[2][3]["kind"] == "run_finished"
+        assert sender.sent[2][2] == PushOptions(None, None)
 
     asyncio.run(scenario())
 
@@ -242,7 +255,8 @@ def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -
         await fixture.notifier.wait_idle()
 
         assert len(fixture.sender.sent) == 1
-        [_, payload] = fixture.sender.sent[0]
+        [_, environment, _, payload] = fixture.sender.sent[0]
+        assert environment == "sandbox"
         assert _alert(payload)["title"] == _PROMPT
         assert _alert(payload)["body"] == "Checked the inbox: 3 new messages."
         assert payload["run_id"] == run_id
@@ -251,7 +265,7 @@ def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -
     asyncio.run(scenario())
 
 
-def test_a_used_up_usage_window_pushes_a_blocked_run(tmp_path: Path) -> None:
+def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: Path) -> None:
     async def scenario() -> None:
         error = Error("quota", "The five-hour limit is used up.")
         fixture = _build(Settings(data_dir=tmp_path), error, "sent", tokens=1)
@@ -259,10 +273,60 @@ def test_a_used_up_usage_window_pushes_a_blocked_run(tmp_path: Path) -> None:
         await _wait_finished(fixture.settings, run_id)
         await fixture.notifier.wait_idle()
 
-        [_, payload] = fixture.sender.sent[0]
+        [_, _, _, payload] = fixture.sender.sent[0]
         assert _alert(payload)["title-loc-key"] == "Max is blocked"
         assert _alert(payload)["body"] == "The five-hour limit is used up."
         assert payload["run_id"] == run_id
+
+        # A second run in the same window adds no second push.
+        second = _queue(fixture)
+        await _wait_finished(fixture.settings, second)
+        await fixture.notifier.wait_idle()
+        assert len(fixture.sender.sent) == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_finished_run_ends_the_window_so_the_next_block_pushes_again(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        record = await _wait_finished(fixture.settings, _queue(fixture))
+        await fixture.notifier.wait_idle()
+        before = len(fixture.sender.sent)
+        # The provider words every used-up window the same way.
+        blocked = Error("quota", "Usage limit reached.")
+
+        await fixture.notifier.run_ended(record, blocked, "", True)
+        await fixture.notifier.run_ended(record, blocked, "", True)
+        await fixture.notifier.wait_idle()
+        assert len(fixture.sender.sent) == before + 1
+
+        # A run finishes: the window is over, and the next block pushes again.
+        await fixture.notifier.run_ended(record, Done(), "ok", True)
+        await fixture.notifier.run_ended(record, blocked, "", True)
+        await fixture.notifier.wait_idle()
+        blocked_pushes = [
+            sent
+            for sent in fixture.sender.sent[before:]
+            if _alert(sent[3]).get("title-loc-key") == "Max is blocked"
+        ]
+        assert len(blocked_pushes) == 2
+
+    asyncio.run(scenario())
+
+
+def test_an_internal_run_never_pushes(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        run_id = _queue(fixture)
+        record = await _wait_finished(fixture.settings, run_id)
+        await fixture.notifier.wait_idle()
+        before = len(fixture.sender.sent)
+
+        blocked = Error("quota", "The five-hour limit is used up.")
+        await fixture.notifier.run_ended(record, blocked, "", False)
+        await fixture.notifier.wait_idle()
+        assert len(fixture.sender.sent) == before
 
     asyncio.run(scenario())
 

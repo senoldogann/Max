@@ -116,14 +116,18 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
-        await build_notifier(
+        notifier = await build_notifier(
             settings,
             Secrets.system(),
             DeviceTokenStore(settings.database_path),
             ScheduleStore(settings.database_path),
             broker,
         )
-        await _serve(settings, app)
+        try:
+            await _serve(settings, app)
+        finally:
+            if notifier is not None:
+                await notifier.close()
     finally:
         await desktop.close()
 

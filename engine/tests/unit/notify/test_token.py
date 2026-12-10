@@ -10,11 +10,13 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from maxd.notify.token import (
+    MIN_REFRESH_SECONDS,
     TOKEN_LIFETIME_SECONDS,
     ProviderToken,
     TokenKeyError,
     jwt_claims,
     jwt_header,
+    read_key,
     sign_token,
 )
 
@@ -71,6 +73,25 @@ def test_the_token_is_signed_once_and_renewed_after_fifty_minutes() -> None:
     renewed = token.token()
     assert renewed != first
     assert _decode(renewed.split(".")[1])["iat"] == int(now[0])
+
+
+def test_the_hex_value_the_keychain_prints_becomes_a_key() -> None:
+    pem, _ = _key_pair()
+    assert read_key(pem.encode("utf-8").hex()) == pem.strip()
+    assert read_key(pem) == pem.strip()
+    assert read_key("  not a key  ") == "not a key"
+
+
+def test_a_rejected_token_is_signed_again_only_after_twenty_minutes() -> None:
+    pem, _ = _key_pair()
+    now = [1000.0]
+    token = ProviderToken(_KEY_ID, _TEAM, pem, lambda: now[0])
+    first = token.token()
+    assert token.invalidate() == first
+    now[0] += MIN_REFRESH_SECONDS
+    renewed = token.token()
+    now[0] += MIN_REFRESH_SECONDS
+    assert token.invalidate() != renewed
 
 
 def test_a_key_that_cannot_be_read_is_refused() -> None:

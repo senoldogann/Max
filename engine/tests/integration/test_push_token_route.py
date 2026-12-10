@@ -82,4 +82,36 @@ def test_a_missing_or_invalid_token_is_refused(tmp_path: Path) -> None:
             headers={"Authorization": f"Bearer {phone}"},
         )
         assert staging.status_code == 422
+        odd = client.put(
+            _PATH,
+            json={"token": "a" * 65, "environment": "sandbox"},
+            headers={"Authorization": f"Bearer {phone}"},
+        )
+        assert odd.status_code == 422
         assert tokens.push_targets() == []
+
+
+def test_apple_tokens_of_any_documented_length_are_accepted(tmp_path: Path) -> None:
+    client, tokens, phone, _ = _app(tmp_path)
+    with client:
+        for length in (32, 100):
+            stored = client.put(
+                _PATH,
+                json={"token": "AB" * length, "environment": "sandbox"},
+                headers={"Authorization": f"Bearer {phone}"},
+            )
+            assert stored.status_code == 204
+            assert [target.token for target in tokens.push_targets()] == ["ab" * length]
+
+
+def test_one_phone_token_belongs_to_one_row(tmp_path: Path) -> None:
+    client, tokens, phone, tablet = _app(tmp_path)
+    with client:
+        for device in (phone, tablet):
+            stored = client.put(
+                _PATH,
+                json={"token": "ab" * 32, "environment": "sandbox"},
+                headers={"Authorization": f"Bearer {device}"},
+            )
+            assert stored.status_code == 204
+        assert [target.token for target in tokens.push_targets()] == ["ab" * 32]

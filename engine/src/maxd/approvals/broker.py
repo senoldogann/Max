@@ -29,6 +29,11 @@ class ApprovalBroker:
         self._timeout = timeout
         self._pending: dict[str, _Pending] = {}
 
+    @property
+    def timeout_seconds(self) -> float:
+        """How long one approval waits before it expires; pushes expire with it."""
+        return self._timeout
+
     async def request(self, request: ApprovalRequest) -> ApprovalResolution | None:
         approval = self.store.open(request)
         if approval is None:

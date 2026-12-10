@@ -52,3 +52,9 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
 To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.
 `MAX_OPENCODE_GO_MODEL` overrides the model (default: `glm-5.3-flash`). Read the key from the `opencode-go`
 entry in the `Max` Keychain service, or inject `MAX_OPENCODE_GO_KEY` for tests; never put the key in the repo.
+
+APNs pushes stay off until `MAX_APNS_KEY_ID`, `MAX_APNS_TEAM_ID` and `MAX_APNS_TOPIC` (the app's bundle id)
+are all set and the `.p8` key is stored: Keychain service `Max`, account `apns-key`. The key is read once at
+startup, never written to disk or a log; a missing or unusable one logs one `push_disabled` line and sends
+nothing. There is no global environment setting: each device stores whether its build is `sandbox` or
+`production` with its push token, so the host follows the phone.
