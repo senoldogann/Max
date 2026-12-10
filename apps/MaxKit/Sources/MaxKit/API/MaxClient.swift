@@ -58,7 +58,9 @@ public actor MaxClient {
         try await perform(.get, path: "v1/health")
     }
 
-    public func version() async throws -> VersionOut {
+    /// The engine's API and engine versions, read before the chat opens so a
+    /// version mismatch shows an update message instead of a bare error.
+    public func serverInfo() async throws -> VersionOut {
         try await perform(.get, path: "v1/version")
     }
 
