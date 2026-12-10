@@ -48,8 +48,9 @@ class Pairing:
             self._code = _Code(hash_token(code), expires)
             return code, expires
 
-    def _count(self, caller: str, now: datetime) -> None:
-        minute = int(now.timestamp()) // 60
+    def count_attempt(self, caller: str) -> None:
+        """Reserve a slot before reading or validating the request body."""
+        minute = int(self.now().timestamp()) // 60
         if minute > self._minute:
             self._minute = minute
             self._attempts.clear()
@@ -60,12 +61,9 @@ class Pairing:
             raise TooManyAttempts
         self._attempts[caller] = attempts + 1
 
-    async def exchange(
-        self, code: str, name: str, caller: str, login: str | None
-    ) -> tuple[int, str]:
+    async def exchange(self, code: str, name: str, login: str | None) -> tuple[int, str]:
         async with self._lock:
             now = self.now()
-            self._count(caller, now)
             active = self._code
             if active is None or now >= active.expires:
                 self._code = None

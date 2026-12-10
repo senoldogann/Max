@@ -68,6 +68,15 @@ class DeviceTokenStore:
             )
         return token
 
+    def revoke_other_locals(self, keep_device_id: int) -> None:
+        """Keep the credential-file identity and retire any pre-pairing local rows."""
+        with closing(connect(self.database_path)) as db, db:
+            db.execute(
+                "UPDATE devices SET revoked_at=?"
+                " WHERE kind='local' AND revoked_at IS NULL AND id!=?",
+                (datetime.now(UTC).isoformat(), keep_device_id),
+            )
+
     def lookup(self, token: str) -> Device | None:
         """Resolve a credential by comparing it against every non-revoked row."""
         if not token:

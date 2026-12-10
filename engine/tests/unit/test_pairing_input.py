@@ -6,7 +6,7 @@ from maxd.pairing.input import caller_identity, device_name
 
 
 def test_names_remove_controls_and_normalize() -> None:
-    assert device_name("  Cafe\u0301\u202e\x00 iPhone ") == "Café iPhone"
+    assert device_name("  Cafe\u0301\u202e\x00 iPhone\u2028\u2029 ") == "Café iPhone"
     for value in ["\u202e\x0f", "x" * 65]:
         with pytest.raises(ValueError):
             device_name(value)

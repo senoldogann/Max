@@ -5,7 +5,7 @@ from unicodedata import category, normalize
 
 
 def clean_display(value: str) -> str:
-    allowed = (char for char in value if category(char) not in {"Cc", "Cf", "Cs"})
+    allowed = (char for char in value if category(char) not in {"Cc", "Cf", "Cs", "Zl", "Zp"})
     return normalize("NFC", "".join(allowed)).strip()
 
 

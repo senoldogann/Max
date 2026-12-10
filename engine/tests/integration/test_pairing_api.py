@@ -1,6 +1,7 @@
 """Owner confirmation and listener separation over real SQLite and HTTP routing."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -192,12 +193,50 @@ def test_silence_reaps_a_pending_device_without_a_request(
         pairing = Pairing(store, lambda: datetime.now(UTC))
         try:
             code, _ = await pairing.issue()
-            _, token = await pairing.exchange(code, "Phone", "fixture", None)
+            _, token = await pairing.exchange(code, "Phone", None)
             changed = pairing.changed
             if store.lookup(token) is not None:
                 await asyncio.wait_for(changed.wait(), 2)
             assert store.lookup(token) is None
         finally:
             pairing.close()
+
+    asyncio.run(check())
+
+
+def test_exchange_counts_invalid_names_and_caps_streamed_bodies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _Clock()
+    monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+    local, auth = _local(tmp_path)
+    tail = cast(FastAPI, local.state.tailnet_app)
+
+    async def oversized() -> AsyncIterator[bytes]:
+        yield b" " * 2048
+        yield b" " * 2049
+
+    async def check() -> None:
+        async with _client(local) as mac, _client(tail) as phone:
+            code = (await mac.post(_PAIR, headers=auth)).json()["code"]
+            exchange = f"{_PAIR}/exchange"
+            a = {"Tailscale-User-Login": "first@example.test", "Content-Type": "application/json"}
+            too_large = await phone.post(exchange, headers=a, content=oversized())
+            assert too_large.status_code == 413
+            assert code not in too_large.text
+            malformed = await phone.post(exchange, headers=a, content=b"{")
+            assert malformed.status_code == 422
+            for _ in range(6):
+                invalid = await phone.post(
+                    exchange,
+                    headers=a,
+                    json={"code": code, "device_name": " "},
+                )
+                assert invalid.status_code == 422
+                assert code not in invalid.text
+            body = {"code": code, "device_name": "Phone"}
+            assert (await phone.post(exchange, headers=a, json=body)).status_code == 429
+            b = {"Tailscale-User-Login": "second@example.test"}
+            assert (await phone.post(exchange, headers=b, json=body)).status_code == 200
 
     asyncio.run(check())

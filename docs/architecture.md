@@ -82,7 +82,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `POST /v1/pairing`, list offers at `GET /v1/pairing/pending`, and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
   `pairing_pending` snapshots for the prompt. `POST /v1/pairing/exchange` is available on both
-  listeners, rate limited by caller, and returns a pending device credential. It cannot call the API
+  listeners. It rate-limits attempts before parsing, caps requests at 4 KiB, and returns a pending credential. It cannot call the API
   until approved; denial or two minutes without approval revokes it. `GET /v1/devices` lists active
   devices. `DELETE /v1/devices/{id}` removes a paired device from the Mac, or from the device itself,
   and closes its open run and live streams. The Mac credential cannot be removed through this route.

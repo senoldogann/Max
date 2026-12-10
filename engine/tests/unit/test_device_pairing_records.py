@@ -58,3 +58,29 @@ def test_last_seen_is_refreshed_at_most_every_five_minutes(tmp_path: Path) -> No
     later = now + timedelta(minutes=5, seconds=1)
     sessions.authenticated(device, later)
     assert sessions.last_seen(device.id) == later
+
+
+def test_startup_preserves_file_token_and_revokes_other_legacy_locals(tmp_path: Path) -> None:
+    store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
+    current = "legacy-current-fixture"
+    stale = "legacy-stale-fixture"
+    with closing(connect(store.database_path)) as db, db:
+        _ = db.executescript(MIGRATIONS[0])
+        _ = db.execute("PRAGMA user_version=1")
+        _ = db.executemany(
+            "INSERT INTO devices (name, token_hash, created_at) VALUES (?, ?, ?)",
+            [
+                (name, hash_token(token), "2026-12-10T00:00:00+00:00")
+                for name, token in [("mac-app", current), ("bench", stale)]
+            ],
+        )
+    store.initialize()
+    paired = store.create_device_token("Phone")
+    file = tmp_path / "local-device-token"
+    _ = file.write_text(current + "\n", encoding="utf-8")
+    assert ensure_local_token(store, tmp_path) == file
+    assert file.read_text(encoding="utf-8").strip() == current
+    assert store.verify(current)
+    assert not store.verify(stale)
+    assert store.verify(paired)
+    assert [device.name for device in store.list_active() if device.kind == "local"] == ["mac-app"]

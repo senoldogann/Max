@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import EventSourceResponse
 from fastapi.sse import ServerSentEvent
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from maxd.api.auth import require_device, require_local_device
 from maxd.pairing.input import caller_identity, device_name
@@ -16,6 +16,7 @@ from maxd.store.tokens import Device, DeviceKind
 
 _LOCAL = Annotated[Device, Depends(require_local_device)]
 _ACTIVE = Annotated[Device, Depends(require_device)]
+_MAX_EXCHANGE_BYTES = 4096
 
 
 class PairingCodeOut(BaseModel):
@@ -93,13 +94,42 @@ def register_local_pairing(router: APIRouter, pairing: Pairing, url: str | None)
             await changed.wait()
 
 
-def register_exchange(router: APIRouter, pairing: Pairing, tailnet: bool) -> None:
-    @router.post("/v1/pairing/exchange")
-    async def exchange(body: ExchangeBody, request: Request, response: Response) -> ExchangeOut:
+async def _exchange_body(request: Request) -> ExchangeBody:
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > _MAX_EXCHANGE_BYTES:
+            raise HTTPException(status_code=413, detail="Pairing request is too large.")
+        data.extend(chunk)
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if (
+        not media_type
+        or media_type == "application/json"
+        or (media_type.startswith("application/") and media_type.endswith("+json"))
+    ):
         try:
-            name = device_name(body.device_name)
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail=str(error)) from None
+            return ExchangeBody.model_validate_json(data)
+        except ValidationError:
+            pass
+    # Never echo credential inputs in a validation error.
+    raise HTTPException(status_code=422, detail="A pairing code and device name are required.")
+
+
+def register_exchange(router: APIRouter, pairing: Pairing, tailnet: bool) -> None:
+    @router.post(
+        "/v1/pairing/exchange",
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": ExchangeBody.model_json_schema()}},
+            }
+        },
+        responses={
+            413: {"description": "Body exceeds 4096 bytes."},
+            422: {"description": "Invalid pairing input."},
+            429: {"description": "Caller limit exceeded."},
+        },
+    )
+    async def exchange(request: Request, response: Response) -> ExchangeOut:
         peer = request.client.host if request.client is not None else "unknown"
         caller, login = caller_identity(
             tailnet,
@@ -108,9 +138,16 @@ def register_exchange(router: APIRouter, pairing: Pairing, tailnet: bool) -> Non
             request.headers.get("x-forwarded-for", ""),
         )
         try:
-            key, token = await pairing.exchange(body.code.get_secret_value(), name, caller, login)
+            pairing.count_attempt(caller)
         except TooManyAttempts:
             raise HTTPException(status_code=429, detail="Try pairing again in a minute.") from None
+        body = await _exchange_body(request)
+        try:
+            name = device_name(body.device_name)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        try:
+            key, token = await pairing.exchange(body.code.get_secret_value(), name, login)
         except InvalidCode:
             raise HTTPException(
                 status_code=400, detail="Pairing code is invalid or expired."
