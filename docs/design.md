@@ -110,8 +110,14 @@ Line height: system default; chat bubbles use 1.3x.
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that reaches 10 pt left of the icon and stops 12 pt
   short of the row's right edge (the reference repeats the tabs here); "Create space" with a `textSecondary`
-  paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS with "Chats you start show up here."
-  Footer: settings circle, search capsule, compose circle. Sections are 24 pt apart, and every row icon sits in the
+  paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which lists the conversations other
+  than the open one, newest activity first: `display_title` (or "New chat") in `body` over a one-line `textSecondary`
+  preview, each at least 44 pt tall, its text starting at the 56 pt label inset; a row opens that chat and closes the
+  drawer, and a long press asks for a new title (1 to 120 characters) and saves it with `PATCH`. The caption "Chats you
+  start show up here." stays when there are none. The upper part scrolls when the list grows, so the footer stays.
+  Footer: settings circle, search capsule, compose circle. The capsule is a real field: it filters the list through
+  the engine's `query` 250 ms after a keystroke, and an empty field restores the whole list. The compose circle starts
+  a new conversation, shows it in Chat and closes the drawer. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
   The drawer covers 84% of the screen and the live screen slides right by that width, keeps a 24 pt corner radius,
   and only takes a light scrim (black at 16%) — never a grey blur.
