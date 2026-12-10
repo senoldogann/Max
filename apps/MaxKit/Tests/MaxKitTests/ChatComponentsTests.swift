@@ -59,7 +59,48 @@ final class ChatComponentsTests: XCTestCase {
         XCTAssertEqual(String(parsed.characters), "# Not a heading")
     }
 
+    func testBareReferencesAreStyledWithoutInventingLinks() {
+        let parsed = MarkdownInline.attributed("Özet #2208, not ticket#42, `#1907`, or [#123](https://example.com).")
+        let ranges = MarkdownInline.referenceRanges(in: parsed)
+
+        XCTAssertEqual(ranges.map { String(parsed[$0].characters) }, ["#2208"])
+        XCTAssertEqual(MarkdownInline.links(in: "[#123](https://example.com)").map(\.host), ["example.com"])
+    }
+
+    func testTypingStopsWithFirstTextOrAnApproval() {
+        let now = Date(timeIntervalSince1970: 100)
+        let started = startingRun(with: "Hello", at: now, in: .idle(messages: []))
+        XCTAssertTrue(showsChatTypingIndicator(started))
+        XCTAssertFalse(showsChatTypingIndicator(applying(.textDelta("Hi"), at: now, to: started)))
+        XCTAssertFalse(showsChatTypingIndicator(applying(.done, at: now, to: started)))
+        let waiting = requestingApproval(id: "one", category: .send, summary: "Send", in: started)
+        XCTAssertFalse(showsChatTypingIndicator(waiting))
+    }
+
+    func testLatestBrowserCaptionDoesNotFollowOtherWorkOrFinishedRuns() {
+        let now = Date(timeIntervalSince1970: 100)
+        let start = startingRun(with: "Look", at: now, in: .idle(messages: []))
+        let browser = applying(.toolCall(id: "one", name: "browser_look", argumentsJSON: nil), at: now, to: start)
+        let desktop = applying(.toolCall(id: "two", name: "desktop_look", argumentsJSON: nil), at: now, to: browser)
+        XCTAssertEqual(chatBrowserCaption(browser), "Reading the page")
+        XCTAssertNil(chatBrowserCaption(desktop))
+        XCTAssertNil(chatBrowserCaption(applying(.done, at: now, to: browser)))
+    }
+
     // MARK: - Date separator
+
+    func testTimeSeparatorsMarkTheStartAndAConversationGap() {
+        let start = Date(timeIntervalSince1970: 0)
+        let dates = [start, start.addingTimeInterval(60), start.addingTimeInterval(1860)]
+        let messages = dates.map {
+            ChatMessage(id: UUID(), role: .owner, text: "Hello", date: $0, failure: nil)
+        }
+        let separators = chatTimeSeparators(messages, calendar: Calendar(identifier: .gregorian))
+
+        XCTAssertEqual(Set(separators.keys), [messages[0].id, messages[2].id])
+        XCTAssertTrue(separators[messages[0].id]?.includesDay == true)
+        XCTAssertTrue(separators[messages[2].id]?.includesDay == false)
+    }
 
     func testDateSeparatorTitles() throws {
         let calendar = Calendar(identifier: .gregorian)

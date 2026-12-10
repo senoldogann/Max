@@ -6,6 +6,10 @@ import SwiftUI
 /// reply would have been, so an old failure stays with its message as the chat goes on.
 public struct ChatScreen: View {
     @Bindable private var session: ChatSession
+    @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
+    @State private var showsBrowser = false
+    @State private var liveBrowser: LiveViewModel?
 
     public init(session: ChatSession) {
         self.session = session
@@ -25,6 +29,11 @@ public struct ChatScreen: View {
             dictationStatus
         }
         .background(MaxTheme.ColorToken.background.color)
+        .sheet(isPresented: $showsBrowser, onDismiss: { liveBrowser = nil }) {
+            if let liveBrowser {
+                ChatBrowserSheet(model: liveBrowser)
+            }
+        }
     }
 
     /// The text field's binding: writes go through the session so an edit clears the
@@ -53,12 +62,16 @@ public struct ChatScreen: View {
     }
 
     private var transcript: some View {
-        ScrollViewReader { proxy in
+        let separators = chatTimeSeparators(session.transcript.messages, calendar: calendar)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 12) {
                     ForEach(chatTimelineRows(session.transcript)) { row in
-                        timelineRow(row)
+                        timelineRow(row, separators: separators)
                             .id(row.id)
+                    }
+                    if showsChatTypingIndicator(session.transcript) {
+                        typingIndicator
                     }
                     if let failure = session.transcript.failure {
                         failureLine(failure)
@@ -85,10 +98,15 @@ public struct ChatScreen: View {
     }
 
     @ViewBuilder
-    private func timelineRow(_ row: ChatTimelineRow) -> some View {
+    private func timelineRow(
+        _ row: ChatTimelineRow, separators: [UUID: ChatTimeSeparator]
+    ) -> some View {
         switch row {
         case .message(let message):
-            VStack(spacing: 6) {
+            VStack(spacing: 12) {
+                if let separator = separators[message.id] {
+                    ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
+                }
                 MessageBubble(message)
                 if let failure = message.failure {
                     failureLine(failure)
@@ -99,8 +117,40 @@ public struct ChatScreen: View {
                 Task { await session.decideApproval(id: approval.id, allow: allow) }
             }
         case .activity(let presentation):
-            ToolActivityList(presentation: presentation)
+            if let caption = chatBrowserCaption(session.transcript), case .live(let steps) = presentation {
+                if steps.count > 1 {
+                    ToolActivityList(presentation: .live(Array(steps.dropLast())))
+                }
+                BrowserActivityCard(caption: caption) {
+                    Task { await openBrowser() }
+                }
+            } else {
+                ToolActivityList(presentation: presentation)
+            }
         }
+    }
+
+    private func openBrowser() async {
+        guard let model = await session.makeChatLiveView(), !showsBrowser else { return }
+        liveBrowser = model
+        showsBrowser = true
+    }
+
+    private var typingIndicator: some View {
+        ChatBubbleLane(trailing: false) {
+            HStack(spacing: 5) {
+                ForEach(0..<3) { _ in
+                    Circle()
+                        .fill(MaxTheme.ColorToken.textSecondary.color)
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.vertical, 12)
+            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Max is typing")
     }
 
     private func failureLine(_ text: String) -> some View {

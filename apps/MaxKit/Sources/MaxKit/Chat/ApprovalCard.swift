@@ -17,6 +17,7 @@ public struct ApprovalCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            details
             footer
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -29,27 +30,34 @@ public struct ApprovalCard: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            MaxIcon.shieldCheck.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(
-                    width: MaxTheme.Spacing.rowIconColumn,
-                    height: MaxTheme.Spacing.rowIconColumn
-                )
-                .background(
-                    MaxTheme.ColorToken.surfaceMuted.color,
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
-                .accessibilityHidden(true)
+            ChatCardIcon(icon: categoryIcon)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(approval.category.label, style: .rowTitle, color: .textPrimary)
-                MaxTheme.text(approval.summary, style: .body, color: .textPrimary)
+                MaxTheme.text("Allow Max to continue?", style: .rowTitle)
+                MaxTheme.text(approval.summary, style: .rowSubtitle)
                     .textSelection(.enabled)
             }
         }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var categoryIcon: MaxIcon {
+        switch approval.category {
+        case .payment: .wallet
+        case .send: .send
+        case .delete: .fileText
+        case .systemSettings: .settings
+        }
+    }
+
+    private var details: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            MaxTheme.text("Category", style: .caption)
+            MaxTheme.text(approval.category.label, style: .caption, color: .textPrimary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(MaxTheme.ColorToken.surfaceMuted.color, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -57,11 +65,16 @@ public struct ApprovalCard: View {
         switch approval.status {
         case .pending:
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Button("Allow") { onDecide(true) }
-                        .buttonStyle(.borderedProminent)
-                    Button("Deny") { onDecide(false) }
-                        .buttonStyle(.bordered)
+                VStack(spacing: 4) {
+                    ChatCardButton(title: "Allow", fill: .link, ink: nil) { onDecide(true) }
+                    Button {
+                        onDecide(false)
+                    } label: {
+                        MaxTheme.text("Deny", style: .body, color: .textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .disabled(approval.isDeciding)
                 if let error = approval.decisionError {

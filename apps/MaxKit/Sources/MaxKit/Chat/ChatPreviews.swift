@@ -68,6 +68,7 @@ private struct CardPreview: View {
             title: "Scheduled a task",
             caption: "Every day at 10:16",
             actionTitle: "View the schedule",
+            isDone: false,
             action: {}
         )
         .padding(MaxTheme.Spacing.screenMargin)
@@ -89,6 +90,7 @@ private struct ChatTranscriptPreview: View {
                     title: "Connector added",
                     caption: "Acme · read-only access",
                     actionTitle: "Review permissions",
+                    isDone: true,
                     action: {}
                 )
                 ChatDateSeparator(date: Date.now.addingTimeInterval(-86_400))
@@ -150,5 +152,22 @@ private struct ChatTranscriptPreview: View {
 #Preview("Chat transcript, dark") {
     ChatTranscriptPreview()
         .preferredColorScheme(.dark)
+}
+#Preview("Browser card") {
+    BrowserActivityCard(caption: "Reading the page", open: {})
+        .padding(MaxTheme.Spacing.screenMargin)
+        .background(MaxTheme.ColorToken.background.color)
+}
+
+#Preview("Approval card") {
+    ApprovalCard(
+        approval: ChatApproval(
+            id: "preview", category: .send, summary: "Send the draft to Ada.",
+            status: .pending, afterMessageID: nil, isDeciding: false, decisionError: nil
+        ),
+        onDecide: { _ in }
+    )
+    .padding(MaxTheme.Spacing.screenMargin)
+    .background(MaxTheme.ColorToken.background.color)
 }
 #endif
