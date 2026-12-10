@@ -177,7 +177,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.
+  needed (actionable), run blocked. Each device stores the APNs environment of its build with its push token, so
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  window, and only for runs the owner can open.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
   from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
   earlier narrated steps or later messages in the same chat. The Claude CLI stream puts a blank line

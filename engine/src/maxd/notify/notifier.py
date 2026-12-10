@@ -1,0 +1,127 @@
+"""Turn approval and run events into pushes; a failure never reaches the run."""
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+
+from maxd.activity import prompt_excerpt
+from maxd.approvals.types import Approval
+from maxd.json_types import JsonObject
+from maxd.notify.payloads import approval_payload, blocked_payload, cut_on_word, finished_payload
+from maxd.notify.sender import PushOptions, PushSender
+from maxd.providers.base import Done, Error
+from maxd.store import DeviceTokenStore, Run
+from maxd.store.goals import ScheduleStore
+
+logger = logging.getLogger(__name__)
+
+#: Provider error codes that mean the provider's usage window is used up.
+BLOCKED_CODES: tuple[str, ...] = ("quota", "reset")
+FINISHED_SUMMARY_LIMIT = 160
+#: A push that needs neither an expiry nor a collapse id.
+PLAIN = PushOptions(None, None)
+
+
+class PushNotifier:
+    """Send one push per event to every paired device that has a token."""
+
+    def __init__(
+        self,
+        sender: PushSender,
+        devices: DeviceTokenStore,
+        schedules: ScheduleStore,
+        approval_seconds: float,
+    ) -> None:
+        self._sender = sender
+        self._devices = devices
+        self._schedules = schedules
+        self._approval_seconds = approval_seconds
+        self._blocked: str | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    async def approval_needed(self, approval: Approval) -> None:
+        """Tell every device that this approval waits, until the approval expires."""
+        expires = int(time.time() + self._approval_seconds)
+        self._start(
+            lambda: approval_payload(approval.id, approval.summary),
+            PushOptions(expires, approval.id),
+        )
+
+    async def run_ended(
+        self, record: Run, event: Done | Error, reply: str, owner_visible: bool
+    ) -> None:
+        """Push a blocked run the owner can open, and a scheduled run that finished."""
+        if isinstance(event, Error):
+            if event.code in BLOCKED_CODES and owner_visible and self._claim_window(event.message):
+                message = event.message
+                self._start(lambda: blocked_payload(record.id, message), PLAIN)
+            return
+        # A run that finished means the provider answers again: the usage
+        # window is over, so the next used-up window pushes again even when
+        # the provider words it the same way.
+        self._blocked = None
+        if record.schedule_id is None:
+            return
+        title = self._title(record)
+        summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or "Finished."
+        self._start(
+            lambda: finished_payload(record.id, record.conversation_id, title, summary), PLAIN
+        )
+
+    async def wait_idle(self) -> None:
+        """Wait for the pushes still in flight; tests use this."""
+        while self._tasks:
+            await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+
+    async def close(self) -> None:
+        """Finish the pushes in flight, then release the HTTP clients."""
+        await self.wait_idle()
+        await self._sender.aclose()
+
+    def _claim_window(self, message: str) -> bool:
+        """One blocked push per usage window.
+
+        The window starts with the first blocked run and ends when any run
+        finishes; within it, a new provider message still counts as new.
+        """
+        if message == self._blocked:
+            return False
+        self._blocked = message
+        return True
+
+    def _title(self, record: Run) -> str:
+        schedule = self._schedules.get(record.schedule_id) if record.schedule_id else None
+        prompt = prompt_excerpt(schedule.prompt) if schedule is not None else ""
+        return prompt or "Scheduled work"
+
+    def _start(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
+        task = asyncio.create_task(self._deliver(build, options))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _deliver(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
+        # Building and reading the store happens here, so a store error stays
+        # inside this task and never becomes an unretrieved task exception.
+        try:
+            payload = build()
+            targets = self._devices.push_targets()
+        except Exception as error:
+            logger.warning("push_skipped", extra={"error": type(error).__name__}, exc_info=True)
+            return
+        for target in targets:
+            try:
+                delivery = await self._sender.send(
+                    target.token, target.environment, options, payload
+                )
+            except Exception as error:
+                # A push must never fail the run that caused it.
+                logger.warning("push_failed", extra={"error": type(error).__name__})
+                continue
+            if delivery == "unregistered":
+                try:
+                    self._devices.clear_push_token(target.token)
+                except Exception as error:
+                    logger.warning(
+                        "push_clear_failed", extra={"error": type(error).__name__}, exc_info=True
+                    )

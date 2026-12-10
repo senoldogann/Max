@@ -7,7 +7,7 @@ from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.agent.run_context import RunContext
@@ -30,6 +30,9 @@ from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.run_queue import MessageRun, enqueue
+
+if TYPE_CHECKING:
+    from maxd.notify.notifier import PushNotifier
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +129,8 @@ async def _execute_run(
     record: Run,
     plan: RunPlan,
     failure: str | None,
+    notify: "PushNotifier | None",
+    owner_visible: bool,
 ) -> None:
     run = RunContext(record.id, record.approval_mode, record.schedule_id)
     store = RunStore(settings.database_path)
@@ -158,6 +163,12 @@ async def _execute_run(
         )
     store.append_event(run.run_id, outcome.event)
     store.finish_run(run.run_id, "done" if isinstance(outcome.event, Done) else "error")
+    if notify is not None:
+        try:
+            await notify.run_ended(record, outcome.event, outcome.reply, owner_visible)
+        except Exception as error:
+            # Nothing about a push may touch the run's own outcome.
+            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
 
 class RunLauncher:
@@ -225,6 +236,7 @@ class RunLauncher:
         message: MessageRun,
         failure: str | None,
         plan: Callable[[list[ChatMessage]], RunPlan],
+        owner_visible: bool,
     ) -> tuple[str, asyncio.Task[None]] | None:
         run = enqueue(self.settings.database_path, message)
         if run is None:
@@ -236,7 +248,16 @@ class RunLauncher:
             )
         ]
         task = asyncio.create_task(
-            _execute_run(self.settings, self.provider, self._broker, run, plan(history), failure)
+            _execute_run(
+                self.settings,
+                self.provider,
+                self._broker,
+                run,
+                plan(history),
+                failure,
+                self._broker.notify,
+                owner_visible,
+            )
         )
         self.tasks.add(task)
         self._run_tasks[run.id] = task
@@ -249,7 +270,8 @@ class RunLauncher:
         )
 
     def _launch(self, message: MessageRun, failure: str | None) -> str | None:
-        started = self._start(message, failure, self._chat_plan)
+        # A chat or scheduled run is one the owner can open, so its pushes go out.
+        started = self._start(message, failure, self._chat_plan, True)
         return started[0] if started is not None else None
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
@@ -266,6 +288,7 @@ class RunLauncher:
             lambda _history: RunPlan(
                 tidy_history(snapshot), tidy_system_prompt, access, tidy_event
             ),
+            False,
         )
         if started is None:
             raise RuntimeError("The memory consolidation conversation is unavailable")
@@ -284,6 +307,7 @@ class RunLauncher:
             lambda _history: RunPlan(
                 [ChatMessage("user", job.data)], job.instructions, None, reply.keep, reply.finish
             ),
+            False,
         )
         return started[0] if started is not None else None
 

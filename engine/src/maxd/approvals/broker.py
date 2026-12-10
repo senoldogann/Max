@@ -2,9 +2,13 @@
 
 import asyncio
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from maxd.approvals.types import Approval, ApprovalRequest, ApprovalResolution
 from maxd.store.approvals import ApprovalStore
+
+if TYPE_CHECKING:
+    from maxd.notify.notifier import PushNotifier
 
 APPROVAL_TIMEOUT_SECONDS = 600.0
 
@@ -17,10 +21,18 @@ class _Pending:
 
 
 class ApprovalBroker:
+    #: Set when pushes are on; a missing notifier is the normal test setup.
+    notify: "PushNotifier | None" = None
+
     def __init__(self, store: ApprovalStore, timeout: float) -> None:
         self.store = store
         self._timeout = timeout
         self._pending: dict[str, _Pending] = {}
+
+    @property
+    def timeout_seconds(self) -> float:
+        """How long one approval waits before it expires; pushes expire with it."""
+        return self._timeout
 
     async def request(self, request: ApprovalRequest) -> ApprovalResolution | None:
         approval = self.store.open(request)
@@ -29,6 +41,9 @@ class ApprovalBroker:
         loop = asyncio.get_running_loop()
         pending = _Pending(request.run_id, loop.time() + self._timeout, loop.create_future())
         self._pending[approval.id] = pending
+        if self.notify is not None:
+            # Tell the phone once; the wait below starts after the push is queued.
+            await self.notify.approval_needed(approval)
         try:
             async with asyncio.timeout_at(pending.deadline):
                 return await pending.waiter

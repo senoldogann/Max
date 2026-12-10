@@ -28,13 +28,14 @@ from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation
+from maxd.notify.service import build_notifier
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
-from maxd.store.goals import GoalStore
+from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import ensure_local_token
 
 logger = logging.getLogger(__name__)
@@ -113,7 +114,20 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
         app = create_app_with_maintenance(
             settings, claude_provider, mcp, broker, MemoryMaintenance(consolidation, tidy)
         )
-        await _serve(settings, app)
+        # Pushes are off unless the key id, the team id, the topic and the key
+        # are all present; this logs which one is missing and never fails.
+        notifier = await build_notifier(
+            settings,
+            Secrets.system(),
+            DeviceTokenStore(settings.database_path),
+            ScheduleStore(settings.database_path),
+            broker,
+        )
+        try:
+            await _serve(settings, app)
+        finally:
+            if notifier is not None:
+                await notifier.close()
     finally:
         await desktop.close()
 

@@ -110,6 +110,13 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE devices ADD COLUMN pending_until REAL;
     ALTER TABLE devices ADD COLUMN tailscale_login TEXT;
     """,
+    # APNs pushes: nullable and default-less, so existing device rows stay valid.
+    # Merge order: the pairing migration above landed first on the same table;
+    # this one appends after it and after every shipped migration.
+    """
+    ALTER TABLE devices ADD COLUMN push_token TEXT;
+    ALTER TABLE devices ADD COLUMN push_environment TEXT;
+    """,
 )
 
 
