@@ -237,6 +237,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 
 - **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
   repo or the phone.
+- **Settings:** each setting comes from its `MAX_*` environment variable, then `<data_dir>/settings.json`
+  (version 1, strict schema), then the default; an empty environment variable or file value counts as unset.
+  The file holds only `provider`, `opencode_go_model`, `public_url`, `tailnet_port` and the three APNs ids; it
+  never holds `data_dir`, `log_dir`, `host`, `port`, a key or a token, which stay in the environment or the
+  Keychain. Only maxd writes it: `GET /v1/settings` returns the values, their source and `file_problem` (null
+  when the file is fine; otherwise `path`, `setting` and `reason`, never a value; the name is `setting`, not
+  `key`, because the log formatter redacts a field called `key`), and `PUT /v1/settings` on the Mac listener
+  validates with the same schema, merges the keys in the body, writes atomically with mode 0600 and stops the
+  engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. A file that cannot be
+  read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
+  values it can trust and a later PUT repairs the file.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
   tells the owner. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"

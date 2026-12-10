@@ -183,7 +183,7 @@ struct MacRootView: View {
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
     private func connect() async {
         let next = await MacConnection.connect()
-        if case .ready(_, _, _, let client) = next {
+        if case .ready(_, _, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
             ideasSession = IdeasSession(client: client)
@@ -206,13 +206,13 @@ struct MacRootView: View {
     @ViewBuilder
     private var detail: some View {
         switch (selection, connection) {
-        case (.activity, .ready(_, _, _, _)):
+        case (.activity, .ready(_, _, _, _, _)):
             activityColumn
-        case (.feed, .ready(_, _, _, _)):
+        case (.feed, .ready(_, _, _, _, _)):
             feedColumn
-        case (.ideas, .ready(_, _, _, _)):
+        case (.ideas, .ready(_, _, _, _, _)):
             ideasColumn
-        case (.chat, .ready(let session, let live, _, let client)):
+        case (.chat, .ready(let session, let live, let desktop, _, let client)):
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
@@ -241,8 +241,12 @@ struct MacRootView: View {
                     Group {
                         switch inspectorPanel {
                         case .live:
-                            LiveBrowserView(model: live)
-                                .padding(MaxTheme.Spacing.screenMargin)
+                            // A hidden inspector keeps its content alive, so the panel
+                            // exists only while shown: closing must stop both streams.
+                            if showInspector {
+                                LivePanelView(browser: live, desktop: desktop, choice: .browser)
+                                    .padding(MaxTheme.Spacing.screenMargin)
+                            }
                         case .memory:
                             MemoryInspector(client: client)
                         case .approvals:
@@ -260,9 +264,9 @@ struct MacRootView: View {
                     }
                     .inspectorColumnWidth(min: 280, ideal: 360)
                 }
-        case (.goals, .ready(_, _, let goals, _)):
+        case (.goals, .ready(_, _, _, let goals, _)):
             GoalsScreen(session: goals)
-        case (.schedules, .ready(_, _, _, _)):
+        case (.schedules, .ready(_, _, _, _, _)):
             schedulesColumn
         case (.chat, .offline(let session, _)):
             offlineChat(session: session)

@@ -305,6 +305,22 @@
         }
       }
     },
+    "Desktop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desktop"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstü"
+          }
+        }
+      }
+    },
     "Dismiss" : {
       "localizations" : {
         "tr" : {
@@ -1021,6 +1037,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sekmeler"
+          }
+        }
+      }
+    },
+    "The Mac's screen, live" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac's screen, live"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'in ekranı, canlı"
           }
         }
       }

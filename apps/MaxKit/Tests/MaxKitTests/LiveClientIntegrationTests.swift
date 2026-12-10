@@ -28,7 +28,8 @@ final class LiveClientIntegrationTests: XCTestCase {
         var seenError: (any Error)?
         do {
             for try await _ in client.connect(
-                baseURL: baseURL, token: "wrong-token", maxWidth: 1280, maxHeight: 800
+                baseURL: baseURL, token: "wrong-token", stream: .browser,
+                maxWidth: 1280, maxHeight: 800
             ) {
                 XCTFail("no frames expected with a wrong token")
             }
@@ -43,7 +44,9 @@ final class LiveClientIntegrationTests: XCTestCase {
     /// the 4401 path above is the assertion that runs without a browser.
     func testBrowserFrameAgainstRealMaxd() async throws {
         let (client, baseURL, token) = try makeClient()
-        let stream = client.connect(baseURL: baseURL, token: token, maxWidth: 1280, maxHeight: 800)
+        let stream = client.connect(
+            baseURL: baseURL, token: token, stream: .browser, maxWidth: 1280, maxHeight: 800
+        )
         let frame = try await firstFrame(from: stream, within: 10)
         try await client.stop()
         guard let frame else {
