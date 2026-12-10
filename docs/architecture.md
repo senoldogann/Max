@@ -78,7 +78,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
     switches provider.
   - `claude-api`: Messages API with prompt caching and the owner's Console key.
   - `opencode-go`: OpenAI-compatible Chat Completions with streaming tool calls.
-  - The owner picks the default; each schedule can pin its own. No other providers until the owner asks.
+  - Default: `claude-subscription` (owner's decision); each schedule can pin its own. No other providers until
+    the owner asks.
 - **Approval gate:** two modes per conversation and per schedule. `full_auto` never asks (owner's decision).
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
