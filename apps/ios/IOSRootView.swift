@@ -44,8 +44,11 @@ struct IOSRootView: View {
 
     private let connection: IOSConnection
     @State private var chatSession: ChatSession?
+    @State private var sideChatList: SideChatList?
     @State private var goalsSession: GoalsSession?
     @State private var selection: Destination = .chat
+    /// The drawer's search text, kept here so it survives the drawer closing.
+    @State private var drawerSearchText = ""
     @State private var isDrawerPresented = false
     @State private var isProfilePresented = false
     @State private var isSettingsPresented = false
@@ -62,9 +65,11 @@ struct IOSRootView: View {
             _chatSession = State(initialValue: ChatSession(
                 client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
             ))
+            _sideChatList = State(initialValue: SideChatList(client: client))
             _goalsSession = State(initialValue: GoalsSession(client: client))
         } else {
             _chatSession = State(initialValue: nil)
+            _sideChatList = State(initialValue: nil)
             _goalsSession = State(initialValue: nil)
         }
     }
@@ -206,7 +211,13 @@ struct IOSRootView: View {
         DrawerView(
             tabs: Destination.allCases.map(\.drawerTab),
             selectedID: selection.rawValue,
+            sideChats: sideChatList?.rows ?? [],
+            sideChatsFailure: sideChatList?.failure,
+            searchText: $drawerSearchText,
             onSelect: select,
+            onSearch: { text in sideChatList?.setQuery(text) },
+            onOpenSideChat: openSideChat,
+            onRenameSideChat: renameSideChat,
             onSettings: { openSettingsFromDrawer() },
             onNewChat: { openNewChatFromDrawer() }
         )
@@ -235,6 +246,18 @@ struct IOSRootView: View {
     private func openNewChatFromDrawer() {
         selection = .chat
         closeDrawer()
+        Task { await chatSession?.startNewConversation() }
+    }
+
+    /// Opens one side chat in the Chat tab and closes the drawer.
+    private func openSideChat(_ id: String) {
+        selection = .chat
+        closeDrawer()
+        Task { await chatSession?.open(conversationID: id) }
+    }
+
+    private func renameSideChat(id: String, title: String) {
+        Task { await sideChatList?.rename(id: id, title: title) }
     }
 
     private func openSettingsFromDrawer() {
@@ -242,8 +265,14 @@ struct IOSRootView: View {
         isSettingsPresented = true
     }
 
+    /// Opens the drawer and loads its side chats for the chat that is open now.
     private func openDrawer() {
         isDrawerPresented = true
+        Task {
+            await sideChatList?.load(
+                openConversationID: chatSession?.openConversationID, query: drawerSearchText
+            )
+        }
     }
 
     private func closeDrawer() {
