@@ -133,3 +133,28 @@ def test_desktop_start_preserves_error_posted_before_native_start_returns() -> N
         await hub.close()
 
     asyncio.run(verify())
+
+
+def test_failed_capture_stop_logs_timeout_without_claiming_success(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Capture(_Capture):
+        def close(self) -> None:
+            raise TimeoutError("Screen capture did not stop.")
+
+    def start(
+        _size: tuple[int, int],
+        _deliver: Callable[[DesktopPicture], None],
+        _fail: Callable[[DesktopLiveError], None],
+    ) -> _Capture:
+        return Capture()
+
+    async def verify() -> None:
+        hub = DesktopLiveHub(start)
+        viewer = await hub.subscribe(640, 480)
+        await hub.unsubscribe(viewer)
+        await hub.close()
+
+    asyncio.run(verify())
+    assert any(r.message == "desktop_capture_stop_timeout" and r.exc_info for r in caplog.records)
+    assert not any(r.message == "desktop_capture_stopped" for r in caplog.records)

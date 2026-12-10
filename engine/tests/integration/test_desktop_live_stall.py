@@ -56,8 +56,7 @@ class _Ticker:
         self._thread.join(timeout=1)
 
 
-@asynccontextmanager
-async def _serve(path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[tuple[str, str]]:
+def _ticker_hub() -> DesktopLiveHub:
     def start(
         _size: tuple[int, int],
         deliver: Callable[[DesktopPicture], None],
@@ -65,7 +64,13 @@ async def _serve(path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[
     ) -> DesktopCapture:
         return _Ticker(deliver)
 
-    hub = DesktopLiveHub(start)
+    return DesktopLiveHub(start)
+
+
+@asynccontextmanager
+async def _serve(
+    path: Path, monkeypatch: pytest.MonkeyPatch, hub: DesktopLiveHub
+) -> AsyncGenerator[tuple[str, str]]:
     monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: hub)
     settings = Settings(data_dir=path)
     app = create_app(settings, None)
@@ -92,7 +97,7 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
 
     async def verify() -> None:
         async with (
-            _serve(tmp_path, monkeypatch) as (endpoint, token),
+            _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
             connect(endpoint, proxy=None, max_queue=1) as websocket,
             asyncio.timeout(14),
         ):
@@ -131,3 +136,54 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
     messages = [row.message for row in caplog.records]
     assert messages.count("desktop_stalled") == 1
     assert messages.count("desktop_resumed") == 1
+
+
+def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="maxd.live.desktop")
+    from threading import Lock
+
+    held = Lock()
+    released = Event()
+    starts: list[bool] = []
+
+    class Capture(_Ticker):
+        def close(self) -> None:
+            super().close()
+            held.release()
+            released.set()
+
+    def start(
+        _size: tuple[int, int],
+        deliver: Callable[[DesktopPicture], None],
+        _fail: Callable[[DesktopLiveError], None],
+    ) -> DesktopCapture:
+        assert held.acquire(blocking=False), "The old capture still owns the screen"
+        starts.append(True)
+        return Capture(deliver)
+
+    async def verify() -> None:
+        async with _serve(tmp_path, monkeypatch, DesktopLiveHub(start)) as (endpoint, token):
+            for _ in range(2):
+                released.clear()
+                async with connect(endpoint, proxy=None) as viewer, asyncio.timeout(3):
+                    await viewer.send(json.dumps({"token": token}))
+                    await viewer.send(json.dumps({"watch": "desktop"}))
+                    wire = await viewer.recv()
+                    assert isinstance(wire, bytes)
+                    frame = decode_frame(wire)
+                    assert frame.frame_type is FrameType.H264_KEY
+                    await viewer.send(json.dumps({"desktop_ack": frame.sequence}))
+                assert await asyncio.to_thread(released.wait, 2)
+                assert not held.locked()
+            assert starts == [True, True]  # Not a second subscription on the old source.
+
+    asyncio.run(verify())
+    messages = [row.message for row in caplog.records]
+    for event in [
+        "desktop_capture_started",
+        "desktop_capture_stop_requested",
+        "desktop_capture_stopped",
+    ]:
+        assert messages.count(event) == 2

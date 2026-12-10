@@ -1,8 +1,4 @@
-"""ScreenCaptureKit main-display capture and VideoToolbox H.264.
-
-Loaded only on demand on macOS. PyObjC has no typed framework stubs; its
-dynamic calls are kept here behind the typed desktop_capture interface.
-"""
+"""On-demand macOS ScreenCaptureKit and VideoToolbox adapter (PyObjC)."""
 
 # basedpyright: reportAny=false, reportExplicitAny=false, reportUntypedBaseClass=false
 
@@ -62,7 +58,9 @@ def _require_display() -> None:
 
 def _check_error(error: Any, message: str) -> None:
     if error is not None:
-        if int(error.code()) == _USER_DECLINED:
+        status = int(error.code())
+        _LOG.warning("desktop_native_rejected", extra={"status": status, "operation": message})
+        if status == _USER_DECLINED:
             raise _permission()
         raise _unavailable(message)
 
@@ -77,7 +75,7 @@ def _response(action: Callable[[Callable[[Any], None]], None], message: str) -> 
 
     action(complete)
     if not done.wait(_ANSWER_SECONDS):
-        raise _unavailable(message)
+        raise TimeoutError(message)
     _check_error(reply[0], message)
 
 
@@ -146,6 +144,9 @@ class _StreamOutput(NSObject):
 
 
 class _Capture:
+    _stream: Any
+    _output: Any
+
     def __init__(
         self,
         maximum: tuple[int, int],
@@ -200,7 +201,12 @@ class _Capture:
 
     def start(self) -> None:
         self._started = True
-        _response(self._stream.startCaptureWithCompletionHandler_, "Screen capture did not start.")
+        try:
+            _response(
+                self._stream.startCaptureWithCompletionHandler_, "Screen capture did not start."
+            )
+        except TimeoutError as error:
+            raise _unavailable(str(error)) from error
         self._worker.start()
 
     def sample(self, sample: Any) -> None:
@@ -209,6 +215,8 @@ class _Capture:
         attachments = CM.CMSampleBufferGetSampleAttachmentsArray(sample, False)
         status = attachments[0].get(SCK.SCStreamFrameInfoStatus) if attachments else None
         with self._sample_lock:
+            if self._shutdown.is_set():
+                return
             if status == SCK.SCFrameStatusIdle:
                 # A live but unchanged display can still use the last complete image.
                 self._health.observe(time.monotonic())
@@ -226,16 +234,8 @@ class _Capture:
         first_frame_deadline = due + _ANSWER_SECONDS
         try:
             while not self._shutdown.is_set():
-                _require_display()
-                with self._sample_lock:
-                    sample = self._sample
-                    stale = self._health.stale(time.monotonic())
-                if sample is not None:
-                    if stale:
-                        raise _unavailable("The Mac stopped delivering desktop frames.")
-                    self._submit(sample)
-                elif time.monotonic() >= first_frame_deadline:
-                    raise _unavailable("The Mac did not deliver a desktop frame.")
+                with objc.autorelease_pool():
+                    self._encode_latest(first_frame_deadline)
                 due += interval
                 now = time.monotonic()
                 if due <= now:
@@ -246,6 +246,18 @@ class _Capture:
         except Exception:
             _LOG.exception("desktop_live_native_capture_failed")
             self._fail(_unavailable("The Mac could not capture a live desktop frame."))
+
+    def _encode_latest(self, first_frame_deadline: float) -> None:
+        _require_display()
+        with self._sample_lock:
+            sample = self._sample
+            stale = self._health.stale(time.monotonic())
+        if sample is not None:
+            if stale:
+                raise _unavailable("The Mac stopped delivering desktop frames.")
+            self._submit(sample)
+        elif time.monotonic() >= first_frame_deadline:
+            raise _unavailable("The Mac did not deliver a desktop frame.")
 
     def _submit(self, sample: Any) -> None:
         pixels = CM.CMSampleBufferGetImageBuffer(sample)
@@ -332,31 +344,39 @@ class _Capture:
             self._shutdown.set()
             self._failed(error)
 
+    def _detach(self) -> None:
+        removed, error = self._stream.removeStreamOutput_type_error_(
+            self._output, SCK.SCStreamOutputTypeScreen, None
+        )
+        if not removed:
+            _check_error(error, "The Mac did not detach the desktop capture output.")
+            raise _unavailable("The Mac did not detach the desktop capture output.")
+
     def close(self) -> None:
         self._shutdown.set()
-        if self._worker.ident is not None:
-            self._worker.join()
-        try:
-            if self._started and not self._stopped_by_mac.is_set():
-                _response(
-                    self._stream.stopCaptureWithCompletionHandler_, "Screen capture did not stop."
-                )
-        finally:
-            # Even if stopCapture never answers, stop using its samples and detach
-            # our output. The OS may still own the stream; do not claim it stopped.
+        with objc.autorelease_pool():
+            if self._stream is None:
+                return
             self._output.capture = None
-            try:
-                removed, error = self._stream.removeStreamOutput_type_error_(
-                    self._output, SCK.SCStreamOutputTypeScreen, None
-                )
-                if not removed:
-                    _check_error(error, "The Mac did not detach the desktop capture output.")
-                    raise _unavailable("The Mac did not detach the desktop capture output.")
-            except Exception:
-                _LOG.exception("desktop_live_output_detach_failed")
-            VT.VTCompressionSessionInvalidate(self._encoder)
             with self._sample_lock:
                 self._sample = None
+            try:
+                # Ask the OS to stop before waiting on any encoder work.
+                if self._started and not self._stopped_by_mac.is_set():
+                    _response(
+                        self._stream.stopCaptureWithCompletionHandler_,
+                        "Screen capture did not stop.",
+                    )
+            finally:
+                try:
+                    self._detach()
+                except Exception:
+                    _LOG.exception("desktop_live_output_detach_failed")
+                self._stream = self._output = None
+                if self._worker.ident is not None:
+                    self._worker.join()
+                VT.VTCompressionSessionInvalidate(self._encoder)
+                self._encoder = None
 
 
 def open_desktop(
@@ -364,13 +384,16 @@ def open_desktop(
     deliver: Callable[[DesktopPicture], None],
     failed: Callable[[DesktopLiveError], None],
 ) -> _Capture:
-    capture = _Capture(maximum, deliver, failed)
-    try:
-        capture.start()
-    except BaseException:
+    # asyncio's executor threads live beyond a viewer and do not inherit an
+    # autorelease pool. Drain framework temporaries, not only Python refs.
+    with objc.autorelease_pool():
+        capture = _Capture(maximum, deliver, failed)
         try:
-            capture.close()
-        except Exception:
-            _LOG.exception("desktop_live_open_cleanup_failed")
-        raise
-    return capture
+            capture.start()
+        except BaseException:
+            try:
+                capture.close()
+            except Exception:
+                _LOG.exception("desktop_live_open_cleanup_failed")
+            raise
+        return capture

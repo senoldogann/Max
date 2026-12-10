@@ -90,3 +90,48 @@ def test_desktop_live_starts_key_then_deltas_and_can_refresh_key(tmp_path: Path)
             pytest.fail("The encoder did not answer the key-frame request.")
 
     asyncio.run(verify())
+
+
+def test_desktop_capture_released_between_processes_after_disconnect(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Hold the first daemon open; a separate process must be able to capture."""
+    caplog.set_level("INFO", logger="maxd.live.desktop")
+
+    async def verify() -> None:
+        async with _serve(tmp_path) as (endpoint, token), asyncio.timeout(24):
+            async with connect(endpoint, proxy=None) as viewer:
+                await viewer.send(json.dumps({"token": token}))
+                await viewer.send(json.dumps({"watch": "desktop"}))
+                for _ in range(45):
+                    wire = await viewer.recv()
+                    assert isinstance(wire, bytes), wire
+                    frame = decode_frame(wire)
+                    await viewer.send(json.dumps({"desktop_ack": frame.sequence}))
+            async with asyncio.timeout(7):
+                while not any(r.message == "desktop_capture_stopped" for r in caplog.records):
+                    assert not any(
+                        r.message.startswith("desktop_capture_stop_") and r.levelname == "WARNING"
+                        for r in caplog.records
+                    ), caplog.text
+                    await asyncio.sleep(0.01)
+
+            engine = Path(__file__).resolve().parents[2]
+            bench = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(engine / "bench/live_desktop.py"),
+                "--seconds",
+                "2",
+                cwd=engine,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            try:
+                output, _ = await asyncio.wait_for(bench.communicate(), 12)
+                assert bench.returncode == 0, output.decode(errors="replace")
+            finally:
+                if bench.returncode is None:
+                    bench.kill()
+                    await bench.wait()
+
+    asyncio.run(verify())

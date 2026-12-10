@@ -169,6 +169,7 @@ class DesktopLiveHub:
             if error is not None:
                 raise error
             raise DesktopLiveError("desktop_unavailable", "The Mac stopped desktop capture.")
+        _LOG.info("desktop_capture_started", extra={"viewer_count": len(self._watchers)})
 
     async def _close_opening(self, opening: asyncio.Task[DesktopCapture]) -> None:
         try:
@@ -179,11 +180,30 @@ class DesktopLiveHub:
         await self._close_capture(capture)
 
     async def _close_capture(self, capture: DesktopCapture) -> None:
+        started = time.monotonic()
+        viewer_count = len(self._watchers)
+        _LOG.info("desktop_capture_stop_requested", extra={"viewer_count": viewer_count})
         try:
             await asyncio.to_thread(capture.close)
         except Exception as error:
             _LOG.warning(
-                "desktop_live_close_failed", exc_info=True, extra={"kind": type(error).__name__}
+                "desktop_capture_stop_timeout"
+                if isinstance(error, TimeoutError)
+                else "desktop_capture_stop_failed",
+                exc_info=True,
+                extra={
+                    "viewer_count": viewer_count,
+                    "duration_ms": round((time.monotonic() - started) * 1000, 3),
+                    "kind": type(error).__name__,
+                },
+            )
+        else:
+            _LOG.info(
+                "desktop_capture_stopped",
+                extra={
+                    "viewer_count": viewer_count,
+                    "duration_ms": round((time.monotonic() - started) * 1000, 3),
+                },
             )
 
     async def _stop(self) -> None:
