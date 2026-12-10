@@ -81,6 +81,10 @@ public final class ChatSession {
         resolveAvatarState(avatarSnapshot(of: transcript, isConnected: isConnected))
     }
 
+    func makeChatLiveView() async -> LiveViewModel? {
+        await client.makeChatLiveView()
+    }
+
     /// Connects and opens the most recent conversation, or a new one.
     public func start() async {
         do {

@@ -1,0 +1,47 @@
+import SwiftUI
+
+/// The tile shared by the action and approval cards.
+struct ChatCardIcon: View {
+    let icon: MaxIcon
+
+    var body: some View {
+        icon.image
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+            .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+            .frame(width: MaxTheme.Spacing.rowIconColumn, height: MaxTheme.Spacing.rowIconColumn)
+            .background(MaxTheme.ColorToken.surfaceMuted.color, in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityHidden(true)
+    }
+}
+
+struct ChatCardButton: View {
+    let title: String
+    let fill: MaxTheme.ColorToken
+    let ink: MaxTheme.ColorToken?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 12)
+                .background(fill.color, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var label: Text {
+        if let ink {
+            return MaxTheme.text(title, style: .body, color: ink)
+        } else {
+            // Light text is fixed on the approval accent in either appearance.
+            let lightSurface = MaxTheme.ColorToken.surface.pair.light
+            return Text(title).font(MaxTheme.TextStyle.body.font)
+                .foregroundColor(Color(pair: .init(light: lightSurface, dark: lightSurface)))
+        }
+    }
+}

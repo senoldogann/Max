@@ -66,3 +66,18 @@ private func activityReplyID(_ transcript: ChatTranscript) -> UUID? {
     guard let last = transcript.messages.last, last.role == .assistant else { return nil }
     return last.id
 }
+
+/// Only the current browser step owns a browser card. Older browser activity
+/// stays in the activity summary but never opens a newly active live view.
+func chatBrowserCaption(_ transcript: ChatTranscript) -> String? {
+    guard transcript.isRunning, let tool = transcript.activeToolName,
+        ["browser_navigate", "browser_look", "browser_act"].contains(tool),
+        let last = transcript.activities.last, last.activity.surface == .browser
+    else { return nil }
+    return last.activity.title
+}
+
+func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
+    transcript.isRunning && transcript.streamedTextLength == 0
+        && !transcript.approvals.contains { $0.status == .pending }
+}

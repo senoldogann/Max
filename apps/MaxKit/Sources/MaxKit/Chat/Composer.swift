@@ -20,6 +20,7 @@ public struct Composer: View {
     /// The diameter of the round controls on the right.
     private static let controlSize: CGFloat = 36
 
+    @Environment(\.displayScale) private var displayScale
     @Binding private var text: String
     private let onSend: () -> Void
     private let onMic: () -> Void
@@ -50,7 +51,11 @@ public struct Composer: View {
     public var body: some View {
         HStack(spacing: 10) {
             attachControl
-            TextField("Message", text: $text, axis: .vertical)
+            TextField(
+                "Message", text: $text,
+                prompt: MaxTheme.text("Message", style: .body, color: .textTertiary),
+                axis: .vertical
+            )
                 .textFieldStyle(.plain)
                 .lineLimit(1...5)
                 .font(MaxTheme.TextStyle.body.font)
@@ -64,7 +69,12 @@ public struct Composer: View {
         .padding(.trailing, 6)
         .padding(.vertical, 6)
         .frame(minHeight: Self.controlSize + 12)
-        .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1 / displayScale)
+                .allowsHitTesting(false)
+        }
     }
 
     /// Sends only when the draft has content.
