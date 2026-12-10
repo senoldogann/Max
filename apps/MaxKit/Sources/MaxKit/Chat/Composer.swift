@@ -33,7 +33,7 @@ public struct Composer: View {
         text: Binding<String>,
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
-        onAttach: (() -> Void)? = nil
+        onAttach: (() -> Void)?
     ) {
         _text = text
         self.onSend = onSend

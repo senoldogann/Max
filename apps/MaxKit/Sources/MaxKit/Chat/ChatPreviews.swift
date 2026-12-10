@@ -47,7 +47,7 @@ private struct ComposerPreviewHost: View {
     }
 
     var body: some View {
-        Composer(text: $text, onSend: { text = "" }, onMic: {})
+        Composer(text: $text, onSend: { text = "" }, onMic: {}, onAttach: nil)
             .padding(MaxTheme.Spacing.screenMargin)
             .background(MaxTheme.ColorToken.background.color)
     }

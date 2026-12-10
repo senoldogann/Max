@@ -64,7 +64,8 @@ public struct ActionCard: View {
 
     private var actionButton: some View {
         Button(action: action) {
-            MaxTheme.text(actionTitle, style: .body)
+            Text(actionTitle)
+                .font(MaxTheme.TextStyle.body.font)
                 .foregroundStyle(MaxTheme.ColorToken.userBubble.contrastingColor)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)

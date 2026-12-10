@@ -43,13 +43,14 @@ public struct MessageBubble: View {
             .lineSpacing(Self.lineSpacing)
             .multilineTextAlignment(.leading)
             .textSelection(.enabled)
-            .frame(maxWidth: Self.maxWidth, alignment: .leading)
             .padding(.horizontal, Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
             .background(
                 backgroundColor,
                 in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
             )
+            // The cap goes outside the background so a short message keeps a short bubble.
+            .frame(maxWidth: Self.maxWidth, alignment: message.role.isOwner ? .trailing : .leading)
             .accessibilityLabel(spokenText)
     }
 
