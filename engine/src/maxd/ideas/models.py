@@ -1,0 +1,78 @@
+"""Strict, bounded suggestions; the model cannot choose permissions or a provider."""
+
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+)
+
+from maxd.schedules.models import Cron, Prompt
+from maxd.schedules.slots import valid_cron
+
+
+def _one_line(value: str) -> str:
+    if len(value.splitlines()) != 1:
+        raise ValueError("Use one line.")
+    return value
+
+
+def _cron(value: str) -> str:
+    if not valid_cron(value):
+        raise ValueError("Use a five-field cron expression.")
+    return " ".join(value.split())
+
+
+Title = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=60),
+    AfterValidator(_one_line),
+]
+Reason = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(_one_line),
+]
+
+
+class _BaseIdea(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    title: Title
+    why: Reason
+    prompt: Prompt
+
+
+class ChatIdea(_BaseIdea):
+    kind: Literal["chat"]
+
+
+class ScheduleIdea(_BaseIdea):
+    kind: Literal["schedule"]
+    cron: Annotated[Cron, AfterValidator(_cron)]
+
+
+IdeaSpec = Annotated[ChatIdea | ScheduleIdea, Field(discriminator="kind")]
+_Batch = TypeAdapter(Annotated[list[IdeaSpec], Field(min_length=3, max_length=5)])
+
+
+def parse_ideas(text: str) -> list[IdeaSpec]:
+    """Accept an entire JSON batch or raise without accepting any ideas."""
+    return _Batch.validate_json(text, strict=True)
+
+
+class StoredIdea(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    created_at: datetime
+    spec: IdeaSpec
+
+    @classmethod
+    def new(cls, key: str, now: datetime, spec: IdeaSpec) -> "StoredIdea":
+        return cls(id=key, created_at=now.astimezone(UTC), spec=spec)

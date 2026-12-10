@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Coroutine, Generator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Literal
@@ -10,6 +10,7 @@ from typing import Literal
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.api.text_job import TextJob, run_text_job
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -179,20 +180,32 @@ class RunLauncher:
                 run.conversation_id
             )
         ]
-        task = asyncio.create_task(
+        self._track(
+            run.id,
             _execute_run(
-                self.settings,
-                self.provider,
-                self._access,
-                self._broker,
-                run,
-                history,
-                failure,
-            )
+                self.settings, self.provider, self._access, self._broker, run, history, failure
+            ),
         )
+        return run.id
+
+    def _track(self, run_id: str, work: Coroutine[None, None, None]) -> None:
+        task = asyncio.create_task(work)
         self.tasks.add(task)
-        self._run_tasks[run.id] = task
+        self._run_tasks[run_id] = task
         task.add_done_callback(self._task_done)
+
+    def text_job(self, job: TextJob) -> str | None:
+        """Launch a visible no-tools job with a private input and validated output."""
+        if self.provider is None:
+            return None
+        path = self.settings.database_path
+        chat = ConversationStore(path).create_conversation(job.title)
+        run = enqueue(
+            path, MessageRun(chat.id, job.title, self.settings.provider, "ask_risky", None)
+        )
+        if run is None:
+            return None
+        self._track(run.id, run_text_job(RunStore(path), run, self.provider, job))
         return run.id
 
     def interactive(self, conversation_id: str, text: str) -> str | None:

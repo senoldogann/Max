@@ -23,9 +23,14 @@ def display_title(title: str | None, first_user_text: str | None) -> str:
     return _shorten(first_line, 60) or "New chat"
 
 
+def short_line(text: str, limit: int) -> str:
+    """Collapse whitespace and shorten on a word boundary when possible."""
+    return _shorten(" ".join(text.split()), limit)
+
+
 def message_preview(text: str | None) -> str | None:
     """Flatten the last message to one line, or keep the absence of one."""
-    return None if text is None else _shorten(" ".join(text.split()), 120)
+    return None if text is None else short_line(text, 120)
 
 
 _TURKISH_I = str.maketrans({"I": "ı", "İ": "i"})
