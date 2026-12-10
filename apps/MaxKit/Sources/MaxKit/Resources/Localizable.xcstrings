@@ -627,6 +627,22 @@
         }
       }
     },
+    "Code expired" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code expired"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodun süresi doldu"
+          }
+        }
+      }
+    },
     "Connectors" : {
       "localizations" : {
         "en" : {
@@ -1133,6 +1149,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Süresi doldu"
+          }
+        }
+      }
+    },
+    "Expires in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expires in %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içinde sona eriyor"
           }
         }
       }
@@ -1923,6 +1955,22 @@
         }
       }
     },
+    "Never seen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never seen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiç görülmedi"
+          }
+        }
+      }
+    },
     "New chat" : {
       "localizations" : {
         "tr" : {
@@ -2153,6 +2201,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ için seçenekler"
+          }
+        }
+      }
+    },
+    "Paired device" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired device"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlenmiş cihaz"
           }
         }
       }
@@ -2757,6 +2821,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Düşünüyor"
+          }
+        }
+      }
+    },
+    "This Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac"
           }
         }
       }

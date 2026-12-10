@@ -257,6 +257,22 @@
         }
       }
     },
+    "Creating a pairing code" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating a pairing code"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme kodu oluşturuluyor"
+          }
+        }
+      }
+    },
     "Delete this goal?" : {
       "localizations" : {
         "en" : {
@@ -299,6 +315,22 @@
         }
       }
     },
+    "Devices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlar"
+          }
+        }
+      }
+    },
     "Dictation" : {
       "localizations" : {
         "en" : {
@@ -337,6 +369,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kapat"
+          }
+        }
+      }
+    },
+    "Don't pair" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't pair"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme"
           }
         }
       }
@@ -595,6 +643,22 @@
         }
       }
     },
+    "Loading devices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading devices"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlar yükleniyor"
+          }
+        }
+      }
+    },
     "Loading feed" : {
       "localizations" : {
         "tr" : {
@@ -683,6 +747,22 @@
         }
       }
     },
+    "Max returned an address that cannot be used for pairing." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max returned an address that cannot be used for pairing."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, eşleme için kullanılamayacak bir adres döndürdü."
+          }
+        }
+      }
+    },
     "Max suggests work here from your goals." : {
       "localizations" : {
         "tr" : {
@@ -719,6 +799,22 @@
         }
       }
     },
+    "New code" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New code"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni kod"
+          }
+        }
+      }
+    },
     "New ideas" : {
       "localizations" : {
         "tr" : {
@@ -745,6 +841,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aramanla eşleşen sohbet yok."
+          }
+        }
+      }
+    },
+    "No devices yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No devices yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz cihaz yok."
           }
         }
       }
@@ -881,6 +993,70 @@
         }
       }
     },
+    "Pair" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşle"
+          }
+        }
+      }
+    },
+    "Pair an iPhone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair an iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone eşle"
+          }
+        }
+      }
+    },
+    "Pair “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair “%@”?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” eşlensin mi?"
+          }
+        }
+      }
+    },
+    "Pairing QR code" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing QR code"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme QR kodu"
+          }
+        }
+      }
+    },
     "Permissions" : {
       "localizations" : {
         "en" : {
@@ -959,6 +1135,54 @@
         }
       }
     },
+    "Revoke" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erişimi kaldır"
+          }
+        }
+      }
+    },
+    "Revoke %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ erişimini kaldır"
+          }
+        }
+      }
+    },
+    "Revoke “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke “%@”?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” cihazının erişimi kaldırılsın mı?"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "tr" : {
@@ -975,6 +1199,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İncelemen için duraklatılmış olarak kaydedildi."
+          }
+        }
+      }
+    },
+    "Scan this code with Max on your iPhone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan this code with Max on your iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodu iPhone'unuzdaki Max ile tarayın."
           }
         }
       }
@@ -1001,6 +1241,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbetlerde ara"
+          }
+        }
+      }
+    },
+    "Set up Tailscale on this Mac first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up Tailscale on this Mac first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce bu Mac'te Tailscale'i kurun."
           }
         }
       }
@@ -1183,6 +1439,16 @@
         }
       }
     },
+    "Tailscale reports this login: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale bu hesabı bildiriyor: %@"
+          }
+        }
+      }
+    },
     "The welcome window lists the grants Max needs and the dictation model." : {
       "localizations" : {
         "en" : {
@@ -1195,6 +1461,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Karşılama penceresi Max'in ihtiyaç duyduğu izinleri ve dikte modelini listeler."
+          }
+        }
+      }
+    },
+    "This device will be able to use Max with your accounts." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device will be able to use Max with your accounts."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz, hesaplarınızla Max'i kullanabilecek."
+          }
+        }
+      }
+    },
+    "This device will no longer be able to use Max." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device will no longer be able to use Max."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz artık Max'i kullanamayacak."
           }
         }
       }

@@ -1,0 +1,223 @@
+import Foundation
+
+/// A one-time pairing code from `POST /v1/pairing`, as maxd returns it.
+///
+/// `url` is the public tailnet address the phone should reach, or nil when
+/// maxd has none configured (`MAX_PUBLIC_URL` unset). The code itself is a
+/// secret until it is exchanged: it is never logged.
+public struct PairingCode: Codable, Equatable, Sendable {
+    public var code: String
+    public var expiresAt: String
+    public var url: String?
+
+    public init(code: String, expiresAt: String, url: String?) {
+        self.code = code
+        self.expiresAt = expiresAt
+        self.url = url
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case expiresAt = "expires_at"
+        case url
+    }
+}
+
+/// One device waiting for the owner to confirm pairing, from
+/// `GET /v1/pairing/pending`.
+///
+/// The name is whatever the device called itself, so it is shown verbatim
+/// and never used as a localization key or as identity. The Tailscale login
+/// is nil when maxd could not read one for the exchange.
+public struct PendingDevice: Codable, Equatable, Sendable, Identifiable {
+    public var id: Int
+    public var name: String
+    public var tailscaleLogin: String?
+    public var createdAt: String
+
+    public init(id: Int, name: String, tailscaleLogin: String?, createdAt: String) {
+        self.id = id
+        self.name = name
+        self.tailscaleLogin = tailscaleLogin
+        self.createdAt = createdAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case tailscaleLogin = "tailscale_login"
+        case createdAt = "created_at"
+    }
+}
+
+/// How a device got its token: created on this Mac, or paired from elsewhere.
+/// An unknown kind throws while decoding instead of falling back.
+public enum DeviceKind: String, Codable, Equatable, Sendable {
+    case local
+    case paired
+}
+
+/// One device that can use Max, from `GET /v1/devices`.
+///
+/// `lastSeenAt` is nil for a device maxd has not seen since it paired.
+/// `current` marks the device this app is talking as.
+public struct Device: Codable, Equatable, Sendable, Identifiable {
+    public var id: Int
+    public var name: String
+    public var kind: DeviceKind
+    public var createdAt: String
+    public var lastSeenAt: String?
+    public var current: Bool
+
+    public init(
+        id: Int,
+        name: String,
+        kind: DeviceKind,
+        createdAt: String,
+        lastSeenAt: String?,
+        current: Bool
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.createdAt = createdAt
+        self.lastSeenAt = lastSeenAt
+        self.current = current
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case kind
+        case createdAt = "created_at"
+        case lastSeenAt = "last_seen_at"
+        case current
+    }
+}
+
+/// The QR payload the phone scans: `max://pair?url=<percent-encoded>&code=<code>`.
+///
+/// Only an https address on a `*.ts.net` host is accepted: the code is a
+/// bearer secret until it is exchanged, so it must never be pointed at an
+/// arbitrary host. Anything else, and an empty code, returns nil.
+public func pairingURL(url: String, code: String) -> String? {
+    guard !code.isEmpty,
+        let components = URLComponents(string: url),
+        components.scheme == "https",
+        components.user == nil,
+        components.password == nil,
+        let host = components.host?.lowercased(),
+        host.hasSuffix(".ts.net"),
+        host != ".ts.net"
+    else {
+        return nil
+    }
+    return "max://pair?url=\(percentEncoded(url))&code=\(percentEncoded(code))"
+}
+
+/// Percent-encodes every byte outside the unreserved set, so the payload's
+/// query values survive the scan exactly as maxd sent them.
+private func percentEncoded(_ value: String) -> String {
+    var allowed = CharacterSet.alphanumerics
+    allowed.insert(charactersIn: "-._~")
+    return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+}
+
+/// The countdown under the QR code: "Expires in 4:32", then "Code expired".
+///
+/// The remaining time rounds up, so the last second still reads 0:01 and
+/// 0:00 never shows next to a code that still works.
+public func pairingCountdownText(expiresAt: Date, now: Date, locale: Locale) -> String {
+    let remaining = expiresAt.timeIntervalSince(now)
+    guard remaining > 0 else {
+        return String(
+            localized: LocalizedStringResource("Code expired", locale: locale, bundle: .module)
+        )
+    }
+    let seconds = Int(remaining.rounded(.up))
+    let clock = String(format: "%d:%02d", seconds / 60, seconds % 60)
+    return String(
+        localized: LocalizedStringResource(
+            "Expires in \(clock)", locale: locale, bundle: .module
+        )
+    )
+}
+
+/// When a pairing code expires, or nil when maxd sent a time that does
+/// not parse, so the sheet shows no countdown instead of a wrong one.
+public func pairingCodeExpiryDate(_ code: PairingCode) -> Date? {
+    try? isoDate(code.expiresAt)
+}
+
+/// True once a pairing code's expiry has passed, or its time does not parse:
+/// a code the app cannot date is not shown as live.
+public func pairingCodeIsExpired(_ code: PairingCode, now: Date) -> Bool {
+    guard let expiresAt = pairingCodeExpiryDate(code) else { return true }
+    return expiresAt <= now
+}
+
+/// How one device row draws itself: the kind words, the last-seen words,
+/// the glyph, and whether Revoke may be offered for it.
+public struct DeviceRowPresentation: Equatable, Sendable {
+    public var kindText: String
+    public var lastSeenText: String
+    public var icon: MaxIcon
+    public var canRevoke: Bool
+
+    public init(kindText: String, lastSeenText: String, icon: MaxIcon, canRevoke: Bool) {
+        self.kindText = kindText
+        self.lastSeenText = lastSeenText
+        self.icon = icon
+        self.canRevoke = canRevoke
+    }
+}
+
+/// The presentation of one device row. The local device reads "This Mac"
+/// and cannot be revoked; a paired device shows when maxd last saw it.
+public func deviceRowPresentation(
+    for device: Device, now: Date, calendar: Calendar, locale: Locale
+) -> DeviceRowPresentation {
+    let lastSeenText: String
+    if let lastSeenAt = device.lastSeenAt, let date = try? isoDate(lastSeenAt) {
+        lastSeenText = relativeTimeText(date, now: now, calendar: calendar, locale: locale)
+    } else {
+        lastSeenText = String(
+            localized: LocalizedStringResource("Never seen", locale: locale, bundle: .module)
+        )
+    }
+    switch device.kind {
+    case .local:
+        return DeviceRowPresentation(
+            kindText: String(
+                localized: LocalizedStringResource("This Mac", locale: locale, bundle: .module)
+            ),
+            lastSeenText: lastSeenText,
+            icon: .laptop,
+            canRevoke: false
+        )
+    case .paired:
+        return DeviceRowPresentation(
+            kindText: String(
+                localized: LocalizedStringResource(
+                    "Paired device", locale: locale, bundle: .module
+                )
+            ),
+            lastSeenText: lastSeenText,
+            icon: .smartphone,
+            canRevoke: true
+        )
+    }
+}
+
+/// The pending pairings that are new since the last poll, in the order maxd
+/// returned them. The Mac app asks the owner once per device, so an id it
+/// has already seen never comes back here, and an id repeated inside one
+/// poll is reported once.
+public func newPendingPairings(
+    seenIDs: Set<Int>, pending: [PendingDevice]
+) -> [PendingDevice] {
+    var reported = seenIDs
+    return pending.filter { device in
+        reported.insert(device.id).inserted
+    }
+}

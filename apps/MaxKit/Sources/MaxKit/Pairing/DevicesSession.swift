@@ -1,0 +1,89 @@
+import Foundation
+import Observation
+
+/// The devices list and the pairing code behind Settings → Devices.
+///
+/// A thin adapter: the rows and the code arrive from `MaxClient`, the row
+/// words are the pure `deviceRowPresentation`, and the screen reads plain
+/// state. Confirming a pending pairing is not here: the app asks the owner
+/// wherever they are, not only while Settings is open.
+@MainActor
+@Observable
+public final class DevicesSession {
+    /// Every device that can use Max, in the order maxd returned them.
+    public private(set) var devices: [Device] = []
+    /// True while the device list is being fetched.
+    public private(set) var isLoading = false
+    /// Why the last fetch, code or revoke failed, or nil.
+    public private(set) var errorText: String?
+    /// True once a fetch has finished, so the screen can tell an empty
+    /// list from an unloaded one.
+    public private(set) var hasLoaded = false
+    /// The pairing code the sheet is showing, or nil before the first one.
+    public private(set) var pairingCode: PairingCode?
+    /// True while a new pairing code is on its way from maxd.
+    public private(set) var isCreatingCode = false
+    /// The devices whose revoke is on its way to maxd, so their buttons rest.
+    public private(set) var revokingIDs: Set<Int> = []
+
+    private let client: MaxClient
+
+    public init(client: MaxClient) {
+        self.client = client
+    }
+
+    /// Fetches the device list. A failure keeps the rows already shown and
+    /// sets `errorText`. A load cancelled because its view went away (the
+    /// pairing sheet's reload loop) is not a failure and leaves no message.
+    public func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        do {
+            devices = try await client.devices()
+            hasLoaded = true
+            errorText = nil
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
+        } catch {
+            errorText = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    /// Asks maxd for a fresh pairing code, replacing any earlier one. A
+    /// failure keeps the code already shown, if there is one.
+    public func createPairingCode() async {
+        guard !isCreatingCode else { return }
+        isCreatingCode = true
+        do {
+            pairingCode = try await client.createPairing()
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+        isCreatingCode = false
+    }
+
+    /// Revokes one paired device, then reloads so its row goes. A failure
+    /// reloads too, because maxd may have settled it another way, and keeps
+    /// maxd's own message on screen.
+    public func revoke(id: Int) async {
+        guard devices.contains(where: { $0.id == id && $0.kind == .paired }),
+            !revokingIDs.contains(id)
+        else {
+            return
+        }
+        revokingIDs.insert(id)
+        var failure: String?
+        do {
+            try await client.revokeDevice(id: id)
+        } catch {
+            failure = error.localizedDescription
+        }
+        revokingIDs.remove(id)
+        await load()
+        if let failure {
+            errorText = failure
+        }
+    }
+}

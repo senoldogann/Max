@@ -46,7 +46,7 @@ private struct StoppedRunsOut: Decodable {
 public actor MaxClient {
     private let baseURL: URL
     private let deviceToken: String
-    private let session: URLSession
+    let session: URLSession
     private let decoder = JSONDecoder()
 
     /// Maximum number of times the event stream is (re)opened.
@@ -305,7 +305,7 @@ public actor MaxClient {
 
     // MARK: - Private
 
-    private enum Method: String {
+    enum Method: String {
         case get = "GET"
         case post = "POST"
         case patch = "PATCH"
@@ -313,18 +313,18 @@ public actor MaxClient {
         case delete = "DELETE"
     }
 
-    private func perform<T: Decodable>(_ method: Method, path: String) async throws -> T {
+    func perform<T: Decodable>(_ method: Method, path: String) async throws -> T {
         try await perform(method, path: path, query: [])
     }
 
-    private func perform<T: Decodable>(
+    func perform<T: Decodable>(
         _ method: Method, path: String, query: [URLQueryItem]
     ) async throws -> T {
         let request = try authorizedRequest(method: method, path: path, query: query)
         return try await send(request)
     }
 
-    private func perform<T: Decodable, B: Encodable>(
+    func perform<T: Decodable, B: Encodable>(
         _ method: Method, path: String, body: B
     ) async throws -> T {
         var request = try authorizedRequest(method: method, path: path, query: [])
@@ -345,7 +345,7 @@ public actor MaxClient {
 
     /// Builds a request for one route. A URL that does not parse, or a query that
     /// makes it invalid, throws instead of quietly sending a different URL.
-    private func authorizedRequest(
+    func authorizedRequest(
         method: Method, path: String, query: [URLQueryItem]
     ) throws -> URLRequest {
         guard var components = URLComponents(
@@ -367,7 +367,7 @@ public actor MaxClient {
         return request
     }
 
-    private func check(response: URLResponse, body: Data) throws {
+    func check(response: URLResponse, body: Data) throws {
         guard let http = response as? HTTPURLResponse else {
             throw MaxClientError.invalidResponse
         }
