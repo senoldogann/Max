@@ -1,13 +1,50 @@
 """One engine lifecycle, with distinct routes on the two loopback sockets."""
 
+import logging
 import socket
 from contextlib import ExitStack
 from dataclasses import dataclass
+from time import perf_counter
 
 import uvicorn
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.routing import Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from maxd.settings import DEFAULT_HOST, Settings
+
+logger = logging.getLogger(__name__)
+_MUTATIONS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_KNOWN_METHODS = _MUTATIONS | {"GET", "HEAD", "OPTIONS", "TRACE", "CONNECT"}
+
+
+def _log_response(scope: Scope, status: int, started: float) -> None:
+    method = scope["method"]
+    if status < 500 and method not in _MUTATIONS:
+        return
+    route = scope.get("route")
+    logger.log(
+        logging.WARNING if status >= 500 else logging.INFO,
+        "http_request",
+        extra={
+            "method": method if method in _KNOWN_METHODS else "OTHER",
+            "path": route.path if isinstance(route, Route) else "<unmatched>",
+            "status": status,
+            "duration_ms": round((perf_counter() - started) * 1000, 3),
+        },
+    )
+
+
+async def _log_http(app: ASGIApp, scope: Scope, receive: Receive, send: Send) -> None:
+    started = perf_counter()
+
+    async def send_with_log(message: Message) -> None:
+        # Time to headers, not the lifetime of a stream. This also sees the
+        # 500 response emitted by FastAPI's outer error middleware.
+        if message["type"] == "http.response.start":
+            _log_response(scope, message["status"], started)
+        await send(message)
+
+    await app(scope, receive, send_with_log)
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,13 +56,18 @@ class Listeners:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         bound = scope.get("server")
         app = self.tailnet if bound is not None and bound[1] == self.tailnet_port else self.local
-        await app(scope, receive, send)
+        if scope["type"] == "http":
+            await _log_http(app, scope, receive, send)
+        else:
+            await app(scope, receive, send)
 
 
 async def serve_listeners(settings: Settings, local: ASGIApp, tailnet: ASGIApp) -> None:
     app = Listeners(local, tailnet, settings.tailnet_port)
     # The proxy identity does not rewrite ASGI client/server addresses.
-    config = uvicorn.Config(app, interface="asgi3", proxy_headers=False, log_config=None)
+    config = uvicorn.Config(
+        app, interface="asgi3", proxy_headers=False, log_config=None, access_log=False
+    )
     with ExitStack() as stack:
         sockets: list[socket.socket] = []
         for port in (settings.port, settings.tailnet_port):

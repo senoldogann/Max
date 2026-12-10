@@ -197,7 +197,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   tells the owner. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
   instead of failing quietly. One version number for the whole repo.
-- **Logs:** structured JSON lines in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields, secrets never logged.
+- **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
+  secrets never logged. HTTP request records report method, route template, response status and time to
+  response headers. Writes log at info, including rejected mutations; server errors log at warning.
+  Other reads, including rejected polls, do not log an access line.
 
 ## Apps
 
