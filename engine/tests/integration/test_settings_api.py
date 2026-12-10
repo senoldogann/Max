@@ -196,7 +196,7 @@ def test_get_reports_a_broken_file_and_a_put_repairs_it(tmp_path: Path) -> None:
         async with _client(app) as mac:
             before = (await mac.get("/v1/settings", headers=auth)).json()
             assert before["file_problem"]["path"] == str(path)
-            assert before["file_problem"]["key"] is None
+            assert before["file_problem"]["setting"] is None
             assert "JSON" in before["file_problem"]["reason"]
             assert before["values"]["provider"] == "claude-subscription"
             saved = await mac.put(
