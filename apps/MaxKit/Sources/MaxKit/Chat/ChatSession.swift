@@ -17,7 +17,13 @@ public func chatMessage(from message: MessageOut) throws -> ChatMessage {
     case "assistant": role = .assistant
     default: throw ChatMappingError.unknownRole(message.role)
     }
-    return ChatMessage(id: try uuid(fromHex: message.id), role: role, text: message.text, date: try isoDate(message.createdAt))
+    return ChatMessage(
+        id: try uuid(fromHex: message.id),
+        role: role,
+        text: message.text,
+        date: try isoDate(message.createdAt),
+        failure: message.failure.map(failureCaption(for:))
+    )
 }
 
 func uuid(fromHex hex: String) throws -> UUID {
@@ -70,9 +76,7 @@ public final class ChatSession {
             let conversation = try await latestConversation()
             let stored = try await client.messages(conversationID: conversation.id)
             conversationID = conversation.id
-            var loaded = ChatTranscript.idle(messages: try stored.map(chatMessage(from:)))
-            loaded.failure = loadingFailure(of: stored)
-            transcript = loaded
+            transcript = .idle(messages: try stored.map(chatMessage(from:)))
             isConnected = true
         } catch {
             isConnected = false

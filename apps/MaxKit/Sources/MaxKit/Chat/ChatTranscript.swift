@@ -53,7 +53,7 @@ public struct ChatTranscript: Equatable, Sendable {
 /// The transcript after the owner sends `text`: their message is added and a run starts.
 public func startingRun(with text: String, at date: Date, in transcript: ChatTranscript) -> ChatTranscript {
     var next = transcript
-    next.messages.append(ChatMessage(id: UUID(), role: .owner, text: text, date: date))
+    next.messages.append(ChatMessage(id: UUID(), role: .owner, text: text, date: date, failure: nil))
     next.streamingMessageID = nil
     next.activeToolName = nil
     next.streamedTextLength = 0
@@ -94,18 +94,6 @@ public func failingRun(with message: String, in transcript: ChatTranscript) -> C
     return next
 }
 
-/// The caption for a reply that never arrived, or nil when every message has one.
-///
-/// The engine marks the owner's message when its run ended in error before a
-/// reply was stored, so a restarted chat can still say why nothing came back.
-public func loadingFailure(of messages: [MessageOut]) -> String? {
-    for message in messages.reversed() {
-        guard let failure = message.failure else { continue }
-        return failureCaption(for: failure)
-    }
-    return nil
-}
-
 /// The caption the chat shows for a failed run.
 ///
 /// An interrupted run stopped with the engine, which the owner cannot act on,
@@ -140,12 +128,12 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
     {
         let current = transcript.messages[index]
         transcript.messages[index] = ChatMessage(
-            id: id, role: .assistant, text: current.text + text, date: current.date
+            id: id, role: .assistant, text: current.text + text, date: current.date, failure: nil
         )
         return
     }
     let id = UUID()
-    transcript.messages.append(ChatMessage(id: id, role: .assistant, text: text, date: date))
+    transcript.messages.append(ChatMessage(id: id, role: .assistant, text: text, date: date, failure: nil))
     transcript.streamingMessageID = id
 }
 

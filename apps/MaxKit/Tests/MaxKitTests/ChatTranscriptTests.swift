@@ -57,7 +57,7 @@ final class ChatTranscriptTests: XCTestCase {
         XCTAssertThrowsError(try chatMessage(from: unknown))
     }
 
-    func testAReplyThatNeverArrivedLeavesACaption() {
+    func testAReplyThatNeverArrivedLeavesACaptionOnItsMessage() throws {
         let owner = MessageOut(
             id: "4e1e9d99f1fe4f4bb4885f195cbccf36",
             conversationID: "c",
@@ -74,9 +74,8 @@ final class ChatTranscriptTests: XCTestCase {
         var refused = owner
         refused.failure = MessageFailureOut(code: .quota, message: "limit used up")
 
-        XCTAssertEqual(loadingFailure(of: [owner]), "Max stopped before this reply finished.")
-        XCTAssertEqual(loadingFailure(of: [replied]), nil)
-        XCTAssertEqual(loadingFailure(of: []), nil)
-        XCTAssertEqual(loadingFailure(of: [owner, refused]), "limit used up")
+        XCTAssertEqual(try chatMessage(from: owner).failure, "Max stopped before this reply finished.")
+        XCTAssertNil(try chatMessage(from: replied).failure)
+        XCTAssertEqual(try chatMessage(from: refused).failure, "limit used up")
     }
 }
