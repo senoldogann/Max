@@ -16,6 +16,14 @@ private struct ApprovalDecisionRequest: Encodable {
     var allow: Bool
 }
 
+private struct ApprovalModeRequest: Encodable {
+    var approvalMode: ApprovalMode
+
+    enum CodingKeys: String, CodingKey {
+        case approvalMode = "approval_mode"
+    }
+}
+
 private struct WriteMemoryRequest: Encodable {
     var content: String
     var baseSHA256: String
@@ -110,7 +118,31 @@ public actor MaxClient {
         )
     }
 
+    /// Sets how risky actions run in one conversation and returns it as maxd
+    /// stored it. maxd answers 404 for an unknown id.
+    public func setApprovalMode(
+        conversationID: String, mode: ApprovalMode
+    ) async throws -> ConversationOut {
+        try await perform(
+            .patch,
+            path: "v1/conversations/\(conversationID)",
+            body: ApprovalModeRequest(approvalMode: mode)
+        )
+    }
+
     // MARK: - Approvals
+
+    /// The approvals in one status, newest first. maxd takes a limit of 1 to 100.
+    public func listApprovals(status: ApprovalStatus, limit: Int) async throws -> [Approval] {
+        try await perform(
+            .get,
+            path: "v1/approvals",
+            query: [
+                URLQueryItem(name: "status", value: status.rawValue),
+                URLQueryItem(name: "limit", value: String(limit)),
+            ]
+        )
+    }
 
     /// Allows or denies one pending approval. maxd answers 409 when the
     /// approval is no longer pending or its run has ended.

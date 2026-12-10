@@ -41,12 +41,7 @@ public struct ApprovalCard: View {
     }
 
     private var categoryIcon: MaxIcon {
-        switch approval.category {
-        case .payment: .wallet
-        case .send: .send
-        case .delete: .fileText
-        case .systemSettings: .settings
-        }
+        approvalCategoryIcon(approval.category)
     }
 
     private var details: some View {

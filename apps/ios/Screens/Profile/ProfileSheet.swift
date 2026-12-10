@@ -2,29 +2,35 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet: close and share circles, the avatar with its edit badge, the name and the
-/// connection status, and the five-segment bar. Activity, Schedules, Live view and Soul
-/// and Memory run on the connection's client, or show why there is no connection; the
-/// approvals segment still shows a static sample. The header stays fixed so those
-/// screens scroll themselves instead of nesting inside the sheet's scroll view.
+/// connection status, and the five-segment bar. Every segment runs on the
+/// connection's client, or shows why there is no connection; Approvals also
+/// reads the open chat from `chatSession` for its ask-first switch. The header
+/// stays fixed so those screens scroll themselves instead of nesting inside
+/// the sheet's scroll view.
 struct ProfileSheet: View {
 
     let avatarState: AvatarState
     let connection: IOSConnection
+    let chatSession: ChatSession?
 
     @Environment(\.dismiss) private var dismiss
     @State private var segment: ProfileSegmentedBar.Segment = .activity
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
+    @State private var approvalsSession: ApprovalsSession?
 
-    init(avatarState: AvatarState, connection: IOSConnection) {
+    init(avatarState: AvatarState, connection: IOSConnection, chatSession: ChatSession?) {
         self.avatarState = avatarState
         self.connection = connection
+        self.chatSession = chatSession
         if case .connected(let client) = connection {
             _activitySession = State(initialValue: ActivitySession(client: client, limit: 50))
             _schedulesSession = State(initialValue: SchedulesSession(client: client))
+            _approvalsSession = State(initialValue: ApprovalsSession(client: client))
         } else {
             _activitySession = State(initialValue: nil)
             _schedulesSession = State(initialValue: nil)
+            _approvalsSession = State(initialValue: nil)
         }
     }
 
@@ -135,7 +141,11 @@ struct ProfileSheet: View {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .approvals:
-            sampleScroll { ApprovalsSample() }
+            if let approvalsSession, let chatSession {
+                ApprovalsSegment(session: approvalsSession, chatSession: chatSession)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+            }
         case .liveView:
             if case .connected(let client) = connection {
                 LiveViewSegment(client: client)
@@ -149,17 +159,5 @@ struct ProfileSheet: View {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         }
-    }
-
-    private func sampleScroll<Content: View>(
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        ScrollView {
-            content()
-                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                .padding(.bottom, MaxTheme.Spacing.screenMargin)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .scrollIndicators(.hidden)
     }
 }

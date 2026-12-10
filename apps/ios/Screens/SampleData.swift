@@ -2,8 +2,7 @@ import Foundation
 import MaxKit
 
 /// Static sample content for the iOS screens that have no real data yet:
-/// Feed, Ideas, Library, the drawer, and the profile segments other than
-/// Activity, Schedules and Soul and Memory. Nothing here touches the network or the engine models.
+/// Feed, Ideas and Library. Nothing here touches the network or the engine models.
 enum SampleData {
 
     struct FeedItem: Identifiable, Sendable {
@@ -23,12 +22,6 @@ enum SampleData {
         let id = UUID()
         let name: String
         let kind: String
-    }
-
-    struct ApprovalItem: Identifiable, Sendable {
-        let id = UUID()
-        let title: String
-        let asked: String
     }
 
     // MARK: - Feed
@@ -98,12 +91,5 @@ enum SampleData {
     static let media: [FileItem] = [
         FileItem(name: "Dashboard screenshot", kind: "Image · 1280 × 800"),
         FileItem(name: "Kitchen plan", kind: "Image · 2048 × 1536"),
-    ]
-
-    // MARK: - Profile
-
-    static let approvals: [ApprovalItem] = [
-        ApprovalItem(title: "Send the invoice to Acme", asked: "Asked 4 minutes ago"),
-        ApprovalItem(title: "Delete 12 old notes", asked: "Asked yesterday"),
     ]
 }

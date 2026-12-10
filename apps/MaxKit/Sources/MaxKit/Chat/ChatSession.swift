@@ -2,62 +2,6 @@ import Foundation
 import Observation
 import os
 
-/// A message from maxd that the chat cannot show.
-public enum ChatMappingError: Error, Equatable {
-    case unknownRole(String)
-    case invalidID(String)
-    case invalidDate(String)
-}
-
-extension ChatMappingError: LocalizedError {
-    public var errorDescription: String? {
-        switch self {
-        case .unknownRole(let role): return "Unknown message role: \(role)."
-        case .invalidID(let id): return "Invalid message id: \(id)."
-        case .invalidDate(let text): return "Invalid message date: \(text)."
-        }
-    }
-}
-
-/// A stored message as the chat shows it. Engine ids are 32 hex digits; dates are ISO 8601,
-/// with or without fractional seconds (Python's `isoformat` drops them when they are zero).
-public func chatMessage(from message: MessageOut) throws -> ChatMessage {
-    let role: ChatMessage.Role
-    switch message.role {
-    case "user": role = .owner
-    case "assistant": role = .assistant
-    default: throw ChatMappingError.unknownRole(message.role)
-    }
-    return ChatMessage(
-        id: try uuid(fromHex: message.id),
-        role: role,
-        text: message.text,
-        date: try isoDate(message.createdAt),
-        failure: message.failure.map(failureCaption(for:))
-    )
-}
-
-func uuid(fromHex hex: String) throws -> UUID {
-    let characters = Array(hex)
-    guard characters.count == 32 else { throw ChatMappingError.invalidID(hex) }
-    let groups = [0..<8, 8..<12, 12..<16, 16..<20, 20..<32].map { String(characters[$0]) }
-    guard let id = UUID(uuidString: groups.joined(separator: "-")) else {
-        throw ChatMappingError.invalidID(hex)
-    }
-    return id
-}
-
-func isoDate(_ text: String) throws -> Date {
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let whole = ISO8601DateFormatter()
-    whole.formatOptions = [.withInternetDateTime]
-    guard let date = fractional.date(from: text) ?? whole.date(from: text) else {
-        throw ChatMappingError.invalidDate(text)
-    }
-    return date
-}
-
 /// One conversation with maxd: loads it, sends the owner's messages and streams the replies.
 ///
 /// A thin adapter: every change to the transcript goes through the pure functions in
@@ -83,6 +27,11 @@ public final class ChatSession {
     public let dictation = Dictation()
     /// Whether a spoken reply is being read out, for the avatar.
     public private(set) var isSpeakingReply = false
+    /// How risky actions run in the open conversation, from the conversation
+    /// itself. Nil before one opens, or when maxd sent no mode.
+    public private(set) var approvalMode: ApprovalMode?
+    /// Why the last approval-mode change failed, shown by the switch that set it.
+    public private(set) var approvalModeError: String?
 
     private let client: MaxClient
     private let speaker: any ReplySpeaking
@@ -125,11 +74,13 @@ public final class ChatSession {
     /// the failure shows on the transcript as before.
     public func start() async {
         let connection: ChatConnection
+        var openedApprovalMode: ApprovalMode?
         do {
             _ = try await client.health()
             let conversation = try await latestConversation()
             let stored = try await client.messages(conversationID: conversation.id)
             conversationID = conversation.id
+            openedApprovalMode = conversationApprovalMode(conversation)
             connection = .connected(try stored.map(chatMessage(from:)))
         } catch {
             connection = .unreachable(error.localizedDescription)
@@ -137,17 +88,21 @@ public final class ChatSession {
         switch resolveChatStart(connection: connection, cache: loadCache()) {
         case .live(let messages):
             transcript = .idle(messages: messages)
+            approvalMode = openedApprovalMode
+            approvalModeError = nil
             isConnected = true
             isReadOnly = false
             cacheSavedAt = nil
             writeCache()
         case .readOnly(let messages, let savedAt, let error):
             transcript = failingRun(with: error, in: .idle(messages: messages))
+            approvalMode = nil
             isConnected = false
             isReadOnly = true
             cacheSavedAt = savedAt
         case .failed(let error):
             transcript = failingRun(with: error, in: transcript)
+            approvalMode = nil
             isConnected = false
             isReadOnly = false
             cacheSavedAt = nil
@@ -163,8 +118,14 @@ public final class ChatSession {
     public func open(conversationID id: String) async {
         do {
             let stored = try await client.messages(conversationID: id)
+            // The messages route carries no approval mode, so read it from the
+            // conversation list; a list that fails leaves the mode unknown
+            // instead of keeping the owner out of the chat they asked for.
+            let listed = try? await client.conversations(query: nil)
             stopSpeaking()
             conversationID = id
+            approvalMode = listed?.first(where: { $0.id == id }).flatMap(conversationApprovalMode)
+            approvalModeError = nil
             transcript = .idle(messages: try stored.map(chatMessage(from:)))
             isConnected = true
             isReadOnly = false
@@ -181,6 +142,8 @@ public final class ChatSession {
             let conversation = try await client.createConversation(title: nil)
             stopSpeaking()
             conversationID = conversation.id
+            approvalMode = conversationApprovalMode(conversation)
+            approvalModeError = nil
             transcript = .idle(messages: [])
             isConnected = true
             isReadOnly = false
@@ -363,6 +326,24 @@ public final class ChatSession {
             transcript = failingApprovalDecision(
                 id: id, message: decisionErrorMessage(for: error), in: transcript
             )
+        }
+    }
+
+    /// Sets how risky actions run in the open conversation. The mode updates
+    /// from the conversation maxd answers with; a failure keeps the old mode
+    /// and shows as `approvalModeError` by the switch.
+    public func setApprovalMode(_ mode: ApprovalMode) async {
+        guard let conversationID, approvalMode != mode else { return }
+        do {
+            let updated = try await client.setApprovalMode(
+                conversationID: conversationID, mode: mode
+            )
+            guard self.conversationID == conversationID else { return }
+            approvalMode = conversationApprovalMode(updated) ?? mode
+            approvalModeError = nil
+        } catch {
+            guard self.conversationID == conversationID else { return }
+            approvalModeError = decisionErrorMessage(for: error)
         }
     }
 

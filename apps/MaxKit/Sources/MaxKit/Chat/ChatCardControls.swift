@@ -1,10 +1,14 @@
 import SwiftUI
 
-/// The tile shared by the action and approval cards.
-struct ChatCardIcon: View {
+/// The tile shared by the action and approval cards and the approval rows.
+public struct ChatCardIcon: View {
     let icon: MaxIcon
 
-    var body: some View {
+    public init(icon: MaxIcon) {
+        self.icon = icon
+    }
+
+    public var body: some View {
         icon.image
             .renderingMode(.template)
             .resizable()
