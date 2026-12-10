@@ -51,7 +51,11 @@ _ICONS: dict[ActivityKind, ActivityIcon] = {
 
 @dataclass(frozen=True, slots=True)
 class ActivityItem:
-    """One timeline row: what Max did, in one finished run."""
+    """One timeline row: what Max did, in one finished run.
+
+    ``approval_id`` names the approval a waiting run asked for, so the
+    apps can open it; every other row carries ``None``.
+    """
 
     id: str
     conversation_id: str
@@ -60,6 +64,7 @@ class ActivityItem:
     detail: str
     icon: ActivityIcon
     time: str
+    approval_id: str | None
 
 
 def _cut(text: str, limit: int) -> str:
@@ -142,8 +147,12 @@ def _prompt(
     return first_user_messages.get(run.conversation_id)
 
 
-def _waiting_summary(events: Iterable[RunEvent]) -> str | None:
-    """The summary of the approval a run asked for and has not resolved."""
+def _waiting_approval(events: Iterable[RunEvent]) -> tuple[str, str] | None:
+    """The id and summary of the approval a run asked for and has not resolved.
+
+    The pair comes from one pass over the events, so the id and the summary
+    always belong to the same request.
+    """
     requested: dict[str, str] = {}
     for event in events:
         raw_id = event.data.get("approval_id")
@@ -155,10 +164,11 @@ def _waiting_summary(events: Iterable[RunEvent]) -> str | None:
             requested.pop(raw_id, None)
     if not requested:
         return None
-    return list(requested.values())[-1]
+    approval_id, summary = list(requested.items())[-1]
+    return approval_id, summary
 
 
-def _waiting_item(run: Run, prompt: str | None, summary: str) -> ActivityItem:
+def _waiting_item(run: Run, prompt: str | None, approval_id: str, summary: str) -> ActivityItem:
     """The row for a scheduled run that is waiting for the owner's decision."""
     return ActivityItem(
         id=run.id,
@@ -168,6 +178,7 @@ def _waiting_item(run: Run, prompt: str | None, summary: str) -> ActivityItem:
         detail=_cut(WAITING_PREFIX + summary, WAITING_DETAIL_LIMIT),
         icon=_ICONS["scheduled"],
         time=run.created_at,
+        approval_id=approval_id,
     )
 
 
@@ -177,9 +188,12 @@ def _item(
     first_user_messages: Mapping[str, str],
     schedule_prompts: Mapping[str, str],
 ) -> ActivityItem | None:
-    summary = _waiting_summary(events)
-    if summary is not None and run.schedule_id is not None:
-        return _waiting_item(run, _prompt(run, first_user_messages, schedule_prompts), summary)
+    waiting = _waiting_approval(events)
+    if waiting is not None and run.schedule_id is not None:
+        approval_id, summary = waiting
+        return _waiting_item(
+            run, _prompt(run, first_user_messages, schedule_prompts), approval_id, summary
+        )
     error_code, error_message = _error(events)
     kind = _kind(run, error_code)
     if kind is None:
@@ -206,6 +220,7 @@ def _item(
         detail=detail,
         icon=_ICONS[kind],
         time=run.finished_at or run.created_at,
+        approval_id=None,
     )
 
 

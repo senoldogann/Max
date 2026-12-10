@@ -24,6 +24,27 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(item.detail, "provider is down")
         XCTAssertEqual(item.icon, .alert)
         XCTAssertEqual(item.time, try isoDate("2026-12-10T04:02:37.002134+00:00"))
+        XCTAssertNil(item.approvalID)
+    }
+
+    func testWaitingRowDecodesItsApprovalID() throws {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"icon\": \"alert\"",
+            with: "\"icon\": \"alert\", \"approval_id\": \"ap-1\""
+        )
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(item.approvalID, "ap-1")
+    }
+
+    func testAnExplicitNullApprovalIDDecodesAsNil() throws {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"icon\": \"alert\"",
+            with: "\"icon\": \"alert\", \"approval_id\": null"
+        )
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        let item = try XCTUnwrap(items.first)
+        XCTAssertNil(item.approvalID)
     }
 
     /// The feed JSON that a real maxd answered `GET /v1/activity?limit=3` with
@@ -150,6 +171,10 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(
             englishString("the activity feed returned an invalid time: \("yesterday")"),
             "the activity feed returned an invalid time: yesterday"
+        )
+        XCTAssertEqual(
+            englishString("Opens the approval"),
+            "Opens the approval"
         )
     }
 

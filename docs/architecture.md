@@ -112,8 +112,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   in `ask_risky` wait up to ten minutes for one paired-device decision. Denying or timing out prevents other
   risky attempts in that run. Approval summaries quote the resolved target and leave typed contents out.
   Pending approvals expire when the run stops or on engine recovery. A scheduled `ask_risky` run asks the same
-  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name, and it
-  continues or fails once the owner decides.
+  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name and
+  carries the approval's id, so the apps open the Approvals panel on that approval from the row, and it
+  continues or fails once the owner decides. When the approval resolves, the same row becomes the run's
+  finish row and drops the id.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no

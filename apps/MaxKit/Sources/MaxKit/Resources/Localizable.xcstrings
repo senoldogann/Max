@@ -2189,6 +2189,22 @@
         }
       }
     },
+    "Opens the approval" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the approval"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayı açar"
+          }
+        }
+      }
+    },
     "Options for %@" : {
       "localizations" : {
         "en" : {

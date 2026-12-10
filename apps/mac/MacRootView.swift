@@ -53,6 +53,9 @@ struct MacRootView: View {
     @State private var ideasSession: IdeasSession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
+    /// The approval an activity row asked the panel to open on, so its row
+    /// scrolls into view and stands out; nil for a plain open.
+    @State private var highlightedApprovalID: String?
     /// Owned by the app; polls for pending approvals and posts the waiting
     /// notification. The root only hears its clicks and decisions.
     let approvalNotifier: ApprovalNotifier
@@ -120,12 +123,12 @@ struct MacRootView: View {
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
-                openApprovalsPanel()
+                openApprovalsPanel(approvalID: nil)
             }
         }
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
-            openApprovalsPanel()
+            openApprovalsPanel(approvalID: nil)
         }
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
@@ -246,7 +249,9 @@ struct MacRootView: View {
                         case .approvals:
                             if let approvalsSession {
                                 ApprovalsInspector(
-                                    session: approvalsSession, chatSession: session
+                                    session: approvalsSession,
+                                    chatSession: session,
+                                    highlightedApprovalID: highlightedApprovalID
                                 )
                             } else {
                                 ProgressView()
@@ -309,10 +314,17 @@ struct MacRootView: View {
     }
 
     /// A waiting-notification click: the chat, with the Approvals panel open.
-    private func openApprovalsPanel() {
+    /// With an approval id, from an activity row, the panel opens on that row.
+    private func openApprovalsPanel(approvalID: String?) {
+        highlightedApprovalID = approvalID
         selection = .chat
         inspectorPanel = .approvals
         showInspector = true
+    }
+
+    /// An activity row waiting on an approval: the Approvals panel, opened on it.
+    private func openApprovalFromActivity(_ id: String) {
+        openApprovalsPanel(approvalID: id)
     }
 
     private func toggleInspector(_ panel: InspectorPanel) {
@@ -343,7 +355,7 @@ struct MacRootView: View {
     @ViewBuilder
     private var activityColumn: some View {
         if let activitySession {
-            ActivityScreen(session: activitySession)
+            ActivityScreen(session: activitySession, onOpenApproval: openApprovalFromActivity)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

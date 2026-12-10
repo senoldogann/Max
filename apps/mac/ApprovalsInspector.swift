@@ -11,43 +11,68 @@ import SwiftUI
 struct ApprovalsInspector: View {
     @Bindable var session: ApprovalsSession
     @Bindable var chatSession: ChatSession
+    /// The approval the panel opened on, from an activity row or nothing for
+    /// a plain open; its row scrolls into view and stands out.
+    let highlightedApprovalID: String?
+    /// The approval already scrolled to, so the 5 s reload never yanks the
+    /// list back while the owner reads it.
+    @State private var scrolledToHighlightedID: String?
 
     var body: some View {
-        List {
-            Section {
-                askFirstRow
-            }
-            if let errorText = session.errorText {
+        ScrollViewReader { proxy in
+            List {
                 Section {
-                    errorRow(errorText)
+                    askFirstRow
                 }
-            }
-            if session.isLoading && !session.hasLoaded {
-                Section {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Loading approvals")
+                if let errorText = session.errorText {
+                    Section {
+                        errorRow(errorText)
+                    }
                 }
-            } else if session.hasLoaded {
-                if !session.pending.isEmpty {
-                    Section("Waiting for you") {
-                        ForEach(session.pending) { approval in
-                            pendingRow(approval)
+                if session.isLoading && !session.hasLoaded {
+                    Section {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel("Loading approvals")
+                    }
+                } else if session.hasLoaded {
+                    if !session.pending.isEmpty {
+                        Section("Waiting for you") {
+                            ForEach(session.pending) { approval in
+                                pendingRow(approval)
+                            }
+                        }
+                    }
+                    Section("History") {
+                        if session.history.isEmpty {
+                            MaxTheme.text("No approvals yet.", style: .rowSubtitle)
+                        } else {
+                            ForEach(session.history) { approval in
+                                historyRow(approval)
+                            }
                         }
                     }
                 }
-                Section("History") {
-                    if session.history.isEmpty {
-                        MaxTheme.text("No approvals yet.", style: .rowSubtitle)
-                    } else {
-                        ForEach(session.history) { approval in
-                            historyRow(approval)
-                        }
-                    }
-                }
             }
+            .onAppear { scrollToHighlighted(proxy) }
+            .onChange(of: highlightedApprovalID) { _, _ in scrollToHighlighted(proxy) }
+            .onChange(of: session.pending) { _, _ in scrollToHighlighted(proxy) }
         }
         .task { await reloadWhileOpen() }
+    }
+
+    /// Scrolls the highlighted approval into view, once its row is on screen.
+    /// A plain open has no id, and an id that is already decided is in the
+    /// history, so neither scrolls.
+    private func scrollToHighlighted(_ proxy: ScrollViewProxy) {
+        guard let highlightedApprovalID,
+            highlightedApprovalID != scrolledToHighlightedID,
+            session.pending.contains(where: { $0.id == highlightedApprovalID })
+        else { return }
+        scrolledToHighlightedID = highlightedApprovalID
+        withAnimation {
+            proxy.scrollTo(highlightedApprovalID, anchor: .center)
+        }
     }
 
     /// Reloads every 5 s while the panel is open, matching the notification
@@ -123,6 +148,15 @@ struct ApprovalsInspector: View {
             .disabled(session.decidingIDs.contains(approval.id))
         }
         .padding(.vertical, 4)
+        .id(approval.id)
+        .listRowBackground(highlightBackground(for: approval.id))
+    }
+
+    /// The tint that marks the approval the panel opened on; other rows keep
+    /// the list's own background.
+    private func highlightBackground(for id: String) -> Color? {
+        guard id == highlightedApprovalID else { return nil }
+        return MaxTheme.ColorToken.statusBlue.color.opacity(MaxTheme.Spacing.sectionDotOpacity)
     }
 
     private func historyRow(_ approval: Approval) -> some View {

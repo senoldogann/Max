@@ -39,7 +39,9 @@ extension ActivityMappingError: LocalizedError {
 ///
 /// Mirrors the engine's `ActivityItemOut` exactly. The wire names are snake case,
 /// and a kind or icon this app does not know fails decoding with
-/// `ActivityMappingError` instead of falling back to a guess.
+/// `ActivityMappingError` instead of falling back to a guess. `approvalID`
+/// names the approval a waiting run asked for, so the row can open it; every
+/// other row carries nil, and an older maxd sends no key at all.
 public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -48,6 +50,7 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var detail: String
     public var icon: ActivityIcon
     public var time: Date
+    public var approvalID: String?
 
     public init(
         id: String,
@@ -56,7 +59,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         title: String,
         detail: String,
         icon: ActivityIcon,
-        time: Date
+        time: Date,
+        approvalID: String?
     ) {
         self.id = id
         self.conversationID = conversationID
@@ -65,6 +69,7 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         self.detail = detail
         self.icon = icon
         self.time = time
+        self.approvalID = approvalID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -75,6 +80,7 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case detail
         case icon
         case time
+        case approvalID = "approval_id"
     }
 }
 
@@ -103,7 +109,8 @@ extension ActivityItem: Decodable {
             title: try container.decode(String.self, forKey: .title),
             detail: try container.decode(String.self, forKey: .detail),
             icon: icon,
-            time: time
+            time: time,
+            approvalID: try container.decodeIfPresent(String.self, forKey: .approvalID)
         )
     }
 }

@@ -1,11 +1,16 @@
 import SwiftUI
 
 /// The activity column: what Max did, newest first, with a 56 pt tinted icon circle per row.
+///
+/// A row waiting on an approval opens that approval through `onOpenApproval`;
+/// every other row is plain text.
 public struct ActivityScreen: View {
     @Bindable private var session: ActivitySession
+    private let onOpenApproval: (String) -> Void
 
-    public init(session: ActivitySession) {
+    public init(session: ActivitySession, onOpenApproval: @escaping (String) -> Void) {
         self.session = session
+        self.onOpenApproval = onOpenApproval
     }
 
     public var body: some View {
@@ -22,7 +27,7 @@ public struct ActivityScreen: View {
                     emptyLine
                 } else {
                     ForEach(session.items) { item in
-                        ActivityRow(item: item)
+                        ActivityRow(item: item, onOpenApproval: onOpenApproval)
                         Divider().overlay(MaxTheme.ColorToken.separator.color)
                     }
                 }
@@ -42,10 +47,11 @@ public struct ActivityScreen: View {
             }
             .disabled(session.isLoading)
         }
+        // Reloads on every appearance, not only the first: a row left from an
+        // earlier visit could still say a run waits, and open an approval the
+        // owner already answered.
         .task {
-            if !session.hasLoaded {
-                await session.load()
-            }
+            await session.load()
         }
     }
 
@@ -64,13 +70,31 @@ public struct ActivityScreen: View {
 }
 
 /// One timeline row: the tinted icon circle, the title, the detail and the time.
+///
+/// A row carrying an approval id is a button that opens that approval; the
+/// rest stay plain rows.
 private struct ActivityRow: View {
     let item: ActivityItem
+    let onOpenApproval: (String) -> Void
 
     var body: some View {
+        if let approvalID = item.approvalID {
+            Button {
+                onOpenApproval(approvalID)
+            } label: {
+                rowContent
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(localized("Opens the approval")))
+        } else {
+            rowContent
+        }
+    }
+
+    private var rowContent: some View {
         let style = activityRowStyle(for: item.kind)
         let timeText = relativeTimeText(item.time, now: .now, calendar: .current, locale: .current)
-        HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: .top, spacing: 12) {
             ZStack {
                 Circle()
                     .fill(style.tint.color.opacity(MaxTheme.Spacing.sectionDotOpacity))
@@ -124,7 +148,7 @@ private struct ActivityPreview: View {
     var body: some View {
         Group {
             if let session {
-                ActivityScreen(session: session)
+                ActivityScreen(session: session, onOpenApproval: { _ in })
             } else {
                 ProgressView()
             }
