@@ -10,7 +10,11 @@ from maxd.store.activity import ActivityStore
 
 
 class ActivityItemOut(BaseModel):
-    """One activity timeline row: what Max did in a finished run."""
+    """One activity timeline row: what Max did in a finished run.
+
+    ``approval_id`` names the approval a waiting run asked for, so the
+    apps can open it; every other row carries ``None``.
+    """
 
     id: str
     conversation_id: str
@@ -19,6 +23,7 @@ class ActivityItemOut(BaseModel):
     detail: str
     icon: ActivityIcon
     time: str
+    approval_id: str | None
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -37,6 +42,7 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 detail=item.detail,
                 icon=item.icon,
                 time=item.time,
+                approval_id=item.approval_id,
             )
             for item in store.list_items(limit)
         ]

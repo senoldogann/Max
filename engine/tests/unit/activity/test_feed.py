@@ -58,6 +58,7 @@ def test_chat_run_detail_dedupes_tool_names_in_order() -> None:
     assert item.detail == "browser_navigate, browser_act"
     assert item.time == "2026-12-10T02:00:00+00:00"
     assert item.conversation_id == "conv-a"
+    assert item.approval_id is None
 
 
 def test_scheduled_run_uses_schedule_prompt_and_clock_icon() -> None:
@@ -226,6 +227,34 @@ def test_scheduled_run_waiting_for_an_approval_shows_the_wait() -> None:
     assert item.title == "Check the inbox"
     assert item.detail == WAITING_PREFIX + 'Send: click "Send reply"'
     assert item.time == "2026-12-10T01:00:00+00:00"
+    assert item.approval_id == "ap-1"
+
+
+def test_waiting_row_carries_the_last_unresolved_approval_id() -> None:
+    runs = [_run("s", "running", None, "sched-1")]
+    events = [
+        _requested(1, "s", "ap-1", "Send: click"),
+        _requested(2, "s", "ap-2", "Pay: confirm"),
+        _resolved(3, "s", "ap-1"),
+    ]
+    items = activity_items(runs, events, {"conv-s": "stale copy"}, {"sched-1": "Check the inbox"})
+    assert len(items) == 1
+    assert items[0].approval_id == "ap-2"
+    assert items[0].detail == WAITING_PREFIX + "Pay: confirm"
+
+
+def test_finished_row_drops_the_approval_id_once_it_resolves() -> None:
+    runs = [_run("s", "done", "2026-12-10T02:00:00+00:00", "sched-1")]
+    events = [
+        _requested(1, "s", "ap-1", "Send: click"),
+        _resolved(2, "s", "ap-1"),
+        _tool(3, "s", "browser_act"),
+    ]
+    items = activity_items(runs, events, {"conv-s": "stale copy"}, {"sched-1": "Check the inbox"})
+    assert len(items) == 1
+    assert items[0].kind == "scheduled"
+    assert items[0].detail == "browser_act"
+    assert items[0].approval_id is None
 
 
 def test_resolved_approval_leaves_a_running_run_out_of_the_feed() -> None:
