@@ -16,7 +16,7 @@ struct MacRootView: View {
     @State private var highlightedApprovalID: String?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
-    let engineReady: Bool
+    let engineConnectionGeneration: Int
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
     @State private var isRetrying = false
@@ -76,7 +76,7 @@ struct MacRootView: View {
                 .accessibilityLabel("New chat")
             }
         }
-        .task(id: engineReady) {
+        .task(id: engineConnectionGeneration) {
             if isConnecting { reconnectWhenIdle = true } else { await connect() }
         }
         .onDisappear { reconnectWhenIdle = false }
@@ -143,7 +143,7 @@ struct MacRootView: View {
         isConnecting = true
         defer {
             isConnecting = false
-            // A readiness change can cancel this task before its replacement can connect.
+            // An engine change can cancel this task before its replacement can connect.
             if reconnectWhenIdle {
                 reconnectWhenIdle = false
                 Task { await connect() }
@@ -391,7 +391,7 @@ struct MacRootView: View {
 #Preview {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
-        engineReady: true,
+        engineConnectionGeneration: 0,
         showInspector: .constant(false),
         inspectorPanel: .constant(.live)
     )

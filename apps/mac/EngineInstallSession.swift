@@ -7,6 +7,7 @@ import SwiftUI
 @Observable
 final class EngineInstallSession {
     private(set) var stage: EngineInstallStage = .idle
+    private(set) var connectionGeneration = 0
 
     private let worker = EngineInstaller(
         home: FileManager.default.homeDirectoryForCurrentUser,
@@ -34,19 +35,24 @@ final class EngineInstallSession {
         currentTask = Task {
             defer { currentTask = nil }
             do {
-                stage = try await worker.install(retry: retry) { [weak self] stage in
+                let result = try await worker.install(retry: retry) { [weak self] stage in
                     await self?.receive(stage)
                 } register: {
                     await Self.register(agent)
                 }
+                receive(result)
+            } catch EngineInstallFailure.rolledBack(let backup) {
+                receive(.restored(message(for: EngineInstallFailure.rolledBack(backup))))
             } catch {
-                stage = .failed(message(for: error))
+                receive(.failed(message(for: error)))
             }
         }
     }
 
     private func receive(_ stage: EngineInstallStage) {
+        let reconnect = shouldReconnectAfterEngineInstall(from: self.stage, to: stage)
         self.stage = stage
+        if reconnect { connectionGeneration += 1 }
     }
 
     private static func register(_ agent: AgentRegistration) -> AgentStatus {
@@ -100,7 +106,7 @@ struct EngineInstallStatusView: View {
             ProgressView("Starting the Max engine…")
         case .awaitingApproval:
             MaxTheme.text("Allow Max to run in the background to finish setup.", style: .caption)
-        case .failed(let reason):
+        case .restored(let reason), .failed(let reason):
             VStack(alignment: .leading, spacing: 6) {
                 MaxTheme.verbatim(reason, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)

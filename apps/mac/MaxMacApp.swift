@@ -35,7 +35,7 @@ struct MaxMacApp: App {
         WindowGroup(id: "main") {
             MacRootView(
                 approvalNotifier: approvalNotifier,
-                engineReady: engineInstall.isReady,
+                engineConnectionGeneration: engineInstall.connectionGeneration,
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )

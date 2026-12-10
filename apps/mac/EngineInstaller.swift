@@ -3,16 +3,6 @@ import Foundation
 import MaxKit
 import OSLog
 
-enum EngineInstallStage: Equatable, Sendable {
-    case idle
-    case preparing
-    case starting
-    case awaitingApproval
-    case ready
-    case development
-    case failed(String)
-}
-
 actor EngineInstaller {
     private let layout: EngineInstallLayout
     private let home: URL
