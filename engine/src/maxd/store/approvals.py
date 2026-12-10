@@ -62,8 +62,7 @@ class ApprovalStore:
         with closing(connect(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             live = db.execute(
-                "SELECT 1 FROM runs WHERE id=? AND status='running'"
-                " AND approval_mode='ask_risky' AND schedule_id IS NULL",
+                "SELECT 1 FROM runs WHERE id=? AND status='running' AND approval_mode='ask_risky'",
                 (request.run_id,),
             ).fetchone()
             # One at a time; a denied or timed-out risky action sticks for this run.

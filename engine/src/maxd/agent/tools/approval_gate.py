@@ -1,4 +1,4 @@
-"""Interactive approvals, applied only to the run's fixed mode."""
+"""Approvals, applied only to the run's fixed mode, chat or scheduled."""
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
@@ -25,8 +25,6 @@ class ApprovalGate:
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         if run.approval_mode == "full_auto":
             return GateDecision(True)
-        if run.schedule_id is not None:
-            return GateDecision(False, "Scheduled approvals are not available yet.")
         if not self.tokens.is_live(run):
             return GateDecision(False, "This run has ended. The action was not taken.")
         category = (

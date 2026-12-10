@@ -125,7 +125,6 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
     ("provider_name", "mode", "needs_desktop", "message"),
     [
         ("opencode-go", "full_auto", False, "Schedule requires opencode-go"),
-        ("claude-subscription", "ask_risky", False, "requires approvals"),
         ("claude-subscription", "full_auto", True, "Unlock the Mac"),
     ],
 )

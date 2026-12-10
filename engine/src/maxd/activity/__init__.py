@@ -2,6 +2,7 @@
 
 from maxd.activity.feed import (
     RESTARTED_TITLE,
+    WAITING_PREFIX,
     ActivityIcon,
     ActivityItem,
     ActivityKind,
@@ -11,6 +12,7 @@ from maxd.activity.feed import (
 
 __all__ = [
     "RESTARTED_TITLE",
+    "WAITING_PREFIX",
     "ActivityIcon",
     "ActivityItem",
     "ActivityKind",

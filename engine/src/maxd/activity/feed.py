@@ -12,6 +12,12 @@ adapter), and that event derives exactly one row titled
 finds the run already terminal, writes nothing, and so adds no second row.
 A run the owner stopped carries a different message and keeps its prompt
 as the title, so it never reads as a restart.
+
+A scheduled run that stopped on a risky action is told here too: while the
+approval is pending, the run carries one row with the schedule's name and
+``WAITING_PREFIX`` plus the action summary. The row keeps the run's id, so
+when the run finishes the same row becomes its normal finish row and the
+feed never shows the wait and the outcome at once.
 """
 
 from collections.abc import Iterable, Mapping
@@ -27,6 +33,10 @@ ActivityIcon = Literal["chat", "clock", "alert"]
 
 TITLE_LIMIT = 60
 DETAIL_LIMIT = 80
+WAITING_DETAIL_LIMIT = 120
+
+#: What a scheduled run waiting for the owner says in its activity row.
+WAITING_PREFIX = "Waiting for your approval: "
 
 #: The title of the row that tells the owner a restart cut a run short.
 RESTARTED_TITLE = "Max restarted before this finished"
@@ -52,16 +62,19 @@ class ActivityItem:
     time: str
 
 
+def _cut(text: str, limit: int) -> str:
+    """One line of whitespace-collapsed text, at most ``limit`` characters."""
+    flat = " ".join(text.split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 1].rstrip() + "…"
+
+
 def _title(raw: str | None, fallback: str) -> str:
     if raw == PROMPT:
         # The memory tidy run's prompt is an instruction, not a title the owner wrote.
         return TITLE
-    text = " ".join((raw or "").split())
-    if not text:
-        return fallback
-    if len(text) <= TITLE_LIMIT:
-        return text
-    return text[: TITLE_LIMIT - 1].rstrip() + "…"
+    return _cut(raw or "", TITLE_LIMIT) or fallback
 
 
 def prompt_excerpt(prompt: str | None) -> str:
@@ -118,24 +131,61 @@ def _kind(run: Run, error_code: str | None) -> ActivityKind | None:
     return "chat"
 
 
+def _prompt(
+    run: Run, first_user_messages: Mapping[str, str], schedule_prompts: Mapping[str, str]
+) -> str | None:
+    """The schedule's prompt for a scheduled run, else the chat's first message."""
+    if run.schedule_id is not None:
+        prompt = schedule_prompts.get(run.schedule_id)
+        if prompt is not None:
+            return prompt
+    return first_user_messages.get(run.conversation_id)
+
+
+def _waiting_summary(events: Iterable[RunEvent]) -> str | None:
+    """The summary of the approval a run asked for and has not resolved."""
+    requested: dict[str, str] = {}
+    for event in events:
+        raw_id = event.data.get("approval_id")
+        if event.type == "approval_requested":
+            raw_summary = event.data.get("summary")
+            if isinstance(raw_id, str) and isinstance(raw_summary, str):
+                requested[raw_id] = raw_summary
+        elif event.type == "approval_resolved" and isinstance(raw_id, str):
+            requested.pop(raw_id, None)
+    if not requested:
+        return None
+    return list(requested.values())[-1]
+
+
+def _waiting_item(run: Run, prompt: str | None, summary: str) -> ActivityItem:
+    """The row for a scheduled run that is waiting for the owner's decision."""
+    return ActivityItem(
+        id=run.id,
+        conversation_id=run.conversation_id,
+        kind="scheduled",
+        title=_title(prompt, "Scheduled work"),
+        detail=_cut(WAITING_PREFIX + summary, WAITING_DETAIL_LIMIT),
+        icon=_ICONS["scheduled"],
+        time=run.created_at,
+    )
+
+
 def _item(
     run: Run,
     events: list[RunEvent],
     first_user_messages: Mapping[str, str],
     schedule_prompts: Mapping[str, str],
 ) -> ActivityItem | None:
+    summary = _waiting_summary(events)
+    if summary is not None and run.schedule_id is not None:
+        return _waiting_item(run, _prompt(run, first_user_messages, schedule_prompts), summary)
     error_code, error_message = _error(events)
     kind = _kind(run, error_code)
     if kind is None:
         return None
-    if run.schedule_id is not None:
-        prompt = schedule_prompts.get(run.schedule_id)
-        if prompt is None:
-            prompt = first_user_messages.get(run.conversation_id)
-        fallback = "Scheduled work"
-    else:
-        prompt = first_user_messages.get(run.conversation_id)
-        fallback = "Chat"
+    prompt = _prompt(run, first_user_messages, schedule_prompts)
+    fallback = "Scheduled work" if run.schedule_id is not None else "Chat"
     if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
         # Startup recovery cut this run short: say so, and show what the
         # owner had asked for. The row links through conversation_id,
@@ -165,12 +215,12 @@ def activity_items(
     first_user_messages: Mapping[str, str],
     schedule_prompts: Mapping[str, str],
 ) -> list[ActivityItem]:
-    """One item per finished run, newest first.
+    """One item per finished run, and per scheduled run waiting on an approval.
 
     ``first_user_messages`` maps a conversation id to its first user message
     (the chat title); ``schedule_prompts`` maps a schedule id to its prompt
     (the scheduled title, falling back to the run's first user message when
-    the schedule is gone). Runs still in flight produce no item.
+    the schedule is gone). Other runs still in flight produce no item.
     """
     events_by_run: dict[str, list[RunEvent]] = {}
     for event in sorted(events, key=lambda event: event.id):
