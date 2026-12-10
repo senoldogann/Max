@@ -1,16 +1,22 @@
 """Console entry point: run maxd on 127.0.0.1:8770."""
 
+import asyncio
 import logging
 import os
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 import uvicorn
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT
 from maxd.api import create_app
 from maxd.json_logging import configure_logging
+from maxd.providers.base import Provider
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
+from maxd.providers.opencode_go import OpenCodeGo
+from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -34,22 +40,52 @@ def _claude_executable() -> Path:
     return Path(found)
 
 
-def main() -> None:
-    """Run the engine daemon."""
-    configure_logging()
-    settings = Settings.from_env()
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
-    claude = _claude_executable()
-    logger.info(
-        "maxd_starting",
-        extra={"host": settings.host, "port": settings.port, "claude": str(claude)},
-    )
-    provider = ClaudeSubscriptionProvider(
-        executable=claude, system_prompt=BASE_SYSTEM_PROMPT, cwd=settings.data_dir
-    )
-    uvicorn.run(
+@dataclass(frozen=True, slots=True)
+class ClaudeConfig:
+    cwd: Path
+
+
+@dataclass(frozen=True, slots=True)
+class OpenCodeGoConfig:
+    model: str
+
+
+def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig:
+    """Select provider configuration without starting a process or network client."""
+    if settings.provider == "opencode-go":
+        return OpenCodeGoConfig(settings.opencode_go_model)
+    return ClaudeConfig(settings.data_dir)
+
+
+async def _serve(settings: Settings, provider: Provider) -> None:
+    config = uvicorn.Config(
         create_app(settings, provider),
         host=settings.host,
         port=settings.port,
         log_config=None,
     )
+    await uvicorn.Server(config).serve()
+
+
+async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> None:
+    if isinstance(config, OpenCodeGoConfig):
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+            await _serve(settings, OpenCodeGo(client, Secrets.system(), config.model, ()))
+        return
+    claude = _claude_executable()
+    provider = ClaudeSubscriptionProvider(
+        executable=claude, system_prompt=BASE_SYSTEM_PROMPT, cwd=config.cwd
+    )
+    await _serve(settings, provider)
+
+
+def main() -> None:
+    """Run the engine daemon."""
+    configure_logging()
+    settings = Settings.from_env()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    logger.info(
+        "maxd_starting",
+        extra={"host": settings.host, "port": settings.port, "provider": settings.provider},
+    )
+    asyncio.run(_run(settings, provider_config(settings)))

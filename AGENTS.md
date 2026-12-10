@@ -48,3 +48,7 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   `xcodebuild -project Max.xcodeproj -scheme MaxMac -destination 'generic/platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
 - Signed builds pass the team as a build setting, never in the repo: `MAX_DEVELOPMENT_TEAM=<team id>`
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.
+
+To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.
+`MAX_OPENCODE_GO_MODEL` overrides the model (default: `glm-5.3-flash`). Read the key from the `opencode-go`
+entry in the `Max` Keychain service, or inject `MAX_OPENCODE_GO_KEY` for tests; never put the key in the repo.

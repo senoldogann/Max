@@ -11,7 +11,7 @@ import httpx
 from ._opencode_http import GoFailure, stream_go
 from ._opencode_stream import GoDone, GoText, GoTool
 from .base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
-from .secrets import Secrets
+from .secrets import SecretReadError, Secrets
 
 _ENV_KEY = "MAX_OPENCODE_GO_KEY"
 
@@ -30,7 +30,11 @@ class OpenCodeGo:
         self._tools = [dict(tool) for tool in tools]
 
     async def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
-        key = await self._secrets.get("opencode-go", _ENV_KEY)
+        try:
+            key = await self._secrets.get("opencode-go", _ENV_KEY)
+        except SecretReadError as error:
+            yield Error("unavailable", str(error))
+            return
         if key is None:
             yield Error("auth", "OpenCode Go API key is not configured.")
             return

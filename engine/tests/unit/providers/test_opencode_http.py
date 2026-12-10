@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 
+from maxd.json_logging import JsonFormatter
 from maxd.providers._opencode_http import COMPLETIONS_URL, USAGE_URL, GoFailure, stream_go
 from maxd.providers._opencode_stream import GoDone, GoText
 from maxd.providers.secrets import Secrets
@@ -99,6 +100,11 @@ class OpenCodeTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, 2)
         self.assertEqual(len(logs.output), 1)
         self.assertNotIn("fake-test-key", logs.output[0])
+        entry = json.loads(JsonFormatter().format(logs.records[0]))
+        self.assertEqual(entry["message"], "opencode_go_transient_failure")
+        self.assertEqual(entry["attempt"], 1)
+        self.assertEqual(entry["status"], 503)
+        self.assertIs(entry["retry"], True)
 
     async def test_partial_output_is_never_replayed(self) -> None:
         calls = 0
@@ -117,5 +123,5 @@ class OpenCodeTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, 1)
 
     async def test_env_provides_the_key_without_using_keychain(self) -> None:
-        secrets = Secrets({"MAX_OPENCODE_GO_KEY": " fake-test-key\n"})
+        secrets = Secrets({"MAX_OPENCODE_GO_KEY": " fake-test-key\n"}, None)
         self.assertEqual(await secrets.get("opencode-go", "MAX_OPENCODE_GO_KEY"), "fake-test-key")

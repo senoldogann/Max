@@ -24,7 +24,7 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
             provider: Provider = OpenCodeGo(
-                client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}), "test-model", ()
+                client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [event async for event in provider.stream([ChatMessage("user", "weather")])]
         self.assertEqual(
@@ -43,7 +43,7 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
             provider = OpenCodeGo(
-                client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}), "test-model", ()
+                client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [event async for event in provider.stream([ChatMessage("user", "hi")])]
         self.assertEqual(

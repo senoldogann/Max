@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import sys
 
 import httpx
 import pytest
@@ -19,6 +20,8 @@ def test_opencode_go_live_stream() -> None:
 
 
 async def _check_live_turn() -> None:
+    if sys.platform != "darwin" and not os.environ.get("MAX_OPENCODE_GO_KEY", "").strip():
+        pytest.skip("no OpenCode Go key configured")
     key = await Secrets.system().get("opencode-go", "MAX_OPENCODE_GO_KEY")
     if not key:
         pytest.skip("no OpenCode Go key configured")
