@@ -741,6 +741,22 @@
         }
       }
     },
+    "Max's engine is not running on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max's engine is not running on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'in motoru bu Mac'te çalışmıyor."
+          }
+        }
+      }
+    },
     "Max is waiting for you" : {
       "localizations" : {
         "tr" : {
@@ -1333,22 +1349,6 @@
         }
       }
     },
-    "Start maxd, then reopen Max.\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start maxd, then reopen Max.\n%@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "maxd'yi başlat, sonra Max'i yeniden aç.\n%@"
-          }
-        }
-      }
-    },
     "Starting Max…" : {
       "localizations" : {
         "en" : {
@@ -1489,6 +1489,22 @@
         }
       }
     },
+    "The engine speaks API version %lld; this app speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The engine speaks API version %lld; this app speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
+          }
+        }
+      }
+    },
     "The pairing request from %@ ended before it was answered. Pair again from Settings." : {
       "localizations" : {
         "tr" : {
@@ -1511,6 +1527,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Karşılama penceresi Max'in ihtiyaç duyduğu izinleri ve dikte modelini listeler."
+          }
+        }
+      }
+    },
+    "This app speaks API version %lld; the engine speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app speaks API version %lld; the engine speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulama API sürümü %lld konuşuyor; motor %lld konuşuyor."
           }
         }
       }
@@ -1637,50 +1669,34 @@
         }
       }
     },
-    "Update Max" : {
+    "Update Max on the Mac" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max"
+            "value" : "Update Max on the Mac"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'i güncelle"
+            "value" : "Mac'teki Max'i güncelle"
           }
         }
       }
     },
-    "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld." : {
+    "Update this app" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld."
+            "value" : "Update this app"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
-          }
-        }
-      }
-    },
-    "Update this app. This app speaks API version %lld; the engine speaks %lld." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update this app. This app speaks API version %lld; the engine speaks %lld."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu uygulamayı güncelle. Bu uygulama API sürümü %lld konuşuyor; motor %lld konuşuyor."
+            "value" : "Bu uygulamayı güncelle"
           }
         }
       }

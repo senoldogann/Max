@@ -33,8 +33,11 @@ final class ChatTranscriptTests: XCTestCase {
         XCTAssertFalse(done.isRunning)
         XCTAssertEqual(done.pendingReactions, [.completed])
 
-        let failed = applying(.error(code: .quota, message: "limit used up"), at: now, to: running)
-        XCTAssertEqual(failed.failure, "limit used up")
+        let failed = applying(
+            .error(code: .quota, message: "limit used up", detail: nil),
+            at: now, to: running, locale: Locale(identifier: "en_US")
+        )
+        XCTAssertEqual(failed.failure, "Your model provider’s usage limit was reached.")
         XCTAssertEqual(resolveAvatarState(avatarSnapshot(of: failed, isConnected: true)), .blocked)
     }
 
@@ -66,20 +69,23 @@ final class ChatTranscriptTests: XCTestCase {
             createdAt: "2026-12-10T02:34:33.572808+00:00",
             failure: MessageFailureOut(
                 code: .interrupted,
-                message: "maxd stopped before this run finished"
+                message: "maxd stopped before this run finished", errorDetail: nil
             )
         )
         var replied = owner
         replied.failure = nil
         var refused = owner
-        refused.failure = MessageFailureOut(code: .quota, message: "limit used up")
+        refused.failure = MessageFailureOut(code: .quota, message: "limit used up", errorDetail: nil)
 
         XCTAssertEqual(
-            try chatMessage(from: owner).failure,
-            String(localized: "Max stopped before this reply finished.", bundle: .module)
+            try chatMessage(from: owner, locale: Locale(identifier: "en_US")).failure,
+            "Max stopped before this reply finished."
         )
         XCTAssertNil(try chatMessage(from: replied).failure)
-        XCTAssertEqual(try chatMessage(from: refused).failure, "limit used up")
+        XCTAssertEqual(
+            try chatMessage(from: refused, locale: Locale(identifier: "en_US")).failure,
+            "Your model provider’s usage limit was reached."
+        )
     }
 
     /// The interrupted caption's English copy, resolved from the catalog in

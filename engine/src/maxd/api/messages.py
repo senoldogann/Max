@@ -10,9 +10,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from maxd.api.responses import MessageFailureOut, MessageOut
+from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import Error, ErrorCode
+from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
-from maxd.store.conversations import Message
+from maxd.store.conversations import Conversation, Message
 
 USER_ROLE = "user"
 ASSISTANT_ROLE = "assistant"
@@ -80,12 +82,16 @@ def failures_for_messages(
             continue
         failure = _first_failure(failures, message.created_at, end)
         if failure is not None:
-            result[message.id] = MessageFailureOut(code=failure.code, message=failure.message)
+            result[message.id] = MessageFailureOut(
+                code=failure.code,
+                message=failure.message,
+                error_detail=error_detail(failure.code, failure.message),
+            )
     return result
 
 
 def conversation_failures(
-    conversation_store: ConversationStore, run_store: RunStore, conversation_id: str
+    messages: Sequence[Message], run_store: RunStore, conversation_id: str
 ) -> dict[str, MessageFailureOut]:
     """Read a conversation's messages and failed runs, and pair them."""
     failures: list[RunFailure] = []
@@ -97,14 +103,15 @@ def conversation_failures(
             failures.append(
                 RunFailure(started_at=run.created_at, code=error.code, message=error.message)
             )
-    return failures_for_messages(conversation_store.list_messages(conversation_id), failures)
+    return failures_for_messages(messages, failures)
 
 
 def message_responses(
-    conversation_store: ConversationStore, run_store: RunStore, conversation_id: str
+    conversation_store: ConversationStore, run_store: RunStore, conversation: Conversation
 ) -> list[MessageOut]:
-    """A conversation's messages, each with the failure that ended its run."""
-    failures = conversation_failures(conversation_store, run_store, conversation_id)
+    """A conversation's messages with their run error and engine presentation hints."""
+    messages = conversation_store.list_messages(conversation.id)
+    failures = conversation_failures(messages, run_store, conversation.id)
     return [
         MessageOut(
             id=message.id,
@@ -113,6 +120,9 @@ def message_responses(
             text=message.text,
             created_at=message.created_at,
             failure=failures.get(message.id),
+            text_kind=engine_message_kind(
+                conversation.title_kind, position, message.role, message.text
+            ),
         )
-        for message in conversation_store.list_messages(conversation_id)
+        for position, message in enumerate(messages, start=1)
     ]

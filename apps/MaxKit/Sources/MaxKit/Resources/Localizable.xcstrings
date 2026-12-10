@@ -1,6 +1,294 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allow Accessibility for Max in System Settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Accessibility for Max in System Settings."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları’nda Max’e Erişilebilirlik izni ver."
+          }
+        }
+      }
+    },
+    "Allow Screen Recording for Max in System Settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Screen Recording for Max in System Settings."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları’nda Max’e Ekran Kaydı izni ver."
+          }
+        }
+      }
+    },
+    "Connect your model provider and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your model provider and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcını bağlayıp tekrar dene."
+          }
+        }
+      }
+    },
+    "Generate ideas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate ideas"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fikir üret"
+          }
+        }
+      }
+    },
+    "Ideas are ready to review." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ideas are ready to review."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fikirler incelemeye hazır."
+          }
+        }
+      }
+    },
+    "Max could not start this run." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not start this run."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu işi başlatamadı."
+          }
+        }
+      }
+    },
+    "Max restarted before this finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max restarted before this finished."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iş bitmeden Max yeniden başladı."
+          }
+        }
+      }
+    },
+    "Schedule requires %@; Max is configured for %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedule requires %@; Max is configured for %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış iş %@ gerektiriyor; Max şu anda %@ kullanıyor."
+          }
+        }
+      }
+    },
+    "Stopped by the owner." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped by the owner."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sen durdurdun."
+          }
+        }
+      }
+    },
+    "The conversation has an unknown title kind: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation has an unknown title kind: %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbetin başlık türü tanınmıyor: %@."
+          }
+        }
+      }
+    },
+    "The conversation has no title kind." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation has no title kind."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbetin başlık türü eksik."
+          }
+        }
+      }
+    },
+    "The model provider could not finish. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model provider could not finish. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcın işi bitiremedi. Tekrar dene."
+          }
+        }
+      }
+    },
+    "The model provider returned a reply Max could not use." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model provider returned a reply Max could not use."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcının yanıtını Max kullanamadı."
+          }
+        }
+      }
+    },
+    "Unlock the Mac before using desktop controls." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock the Mac before using desktop controls."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü kullanmadan önce Mac’in kilidini aç."
+          }
+        }
+      }
+    },
+    "Wake the Mac display before using desktop controls." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wake the Mac display before using desktop controls."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü kullanmadan önce Mac’in ekranını uyandır."
+          }
+        }
+      }
+    },
+    "Your model provider reset the run. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your model provider reset the run. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcın çalışmayı sıfırladı. Tekrar dene."
+          }
+        }
+      }
+    },
+    "Your model provider’s usage limit was reached." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your model provider’s usage limit was reached."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcının kullanım sınırına ulaşıldı."
+          }
+        }
+      }
+    },
+    "Your provider account cannot use this model." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your provider account cannot use this model."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sağlayıcı hesabın bu modeli kullanamıyor."
+          }
+        }
+      }
+    },
     "%@ at %@" : {
       "localizations" : {
         "en" : {
@@ -945,6 +1233,22 @@
         }
       }
     },
+    "Desktop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desktop"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstü"
+          }
+        }
+      }
+    },
     "Devices" : {
       "localizations" : {
         "en" : {
@@ -1515,6 +1819,22 @@
         }
       }
     },
+    "Live view" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live view"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görünüm"
+          }
+        }
+      }
+    },
     "Loading goals" : {
       "localizations" : {
         "en" : {
@@ -1723,18 +2043,18 @@
         }
       }
     },
-    "Max is not reachable. Showing history from %@." : {
+    "Max is not reachable. Showing saved history (%@)." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max is not reachable. Showing history from %@."
+            "value" : "Max is not reachable. Showing saved history (%@)."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'e ulaşılamıyor. %@ kaydedilmiş geçmiş gösteriliyor."
+            "value" : "Max'e ulaşılamıyor. Kaydedilmiş geçmiş gösteriliyor (%@)."
           }
         }
       }
@@ -1823,6 +2143,22 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Max needs Screen Recording permission on the Mac. Open System Settings, then Privacy & Security, then Screen & System Audio Recording, allow Max, and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs Screen Recording permission on the Mac. Open System Settings, then Privacy & Security, then Screen & System Audio Recording, allow Max, and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'in Mac'te Ekran Kaydı iznine ihtiyacı var. Sistem Ayarları'nı, ardından Gizlilik ve Güvenlik'i, ardından Ekran ve Sistem Sesi Kaydı'nı açıp Max'e izin verin ve tekrar deneyin."
           }
         }
       }
@@ -2825,6 +3161,54 @@
         }
       }
     },
+    "The Mac desktop is unavailable right now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac desktop is unavailable right now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac masaüstü şu anda kullanılamıyor."
+          }
+        }
+      }
+    },
+    "The Mac display is asleep. Wake the Mac to see its desktop." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac display is asleep. Wake the Mac to see its desktop."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac ekranı uykuda. Masaüstünü görmek için Mac'i uyandırın."
+          }
+        }
+      }
+    },
+    "The Mac screen is locked. Unlock the Mac to see its desktop." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac screen is locked. Unlock the Mac to see its desktop."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac ekranı kilitli. Masaüstünü görmek için Mac'in kilidini açın."
+          }
+        }
+      }
+    },
     "The on-device model for your dictation language." : {
       "localizations" : {
         "en" : {
@@ -3231,6 +3615,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sesli görüşme açık"
+          }
+        }
+      }
+    },
+    "Waiting for the Mac desktop…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the Mac desktop…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac masaüstü bekleniyor…"
           }
         }
       }
@@ -3795,6 +4195,70 @@
         }
       }
     },
+    "the desktop frame could not be prepared for playback (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the desktop frame could not be prepared for playback (%lld)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "masaüstü karesi oynatma için hazırlanamadı (%lld)"
+          }
+        }
+      }
+    },
+    "the desktop frame has no usable picture data" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the desktop frame has no usable picture data"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "masaüstü karesinde kullanılabilir görüntü verisi yok"
+          }
+        }
+      }
+    },
+    "the desktop frame is not H.264" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the desktop frame is not H.264"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "masaüstü karesi H.264 değil"
+          }
+        }
+      }
+    },
+    "the desktop key frame has no usable decoder configuration" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the desktop key frame has no usable decoder configuration"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "masaüstü anahtar karesinde kullanılabilir kod çözücü yapılandırması yok"
+          }
+        }
+      }
+    },
     "the event stream of run %@ ended early" : {
       "localizations" : {
         "en" : {
@@ -3843,6 +4307,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "akış bilinmeyen bir durum döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the frame is not from the desktop stream" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the frame is not from the desktop stream"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kare masaüstü akışından değil"
           }
         }
       }

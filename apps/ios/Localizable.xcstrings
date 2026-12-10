@@ -95,22 +95,6 @@
         }
       }
     },
-    "Approve this iPhone on your Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Approve this iPhone on your Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu iPhone'u Mac'te onayla."
-          }
-        }
-      }
-    },
     "Ask before risky actions" : {
       "localizations" : {
         "tr" : {
@@ -247,38 +231,6 @@
         }
       }
     },
-    "Connect" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bağlan"
-          }
-        }
-      }
-    },
-    "Connect to %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect to %@?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ adresine bağlanılsın mı?"
-          }
-        }
-      }
-    },
     "Connected" : {
       "localizations" : {
         "en" : {
@@ -353,18 +305,18 @@
         }
       }
     },
-    "Devices" : {
+    "Desktop" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Devices"
+            "value" : "Desktop"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cihazlar"
+            "value" : "Masaüstü"
           }
         }
       }
@@ -605,22 +557,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Onaylar yükleniyor"
-          }
-        }
-      }
-    },
-    "Loading devices" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading devices"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cihazlar yükleniyor"
           }
         }
       }
@@ -869,38 +805,6 @@
         }
       }
     },
-    "Pairing was not approved. Try again from your Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pairing was not approved. Try again from your Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eşleştirme onaylanmadı. Mac'ten yeniden dene."
-          }
-        }
-      }
-    },
-    "Paste the pairing link" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paste the pairing link"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eşleştirme bağlantısını yapıştır"
-          }
-        }
-      }
-    },
     "Permissions" : {
       "localizations" : {
         "tr" : {
@@ -937,22 +841,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kaydet"
-          }
-        }
-      }
-    },
-    "Scan the code on your Mac" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scan the code on your Mac"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac'teki kodu tara"
           }
         }
       }
@@ -1153,18 +1041,18 @@
         }
       }
     },
-    "That pairing link is not valid." : {
+    "The Mac's screen, live" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That pairing link is not valid."
+            "value" : "The Mac's screen, live"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu eşleştirme bağlantısı geçerli değil."
+            "value" : "Mac'in ekranı, canlı"
           }
         }
       }
@@ -1221,38 +1109,6 @@
         }
       }
     },
-    "Unpair this iPhone" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unpair this iPhone"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu iPhone'un eşleştirmesini kaldır"
-          }
-        }
-      }
-    },
-    "Unpair this iPhone?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unpair this iPhone?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu iPhone'un eşleştirmesi kaldırılsın mı?"
-          }
-        }
-      }
-    },
     "Use 1 to 120 characters." : {
       "localizations" : {
         "tr" : {
@@ -1301,6 +1157,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max kimdir"
+          }
+        }
+      }
+    },
+    "Approve this iPhone on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve this iPhone on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone'u Mac'te onayla."
+          }
+        }
+      }
+    },
+    "Connect" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlan"
+          }
+        }
+      }
+    },
+    "Connect to %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to %@?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adresine bağlanılsın mı?"
+          }
+        }
+      }
+    },
+    "Devices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlar"
+          }
+        }
+      }
+    },
+    "Loading devices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading devices"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlar yükleniyor"
+          }
+        }
+      }
+    },
+    "Pairing was not approved. Try again from your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing was not approved. Try again from your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme onaylanmadı. Mac'ten yeniden dene."
+          }
+        }
+      }
+    },
+    "Paste the pairing link" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste the pairing link"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme bağlantısını yapıştır"
+          }
+        }
+      }
+    },
+    "Scan the code on your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the code on your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki kodu tara"
+          }
+        }
+      }
+    },
+    "That pairing link is not valid." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That pairing link is not valid."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu eşleştirme bağlantısı geçerli değil."
+          }
+        }
+      }
+    },
+    "Unpair this iPhone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpair this iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone'un eşleştirmesini kaldır"
+          }
+        }
+      }
+    },
+    "Unpair this iPhone?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpair this iPhone?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone'un eşleştirmesi kaldırılsın mı?"
           }
         }
       }

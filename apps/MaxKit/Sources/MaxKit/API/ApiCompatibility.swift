@@ -22,7 +22,30 @@ public struct ClientVersion: Equatable, Sendable {
     }
 
     /// The version the engine and the apps ship with together.
-    public static let current = ClientVersion(apiVersion: 1)
+    public static let current = ClientVersion(apiVersion: 2)
+}
+
+/// Which side a version mismatch asks the owner to update.
+public enum UpdateSide: Equatable, Sendable {
+    /// The engine is older than the app: Max on the Mac needs the update.
+    case mac
+    /// The app is older than the engine: this app needs the update.
+    case app
+}
+
+/// The side a comparison asks to update, or nil when the versions agree.
+///
+/// Kept next to `compatibility` so a screen takes its title from the same value
+/// the sentence is built from, and the two can never name different sides.
+public func updateSide(_ result: Compatibility) -> UpdateSide? {
+    switch result {
+    case .ok:
+        return nil
+    case .updateMac:
+        return .mac
+    case .updateApp:
+        return .app
+    }
 }
 
 /// Compares the engine's version with the app's, without touching the network.

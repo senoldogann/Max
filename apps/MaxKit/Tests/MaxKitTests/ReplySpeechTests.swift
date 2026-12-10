@@ -51,6 +51,24 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertEqual(speaker.stopCount, 2)
     }
 
+    /// A send that never reaches maxd puts the text back in the composer,
+    /// keeps the message on screen as sent, and marks the chat lost.
+    func testSendToLostEngineRestoresTheDraftAndMarksTheChatLost() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [])
+        session.setDraft("find a flight")
+        StubEngine.failRequests = true
+        defer { StubEngine.failRequests = false }
+        await session.send(spoken: false, language: "en-US")
+
+        XCTAssertEqual(session.draft, "find a flight")
+        XCTAssertTrue(session.isReadOnly)
+        XCTAssertFalse(session.isConnected)
+        XCTAssertEqual(session.connectionState, .lost)
+        XCTAssertEqual(session.transcript.messages.last?.text, "find a flight")
+        XCTAssertFalse(session.transcript.isRunning)
+    }
+
     /// A session connected to the stub engine, ready to send.
     private func makeSession(speaker: FakeSpeaker, events: [String]) async -> ChatSession {
         StubEngine.events = events
@@ -88,8 +106,11 @@ private final class FakeSpeaker: ReplySpeaking {
 }
 
 /// The smallest maxd that lets a chat session connect and stream one run.
+/// `failRequests` drops every request with a connection error, as a
+/// stopped maxd would.
 private final class StubEngine: URLProtocol {
     nonisolated(unsafe) static var events: [String] = []
+    nonisolated(unsafe) static var failRequests = false
 
     override static func canInit(with request: URLRequest) -> Bool {
         true
@@ -100,13 +121,19 @@ private final class StubEngine: URLProtocol {
     }
 
     override func startLoading() {
+        if Self.failRequests {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
         let path = request.url?.path ?? ""
         let body: String
         switch (request.httpMethod ?? "GET", path) {
         case ("GET", "/v1/health"):
             body = #"{"status":"ok"}"#
+        case ("GET", "/v1/version"):
+            body = #"{"api_version":1,"engine_version":"test"}"#
         case ("GET", "/v1/conversations"):
-            body = #"[{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z","origin":"chat"}]"#
+            body = #"[{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z","origin":"chat","title_kind":"literal"}]"#
         case ("GET", "/v1/conversations/c1/messages"):
             body = "[]"
         case ("POST", "/v1/conversations/c1/messages"):

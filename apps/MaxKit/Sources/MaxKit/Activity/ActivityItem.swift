@@ -92,6 +92,9 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var approvalID: String?
     public var state: ActivityState
     public var approvalSummary: String?
+    public var engineTitleKind: ConversationTitleKind? = nil
+    public var errorCode: RunErrorCode? = nil
+    public var errorDetail: RunErrorDetail? = nil
 
     public init(
         id: String,
@@ -131,6 +134,9 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case approvalID = "approval_id"
         case state
         case approvalSummary = "approval_summary"
+        case engineTitleKind = "engine_title_kind"
+        case errorCode = "error_code"
+        case errorDetail = "error_detail"
     }
 }
 
@@ -179,6 +185,9 @@ extension ActivityItem: Decodable {
             state: state,
             approvalSummary: approvalSummary
         )
+        engineTitleKind = try container.decodeIfPresent(ConversationTitleKind.self, forKey: .engineTitleKind)
+        errorCode = try container.decodeIfPresent(RunErrorCode.self, forKey: .errorCode)
+        errorDetail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
     }
 }
 
@@ -188,6 +197,11 @@ extension ActivityItem: Decodable {
 /// from the catalog, so a Turkish screen never shows the English text the
 /// engine kept in `title` for older clients.
 public func activityTitleText(for item: ActivityItem, locale: Locale) -> String {
+    if item.titleKind != .restarted, let kind = item.engineTitleKind,
+        let title = engineConversationTitle(kind: kind, locale: locale)
+    {
+        return title
+    }
     switch item.titleKind {
     case .prompt:
         return item.title
@@ -209,15 +223,29 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
 /// The detail a row shows, in the given locale.
 ///
 /// A waiting row formats the localized prefix around the raw approval
-/// summary the engine sent; every other row shows the engine's detail as
-/// it arrived. Decoding refuses a waiting row without a summary, so a
-/// decoded waiting row always reads in the owner's language.
+/// summary. Failed rows localize known run codes; a restarted row keeps
+/// the original owner prompt or localizes the engine-owned label instead.
 public func activityDetailText(for item: ActivityItem, locale: Locale) -> String {
     if item.state == .waiting, let summary = item.approvalSummary {
         return String(
             localized: LocalizedStringResource(
                 "Waiting for your approval: \(summary)", locale: locale, bundle: .module
             )
+        )
+    }
+    if item.titleKind == .restarted {
+        if let kind = item.engineTitleKind,
+            let title = engineConversationTitle(kind: kind, locale: locale)
+        {
+            return title
+        }
+        return item.detail
+    }
+    if item.state == .failed || item.state == .interrupted {
+        let code = item.errorCode ?? (item.state == .interrupted ? .interrupted : .unavailable)
+        return runErrorText(
+            for: MessageFailureOut(code: code, message: item.detail, errorDetail: item.errorDetail),
+            locale: locale
         )
     }
     return item.detail

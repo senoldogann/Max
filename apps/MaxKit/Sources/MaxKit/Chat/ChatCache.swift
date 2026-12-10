@@ -70,17 +70,21 @@ private struct ChatCacheVersion: Decodable {
 
 /// The engine message for one transcript message, so a finished run can be cached.
 ///
-/// The failure caption is display text: it round-trips as the failure message, with
-/// the transient code, because the code itself is never shown.
+/// Prefer the typed failure so a cache read can use the current locale. A display-only
+/// caption has no engine code to translate; preserve it as already-formatted copy.
 public func messageOut(from message: ChatMessage, conversationID: String) -> MessageOut {
-    MessageOut(
+    var cached = MessageOut(
         id: message.id.uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
         conversationID: conversationID,
         role: message.role == .owner ? "user" : "assistant",
-        text: message.text,
+        text: message.engineCopy?.rawText ?? message.text,
         createdAt: iso8601String(message.date),
-        failure: message.failure.map { MessageFailureOut(code: .transient, message: $0) }
+        failure: message.failureSource ?? message.failure.map {
+            MessageFailureOut(code: .cachedCaption, message: $0, errorDetail: nil)
+        }
     )
+    cached.textKind = message.engineCopy?.kind
+    return cached
 }
 
 /// The date as ISO 8601 with fractional seconds, as the engine writes it.

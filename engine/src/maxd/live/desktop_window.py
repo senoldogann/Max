@@ -1,0 +1,84 @@
+"""Per-viewer desktop credits (the browser stream does not use this)."""
+
+import logging
+from collections import deque
+
+# Five unacknowledged pictures are about 166 ms of backlog at 30 fps.
+DESKTOP_WINDOW_FRAMES = 5
+DESKTOP_STALL_SECONDS = 0.5
+_MAX_SEQUENCE = 2**64 - 1
+_LOG = logging.getLogger(__name__)
+
+
+class DesktopWindow:
+    def __init__(self) -> None:
+        self._outstanding: deque[int] = deque()
+        self._last_sent: int | None = None
+        self._last_ack: int | None = None
+        self._progress = 0.0
+        self._stalled_since: float | None = None
+
+    def blocked(self, now: float) -> bool:
+        if (
+            self._outstanding
+            and self._stalled_since is None
+            and now - self._progress >= DESKTOP_STALL_SECONDS
+        ):
+            self._stalled_since = self._progress + DESKTOP_STALL_SECONDS
+            _LOG.info(
+                "desktop_stalled",
+                extra={
+                    "outstanding": len(self._outstanding),
+                    "stall_seconds": now - self._progress,
+                },
+            )
+        return self.full or self._stalled_since is not None
+
+    @property
+    def full(self) -> bool:
+        return len(self._outstanding) >= DESKTOP_WINDOW_FRAMES
+
+    def sent(self, sequence: int, now: float) -> None:
+        if not self._outstanding:
+            self._progress = now
+        self._outstanding.append(sequence)
+        self._last_sent = sequence
+
+    def acknowledge(self, value: object, now: float) -> tuple[bool, bool]:
+        if (
+            type(value) is not int
+            or not 0 <= value <= _MAX_SEQUENCE
+            or self._last_sent is None
+            or value > self._last_sent
+            or (self._last_ack is not None and value < self._last_ack)
+        ):
+            _LOG.warning(
+                "desktop_invalid_ack",
+                extra={
+                    "ack": value if type(value) is int and 0 <= value <= _MAX_SEQUENCE else None,
+                    "ack_type": type(value).__name__,
+                    "last_ack": self._last_ack,
+                    "last_sent": self._last_sent,
+                },
+            )
+            return False, False
+        self.blocked(now)
+        if value == self._last_ack:
+            return True, False
+        self._last_ack = value
+        count = len(self._outstanding)
+        while self._outstanding and self._outstanding[0] <= value:
+            self._outstanding.popleft()
+        if len(self._outstanding) < count:
+            self._progress = now
+        if not self._outstanding and self._stalled_since is not None:
+            _LOG.info(
+                "desktop_resumed",
+                extra={
+                    "outstanding": 0,
+                    "stall_seconds": now - self._stalled_since,
+                },
+            )
+            self._stalled_since = None
+            return True, True
+        return True, False

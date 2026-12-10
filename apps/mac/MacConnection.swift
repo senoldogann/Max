@@ -1,13 +1,19 @@
 import Foundation
 import MaxKit
 
+/// A version mismatch: the side that must update, and the sentence that says so.
+struct MacUpdate: Equatable, Sendable {
+    let side: UpdateSide
+    let message: String
+}
+
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
-    case ready(ChatSession, LiveViewModel, GoalsSession, MaxClient)
+    case ready(ChatSession, LiveViewModel, DesktopLiveViewModel, GoalsSession, MaxClient)
     /// maxd did not answer, but the chat can still open on its cached history.
     case offline(ChatSession, String)
-    /// The engine's API version does not match this app; the message says which side to update.
-    case needsUpdate(String)
+    /// The engine's API version does not match this app's.
+    case needsUpdate(MacUpdate)
     case unavailable(String)
 
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
@@ -52,9 +58,37 @@ enum MacConnection {
             }
             return .unavailable(error.localizedDescription)
         }
-        switch compatibility(server: server, client: .current) {
-        case .ok:
+        switch updateSide(compatibility(server: server, client: .current)) {
+        case .mac:
+            return .needsUpdate(
+                MacUpdate(
+                    side: .mac,
+                    message: String(
+                        localized: "The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                    )
+                )
+            )
+        case .app:
+            return .needsUpdate(
+                MacUpdate(
+                    side: .app,
+                    message: String(
+                        localized: "This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                    )
+                )
+            )
+        case nil:
             let live = LiveViewModel(
+                client: LiveClient(session: .shared),
+                baseURL: liveBaseURL,
+                token: token,
+                maxWidth: 1280,
+                maxHeight: 800
+            )
+            // Its own connection, started only when the inspector's
+            // Desktop segment is shown: showing another Space's desktop
+            // is useful even though the Mac does not re-render the browser.
+            let desktop = DesktopLiveViewModel(
                 client: LiveClient(session: .shared),
                 baseURL: liveBaseURL,
                 token: token,
@@ -64,20 +98,9 @@ enum MacConnection {
             return .ready(
                 chatSession(client: client),
                 live,
+                desktop,
                 GoalsSession(client: client),
                 client
-            )
-        case .updateMac:
-            return .needsUpdate(
-                String(
-                    localized: "Update Max on the Mac. The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
-                )
-            )
-        case .updateApp:
-            return .needsUpdate(
-                String(
-                    localized: "Update this app. This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
-                )
             )
         }
     }
@@ -91,7 +114,7 @@ enum MacConnection {
 
     var session: ChatSession? {
         switch self {
-        case .ready(let session, _, _, _), .offline(let session, _):
+        case .ready(let session, _, _, _, _), .offline(let session, _):
             return session
         case .needsUpdate, .unavailable:
             return nil
@@ -99,7 +122,7 @@ enum MacConnection {
     }
 
     var goals: GoalsSession? {
-        if case .ready(_, _, let goals, _) = self { return goals }
+        if case .ready(_, _, _, let goals, _) = self { return goals }
         return nil
     }
 }

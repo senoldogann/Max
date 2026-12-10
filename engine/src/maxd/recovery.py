@@ -9,13 +9,11 @@ so the choice is testable without a database.
 import logging
 from collections.abc import Iterable
 
+from maxd.run_error_detail import INTERRUPTED_MESSAGE as INTERRUPTED_MESSAGE
 from maxd.store.runs import Run, RunStore
 
 #: Run statuses that mean "the engine was still working on it".
 IN_FLIGHT_STATUSES: tuple[str, ...] = ("queued", "running")
-
-#: The message that ends an interrupted run's event stream.
-INTERRUPTED_MESSAGE = "maxd stopped before this run finished"
 
 
 def interrupted_runs(runs: Iterable[Run]) -> tuple[Run, ...]:

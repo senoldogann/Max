@@ -116,6 +116,12 @@ public func startingRun(with text: String, at date: Date, in transcript: ChatTra
 
 /// The transcript after one run event.
 public func applying(_ event: RunEvent, at date: Date, to transcript: ChatTranscript) -> ChatTranscript {
+    applying(event, at: date, to: transcript, locale: .current)
+}
+
+public func applying(
+    _ event: RunEvent, at date: Date, to transcript: ChatTranscript, locale: Locale
+) -> ChatTranscript {
     var next = transcript
     switch event {
     case .textDelta(let text):
@@ -133,9 +139,11 @@ public func applying(_ event: RunEvent, at date: Date, to transcript: ChatTransc
     case .done:
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
-    case .error(_, let message):
+    case .error(let code, let message, let detail):
         next = endingRun(next)
-        next.failure = message
+        next.failure = runErrorText(
+            for: MessageFailureOut(code: code, message: message, errorDetail: detail), locale: locale
+        )
         next.pendingReactions.insert(.blocked)
     }
     return next
@@ -161,19 +169,6 @@ public func failingRun(with message: String, in transcript: ChatTranscript) -> C
     next.failure = message
     next.pendingReactions.insert(.blocked)
     return next
-}
-
-/// The caption the chat shows for a failed run.
-///
-/// An interrupted run stopped with the engine, which the owner cannot act on,
-/// so it gets plain words. Every other failure keeps the engine's own message.
-public func failureCaption(for failure: MessageFailureOut) -> String {
-    switch failure.code {
-    case .interrupted:
-        return String(localized: "Max stopped before this reply finished.", bundle: .module)
-    default:
-        return failure.message
-    }
 }
 
 /// The avatar's view of the transcript.
@@ -283,7 +278,11 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
     transcript.streamingMessageID = id
 }
 
-private func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
+/// The transcript after the run stops without a reply: the messages stay,
+/// including a reply streamed so far and a message that never reached maxd,
+/// and the run no longer counts as running. A failure caption is the
+/// caller's job: a lost engine already says so under the composer.
+func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
     var next = transcript
     next.isRunning = false
     next.activeToolName = nil

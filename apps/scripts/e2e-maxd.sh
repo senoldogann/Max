@@ -12,8 +12,12 @@
 # <data-dir>/local-device-token must succeed, so a foreign maxd already
 # listening on 8770/8771 can never be mistaken for ours. If anything already
 # listens on either port the script refuses to start at all. Logs go to
-# stderr. Run it in the background and kill it to stop maxd (the
-# offline-flow test does exactly that).
+# stderr. Run it in the background and kill it to stop maxd. The offline
+# phase kills the pid this script writes to <data-dir>/e2e-maxd.pid (its
+# own pid, written only after the port-refusal check above, so it can
+# never name a foreign maxd); the trap then stops maxd and keeps the
+# data dir. MAX_APPROVAL_TIMEOUT_SECONDS in the environment is passed
+# through to maxd (test mode only, task 102's expire flow sets it short).
 set -eu
 
 script_file=${1:?usage: e2e-maxd.sh <script.json> [data-dir]}
@@ -55,6 +59,7 @@ else
 fi
 mkdir -p "$data_dir"
 token_file="$data_dir/local-device-token"
+echo $$ >"$data_dir/e2e-maxd.pid"
 
 cleanup() {
   if [ -n "${maxd_pid:-}" ]; then

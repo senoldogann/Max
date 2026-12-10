@@ -25,7 +25,7 @@ struct PermissionsSettingsView: View {
     @ViewBuilder
     private var content: some View {
         switch connection {
-        case .unavailable(let reason):
+        case .offline(_, let reason), .unavailable(let reason):
             IOSUnavailableView(reason: reason)
         case .unpaired:
             IOSUnavailableView(

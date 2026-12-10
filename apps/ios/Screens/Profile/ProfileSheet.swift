@@ -128,7 +128,7 @@ struct ProfileSheet: View {
                 .multilineTextAlignment(.center)
             }
             .accessibilityElement(children: .combine)
-        case .unavailable(let reason):
+        case .offline(_, let reason), .unavailable(let reason):
             HStack(spacing: 6) {
                 MaxIcon.plug.image
                     .renderingMode(.template)

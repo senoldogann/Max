@@ -26,6 +26,7 @@ from maxd.providers.base import (
     StreamEvent,
     TextDelta,
 )
+from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
@@ -37,7 +38,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: The message that ends a run the owner stopped.
-STOPPED_MESSAGE = "Stopped by the owner."
 
 #: What stopping one run found: stopped, unknown id, or already finished.
 StopOutcome = Literal["stopped", "unknown", "finished"]
@@ -293,7 +293,9 @@ class RunLauncher:
         A fresh conversation keeps earlier assistant turns from becoming instructions; the
         run sees only the snapshot and records no memory text in its events or reply.
         """
-        conversation = ConversationStore(self.settings.database_path).create_conversation(TITLE)
+        conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
+            TITLE, "memory_tidy"
+        )
         message = MessageRun(conversation.id, PROMPT, self.settings.provider, "full_auto", None)
         started = self._start(
             message,
@@ -311,7 +313,9 @@ class RunLauncher:
         """Track a tool-free run with private input and validated output."""
         if self.provider is None:
             return None
-        chat = ConversationStore(self.settings.database_path).create_conversation(job.title)
+        chat = ConversationStore(self.settings.database_path).create_engine_conversation(
+            job.title, job.title_kind
+        )
         message = MessageRun(chat.id, job.title, self.settings.provider, "ask_risky", None)
         reply = PrivateReply(job)
         started = self._start(

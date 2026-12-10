@@ -80,7 +80,16 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
   before this change reads as no title. On a cold connect the apps open the
   newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
-  matches chat names and messages case-insensitively.
+  matches chat names and messages case-insensitively. Conversation responses require a `title_kind`:
+  `literal` preserves owner titles, `ideas` and `memory_tidy` use the apps' catalog. The English title
+  remains on the wire. Renaming a chat makes its title literal; migration does not guess the
+  provenance of older stored titles. Optional `text_kind` on history and `preview_kind` on the chat
+  list identify the original Ideas prompt, its fixed completion line, and the memory tidy prompt.
+  They are read-time hints, not stored fields. The apps localize them without changing raw
+  `text` or `preview`, and do not infer them from later messages or literal chats. The tidy prompt
+  shows a short label rather than internal instructions; neither that label nor the history contains
+  memory contents. A new hint the app does not know fails decoding, while an omitted hint leaves
+  the literal text alone.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
@@ -125,8 +134,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
   `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
   prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
-  rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
-  the error message for a failed one). `title_kind` says what a row's `title` is: the run's prompt, or
+  rows carry no summary; `detail` retains tool names or legacy English error text for older clients.
+  The apps localize known run codes in Activity, Feed, streamed replies and stored history; only an
+  unknown code displays the engine's diagnostic. Optional `error_detail` supplies stable context for
+  owner stop, daemon restart, schedule-provider mismatch and desktop readiness. Engine-owned Activity
+  titles use an optional `engine_title_kind` so older apps can still read the original `title_kind`. `title_kind` says what a row's `title` is: the run's prompt, or
   one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
   restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
   their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
@@ -161,7 +173,28 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   is on screen; it offers "bring to front". Capture runs only while someone watches. Takeover from the phone sends
   taps, scrolls and text, then hands back. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
-  This does not resize the browser viewport or screenshots. Benchmark
+  The browser preview does not resize the browser viewport or screenshots.
+  **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
+  optional maximum dimensions, `{"request_key_frame":true}` to resynchronize, or `{"stop":true}`.
+  The desktop client sends cumulative `{"desktop_ack":sequence}` for the latest frame enqueued to its
+  decoder, at least every 100 ms while receiving. At most five desktop frames are in flight. A full window
+  drops new frames; after 500 ms without ACK progress the host waits until outstanding frames are acknowledged.
+  Delivery after a gap starts with a forced key frame. Invalid, backwards or future ACKs close with 1008.
+  The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
+  browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
+  A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
+  A delta payload is one AVCC access unit. NAL lengths are four-byte big-endian. After a drop, the viewer
+  waits for a new key frame. The first viewer's dimensions set the shared capture, capped at 1280 × 800.
+  The desktop path checks the active display, lock state and Screen Recording without prompting; desktop
+  errors send a JSON `code` and `error` before closing with 4501. Missing grants use `screen_recording_required`.
+  Five seconds with no complete or explicit idle sample ends a frozen capture with `desktop_unavailable`.
+  If native stop times out, the adapter detaches its output and invalidates the encoder; it logs the failure
+  rather than claiming that macOS completed the stop.
+  The encoder targets 36 fps and 1.5 Mbit/s, with no B-frames. On a granted, unlocked test Mac,
+  use `uv run python bench/live_desktop.py` from `engine/` to measure fps, bitrate and encode p50/p95
+  over the real WebSocket. The native test is opt-in: `MAX_RUN_DESKTOP_LIVE=1 uv run pytest -m mac
+  tests/integration/test_desktop_live_mac.py`. Browser JPEG and its messages are unchanged.
+  Benchmark
   the stream with `bench/live_browser.py --headless` and compare click latency with
   `bench/browser_act.py --headless --motion` with and without `--live`.
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
@@ -216,10 +249,23 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 
 - **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
   repo or the phone.
+- **Settings:** each setting comes from its `MAX_*` environment variable, then `<data_dir>/settings.json`
+  (version 1, strict schema), then the default; an empty environment variable or file value counts as unset.
+  The file holds only `provider`, `opencode_go_model`, `public_url`, `tailnet_port` and the three APNs ids; it
+  never holds `data_dir`, `log_dir`, `host`, `port`, a key or a token, which stay in the environment or the
+  Keychain. Only maxd writes it: `GET /v1/settings` returns the values, their source and `file_problem` (null
+  when the file is fine; otherwise `path`, `setting` and `reason`, never a value; the name is `setting`, not
+  `key`, because the log formatter redacts a field called `key`), and `PUT /v1/settings` on the Mac listener
+  validates with the same schema, merges the keys in the body, writes atomically with mode 0600 and stops the
+  engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. A file that cannot be
+  read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
+  values it can trust and a later PUT repairs the file.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
   tells the owner. Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
-  instead of failing quietly. One version number for the whole repo.
+- **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires
+  `title_kind` in conversation responses. An API 2 app connected to an API 1 engine asks to update Max
+  on the Mac; an API 1 app connected to an API 2 engine asks to update the app. A mismatch is handled
+  before loading conversation data.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.
@@ -235,6 +281,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for grants,
   cookie import and pairing. Dictation as on iOS.
+- **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat
+  session polls the device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed
+  send, mean the engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is
+  never polled: it answers unpaired devices too. A lost engine leaves the chat read-only on its cached history with
+  the composer disabled, keeps what is on screen, and puts a message that never reached the engine back in the
+  composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
+  no longer accepts asks the app to reconnect with a fresh one instead. The phone over the tailnet behaves the same
+  way.
 - **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
   device token in the Keychain.
 - **Tailnet exposure:** maxd binds two loopback sockets: the Mac app uses 8770; only `MAX_TAILNET_PORT`

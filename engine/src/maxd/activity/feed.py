@@ -26,6 +26,7 @@ from typing import Literal
 
 from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
+from maxd.store.conversations import EngineTitleKind
 from maxd.store.runs import Run, RunEvent
 
 ActivityKind = Literal["chat", "scheduled", "interrupted", "failed"]
@@ -92,6 +93,8 @@ class ActivityItem:
     approval_id: str | None
     state: ActivityState
     approval_summary: str | None
+    error_code: str | None
+    engine_title_kind: EngineTitleKind | None
 
 
 def _cut(text: str, limit: int) -> str:
@@ -217,6 +220,8 @@ def _waiting_item(run: Run, prompt: str | None, approval_id: str, summary: str) 
         approval_id=approval_id,
         state="waiting",
         approval_summary=summary,
+        error_code=None,
+        engine_title_kind=None,
     )
 
 
@@ -268,6 +273,8 @@ def _item(
         approval_id=None,
         state=state,
         approval_summary=None,
+        error_code=error_code if title_kind != "restarted" else None,
+        engine_title_kind=None,
     )
 
 

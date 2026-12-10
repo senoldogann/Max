@@ -15,10 +15,14 @@ enum IOSConnection {
     case connected(MaxClient)
     /// No paired token: show the pairing screen.
     case unpaired
+    /// maxd did not answer, but the chat can still open on its cached history.
+    case offline(ChatSession, String)
     case unavailable(String)
 
     /// The paired connection when a token is stored, else the Simulator's
-    /// local connection, else unpaired.
+    /// local connection, else unpaired. In the Simulator a missing token
+    /// file means unpaired, so pasting a pairing link works there; any other
+    /// token file problem is shown as the reason.
     static func connect() -> IOSConnection {
         if let credentials = PairedDeviceStore.load() {
             return .connected(
@@ -33,14 +37,18 @@ enum IOSConnection {
             guard let engineURL = URL(string: "http://127.0.0.1:8770") else {
                 preconditionFailure("the engine URL literal is invalid")
             }
-            if let token = try? LocalDeviceToken.read(
-                dataDirectory: LocalDeviceToken.defaultDataDirectory()
-            ) {
+            do {
+                let token = try LocalDeviceToken.read(
+                    dataDirectory: LocalDeviceToken.defaultDataDirectory()
+                )
                 return .connected(
                     MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
                 )
+            } catch LocalDeviceTokenError.missingFile {
+                return .unpaired
+            } catch {
+                return .unavailable(error.localizedDescription)
             }
-            return .unpaired
         #else
             return .unpaired
         #endif
@@ -48,8 +56,12 @@ enum IOSConnection {
 
     /// Why there is no connection, or nil when connected.
     var unavailableReason: String? {
-        if case .unavailable(let reason) = self { return reason }
-        return nil
+        switch self {
+        case .connected, .unpaired:
+            return nil
+        case .offline(_, let reason), .unavailable(let reason):
+            return reason
+        }
     }
 }
 

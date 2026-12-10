@@ -75,6 +75,8 @@ def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Pat
             "title": "Review weekly notes",
             "title_kind": "prompt",
             "summary": "The original reply. Next line.",
+            "error_code": None,
+            "error_detail": None,
             "status": "done",
             "finished_at": finished.finished_at,
             "conversation_id": scheduled.conversation_id,
@@ -86,6 +88,8 @@ def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Pat
     assert [item["id"] for item in newest] == [pending.id]
     assert newest[0]["status"] == "interrupted"
     assert newest[0]["summary"] == "Stopped by the owner."
+    assert newest[0]["error_code"] == "interrupted"
+    assert newest[0]["error_detail"]["kind"] == "owner_stopped"
     assert newest[0]["title_kind"] == "prompt"
 
 

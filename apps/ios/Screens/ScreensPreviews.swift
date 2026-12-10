@@ -49,8 +49,8 @@ private struct DrawerViewPreview: View {
 
     var body: some View {
         DrawerView(
-            tabs: IOSRootView.Destination.allCases.map(\.drawerTab),
-            selectedID: IOSRootView.Destination.chat.rawValue,
+            tabs: Destination.allCases.map(\.drawerTab),
+            selectedID: Destination.chat.rawValue,
             sideChats: [
                 DrawerSideChat(
                     id: "1",

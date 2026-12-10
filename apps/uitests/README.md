@@ -16,8 +16,46 @@ From the repository root, after `xcodegen generate` in `apps/`:
 apps/scripts/run-ui-tests.sh
 ```
 
-It starts a throwaway maxd with the chat fixture, runs the Mac suite and
-then the iOS suite on the newest available iPhone simulator, and stops maxd.
+It runs in phases, each with its own throwaway maxd and data directory,
+because the scripted provider's turns are consumed in order and some flows
+mutate engine state:
+
+1. The chat fixture with the full Mac suite, then the full iOS suite on the
+   newest available iPhone simulator.
+2. The approvals fixture per platform (`MAX_E2E_APPROVALS=1`), in two
+   windows: allow and deny with a long one
+   (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), then the expire test alone with
+   the short `12`. A slow runner can show the card near the end of a short
+   window, and the click then lands after expiry (task 114); the expire
+   test keeps the short window, so a long one there fails it instead of
+   hiding an expiry regression.
+3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
+   the Mac ideas tests, then the ideas fixture again, fresh, with only the
+   iOS ideas tests.
+4. The pairing phase (see below).
+5. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+   caches the history, the script kills maxd through the pid file
+   `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
+   be allowed to signal another process), and the read-only test
+   (`MAX_E2E_OFFLINE=1`) relaunches onto the cache.
+6. The Mac live-offline phase (task 111): one test
+   (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
+   sends one turn against the live maxd, POSTs `offline-live-ready`
+   to the script's one-shot signal listener on 127.0.0.1:8772 (the
+   sandboxed test runner cannot write the signal file itself), and
+   the script kills maxd through the same pid file; the same test,
+   in the same app instance, watches the not-reachable line appear
+   within 10 s of the signal. Two invocations cannot work: CI on
+   #133 showed the first invocation's app quits when the session
+   ends, so no attach test can join it.
+7. Last, the Mac stopped phase (task 112, `MAX_E2E_STOPPED=1`): no
+   maxd at all first. The script proves 8770/8771 are free (it never
+   kills a maxd it did not start), hands the test an empty data
+   directory, and runs it through the same `run_signalled_test`
+   helper; the test POSTs `stopped-ready` to the signal listener,
+   the script starts maxd on that directory, and the test recovers
+   in the same app instance.
+
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
 
@@ -59,11 +97,108 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   run's activity row and asserts the Onaylar panel opens on its pending
   section. Guarded, see below.
 
+Mac approvals (`MaxMacApprovalUITests`, task 102; fixture
+`fixtures/approvals.json`, every turn asks through the real approval
+gate, so turn order does not matter). Each test first creates a
+conversation through the API and PATCHes it to `approval_mode ask_risky`
+(a new conversation is `full_auto`); the app opens it as the newest chat:
+
+- `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
+- `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
+- `testApprovalExpireEndsRunAsDenied` — nobody answers within the phase's
+  12 s timeout; the card's buttons go away, denied text. This test runs
+  in its own phase (12 s), while allow and deny run with 120 s; the tests
+  read `MAX_APPROVAL_TIMEOUT_SECONDS` (the phase's window) and fail fast
+  when allow or deny got the short one, or expire the long one.
+- `testOfflineHistoryPrime` + `testOfflineHistoryIsReadOnly` — chat
+  fixture phase of their own: prime sends one turn and terminates, the
+  script kills maxd via `<data-dir>/e2e-maxd.pid`, then the read-only
+  test relaunches; cached history shows under the not-reachable line,
+  composer disabled.
+- `testOfflineLiveNoticesKilledMaxd` (task 111) — chat fixture phase
+  of its own, one invocation: the test sends one turn, POSTs
+  `offline-live-ready` to the script's one-shot signal listener on
+  127.0.0.1:8772, the script kills maxd via
+  `<data-dir>/e2e-maxd.pid`, and the same test watches the
+  not-reachable line appear within 10 s of the signal, the reply stay
+  on screen, composer disabled.
+
+Mac stopped screen (`MaxMacStoppedUITests`, task 112, guarded by
+`MAX_E2E_STOPPED=1`):
+
+- `testStoppedScreenTryAgainRecoversWhenMaxdStarts` — with no maxd and
+  an empty data directory the launch stops on "Max'in motoru bu Mac'te
+  çalışmıyor." with "Tekrar dene"; pressing it while maxd is still down
+  keeps the stopped screen and the button re-enables; the test then
+  POSTs `stopped-ready` to the script's signal listener, the script
+  starts maxd on the same data directory, and pressing Try again in
+  the same app instance opens the chat and a scripted turn
+  round-trips.
+
+Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
+
+- `testIdeasRefreshDismissAndAccept` — one sequential flow against
+  `fixtures/ideas.json`: a refresh whose scripted run errors shows the
+  error state with "Tekrar dene"; the next refresh shows the batch (one
+  chat idea, one schedule idea, one to dismiss — the engine's minimum
+  batch of three); dismissing one idea survives an app relaunch;
+  accepting the schedule idea is a failure path under the scripted
+  provider (maxd answers 503, the error shows, the idea stays listed and
+  Schedules stays empty — there is no mapping to a real provider);
+  accepting the chat idea opens Chat on the new conversation with its
+  scripted reply. The schedule-accept success path (saved paused,
+  disabled, `ask_risky`) is covered by the engine integration test
+  `test_accept_dispatches_once_with_safe_permissions` in
+  `engine/tests/integration/test_ideas_api.py`.
+- `testFeedShowsEmptyState` — Akış shows its empty state. A finished
+  scheduled run cannot be seeded under the scripted provider (schedules
+  cannot run on it, and the schedule model has no "scripted"), so the
+  feed row flow is not covered end to end.
+
+Mac (`MaxMacPairingUITests`, sources in `mac/`, pairing API in
+`mac/PairingAPI.swift`):
+
+- `testPairingSheetShowsTailscaleSetupText` — opens Settings → Devices →
+  Pair an iPhone and asserts the sheet shows the Tailscale setup text
+  instead of a QR code (the e2e maxd has no `MAX_PUBLIC_URL`).
+- `testPairAndRevokeDevice` — creates a code through the local API,
+  exchanges it with URLSession as the phone does, answers Pair on the
+  floating panel, and asserts the device appears in the Devices list;
+  then revokes it with the confirmation and asserts it is gone, in the
+  list and in `GET /v1/devices`.
+- `testDontPairLeavesDeviceRevoked` — exchanges a code, answers Don't
+  pair, and asserts nothing is pending and no device was created.
+- `testExpiredCodeIsRefused` — creates a code, waits past its expiry,
+  and asserts the exchange is refused with nothing pending. API-only.
+- `testAppearanceSwitchKeepsChatWorking` — switches Appearance through
+  the Settings picker (Light, Dark, System) and sends a message after
+  each switch, asserting a new scripted reply lands each time.
+- `testTurkishLaunchArgumentsKeepRoutingWorking` — launches in English
+  and asserts the English composer, then relaunches in Turkish through
+  launch arguments and asserts a message still routes to a reply.
+
+The pairing class is guarded by `MAX_E2E_PAIRING=1` and runs in its own
+phase in `run-ui-tests.sh`, against a fresh maxd started with
+`MAX_PAIRING_CODE_SECONDS=10` and `MAX_PAIRING_CONFIRM_SECONDS=30`
+(test mode only, engine patch 94): the short windows keep the
+expired-code flow to seconds. The tests read the same values from the
+test process environment (`TEST_RUNNER_MAX_PAIRING_CODE_SECONDS` and
+`TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS`), defaulting to 10 and 30.
+
 iOS (`MaxIOSUITests`, sources in `ios/`):
 
 - `testChatSendAndScriptedReply` — the same chat flow in the Simulator.
 - `testChatLaunchesInDarkMode` — the same dark launch. This pins the app's
   appearance choice; it does not change the simulator's appearance.
+
+iOS approvals (`MaxIOSApprovalUITests`, task 102): the same allow, deny,
+expire flows as the Mac class. Offline is Mac-only.
+
+iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
+the same two tests as Mac, with iOS differences — row buttons are labelled
+per idea ("Yap: …" / "Kapat: …"), dismiss persistence is checked by
+leaving and returning to Fikirler (the screen reloads on appear), and
+the empty Schedules check goes through the profile sheet.
 
 All tests launch in Turkish (`-AppleLanguages (tr)`, `-AppleLocale
 tr_TR`) and look for the shipped Turkish labels. The Mac launch also
@@ -80,9 +215,35 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
   so the test skips unless the runner arranged that state itself. The row
   it taps is matched by the engine's English waiting detail ("Waiting for
   your approval: …"), which is not localized.
+- The ideas tests are guarded by `MAX_E2E_IDEAS=1`
+  (`TEST_RUNNER_MAX_E2E_IDEAS=1`) and need a fresh maxd running
+  `fixtures/ideas.json`; `run-ui-tests.sh` arranges that per platform.
+  To run one by hand, start maxd with that fixture and pass both
+  `TEST_RUNNER_MAX_DATA_DIR` and `TEST_RUNNER_MAX_E2E_IDEAS=1`, with
+  `-only-testing:MaxMacUITests/MaxMacIdeasUITests` (or the iOS class).
+  Accepting the schedule idea fails under the scripted provider (503:
+  it cannot run schedules), which the tests assert as the failure path;
+  the success path is covered at the API level by the engine integration
+  tests with a real provider configured.
 - A new conversation is `full_auto`, so an approval flow must first set
   `approval_mode` to `ask_risky` with `PATCH /v1/conversations/{id}`;
-  otherwise a risky step never asks and the flow waits in vain.
+  otherwise a risky step never asks and the flow waits in vain. The
+  approval classes do this through the API before launching the app.
+- The offline flow covers the relaunch path: maxd dying under a running
+  app shows no live banner today, so the phase kills maxd between the
+  prime and read-only tests and relaunches onto the cached history.
+- The live-offline test runs in one `xcodebuild` invocation with an
+  HTTP signal: the XCUITest session ends the app when the invocation
+  ends (CI on #133), so a second invocation cannot attach to the
+  primed app. The test POSTs `offline-live-ready` to the script's
+  one-shot listener on 127.0.0.1:8772 once the chat is idle; the
+  listener writes the signal file `run-ui-tests.sh` waits for
+  (failing the phase if the test exits first or never signals), kills
+  maxd through the pid file, and the same test asserts the line within
+  10 s of the signal. The shared helper is `run_signalled_test`; the
+  stopped phase (task 112) uses the same pattern, with an on-signal
+  command that starts maxd on the phase's data directory instead of
+  killing it.
 - Dark mode is asserted by launch only, not by screenshot.
 - On the Mac, the first pending approval also triggers the system
   notification-permission prompt; the waiting-approval test may need that

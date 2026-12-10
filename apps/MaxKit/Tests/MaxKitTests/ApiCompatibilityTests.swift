@@ -9,27 +9,26 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testSameApiVersionIsOk() {
-        XCTAssertEqual(compatibility(server: server(1), client: ClientVersion(apiVersion: 1)), .ok)
+        XCTAssertEqual(compatibility(server: server(2), client: .current), .ok)
     }
 
-    func testNewerEngineAsksForAnAppUpdate() {
+    func testV1AppWithV2EngineAsksForAnAppUpdate() {
         XCTAssertEqual(
             compatibility(server: server(2), client: ClientVersion(apiVersion: 1)),
             .updateApp
         )
     }
 
-    func testOlderEngineAsksForAMacUpdate() {
+    func testCurrentAppWithV1EngineAsksForAMacUpdate() {
         XCTAssertEqual(
-            compatibility(server: server(1), client: ClientVersion(apiVersion: 2)),
+            compatibility(server: server(1), client: .current),
             .updateMac
         )
     }
 
     func testTheShippedVersionsMatchTheEngine() {
         // Pinned to API_VERSION in engine/src/maxd/api/app.py.
-        XCTAssertEqual(ClientVersion.current.apiVersion, 1)
-        XCTAssertEqual(compatibility(server: server(1), client: .current), .ok)
+        XCTAssertEqual(ClientVersion.current.apiVersion, 2)
     }
 
     func testAnEngineManyVersionsAheadStillAsksForAnAppUpdate() {
@@ -40,9 +39,9 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testAnEngineDecodesThePublishedVersionFields() throws {
-        let json = Data(#"{"api_version":1,"engine_version":"0.1.0"}"#.utf8)
+        let json = Data(#"{"api_version":2,"engine_version":"0.1.0"}"#.utf8)
         let decoded = try JSONDecoder().decode(VersionOut.self, from: json)
-        XCTAssertEqual(decoded, server(1))
+        XCTAssertEqual(decoded, server(2))
         XCTAssertEqual(compatibility(server: decoded, client: .current), .ok)
     }
 }
