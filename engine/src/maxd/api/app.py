@@ -19,6 +19,7 @@ from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.conversations import register_conversations
+from maxd.api.devices import register_push_token
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.idea_generation import IdeaGeneration
@@ -371,6 +372,7 @@ def _create_app(
     register_ideas(protected, ideas, schedules, schedules_changed)
     register_memory(protected, files)
     register_permissions(protected)
+    register_push_token(protected, token_store)
 
     register_devices(protected, sessions, pairing)
     for surface in (app, tailnet):
