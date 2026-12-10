@@ -67,7 +67,7 @@ private struct ActivityRow: View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(style.tint.color.opacity(0.14))
+                    .fill(style.tint.color.opacity(MaxTheme.Spacing.sectionDotOpacity))
                 style.icon.image
                     .foregroundStyle(style.tint.color)
             }
