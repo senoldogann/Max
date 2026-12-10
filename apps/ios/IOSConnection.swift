@@ -15,6 +15,8 @@ enum IOSConnection {
     case connected(MaxClient)
     /// No paired token: show the pairing screen.
     case unpaired
+    /// The engine's API version does not match this app; the message says which side to update.
+    case needsUpdate(String)
     case unavailable(String)
 
     /// The paired connection when a token is stored, else the Simulator's
@@ -46,10 +48,45 @@ enum IOSConnection {
         #endif
     }
 
-    /// Why there is no connection, or nil when connected.
+    /// Reads the engine's API version for a client the app just built.
+    ///
+    /// Only a mismatch asks for an update. A Mac that does not answer, an
+    /// engine that answers without a version the app can read and a refused
+    /// token all keep today's behaviour: the chat opens on its cached history
+    /// and shows its own errors.
+    static func checked(_ client: MaxClient) async -> IOSConnection {
+        let result: Result<VersionOut, Error>
+        do {
+            result = .success(try await client.serverInfo())
+        } catch {
+            result = .failure(error)
+        }
+        switch versionHandshake(result) {
+        case .compatible, .unreachable, .unreadable:
+            return .connected(client)
+        case .updateMac(let engine, let app):
+            return .needsUpdate(
+                String(
+                    localized: "Update Max on the Mac. The engine speaks API version \(engine); this app speaks \(app)."
+                )
+            )
+        case .updateApp(let engine, let app):
+            return .needsUpdate(
+                String(
+                    localized: "Update this app. This app speaks API version \(app); the engine speaks \(engine)."
+                )
+            )
+        }
+    }
+
+    /// Why there is no usable connection, or nil when there is one.
     var unavailableReason: String? {
-        if case .unavailable(let reason) = self { return reason }
-        return nil
+        switch self {
+        case .unavailable(let reason), .needsUpdate(let reason):
+            return reason
+        case .connected, .unpaired:
+            return nil
+        }
     }
 }
 
