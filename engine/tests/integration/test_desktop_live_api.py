@@ -1,12 +1,14 @@
 """Authenticated desktop selection sends an explicit permission error."""
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
 import httpx
 import pytest
-from fastapi import WebSocketDisconnect
+from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
@@ -14,6 +16,7 @@ from maxd.live.desktop import DesktopLiveHub, DesktopPacket, DesktopSubscription
 from maxd.live.desktop_capture import DesktopCapture, DesktopLiveError
 from maxd.live.desktop_frames import DesktopPicture
 from maxd.live.frames import FrameType, decode_frame
+from maxd.pairing.sessions import DeviceSessions
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.local_token import ensure_local_token
@@ -170,6 +173,29 @@ def test_bad_desktop_ack_closes_socket(
     ) -> DesktopCapture:
         return Capture(send)
 
+    active_watches: set[int] = set()
+    active_at_close: list[set[int]] = []
+    watch = DeviceSessions.watch
+    close = WebSocket.close
+
+    @contextmanager
+    def track_watch(sessions: DeviceSessions, device_id: int) -> Generator[asyncio.Event]:
+        with watch(sessions, device_id) as revoked:
+            active_watches.add(device_id)
+            try:
+                yield revoked
+            finally:
+                active_watches.remove(device_id)
+
+    async def close_after_check(
+        websocket: WebSocket, code: int = 1000, reason: str | None = None
+    ) -> None:
+        if code == 1008:
+            active_at_close.append(active_watches.copy())
+        await close(websocket, code, reason)
+
+    monkeypatch.setattr(DeviceSessions, "watch", track_watch)
+    monkeypatch.setattr(WebSocket, "close", close_after_check)
     monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake))
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
@@ -182,6 +208,9 @@ def test_bad_desktop_ack_closes_socket(
         with pytest.raises(WebSocketDisconnect) as stopped:
             viewer.receive_bytes()
         assert stopped.value.code == 1008
+    # Starlette's portal can cancel the app immediately after receiving the close.
+    # Check ordering at the send boundary, not after the test thread sees the frame.
+    assert active_at_close == [set()]
     assert any(
         item.message == "desktop_invalid_ack" and getattr(item, "last_sent", None) == 1
         for item in caplog.records
