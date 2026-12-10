@@ -189,7 +189,6 @@ struct MacRootView: View {
             ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
-            approvalNotifier.start(client: client)
             sideChatList = SideChatList(client: client)
         } else {
             activitySession = nil
