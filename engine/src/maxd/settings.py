@@ -12,12 +12,20 @@ DEFAULT_TAILNET_PORT = 8771
 DEFAULT_OPENCODE_GO_MODEL = "glm-5.3-flash"
 DEFAULT_PROVIDER = "claude-subscription"
 type ProviderName = Literal["claude-subscription", "opencode-go"]
+DEFAULT_APNS_ENVIRONMENT = "sandbox"
+type PushEnvironment = Literal["sandbox", "production"]
 
 
 def _provider_name(name: str) -> ProviderName:
     if name == "claude-subscription" or name == "opencode-go":
         return name
     raise ValueError("MAX_PROVIDER must be one of: claude-subscription, opencode-go")
+
+
+def _push_environment(name: str) -> PushEnvironment:
+    if name == "sandbox" or name == "production":
+        return name
+    raise ValueError("MAX_APNS_ENVIRONMENT must be one of: sandbox, production")
 
 
 def _default_data_dir() -> Path:
@@ -40,6 +48,10 @@ class Settings:
     opencode_go_model: str = DEFAULT_OPENCODE_GO_MODEL
     tailnet_port: int = DEFAULT_TAILNET_PORT
     public_url: str | None = None
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_topic: str = ""
+    apns_environment: PushEnvironment = DEFAULT_APNS_ENVIRONMENT
 
     def __post_init__(self) -> None:
         if not 1 <= self.tailnet_port <= 65535 or self.tailnet_port in {443, 10000, self.port}:
@@ -64,7 +76,18 @@ class Settings:
             opencode_go_model=model,
             tailnet_port=int(env.get("MAX_TAILNET_PORT", str(DEFAULT_TAILNET_PORT))),
             public_url=env.get("MAX_PUBLIC_URL", "").strip() or None,
+            apns_key_id=env.get("MAX_APNS_KEY_ID", "").strip(),
+            apns_team_id=env.get("MAX_APNS_TEAM_ID", "").strip(),
+            apns_topic=env.get("MAX_APNS_TOPIC", "").strip(),
+            apns_environment=_push_environment(
+                env.get("MAX_APNS_ENVIRONMENT", "").strip() or DEFAULT_APNS_ENVIRONMENT
+            ),
         )
+
+    @property
+    def apns_configured(self) -> bool:
+        """True when the key id, the team id and the topic are all set."""
+        return bool(self.apns_key_id and self.apns_team_id and self.apns_topic)
 
     @property
     def database_path(self) -> Path:
