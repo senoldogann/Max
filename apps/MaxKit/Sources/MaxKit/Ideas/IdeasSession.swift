@@ -92,8 +92,11 @@ public final class IdeasSession {
         do {
             let runID = try await client.refreshIdeas()
             for try await event in client.events(runID: runID) {
-                if case .error(_, let message) = event {
-                    failure = message
+                if case .error(let code, let message, let detail) = event {
+                    failure = runErrorText(
+                        for: MessageFailureOut(code: code, message: message, errorDetail: detail),
+                        locale: .current
+                    )
                 }
             }
         } catch {

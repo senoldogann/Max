@@ -32,6 +32,8 @@ from maxd.providers.base import (
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 
+_STOP_DETAIL = {"kind": "owner_stopped", "required_provider": None, "configured_provider": None}
+
 
 class SlowProvider:
     """Streams one text delta, then stalls until the run is cancelled."""
@@ -216,10 +218,10 @@ def test_stop_mid_stream_ends_the_run_as_interrupted(tmp_path: Path) -> None:
             "type": "error",
             "code": "interrupted",
             "message": "Stopped by the owner.",
+            "error_detail": _STOP_DETAIL,
         }
 
         assert _active_runs(client, headers) == []
-
         stopped_again = client.post(f"/v1/runs/{run_id}/stop", headers=headers, timeout=5)
         assert stopped_again.status_code == 409
         assert stopped_again.json() == {"detail": "This run has already finished."}
@@ -235,6 +237,7 @@ def test_stop_mid_stream_ends_the_run_as_interrupted(tmp_path: Path) -> None:
         assert listed[0]["failure"] == {
             "code": "interrupted",
             "message": "Stopped by the owner.",
+            "error_detail": _STOP_DETAIL,
         }
     finally:
         _stop_server(client, server, thread)
@@ -292,6 +295,7 @@ def test_kill_switch_stops_every_in_flight_run(tmp_path: Path) -> None:
                 "type": "error",
                 "code": "interrupted",
                 "message": "Stopped by the owner.",
+                "error_detail": _STOP_DETAIL,
             }
     finally:
         _stop_server(client, server, thread)

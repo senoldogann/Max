@@ -42,7 +42,7 @@ final class RunEventTests: XCTestCase {
 
     func testError() throws {
         let event = try decode(#"{"type":"error","code":"quota","message":"window used up"}"#)
-        XCTAssertEqual(event, .error(code: .quota, message: "window used up"))
+        XCTAssertEqual(event, .error(code: .quota, message: "window used up", detail: nil))
     }
 
     func testApprovalEventsDecodeFromSSEAndKeepTheStreamOpen() throws {
@@ -97,7 +97,7 @@ final class RunEventTests: XCTestCase {
         let decoder = JSONDecoder()
         let conversation = try decoder.decode(
             ConversationOut.self,
-            from: Data(#"{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z","origin":"chat"}"#.utf8)
+            from: Data(#"{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z","origin":"chat","title_kind":"literal"}"#.utf8)
         )
         XCTAssertEqual(conversation.id, "c1")
         XCTAssertEqual(conversation.title, "Chat")

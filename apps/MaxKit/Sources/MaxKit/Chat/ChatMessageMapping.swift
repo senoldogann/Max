@@ -22,19 +22,25 @@ extension ChatMappingError: LocalizedError {
 /// A stored message as the chat shows it. Engine ids are 32 hex digits; dates are ISO 8601,
 /// with or without fractional seconds (Python's `isoformat` drops them when they are zero).
 public func chatMessage(from message: MessageOut) throws -> ChatMessage {
+    try chatMessage(from: message, locale: .current)
+}
+
+public func chatMessage(from message: MessageOut, locale: Locale) throws -> ChatMessage {
     let role: ChatMessage.Role
     switch message.role {
     case "user": role = .owner
     case "assistant": role = .assistant
     default: throw ChatMappingError.unknownRole(message.role)
     }
-    return ChatMessage(
+    var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
         role: role,
         text: message.text,
         date: try isoDate(message.createdAt),
-        failure: message.failure.map(failureCaption(for:))
+        failure: message.failure.map { runErrorText(for: $0, locale: locale) }
     )
+    mapped.failureSource = message.failure
+    return mapped
 }
 
 func uuid(fromHex hex: String) throws -> UUID {

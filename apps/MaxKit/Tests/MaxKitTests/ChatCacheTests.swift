@@ -26,7 +26,7 @@ final class ChatCacheTests: XCTestCase {
                     role: "user",
                     text: "Merhaba",
                     createdAt: "2026-12-10T02:34:33.572808+00:00",
-                    failure: MessageFailureOut(code: .quota, message: "limit used up")
+                    failure: MessageFailureOut(code: .quota, message: "limit used up", errorDetail: nil)
                 ),
                 MessageOut(
                     id: "5e1e9d99f1fe4f4bb4885f195cbccf36",

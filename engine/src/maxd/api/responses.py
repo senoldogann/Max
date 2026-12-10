@@ -13,8 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from maxd.approvals.types import ApprovalCategory, ApprovalResolution
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
+from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
-from maxd.store.conversations import ConversationOrigin
+from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 
 
 class ConversationOut(BaseModel):
@@ -30,6 +31,7 @@ class ConversationOut(BaseModel):
     #: ``chat`` for the owner's own conversations, ``scheduled`` for the
     #: conversation a scheduled slot created. Derived from the runs.
     origin: ConversationOrigin
+    title_kind: ConversationTitleKind
 
 
 class MessageFailureOut(BaseModel):
@@ -37,6 +39,7 @@ class MessageFailureOut(BaseModel):
 
     code: ErrorCode
     message: str
+    error_detail: RunErrorDetail | None = None
 
 
 class MessageOut(BaseModel):
@@ -132,6 +135,7 @@ class ErrorEvent(BaseModel):
     type: Literal["error"]
     code: ErrorCode
     message: str
+    error_detail: RunErrorDetail | None = None
 
 
 class ApprovalRequestedEvent(BaseModel):
@@ -168,4 +172,9 @@ def run_event_from_json(data: JsonObject) -> RunEventOut:
     Raises ``ValidationError`` when the stored payload does not match the
     published event schema.
     """
-    return _RUN_EVENT_ADAPTER.validate_python(data)
+    event = _RUN_EVENT_ADAPTER.validate_python(data)
+    if isinstance(event, ErrorEvent):
+        detail = error_detail(event.code, event.message)
+        if detail is not None:
+            event.error_detail = detail
+    return event

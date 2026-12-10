@@ -13,7 +13,8 @@ public enum ConversationOrigin: String, Codable, Equatable, Sendable {
 ///
 /// `displayTitle`, `lastMessageAt`, `preview` and `approvalMode` are optional because
 /// the engine sends them from the conversation-list release onward: an older maxd
-/// decodes without them, and the chat falls back to `title`.
+/// can omit them, and the chat falls back to `title`. `titleKind` is required;
+/// an older engine without it must not show a system label as owner text.
 public struct ConversationOut: Codable, Equatable, Sendable {
     public var id: String
     public var title: String?
@@ -29,6 +30,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     /// `chat` for the owner's own conversations, `scheduled` for a scheduled
     /// run's. A cold connect opens the newest `chat` one.
     public var origin: ConversationOrigin
+    public var titleKind: ConversationTitleKind
 
     public init(
         id: String,
@@ -38,7 +40,8 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         lastMessageAt: String?,
         preview: String?,
         approvalMode: String?,
-        origin: ConversationOrigin
+        origin: ConversationOrigin,
+        titleKind: ConversationTitleKind
     ) {
         self.id = id
         self.title = title
@@ -48,6 +51,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         self.preview = preview
         self.approvalMode = approvalMode
         self.origin = origin
+        self.titleKind = titleKind
     }
 
     enum CodingKeys: String, CodingKey {
@@ -59,17 +63,28 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case preview
         case approvalMode = "approval_mode"
         case origin
+        case titleKind = "title_kind"
     }
-}
 
-/// The error that ended the run a user message started, when it left no reply.
-public struct MessageFailureOut: Codable, Equatable, Sendable {
-    public var code: RunErrorCode
-    public var message: String
-
-    public init(code: RunErrorCode, message: String) {
-        self.code = code
-        self.message = message
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard let rawKind = try container.decodeIfPresent(String.self, forKey: .titleKind) else {
+            throw ConversationTitleError.missingKind
+        }
+        guard let titleKind = ConversationTitleKind(rawValue: rawKind) else {
+            throw ConversationTitleError.unknownKind(rawKind)
+        }
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            title: try container.decodeIfPresent(String.self, forKey: .title),
+            createdAt: try container.decode(String.self, forKey: .createdAt),
+            displayTitle: try container.decodeIfPresent(String.self, forKey: .displayTitle),
+            lastMessageAt: try container.decodeIfPresent(String.self, forKey: .lastMessageAt),
+            preview: try container.decodeIfPresent(String.self, forKey: .preview),
+            approvalMode: try container.decodeIfPresent(String.self, forKey: .approvalMode),
+            origin: try container.decode(ConversationOrigin.self, forKey: .origin),
+            titleKind: titleKind
+        )
     }
 }
 
@@ -147,19 +162,6 @@ public struct HealthOut: Codable, Equatable, Sendable {
     public init(status: String) {
         self.status = status
     }
-}
-
-/// The error codes a run can fail with, mirroring the engine's `ErrorCode`.
-public enum RunErrorCode: String, Codable, Equatable, Sendable {
-    case auth
-    case entitlement
-    case quota
-    case reset
-    case transient
-    case malformed
-    case unavailable
-    /// maxd stopped before the run finished; the run will not resume.
-    case interrupted
 }
 
 /// A risky-action category, mirroring the engine's `RiskCategory` without `none`.
@@ -263,7 +265,7 @@ public enum RunEvent: Equatable, Sendable {
     case toolCall(id: String, name: String, argumentsJSON: String?)
     case usage(inputTokens: Int?, outputTokens: Int?)
     case done
-    case error(code: RunErrorCode, message: String)
+    case error(code: RunErrorCode, message: String, detail: RunErrorDetail?)
     case approvalRequested(id: String, category: ApprovalCategory, summary: String)
     case approvalResolved(id: String, status: ApprovalResolution)
 }
@@ -297,6 +299,7 @@ extension RunEvent: Decodable {
         case outputTokens = "output_tokens"
         case code
         case message
+        case errorDetail = "error_detail"
         case approvalID = "approval_id"
         case category
         case summary
@@ -324,7 +327,8 @@ extension RunEvent: Decodable {
         case "error":
             let code = try container.decode(RunErrorCode.self, forKey: .code)
             let message = try container.decode(String.self, forKey: .message)
-            self = .error(code: code, message: message)
+            let detail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+            self = .error(code: code, message: message, detail: detail)
         case "approval_requested":
             let id = try container.decode(String.self, forKey: .approvalID)
             let raw = try container.decode(String.self, forKey: .category)

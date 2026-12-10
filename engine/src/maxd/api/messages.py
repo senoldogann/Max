@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from maxd.api.responses import MessageFailureOut, MessageOut
 from maxd.providers.base import Error, ErrorCode
+from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Message
 
@@ -80,7 +81,11 @@ def failures_for_messages(
             continue
         failure = _first_failure(failures, message.created_at, end)
         if failure is not None:
-            result[message.id] = MessageFailureOut(code=failure.code, message=failure.message)
+            result[message.id] = MessageFailureOut(
+                code=failure.code,
+                message=failure.message,
+                error_detail=error_detail(failure.code, failure.message),
+            )
     return result
 
 

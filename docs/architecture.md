@@ -80,7 +80,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
   before this change reads as no title. On a cold connect the apps open the
   newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
-  matches chat names and messages case-insensitively.
+  matches chat names and messages case-insensitively. Conversation responses require a `title_kind`:
+  `literal` preserves owner titles, `ideas` and `memory_tidy` use the apps' catalog. The English title
+  remains available to older apps. Renaming a chat makes its title literal; migration does not guess the
+  provenance of older stored titles.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
@@ -125,8 +128,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
   `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
   prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
-  rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
-  the error message for a failed one). `title_kind` says what a row's `title` is: the run's prompt, or
+  rows carry no summary; `detail` retains tool names or legacy English error text for older clients.
+  The apps localize known run codes in Activity, Feed, streamed replies and stored history; only an
+  unknown code displays the engine's diagnostic. Optional `error_detail` supplies stable context for
+  owner stop, daemon restart, schedule-provider mismatch and desktop readiness. Engine-owned Activity
+  titles use an optional `engine_title_kind` so older apps can still read the original `title_kind`. `title_kind` says what a row's `title` is: the run's prompt, or
   one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
   restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
   their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.

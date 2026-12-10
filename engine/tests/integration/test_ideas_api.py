@@ -73,7 +73,13 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert "Active for the test" in fake.calls[0][0][0].text
         assert "Already done" not in fake.calls[0][0][0].text
         assert "The owner likes tea." in fake.calls[0][0][0].text
-        assert "Generate ideas" in client.get("/v1/activity?limit=20").text
+        activity = client.get("/v1/activity?limit=20").json()[0]
+        assert activity["title"] == "Generate ideas"
+        assert activity["title_kind"] == "prompt"  # Remains decodable by old apps.
+        assert activity["engine_title_kind"] == "ideas"
+        row = client.get("/v1/conversations").json()[0]
+        assert row["id"] == activity["conversation_id"]
+        assert row["title_kind"] == "ideas" and row["display_title"] == "Generate ideas"
         assert "The owner likes tea." not in client.get(f"/v1/runs/{key}/events").text
 
         fake.reply = "BAD " + fake.reply

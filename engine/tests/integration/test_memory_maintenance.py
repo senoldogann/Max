@@ -123,6 +123,10 @@ async def _scenario(tmp_path: Path) -> None:
         assert response.status_code == 200
         rows = cast(list[JsonObject], response.json())
         assert [row["title"] for row in rows] == ["Tidy up memory"]
+        assert rows[0]["engine_title_kind"] == "memory_tidy"
+        listed = await client.get("/v1/conversations", headers=headers)
+        assert listed.status_code == 200
+        assert listed.json()[0]["title_kind"] == "memory_tidy"
         chat = await client.get(
             f"/v1/conversations/{rows[0]['conversation_id']}/messages", headers=headers
         )

@@ -25,6 +25,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public let date: Date
     /// Why the reply to this message never arrived, shown under it; nil when it did.
     public let failure: String?
+    /// Preserve the source in offline history so the current locale can render it on read.
+    var failureSource: MessageFailureOut? = nil
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

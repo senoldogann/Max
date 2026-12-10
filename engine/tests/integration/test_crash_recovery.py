@@ -142,6 +142,11 @@ def test_restart_marks_the_in_flight_run_interrupted(tmp_path: Path) -> None:
             "type": "error",
             "code": "interrupted",
             "message": "maxd stopped before this run finished",
+            "error_detail": {
+                "kind": "engine_restarted",
+                "required_provider": None,
+                "configured_provider": None,
+            },
         }
     finally:
         _stop_server(client, server, thread)

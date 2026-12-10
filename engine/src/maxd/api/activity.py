@@ -6,7 +6,9 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from maxd.activity import ActivityIcon, ActivityKind, ActivityState, ActivityTitleKind
+from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.store.activity import ActivityStore
+from maxd.store.conversations import EngineTitleKind
 
 
 class ActivityItemOut(BaseModel):
@@ -41,6 +43,9 @@ class ActivityItemOut(BaseModel):
     approval_id: str | None
     state: ActivityState
     approval_summary: str | None
+    error_code: str | None
+    error_detail: RunErrorDetail | None
+    engine_title_kind: EngineTitleKind | None
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -63,6 +68,11 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 approval_id=item.approval_id,
                 state=item.state,
                 approval_summary=item.approval_summary,
+                error_code=item.error_code,
+                error_detail=error_detail(item.error_code, item.detail)
+                if item.error_code
+                else None,
+                engine_title_kind=item.engine_title_kind,
             )
             for item in store.list_items(limit)
         ]

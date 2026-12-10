@@ -70,7 +70,7 @@ class IdeaGeneration:
             template = (DEFAULT_TEMPLATES_DIR / "MEMORY.md").read_text(encoding="utf-8")
             if not memory.strip() or memory.strip() == template.strip():
                 return None
-        return TextJob("Generate ideas", _SYSTEM, _input(goals, memory), self._save)
+        return TextJob("Generate ideas", "ideas", _SYSTEM, _input(goals, memory), self._save)
 
     def start(self, now: datetime, manual: bool) -> str | None:
         now = now.astimezone(UTC)
