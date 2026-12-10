@@ -52,7 +52,8 @@ class SettingsProblemOut(BaseModel):
     """Why the settings file could not be used; never a value from it."""
 
     path: str
-    key: str | None
+    #: The setting name; ``key`` would be redacted by the log formatter.
+    setting: str | None
     reason: str
 
 
@@ -108,7 +109,9 @@ def _file_problem(settings: Settings) -> SettingsProblemOut | None:
     if not problems:
         return None
     problem = problems[0]
-    return SettingsProblemOut(path=str(problem.path), key=problem.key, reason=problem.reason)
+    return SettingsProblemOut(
+        path=str(problem.path), setting=problem.setting, reason=problem.reason
+    )
 
 
 def _sent(body: SettingsBody) -> dict[str, object]:
@@ -130,7 +133,7 @@ def _checked(sent: dict[str, object]) -> dict[str, str | int]:
         try:
             values[key] = check_value(key, raw)
         except BadValue as error:
-            problems.append({"key": key, "reason": str(error)})
+            problems.append({"setting": key, "reason": str(error)})
     if problems:
         raise HTTPException(status_code=422, detail={"problems": problems})
     return values
@@ -160,7 +163,9 @@ def register_settings(
             raise HTTPException(
                 status_code=422,
                 detail={
-                    "problems": [{"key": "version", "reason": f"must be {SETTINGS_FILE_VERSION}"}]
+                    "problems": [
+                        {"setting": "version", "reason": f"must be {SETTINGS_FILE_VERSION}"}
+                    ]
                 },
             )
         values = _checked(_sent(body))
@@ -169,7 +174,11 @@ def register_settings(
         for problem in current.problems:
             logger.warning(
                 "settings_file_problem",
-                extra={"path": str(problem.path), "key": problem.key, "reason": problem.reason},
+                extra={
+                    "path": str(problem.path),
+                    "setting": problem.setting,
+                    "reason": problem.reason,
+                },
             )
         if not body.restart_now and runs.list_in_flight():
             raise HTTPException(
