@@ -1,36 +1,30 @@
 import Foundation
 
-/// Errors from the maxd API. HTTP failures carry the status code and the
-/// response body so callers can show the engine's own reason.
-public enum MaxClientError: Error, Equatable {
-    case http(statusCode: Int, body: String)
-    case invalidResponse
-    case decodingFailed(String)
-    /// The event stream closed before a `done` or `error` event on every attempt.
-    case streamEndedEarly(runID: String, lastEventID: String?)
-}
-
-extension MaxClientError: LocalizedError {
-    public var errorDescription: String? {
-        switch self {
-        case .http(let statusCode, let body):
-            return "maxd returned HTTP \(statusCode): \(body)"
-        case .invalidResponse:
-            return "maxd returned a response that was not HTTP"
-        case .decodingFailed(let detail):
-            return "could not decode the maxd response: \(detail)"
-        case .streamEndedEarly(let runID, let lastEventID):
-            return "the event stream of run \(runID) ended early after event \(lastEventID ?? "none")"
-        }
-    }
-}
-
 private struct CreateConversationRequest: Encodable {
     var title: String?
 }
 
 private struct CreateMessageRequest: Encodable {
     var text: String
+}
+
+private struct ApprovalDecisionRequest: Encodable {
+    var allow: Bool
+}
+
+private struct WriteMemoryRequest: Encodable {
+    var content: String
+    var baseSHA256: String
+
+    enum CodingKeys: String, CodingKey {
+        case content
+        case baseSHA256 = "base_sha256"
+    }
+}
+
+/// The engine's answer to a stop-everything call.
+private struct StoppedRunsOut: Decodable {
+    var stopped: [String]
 }
 
 /// A thin actor adapter over `URLSession` for the maxd REST and SSE API.
@@ -52,6 +46,15 @@ public actor MaxClient {
         self.session = session
     }
 
+    /// Reuses the existing device-authenticated browser stream for an explicit chat view.
+    public func makeChatLiveView() async -> LiveViewModel? {
+        guard let webSocketURL = liveWebSocketBaseURL(from: baseURL) else { return nil }
+        return await LiveViewModel(
+            client: LiveClient(session: session), baseURL: webSocketURL, token: deviceToken,
+            maxWidth: 1280, maxHeight: 800
+        )
+    }
+
     // MARK: - REST
 
     public func health() async throws -> HealthOut {
@@ -62,6 +65,10 @@ public actor MaxClient {
     /// version mismatch shows an update message instead of a bare error.
     public func serverInfo() async throws -> VersionOut {
         try await perform(.get, path: "v1/version")
+    }
+
+    public func permissions() async throws -> Permissions {
+        try await perform(.get, path: "v1/permissions")
     }
 
     public func createConversation(title: String?) async throws -> ConversationOut {
@@ -86,6 +93,18 @@ public actor MaxClient {
         )
     }
 
+    // MARK: - Approvals
+
+    /// Allows or denies one pending approval. maxd answers 409 when the
+    /// approval is no longer pending or its run has ended.
+    public func decideApproval(id: String, allow: Bool) async throws -> Approval {
+        try await perform(
+            .post,
+            path: "v1/approvals/\(id)/decision",
+            body: ApprovalDecisionRequest(allow: allow)
+        )
+    }
+
     // MARK: - Goals and schedules
 
     public func listGoals() async throws -> [Goal] {
@@ -103,13 +122,76 @@ public actor MaxClient {
     /// Deletes a goal. maxd answers 204 with no body; a goal with schedules
     /// fails with 409 until its schedules are unlinked or removed.
     public func deleteGoal(id: String) async throws {
-        let request = authorizedRequest(method: .delete, path: "v1/goals/\(id)")
+        let request = try authorizedRequest(method: .delete, path: "v1/goals/\(id)", query: [])
         let (data, response) = try await session.data(for: request)
         try check(response: response, body: data)
     }
 
     public func listSchedules() async throws -> [Schedule] {
         try await perform(.get, path: "v1/schedules")
+    }
+
+    public func createSchedule(_ spec: ScheduleSpec) async throws -> Schedule {
+        try await perform(.post, path: "v1/schedules", body: spec)
+    }
+
+    public func updateSchedule(id: String, _ patch: SchedulePatch) async throws -> Schedule {
+        try await perform(.patch, path: "v1/schedules/\(id)", body: patch)
+    }
+
+    /// Deletes a schedule. maxd answers 204 with no body.
+    public func deleteSchedule(id: String) async throws {
+        let request = try authorizedRequest(method: .delete, path: "v1/schedules/\(id)", query: [])
+        let (data, response) = try await session.data(for: request)
+        try check(response: response, body: data)
+    }
+
+    // MARK: - Activity
+
+    /// The newest activity rows, newest first. The engine caps `limit` at 200.
+    public func listActivity(limit: Int) async throws -> [ActivityItem] {
+        try await perform(
+            .get,
+            path: "v1/activity",
+            query: [URLQueryItem(name: "limit", value: String(limit))]
+        )
+    }
+
+    // MARK: - Soul and Memory
+
+    public func readMemory(file: MemoryDocumentFile) async throws -> MemoryDocument {
+        try await perform(.get, path: "v1/memory/\(file.rawValue)")
+    }
+
+    public func writeMemory(
+        file: MemoryDocumentFile, content: String, baseSHA256: String
+    ) async throws -> MemoryDocument {
+        try await perform(
+            .put, path: "v1/memory/\(file.rawValue)",
+            body: WriteMemoryRequest(content: content, baseSHA256: baseSHA256)
+        )
+    }
+
+    // MARK: - Run control
+
+    /// The runs that have not finished yet, oldest first.
+    public func listActiveRuns() async throws -> [ActiveRun] {
+        try await perform(.get, path: "v1/runs/active")
+    }
+
+    /// Stops one run. maxd answers 204 with no body; an unknown id is 404 and
+    /// a run that already finished is 409, both as `MaxClientError.http`.
+    public func stopRun(id: String) async throws {
+        let request = try authorizedRequest(method: .post, path: "v1/runs/\(id)/stop", query: [])
+        let (data, response) = try await session.data(for: request)
+        try check(response: response, body: data)
+    }
+
+    /// Stops every run in flight and returns the ids that stopped. An empty
+    /// list means nothing was running, which is not an error.
+    public func stopAllRuns() async throws -> [String] {
+        let stopped: StoppedRunsOut = try await perform(.post, path: "v1/runs/stop", query: [])
+        return stopped.stopped
     }
 
     // MARK: - Run events (SSE)
@@ -137,18 +219,25 @@ public actor MaxClient {
         case get = "GET"
         case post = "POST"
         case patch = "PATCH"
+        case put = "PUT"
         case delete = "DELETE"
     }
 
     private func perform<T: Decodable>(_ method: Method, path: String) async throws -> T {
-        let request = authorizedRequest(method: method, path: path)
+        try await perform(method, path: path, query: [])
+    }
+
+    private func perform<T: Decodable>(
+        _ method: Method, path: String, query: [URLQueryItem]
+    ) async throws -> T {
+        let request = try authorizedRequest(method: method, path: path, query: query)
         return try await send(request)
     }
 
     private func perform<T: Decodable, B: Encodable>(
         _ method: Method, path: String, body: B
     ) async throws -> T {
-        var request = authorizedRequest(method: method, path: path)
+        var request = try authorizedRequest(method: method, path: path, query: [])
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
         return try await send(request)
@@ -164,8 +253,24 @@ public actor MaxClient {
         }
     }
 
-    private func authorizedRequest(method: Method, path: String) -> URLRequest {
-        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+    /// Builds a request for one route. A URL that does not parse, or a query that
+    /// makes it invalid, throws instead of quietly sending a different URL.
+    private func authorizedRequest(
+        method: Method, path: String, query: [URLQueryItem]
+    ) throws -> URLRequest {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent(path),
+            resolvingAgainstBaseURL: false
+        ) else {
+            throw MaxClientError.invalidURL(path: path)
+        }
+        if !query.isEmpty {
+            components.queryItems = query
+        }
+        guard let url = components.url else {
+            throw MaxClientError.invalidURL(path: path)
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method.rawValue
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -214,7 +319,7 @@ public actor MaxClient {
         switch error {
         case .http(let statusCode, _): return statusCode >= 500
         case .invalidResponse, .streamEndedEarly: return true
-        case .decodingFailed: return false
+        case .invalidURL, .decodingFailed: return false
         }
     }
 

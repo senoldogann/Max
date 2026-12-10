@@ -55,7 +55,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
-  process that holds them.
+  process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
+  endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
+  No Apple Events targets are scripted today, so the Automation report is empty.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
@@ -67,7 +69,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **API:** FastAPI. Every request carries a device token; loopback is not exempt, because `tailscale serve` delivers
   phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
-  OpenAPI schema generates the Swift models; nobody mirrors them by hand.
+  OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
+  `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
+  ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
 - **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
@@ -100,7 +104,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   (`DevToolsActivePort`) is an opt-in for interactive runs only, never for schedules, because Chrome asks for
   permission on every new connection. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper strip →
   overlays first → diff → 9,000 character budget, all pure functions. `browser_act` runs up to 10 steps and returns
-  the settled diff. Screenshots with ref labels only on request.
+  the settled diff. The document title is labeled separately from visible headings, inside the same untrusted
+  view and budget. Screenshots with ref labels only on request.
 - **Desktop:** accessibility snapshot with stable refs, skeleton view for dense windows, diffs per conversation,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
   for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display
@@ -109,14 +114,19 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view and requires the app to be frontmost;
   a separate focus action brings a running app forward. Protected dialogs and secure fields are not operated.
-  The adapter does not take screenshots or request Screen Recording. To check it on an unlocked test Mac with
-  Accessibility granted, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
+  The adapter does not take screenshots or request Screen Recording. Desktop readiness checks Accessibility and
+  Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
+  test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
   `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.
 - **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app does not re-render browser frames, since Chrome
   is on screen; it offers "bring to front". Capture runs only while someone watches. Takeover from the phone sends
-  taps, scrolls and text, then hands back.
+  taps, scrolls and text, then hands back. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
+  This does not resize the browser viewport or screenshots. Benchmark
+  the stream with `bench/live_browser.py --headless` and compare click latency with
+  `bench/browser_act.py --headless --motion` with and without `--live`.
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
   note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
   the desktop. Missed runs while the Mac slept run once on wake. Each run is an ordinary run with the schedule's
@@ -132,6 +142,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. MEMORY.md stays under a size budget; past it, a consolidation run merges duplicates.
+  The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
+  device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
+  not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.

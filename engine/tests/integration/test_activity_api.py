@@ -93,7 +93,9 @@ def test_activity_lists_chat_failed_and_interrupted_runs(tmp_path: Path) -> None
         assert by_id[failed_run]["detail"] == "provider is down"
         assert by_id[interrupted_run.id]["kind"] == "interrupted"
         assert by_id[interrupted_run.id]["icon"] == "alert"
-        assert by_id[interrupted_run.id]["title"] == "long task"
+        assert by_id[interrupted_run.id]["title"] == "Max restarted before this finished"
+        assert by_id[interrupted_run.id]["detail"] == "long task"
+        assert by_id[interrupted_run.id]["conversation_id"] == interrupted_conversation.id
         times = [str(item["time"]) for item in items]
         assert times == sorted(times, reverse=True)
 
@@ -110,3 +112,47 @@ def test_activity_requires_auth_and_a_bounded_limit(tmp_path: Path) -> None:
         assert client.get("/v1/activity", params={"limit": 201}).status_code == 422
         client.headers.pop("Authorization")
         assert client.get("/v1/activity", params={"limit": 1}).status_code == 401
+
+
+def test_startup_recovery_tells_the_owner_once_in_the_activity_feed(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    conversations = ConversationStore(settings.database_path)
+    conversation = conversations.create_conversation(None)
+    prompt = "Yarınki toplantı için sunumu hazırla ve katılımcılara gönder"
+    conversations.add_message(conversation.id, "user", prompt)
+    run_store = RunStore(settings.database_path)
+    seeded = run_store.create_run(conversation.id)
+    assert seeded.status == "running"
+
+    # The first startup recovers the seeded run before serving.
+    _, client = _client(tmp_path)
+    with client:
+        response = client.get("/v1/activity", params={"limit": 10})
+        assert response.status_code == 200
+        items = cast(list[JsonObject], response.json())
+        restarted = [
+            item for item in items if item["title"] == "Max restarted before this finished"
+        ]
+        assert len(items) == 1
+        assert len(restarted) == 1
+        assert restarted[0]["id"] == seeded.id
+        assert restarted[0]["kind"] == "interrupted"
+        assert restarted[0]["detail"] == prompt
+        assert restarted[0]["conversation_id"] == conversation.id
+
+    stored = run_store.get_run(seeded.id)
+    assert stored is not None
+    assert stored.status == "error"
+    terminal = run_store.terminal_error(seeded.id)
+    assert terminal is not None
+    assert terminal.code == "interrupted"
+
+    # A second startup finds the run terminal and adds no second row.
+    _, restarted_client = _client(tmp_path)
+    with restarted_client:
+        response = restarted_client.get("/v1/activity", params={"limit": 10})
+        assert response.status_code == 200
+        items = cast(list[JsonObject], response.json())
+        assert len(items) == 1
+        assert items[0]["id"] == seeded.id
+        assert items[0]["title"] == "Max restarted before this finished"

@@ -119,32 +119,127 @@ public enum RunErrorCode: String, Codable, Equatable, Sendable {
     case interrupted
 }
 
+/// A risky-action category, mirroring the engine's `RiskCategory` without `none`.
+public enum ApprovalCategory: String, Codable, Equatable, Sendable {
+    case payment
+    case send
+    case delete
+    case systemSettings = "system_settings"
+
+    /// The label the approval card shows for this category.
+    public var label: String {
+        switch self {
+        case .payment: return "Payment"
+        case .send: return "Send"
+        case .delete: return "Delete"
+        case .systemSettings: return "System settings"
+        }
+    }
+}
+
+/// The final decision on one approval, not the end of the run itself.
+public enum ApprovalResolution: String, Codable, Equatable, Sendable {
+    case allowed
+    case denied
+    case expired
+}
+
+/// Where one approval stands, mirroring the engine's `ApprovalStatus`.
+public enum ApprovalStatus: String, Codable, Equatable, Sendable {
+    case pending
+    case allowed
+    case denied
+    case expired
+}
+
+extension ApprovalStatus {
+    /// The status a resolution leaves an approval in.
+    public init(_ resolution: ApprovalResolution) {
+        switch resolution {
+        case .allowed: self = .allowed
+        case .denied: self = .denied
+        case .expired: self = .expired
+        }
+    }
+}
+
+/// One approval, as returned by the approval routes.
+public struct Approval: Codable, Equatable, Sendable {
+    public var id: String
+    public var runID: String
+    public var tool: String
+    public var category: ApprovalCategory
+    public var summary: String
+    public var status: ApprovalStatus
+    public var createdAt: String
+    public var decidedAt: String?
+    public var decidedByDevice: Int?
+
+    public init(
+        id: String,
+        runID: String,
+        tool: String,
+        category: ApprovalCategory,
+        summary: String,
+        status: ApprovalStatus,
+        createdAt: String,
+        decidedAt: String?,
+        decidedByDevice: Int?
+    ) {
+        self.id = id
+        self.runID = runID
+        self.tool = tool
+        self.category = category
+        self.summary = summary
+        self.status = status
+        self.createdAt = createdAt
+        self.decidedAt = decidedAt
+        self.decidedByDevice = decidedByDevice
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case runID = "run_id"
+        case tool
+        case category
+        case summary
+        case status
+        case createdAt = "created_at"
+        case decidedAt = "decided_at"
+        case decidedByDevice = "decided_by_device"
+    }
+}
+
 /// One run event payload, decoded on its `type` field.
 ///
-/// Mirrors the engine's `RunEventOut` union exactly: the wire names are
-/// `text_delta`, `tool_call`, `usage`, `done` and `error`. An unknown `type`
-/// throws `RunEventDecodingError.unknownType` instead of falling back.
+/// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
+/// `approval_requested` and `approval_resolved`. Unknown event types and
+/// approval values throw instead of falling back.
 public enum RunEvent: Equatable, Sendable {
     case textDelta(String)
     case toolCall(id: String, name: String, argumentsJSON: String?)
     case usage(inputTokens: Int?, outputTokens: Int?)
     case done
     case error(code: RunErrorCode, message: String)
+    case approvalRequested(id: String, category: ApprovalCategory, summary: String)
+    case approvalResolved(id: String, status: ApprovalResolution)
 }
 
-/// Thrown when a run event payload does not match the published schema.
 extension RunEvent {
     /// Whether the event ends the run: no more events follow `done` or `error`.
     public var isTerminal: Bool {
         switch self {
         case .done, .error: return true
-        case .textDelta, .toolCall, .usage: return false
+        case .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
         }
     }
 }
 
+/// Thrown when a run event payload does not match the published schema.
 public enum RunEventDecodingError: Error, Equatable {
     case unknownType(String)
+    case unknownApprovalCategory(String)
+    case unknownApprovalResolution(String)
     case missingField(String)
 }
 
@@ -159,6 +254,10 @@ extension RunEvent: Decodable {
         case outputTokens = "output_tokens"
         case code
         case message
+        case approvalID = "approval_id"
+        case category
+        case summary
+        case status
     }
 
     public init(from decoder: Decoder) throws {
@@ -183,6 +282,21 @@ extension RunEvent: Decodable {
             let code = try container.decode(RunErrorCode.self, forKey: .code)
             let message = try container.decode(String.self, forKey: .message)
             self = .error(code: code, message: message)
+        case "approval_requested":
+            let id = try container.decode(String.self, forKey: .approvalID)
+            let raw = try container.decode(String.self, forKey: .category)
+            guard let category = ApprovalCategory(rawValue: raw) else {
+                throw RunEventDecodingError.unknownApprovalCategory(raw)
+            }
+            let summary = try container.decode(String.self, forKey: .summary)
+            self = .approvalRequested(id: id, category: category, summary: summary)
+        case "approval_resolved":
+            let id = try container.decode(String.self, forKey: .approvalID)
+            let raw = try container.decode(String.self, forKey: .status)
+            guard let status = ApprovalResolution(rawValue: raw) else {
+                throw RunEventDecodingError.unknownApprovalResolution(raw)
+            }
+            self = .approvalResolved(id: id, status: status)
         default:
             throw RunEventDecodingError.unknownType(type)
         }

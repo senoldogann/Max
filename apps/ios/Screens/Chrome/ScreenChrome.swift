@@ -1,66 +1,99 @@
 import SwiftUI
 import MaxKit
 
-/// The main chrome of every iPhone screen: menu on the left, avatar and name pill in the center,
-/// a context button on the right, and content that scrolls under a blurred top bar.
-struct ScreenChrome<Content: View>: View {
-
-    /// Room kept above the content for the top bar, at the 80 pt avatar size.
-    private static var topInset: CGFloat { MaxTheme.Spacing.avatarSize + 32 }
+/// The main chrome of every iPhone screen: the menu circle on the left, the avatar with its
+/// name pill in the center, and the context circle on the right.
+///
+/// The chrome is a tight top safe-area inset, never a toolbar band. The system toolbar clips
+/// the 80 pt avatar to its own bar height and draws its glass capsule behind the circles, which
+/// gives them a second ring. The inset keeps the whole avatar below the status bar, above the
+/// scrolling content. See `docs/design.md`, "Main chrome".
+struct MainScreenChrome: ViewModifier {
 
     let avatarState: AvatarState
     let contextIcon: MaxIcon
     let contextLabel: String
     let onMenu: () -> Void
     let onContext: () -> Void
-    @ViewBuilder let content: Content
 
-    var body: some View {
-        ZStack(alignment: .top) {
-            MaxTheme.ColorToken.background.color
-                .ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-                    content
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                .padding(.top, Self.topInset)
-                .padding(.bottom, MaxTheme.Spacing.sectionGap)
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                chrome
             }
-            .scrollIndicators(.hidden)
-            topBar
-        }
+            // The empty navigation bar would add a band above the chrome.
+            .toolbar(.hidden, for: .navigationBar)
     }
 
-    private var topBar: some View {
-        HStack(alignment: .top) {
-            CircleIconButton(icon: .menu, label: "Open the menu", action: onMenu)
-            Spacer(minLength: 8)
-            identity
-            Spacer(minLength: 8)
-            CircleIconButton(
-                icon: contextIcon,
-                label: contextLabel,
-                action: onContext
-            )
+    private var chrome: some View {
+        ZStack(alignment: .top) {
+            HStack(spacing: 0) {
+                CircleIconButton(
+                    icon: .menu,
+                    label: "Open the menu",
+                    diameter: MaxTheme.Spacing.chromeButtonSize,
+                    action: onMenu
+                )
+                Spacer(minLength: MaxTheme.Spacing.screenMargin)
+                CircleIconButton(
+                    icon: contextIcon,
+                    label: contextLabel,
+                    diameter: MaxTheme.Spacing.chromeButtonSize,
+                    action: onContext
+                )
+            }
+            TopBarIdentity(avatarState: avatarState)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .padding(.bottom, 8)
-        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+        .padding(.top, MaxTheme.Spacing.chromeTopPadding)
+        .padding(.bottom, MaxTheme.Spacing.chromeBottomPadding)
+        .background(MaxTheme.ColorToken.background.color.ignoresSafeArea(edges: .top))
     }
+}
 
-    private var identity: some View {
+extension View {
+    /// Puts the main chrome on a screen that sits in a `NavigationStack`.
+    func mainScreenChrome(
+        avatarState: AvatarState,
+        contextIcon: MaxIcon,
+        contextLabel: String,
+        onMenu: @escaping () -> Void,
+        onContext: @escaping () -> Void
+    ) -> some View {
+        modifier(
+            MainScreenChrome(
+                avatarState: avatarState,
+                contextIcon: contextIcon,
+                contextLabel: contextLabel,
+                onMenu: onMenu,
+                onContext: onContext
+            )
+        )
+    }
+}
+
+/// The 80 pt avatar and the name pill that overlaps its bottom edge by 12 pt.
+///
+/// The stack is fixed to its ideal size, so the pill never shrinks and the name never cuts.
+struct TopBarIdentity: View {
+
+    let avatarState: AvatarState
+
+    var body: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
             // Reactions are dropped until the iOS app has a client that queues them.
             AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
             namePill
         }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Max")
     }
 
     private var namePill: some View {
         HStack(spacing: 6) {
             MaxTheme.text("Max", style: .namePill)
+                .lineLimit(1)
             // The avatar state's accent, so the dot never claims a connection the app does not have.
             Circle()
                 .fill(avatarState.accent.color)
@@ -73,6 +106,5 @@ struct ScreenChrome<Content: View>: View {
         .overlay {
             Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
         }
-        .accessibilityHidden(true)
     }
 }

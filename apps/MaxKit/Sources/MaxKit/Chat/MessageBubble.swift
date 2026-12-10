@@ -7,15 +7,7 @@ import SwiftUI
 /// "Screens and components → Chat".
 public struct MessageBubble: View {
 
-    /// The widest a bubble may grow, so a long line stays readable on the Mac.
-    private static let maxWidth: CGFloat = 520
-
-    /// Extra line spacing that gives the design's 1.3x line height on `body` text.
-    private static let lineSpacing: CGFloat = 5
-
-    /// Padding inside the bubble.
-    private static let horizontalPadding: CGFloat = 14
-    private static let verticalPadding: CGFloat = 10
+    @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 5
 
     private let message: ChatMessage
 
@@ -24,14 +16,8 @@ public struct MessageBubble: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            if message.role.isOwner {
-                Spacer(minLength: MaxTheme.Spacing.screenMargin)
-            }
+        ChatBubbleLane(trailing: message.role.isOwner) {
             bubble
-            if !message.role.isOwner {
-                Spacer(minLength: MaxTheme.Spacing.screenMargin)
-            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -40,27 +26,36 @@ public struct MessageBubble: View {
         Text(attributedText)
             .font(MaxTheme.TextStyle.body.font)
             .foregroundStyle(foregroundColor)
-            .lineSpacing(Self.lineSpacing)
+            .lineSpacing(lineSpacing)
             .multilineTextAlignment(.leading)
             .textSelection(.enabled)
-            .padding(.horizontal, Self.horizontalPadding)
-            .padding(.vertical, Self.verticalPadding)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.vertical, 12)
             .background(
                 backgroundColor,
                 in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
             )
-            // The cap goes outside the background so a short message keeps a short bubble.
-            .frame(maxWidth: Self.maxWidth, alignment: message.role.isOwner ? .trailing : .leading)
             .accessibilityLabel(spokenText)
     }
 
     /// The message with its inline Markdown, links in the `link` token.
     private var attributedText: AttributedString {
         var attributed = MarkdownInline.attributed(message.text)
-        let linkRanges = attributed.runs.filter { $0.link != nil }.map(\.range)
-        for range in linkRanges {
+        let references = MarkdownInline.referenceRanges(in: attributed)
+        let runs = attributed.runs.map { ($0.range, $0.link, $0.inlinePresentationIntent) }
+        for (range, link, intent) in runs {
+            if link != nil {
+                attributed[range].foregroundColor = MaxTheme.ColorToken.link.color
+                attributed[range].underlineStyle = .none
+            } else if intent?.contains(.code) == true {
+                attributed[range].font = MaxTheme.TextStyle.code.font
+                if !message.role.isOwner {
+                    attributed[range].foregroundColor = MaxTheme.ColorToken.textSecondary.color
+                }
+            }
+        }
+        for range in references {
             attributed[range].foregroundColor = MaxTheme.ColorToken.link.color
-            attributed[range].underlineStyle = .none
         }
         return attributed
     }

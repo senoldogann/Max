@@ -1,13 +1,21 @@
 import MaxKit
 import SwiftUI
 
-/// `NavigationSplitView` with the five destinations in the sidebar and the chat in the detail column.
+/// Which panel the inspector shows; the app owns the choice so the menu bar item can set it.
+enum InspectorPanel: Equatable {
+    case live
+    case memory
+}
+
+/// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
 struct MacRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
+        case activity
         case feed
         case ideas
         case goals
+        case schedules
         case library
 
         var id: String { rawValue }
@@ -15,9 +23,11 @@ struct MacRootView: View {
         var title: String {
             switch self {
             case .chat: return "Chat"
+            case .activity: return "Activity"
             case .feed: return "Feed"
             case .ideas: return "Ideas"
             case .goals: return "Goals"
+            case .schedules: return "Schedules"
             case .library: return "Library"
             }
         }
@@ -25,9 +35,11 @@ struct MacRootView: View {
         var icon: MaxIcon {
             switch self {
             case .chat: return .chat
+            case .activity: return .list
             case .feed: return .feed
             case .ideas: return .ideas
             case .goals: return .goals
+            case .schedules: return .clockThree
             case .library: return .library
             }
         }
@@ -35,7 +47,11 @@ struct MacRootView: View {
 
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable("Starting Max…")
-    @State private var showLive = false
+    @State private var activitySession: ActivitySession?
+    @State private var schedulesSession: SchedulesSession?
+    /// Owned by the app, so the menu bar item can open the inspector too.
+    @Binding var showInspector: Bool
+    @Binding var inspectorPanel: InspectorPanel
 
     var body: some View {
         NavigationSplitView {
@@ -67,14 +83,24 @@ struct MacRootView: View {
 
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
     private func connect() async {
-        connection = await MacConnection.connect()
-        await connection.session?.start()
+        let next = await MacConnection.connect()
+        if case .ready(_, _, _, let client) = next {
+            activitySession = ActivitySession(client: client, limit: 50)
+            schedulesSession = SchedulesSession(client: client)
+        } else {
+            activitySession = nil
+            schedulesSession = nil
+        }
+        connection = next
+        await next.session?.start()
     }
 
     @ViewBuilder
     private var detail: some View {
         switch (selection, connection) {
-        case (.chat, .ready(let session, let live, _)):
+        case (.activity, .ready(_, _, _, _)):
+            activityColumn
+        case (.chat, .ready(let session, let live, _, let client)):
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
@@ -82,28 +108,38 @@ struct MacRootView: View {
                     }
                     .disabled(session.transcript.isRunning)
                     Button("Live view", systemImage: "sidebar.trailing") {
-                        showLive.toggle()
+                        toggleInspector(.live)
+                    }
+                    Button("Soul and Memory", systemImage: "doc.text") {
+                        toggleInspector(.memory)
                     }
                 }
-                .inspector(isPresented: $showLive) {
-                    LiveBrowserView(model: live)
-                        .padding(MaxTheme.Spacing.screenMargin)
-                        .inspectorColumnWidth(min: 280, ideal: 360)
+                .inspector(isPresented: $showInspector) {
+                    Group {
+                        switch inspectorPanel {
+                        case .live:
+                            LiveBrowserView(model: live)
+                                .padding(MaxTheme.Spacing.screenMargin)
+                        case .memory:
+                            MemoryInspector(client: client)
+                        }
+                    }
+                    .inspectorColumnWidth(min: 280, ideal: 360)
                 }
-        case (.goals, .ready(_, _, let goals)):
+        case (.goals, .ready(_, _, let goals, _)):
             GoalsScreen(session: goals)
+        case (.schedules, .ready(_, _, _, _)):
+            schedulesColumn
+        case (.chat, .offline(let session, _)):
+            offlineChat(session: session)
         case (_, .needsUpdate(let message)):
             ContentUnavailableView(
                 "Update Max",
                 systemImage: "arrow.down.circle",
                 description: Text(message)
             )
-        case (_, .unavailable(let reason)):
-            ContentUnavailableView(
-                "Max is not running",
-                systemImage: "bolt.horizontal.circle",
-                description: Text("Start maxd, then reopen Max.\n\(reason)")
-            )
+        case (_, .unavailable(let reason)), (_, .offline(_, let reason)):
+            unavailableView(reason: reason)
         default:
             ContentUnavailableView(
                 "Coming soon",
@@ -112,11 +148,74 @@ struct MacRootView: View {
             )
         }
     }
+
+    /// The chat on its cached history. A retry that reaches maxd turns the
+    /// session live; the root then reconnects fully so Goals and Live come back.
+    private func offlineChat(session: ChatSession) -> some View {
+        ChatScreen(session: session)
+            // Without the live chat's inspector, the window toolbar draws an
+            // opaque background with a hairline under it; hide it to match.
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .toolbar {
+                Button("Reconnect", systemImage: "arrow.clockwise") {
+                    Task { await connect() }
+                }
+            }
+            .onChange(of: session.isConnected) { _, connected in
+                if connected { Task { await connect() } }
+            }
+    }
+
+    /// The "Max is not running" view, with why there is no connection.
+    private func unavailableView(reason: String) -> some View {
+        ContentUnavailableView(
+            "Max is not running",
+            systemImage: "bolt.horizontal.circle",
+            description: Text("Start maxd, then reopen Max.\n\(reason)")
+        )
+    }
+
+    private func toggleInspector(_ panel: InspectorPanel) {
+        if showInspector && inspectorPanel == panel {
+            showInspector = false
+        } else {
+            inspectorPanel = panel
+            showInspector = true
+        }
+    }
+
+    /// The schedules screen, or a short wait while its session is made.
+    ///
+    /// The design lists Schedules among the inspector segments; it is a
+    /// sidebar destination for now, because its rows and create sheet need
+    /// more width than the chat inspector gives.
+    @ViewBuilder
+    private var schedulesColumn: some View {
+        if let schedulesSession {
+            SchedulesScreen(session: schedulesSession)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The activity screen, or a short wait while its session is made.
+    @ViewBuilder
+    private var activityColumn: some View {
+        if let activitySession {
+            ActivityScreen(session: activitySession)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 }
 
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
-    case ready(ChatSession, LiveViewModel, GoalsSession)
+    case ready(ChatSession, LiveViewModel, GoalsSession, MaxClient)
+    /// maxd did not answer, but the chat can still open on its cached history.
+    case offline(ChatSession, String)
     /// The engine's API version does not match this app; the message says which side to update.
     case needsUpdate(String)
     case unavailable(String)
@@ -125,6 +224,7 @@ enum MacConnection {
     static let engineURL = URL(string: "http://127.0.0.1:8770")
 
     /// Reads the device token, then checks the engine's API version before the chat opens.
+    /// A connection failure still opens the chat, on its cached history.
     @MainActor
     static func connect() async -> MacConnection {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
@@ -134,44 +234,75 @@ enum MacConnection {
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
-            let server = try await client.serverInfo()
-            switch compatibility(server: server, client: .current) {
-            case .ok:
-                let live = LiveViewModel(
-                    client: LiveClient(session: .shared),
-                    baseURL: liveBaseURL,
-                    token: token,
-                    maxWidth: 1280,
-                    maxHeight: 800
-                )
-                return .ready(ChatSession(client: client), live, GoalsSession(client: client))
-            case .updateMac:
-                return .needsUpdate(
-                    "Update Max on the Mac. The engine speaks API version "
-                        + "\(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
-                )
-            case .updateApp:
-                return .needsUpdate(
-                    "Update this app. This app speaks API version "
-                        + "\(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
-                )
-            }
+            return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
         } catch {
             return .unavailable(error.localizedDescription)
         }
     }
 
+    /// Checks the engine's API version. A connection failure opens the chat on
+    /// its cached history; any other failure leaves the app unavailable.
+    @MainActor
+    private static func connect(client: MaxClient, token: String, liveBaseURL: URL) async -> MacConnection {
+        let server: VersionOut
+        do {
+            server = try await client.serverInfo()
+        } catch {
+            if isConnectionError(error) {
+                return .offline(chatSession(client: client), error.localizedDescription)
+            }
+            return .unavailable(error.localizedDescription)
+        }
+        switch compatibility(server: server, client: .current) {
+        case .ok:
+            let live = LiveViewModel(
+                client: LiveClient(session: .shared),
+                baseURL: liveBaseURL,
+                token: token,
+                maxWidth: 1280,
+                maxHeight: 800
+            )
+            return .ready(
+                chatSession(client: client),
+                live,
+                GoalsSession(client: client),
+                client
+            )
+        case .updateMac:
+            return .needsUpdate(
+                "Update Max on the Mac. The engine speaks API version "
+                    + "\(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+            )
+        case .updateApp:
+            return .needsUpdate(
+                "Update this app. This app speaks API version "
+                    + "\(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+            )
+        }
+    }
+
+    /// The app's chat: replies spoken through the system voice, history cached
+    /// in the user's Caches folder.
+    @MainActor
+    private static func chatSession(client: MaxClient) -> ChatSession {
+        ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory())
+    }
+
     var session: ChatSession? {
-        if case .ready(let session, _, _) = self { return session }
-        return nil
+        switch self {
+        case .ready(let session, _, _, _), .offline(let session, _):
+            return session
+        case .needsUpdate, .unavailable:
+            return nil
+        }
     }
 
     var goals: GoalsSession? {
-        if case .ready(_, _, let goals) = self { return goals }
+        if case .ready(_, _, let goals, _) = self { return goals }
         return nil
     }
 }
 
 #Preview {
-    MacRootView()
+    MacRootView(showInspector: .constant(false), inspectorPanel: .constant(.live))
 }

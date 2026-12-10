@@ -16,6 +16,7 @@ from maxd.schedules.models import (
     SchedulePatch,
     ScheduleSpec,
 )
+from maxd.schedules.scheduler import Clock
 from maxd.store.goals import GoalInUseError, GoalStore, ScheduleStore, UnknownGoalError
 
 
@@ -88,14 +89,16 @@ async def _change[T](changed: asyncio.Event, operation: Callable[[], T]) -> T:
     return await asyncio.to_thread(commit)
 
 
-def register_schedules(router: APIRouter, store: ScheduleStore, changed: asyncio.Event) -> None:
+def register_schedules(
+    router: APIRouter, store: ScheduleStore, changed: asyncio.Event, clock: Clock
+) -> None:
     @router.get("/v1/schedules")
     def list_schedules(filters: Annotated[ScheduleFilter, Query()]) -> list[ScheduleOut]:
         return store.list(filters.goal_id)
 
     @router.post("/v1/schedules", status_code=201)
     async def create_schedule(body: ScheduleSpec) -> ScheduleOut:
-        return await _change(changed, lambda: store.create(body))
+        return await _change(changed, lambda: store.create(body, clock.now()))
 
     @router.get("/v1/schedules/{schedule_id}")
     def get_schedule(schedule_id: str) -> ScheduleOut:
@@ -103,7 +106,7 @@ def register_schedules(router: APIRouter, store: ScheduleStore, changed: asyncio
 
     @router.patch("/v1/schedules/{schedule_id}")
     async def update_schedule(schedule_id: str, body: SchedulePatch) -> ScheduleOut:
-        record = await _change(changed, lambda: store.patch(schedule_id, body))
+        record = await _change(changed, lambda: store.patch(schedule_id, body, clock.now()))
         return _get(record, "Schedule")
 
     @router.delete("/v1/schedules/{schedule_id}", status_code=204)

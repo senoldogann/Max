@@ -24,11 +24,13 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `textTertiary` | `#A1A1A6` | `#6B6B70` | placeholders, section headers |
 | `userBubble` | `#111111` | `#F5F5F5` | owner's chat bubble (inverted text) |
 | `separator` | `#E6E6E8` | `#2C2C2E` | list dividers |
+| `controlStroke` | `#C7C7CC` | `#48484A` | unchecked checkbox and other control outlines |
 | `link` | `#2F6FDE` | `#5A93F0` | inline links, PR/issue refs |
 | `statusGreen` | `#34A853` | same | connected, "Tracking" section dot |
 | `statusBlue` | `#2F6FDE` | same | "Goals" section dot |
 | `badgeYellow` | `#E3B341` | same | scheduled-once badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
+| `cardText` | `#FFFFFF` | same | text and glyphs on the Soul and Memory image cards |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
@@ -40,7 +42,8 @@ same text styles, which resolve to the smaller Mac sizes.
 | Style | iOS size / weight (text style) | Example |
 |---|---|---|
 | `screenTitle` | 28 semibold (`.title`) | "Goals", "Ideas", "Feed" |
-| `profileName` | 22 semibold (`.title2`) | name under the avatar on the profile sheet |
+| `profileName` | 22 semibold (`.title2`) | name heading the Soul and Memory segment, and the drawer title |
+| `profileHeaderName` | 20 semibold (`.title3`) | name under the avatar in the profile header |
 | `sheetTitle` | 17 semibold (`.headline`), centered | "Settings" |
 | `rowTitle` | 17 semibold (`.headline`) | goal title, idea title, schedule title |
 | `body` | 17 regular (`.body`) | chat bubbles, settings rows |
@@ -58,26 +61,36 @@ Line height: system default; chat bubbles use 1.3x.
 
 - Screen side margin 16; list row vertical padding 14; gap between sections 32.
 - Radius: chat bubble 22, grouped card 24, sheet 32, image card 24, capsule controls fully rounded.
-- Circular corner buttons and the avatar live in `ToolbarItem` placements (leading, principal, trailing), which gives
-  them glass and the scroll edge effect for free. Glass is for navigation only, never for bubbles or cards.
+- Circular corner buttons and the avatar sit in a tight top safe-area inset, not in `ToolbarItem` placements: the
+  system toolbar clips the 80 pt avatar to its bar height and draws its glass capsule behind the circles, which
+  shows a second ring. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
+  the reference draws them all at one size. Chrome and sheet circles are one `surface` fill with a hairline
+  `separator` border and a soft shadow (opacity 0.08, radius 8, y 2). The drawer casts a soft shadow to its right,
+  on its background only (opacity 0.12, radius 16, x 6). Never use glass for bubbles or cards.
 - Avatar: 80 pt circle at the top center of every main screen; name pill overlaps its bottom edge by 12 pt.
 - Bottom tab bar: the system `TabView` (iOS 26 already draws it as a floating glass capsule) with 5 icon-only tabs and
-  `.tabBarMinimizeBehavior(.onScrollDown)`. No custom tab bar.
-- Row icon column: 24 pt icon in a 40 pt column; leading list avatars 56 pt circles.
+  `.tabBarMinimizeBehavior(.onScrollDown)`. No custom tab bar, and the live screen is never clipped at its own bounds,
+  so the capsule keeps its full height above the home indicator.
+- Row icon column: 24 pt icon in a 40 pt column; in the drawer a 32 pt column with an 8 pt gap, so every label
+  starts 56 pt from the left edge. Leading list avatars are 56 pt circles.
 
 ## Icons
 
 - Lucide outline icons (ISC license), shipped as template SVG assets in the asset catalog, rendered at 24 pt with
   stroke 1.75. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
-  the only filled glyphs are status badges.
+  the only filled glyphs are status badges and the heart and speech glyphs on the Soul and Memory cards
+  (white at 50% opacity, the Lucide paths filled in code assets `heart-filled` and `message-circle-filled`).
 - Mapping used in the reference screens:
   - Tab bar: `message-circle` (chat), `newspaper` (feed), `lightbulb` (ideas), `square-check` (goals),
     `shapes` (library).
   - Profile segments: `list` (activity), `shield-check` (approvals), `monitor` (live view), `clock-3` (schedules),
     `fingerprint` (soul and memory).
+  - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
+    interrupted runs). On the Mac, Activity is its own sidebar row with the `list` icon.
+  - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running).
   - Settings: `plug` (connectors), `smartphone` (devices), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
-    `alarm-clock`, `lock` (data controls), `chevron-right`.
+    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`.
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`.
@@ -85,14 +98,23 @@ Line height: system default; chat bubbles use 1.3x.
 ## Screens and components
 
 - **Main chrome:** top-left menu button, top-center avatar + name pill, top-right context button (more, filters, or
-  an "Invite"-style capsule). Content scrolls under a top blur.
+  an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
+  the content starts under the chrome on the `background` color. The two circles are 44 pt, and every touch target is
+  at least 44 pt.
 - **Chat:** assistant messages are left-aligned `surfaceMuted` bubbles without avatars; owner messages are
   right-aligned `userBubble` bubbles. Date separators are centered `caption`. Composer is a capsule with `plus` on
   the left, placeholder "Message", `mic` on the right, sitting above the tab bar. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button.
-- **Drawer (menu):** title = assistant name (28 semibold); "Create space", CHANNELS, SIDE CHATS. The five tabs live
-  only in the tab bar, not repeated here. Footer: settings circle, search capsule, compose circle.
+- **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
+  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
+  under "TABS", the current one in a `surfaceMuted` capsule that reaches 10 pt left of the icon and stops 12 pt
+  short of the row's right edge (the reference repeats the tabs here); "Create space" with a `textSecondary`
+  paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS with "Chats you start show up here."
+  Footer: settings circle, search capsule, compose circle. Sections are 24 pt apart, and every row icon sits in the
+  same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
+  The drawer covers 84% of the screen and the live screen slides right by that width, keeps a 24 pt corner radius,
+  and only takes a light scrim (black at 16%) — never a grey blur.
 - **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot); rows = square checkbox (24 pt,
   radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis`; "Create a goal" lists categories with a
   trailing `plus`.
@@ -100,12 +122,13 @@ Line height: system default; chat bubbles use 1.3x.
   (four lines max), separated by full-width dividers; section titles at 28 semibold.
 - **Library:** segmented capsule "Files | Media"; file rows with a document glyph tile and a type caption.
 - **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status (green bolt);
-  a capsule segmented bar with 5 icon segments: Activity (timeline rows with a 56 pt tinted icon circle, title,
+  the avatar level with the close and share circles in the top row, the name and connection status
+  under it, then a capsule segmented bar with 5 icon segments: Activity (timeline rows with a 56 pt tinted icon circle, title,
   detail, time), Approvals (approval history rows), Live view (desktop/browser preview card with an "Open browser"
   capsule), Schedules (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge), Soul and Memory
   (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or speech glyph).
-- **Settings:** sheet with centered title and close circle; grouped `surface` cards, 60 pt rows, leading outline
-  icon, `body` label, trailing `chevron-right`.
+- **Settings:** sheet with a `surfaceMuted` background, a centered title and a close circle (`surface` fill, hairline
+  border); grouped `surface` cards, 60 pt rows, leading outline icon, `body` label, trailing `chevron-right`.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left, title centered, edit + more
   capsule on the right; an italic `textSecondary` "About this file" note above the rendered Markdown.
 - **Dark sheets** (e.g. feed instructions editor) use `surface` dark tokens with two equal capsule buttons
@@ -117,4 +140,9 @@ Same color tokens and text styles; Mac conventions for size and controls. `Navig
 and the drawer's sections in the sidebar, the chat in the detail column, and the profile segments (Activity,
 Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with
 `Form(.grouped)`. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
-item shows status, the live view and the kill switch.
+item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint
+(idle, working with a run count, or not running), "Open Max", "Show live view", and a destructive
+"Stop everything" that asks before it stops every run. The question is inline in the panel, not a sheet:
+no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
+its menu is open, so a closed menu sends no traffic. Before the first poll the status line says "Max" with a
+neutral glyph, because an unknown state is not "not running".

@@ -32,11 +32,14 @@ public enum MaxTheme {
         case textTertiary
         case userBubble
         case separator
+        case controlStroke
         case link
         case statusGreen
         case statusBlue
         case badgeYellow
         case destructive
+        /// White text and glyphs on the Soul and Memory image cards, in both appearances.
+        case cardText
 
         public var pair: ColorPair {
             switch self {
@@ -48,11 +51,13 @@ public enum MaxTheme {
             case .textTertiary: return ColorPair(light: "#A1A1A6", dark: "#6B6B70")
             case .userBubble: return ColorPair(light: "#111111", dark: "#F5F5F5")
             case .separator: return ColorPair(light: "#E6E6E8", dark: "#2C2C2E")
+            case .controlStroke: return ColorPair(light: "#C7C7CC", dark: "#48484A")
             case .link: return ColorPair(light: "#2F6FDE", dark: "#5A93F0")
             case .statusGreen: return ColorPair(light: "#34A853", dark: "#34A853")
             case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")
             case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
             case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
+            case .cardText: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
             }
         }
 
@@ -74,6 +79,7 @@ public enum MaxTheme {
     public enum TextStyle: String, CaseIterable, Sendable {
         case screenTitle
         case profileName
+        case profileHeaderName
         case sheetTitle
         case rowTitle
         case body
@@ -89,6 +95,7 @@ public enum MaxTheme {
             switch self {
             case .screenTitle: return .system(.title, design: .default, weight: .semibold)
             case .profileName: return .system(.title2, design: .default, weight: .semibold)
+            case .profileHeaderName: return .system(.title3, design: .default, weight: .semibold)
             case .sheetTitle: return .system(.headline, design: .default, weight: .semibold)
             case .rowTitle: return .system(.headline, design: .default, weight: .semibold)
             case .body: return .system(.body, design: .default, weight: .regular)
@@ -106,6 +113,7 @@ public enum MaxTheme {
             switch self {
             case .rowSubtitle, .caption: return .textSecondary
             case .sectionHeader: return .textTertiary
+            case .cardTitle, .cardMeta: return .cardText
             default: return .textPrimary
             }
         }
@@ -135,10 +143,40 @@ public enum MaxTheme {
         public static let namePillOverlap: CGFloat = 12
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
+        /// The circle in the top corners of every main screen, at the touch target size.
+        public static let chromeButtonSize: CGFloat = 44
+        /// A destination row in the drawer.
+        public static let drawerRowHeight: CGFloat = 40
+        /// The drawer's icon column, so every label starts at the same inset.
+        public static let drawerIconColumn: CGFloat = 32
+        /// The gap between a drawer row's icon and its label.
+        public static let drawerRowSpacing: CGFloat = 8
+        /// The gap between the drawer's sections.
+        public static let drawerSectionGap: CGFloat = 24
+        /// A row in the grouped cards of settings.
+        public static let settingsRowHeight: CGFloat = 60
         public static let leadingAvatarSize: CGFloat = 56
         public static let sectionDotSize: CGFloat = 10
         public static let sectionDotContainer: CGFloat = 28
         public static let sectionDotOpacity: Double = 0.2
+        /// The smallest allowed touch target.
+        public static let minTouchTarget: CGFloat = 44
+        /// The gap between the status bar and the main chrome.
+        public static let chromeTopPadding: CGFloat = 4
+        /// The gap between the name pill and the top of the scrolling content.
+        public static let chromeBottomPadding: CGFloat = 8
+    }
+
+    /// The soft drop shadows of the chrome, the sheet circles and the drawer.
+    public enum Shadow {
+        public static let circleOpacity: Double = 0.08
+        public static let circleRadius: CGFloat = 8
+        public static let circleY: CGFloat = 2
+        public static let drawerOpacity: Double = 0.12
+        public static let drawerRadius: CGFloat = 16
+        public static let drawerX: CGFloat = 6
+        /// The light dimming over the live screen while the drawer is open.
+        public static let scrimOpacity: Double = 0.16
     }
 
     public enum Radius {
@@ -181,6 +219,12 @@ public enum MaxHex {
         )
     }
 }
+
+/// The tint for a destructive button on macOS.
+///
+/// `role: .destructive` does not tint a bordered button on the Mac, so a view that must look
+/// destructive passes this token to `.tint`. It is the design's `destructive` token, never a raw color.
+public let destructiveButtonTint = MaxTheme.ColorToken.destructive
 
 extension Color {
     /// A dynamic color from a light and dark pair.

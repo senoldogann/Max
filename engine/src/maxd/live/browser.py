@@ -1,14 +1,9 @@
 """Browser live view adapter: CDP screencast on the shared ChromeSession.
 
-Capture runs only while someone watches: the first subscriber starts
-``Page.startScreencast`` and the last one to leave stops it. Every frame is
-acknowledged, frames beyond ``MAX_FPS`` are dropped so the stream stays
-inside the live-view bitrate budget, and each subscriber keeps only the
-newest frame, so a slow socket drops frames instead of queueing them without
-bound. While capture runs a watchdog probes the CDP session; if the browser
-closed or restarted under it, capture restarts on the current session for the
-remaining watchers, or their subscriptions end with an error when Chrome
-cannot start again. The screencast never holds the browser actions lock.
+The first watcher starts capture; the last one stops it. All frames are acknowledged,
+but rate-limited delivery and newest-only mailboxes prevent a slow socket from backing
+up capture. A watchdog restarts capture after a browser restart. The screencast never
+holds the browser actions lock.
 """
 
 import asyncio
@@ -39,11 +34,13 @@ async def _cdp_send(cdp: CDPSession, method: str, params: dict[str, object]) -> 
 
 
 JPEG_QUALITY = 70
-MAX_DIMENSION = 4096
-# Budget: at least 30 fps at no more than 2 Mbit/s. Chrome emits up to
-# 60 fps on an animated page, about 3.5 Mbit/s at quality 70; pacing to a
-# little over 30 keeps the floor with margin and halves the bitrate.
-MAX_FPS = 32
+# Bound the live preview, not the browser viewport or a requested screenshot.
+# At 1280x800, 42 fps exceeds the bandwidth target even at lower JPEG quality.
+MAX_PREVIEW_WIDTH = 1024
+MAX_PREVIEW_HEIGHT = 640
+MAX_FPS = 42
+# Payload budget with room for WebSocket overhead. One busy frame delays the next.
+TARGET_BYTES_PER_SECOND = 245_000
 # How often the watchdog probes the CDP session while capture runs, so a
 # browser that closed or restarted under the screencast is noticed even
 # though no frame (and therefore no ack) arrives to fail.
@@ -122,6 +119,10 @@ def _jpeg_size(payload: bytes) -> tuple[int, int] | None:
     return None
 
 
+def frame_interval(frame_bytes: int) -> float:
+    return max(1 / MAX_FPS, frame_bytes / TARGET_BYTES_PER_SECOND)
+
+
 def next_send_time(next_due: float, now: float, interval: float) -> float | None:
     """When the frame after this one may go out, or ``None`` to drop this one.
 
@@ -181,8 +182,8 @@ class BrowserLiveHub:
         """
         if max_width < 1 or max_height < 1:
             raise ValueError("max_width and max_height must be at least 1")
-        width = min(max_width, MAX_DIMENSION)
-        height = min(max_height, MAX_DIMENSION)
+        width = min(max_width, MAX_PREVIEW_WIDTH)
+        height = min(max_height, MAX_PREVIEW_HEIGHT)
         subscription = LiveSubscription()
         async with self._lock:
             if self._closed:
@@ -342,16 +343,16 @@ class BrowserLiveHub:
             task = asyncio.create_task(self._ack(cdp, session_id))
             self._ack_tasks.add(task)
             task.add_done_callback(self._ack_tasks.discard)
-        if not self._capturing:
+        now = time.monotonic()
+        if not self._capturing or now < self._next_due:
             return
-        next_due = next_send_time(self._next_due, time.monotonic(), 1 / MAX_FPS)
-        if next_due is None:
-            return
-        self._next_due = next_due
         frame = self._frame_from_event(params)
         if frame is None:
             return
         encoded = encode_frame(frame)
+        next_due = next_send_time(self._next_due, now, frame_interval(len(encoded)))
+        assert next_due is not None  # The due check above uses this same time.
+        self._next_due = next_due
         for watcher in list(self._watchers):
             watcher.offer(encoded)
 

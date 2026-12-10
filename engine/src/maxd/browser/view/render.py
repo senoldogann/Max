@@ -27,6 +27,8 @@ from maxd.browser.snapshot import (
     viewport_filter,
 )
 
+_MAX_TITLE_CHARS = 300
+
 
 @dataclass(frozen=True, slots=True)
 class PreviousView:
@@ -103,6 +105,13 @@ def _full_body(snapshot: RawSnapshot) -> str:
         f"# viewport {snapshot.viewport_width}x{snapshot.viewport_height}, "
         f"scroll {snapshot.scroll_x},{snapshot.scroll_y}"
     )
+    # A browser tab title is useful even when there is no visible heading.
+    # This metadata belongs inside the same untrusted fence as the page.
+    title: str = " ".join(snapshot.title.split())
+    if title:
+        if len(title) > _MAX_TITLE_CHARS:
+            title = title[: _MAX_TITLE_CHARS - 1] + "…"
+        header += f"\n# document title: {title}"
     composed: str = _compose(lines, snapshot.viewport_width, snapshot.viewport_height)
     return f"{header}\n{composed}" if composed else header
 

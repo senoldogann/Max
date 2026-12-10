@@ -1,0 +1,105 @@
+import Foundation
+import Observation
+
+/// One Soul or Memory document: loading it, editing a draft, and saving
+/// the draft back through `MaxClient`.
+///
+/// Shared by the Mac inspector and the iOS profile segment, so both save
+/// the same way: a conflict (409) keeps the draft and offers a reload,
+/// an oversized file (413) and an empty SOUL.md (422) name their cause,
+/// and any other failure keeps the draft with a plain message.
+@MainActor
+@Observable
+public final class MemoryDocumentSession: Identifiable {
+    public let file: MemoryDocumentFile
+    /// The document as last loaded or saved, or nil before the first load.
+    public private(set) var document: MemoryDocument?
+    /// The edit in progress. The editor binds to this directly.
+    public var draft = ""
+    public private(set) var editing = false
+    public private(set) var working = false
+    /// True after a save met a newer version on the server. Saving stays
+    /// blocked until the draft is discarded and the file reloaded.
+    public private(set) var conflict = false
+    /// Why the last load or save failed, or nil.
+    public private(set) var issue: String?
+
+    private let client: MaxClient
+
+    public init(file: MemoryDocumentFile, client: MaxClient) {
+        self.file = file
+        self.client = client
+    }
+
+    public nonisolated var id: MemoryDocumentFile { file }
+
+    /// Starts editing from the loaded document.
+    public func beginEdit() {
+        guard let document else { return }
+        draft = document.content
+        issue = nil
+        editing = true
+    }
+
+    /// Drops the draft. A conflict's message stays, because the loaded
+    /// document is still older than the server's.
+    public func cancel() {
+        editing = false
+        draft = ""
+        if !conflict {
+            issue = nil
+        }
+    }
+
+    /// Loads the document, replacing any draft. A failure keeps what is
+    /// already shown; a draft caught in a conflict is named as kept.
+    public func load() async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        do {
+            let loaded = try await client.readMemory(file: file)
+            guard !Task.isCancelled else { return }
+            document = loaded
+            draft = ""
+            editing = false
+            conflict = false
+            issue = nil
+        } catch {
+            if !Task.isCancelled {
+                issue = conflict && editing
+                    ? "Couldn’t load the new version. Your draft is still here."
+                    : "Couldn’t open this file."
+            }
+        }
+    }
+
+    /// Saves the draft against the loaded document's hash.
+    public func save() async {
+        guard !working, !conflict, let document else { return }
+        working = true
+        defer { working = false }
+        do {
+            self.document = try await client.writeMemory(
+                file: file, content: draft, baseSHA256: document.sha256
+            )
+            draft = ""
+            editing = false
+            issue = nil
+        } catch MaxClientError.http(let status, _) {
+            switch status {
+            case 409:
+                conflict = true
+                issue = "Max changed this file while you were editing."
+            case 413:
+                issue = "This file is over 64 KB. Shorten it before saving."
+            case 422 where file == .soul:
+                issue = "SOUL.md can’t be empty."
+            default:
+                issue = "Couldn’t save. Your draft is still here."
+            }
+        } catch {
+            issue = "Couldn’t save. Your draft is still here."
+        }
+    }
+}

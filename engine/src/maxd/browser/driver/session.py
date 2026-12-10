@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 from collections.abc import Sequence
 from types import TracebackType
-from typing import cast
+from typing import TypedDict, cast
 
 from playwright.async_api import (
     BrowserContext,
@@ -39,7 +39,16 @@ _VIEWPORT_SCRIPT = """() => ({
   height: window.innerHeight,
   scrollX: window.scrollX,
   scrollY: window.scrollY,
+  title: document.title.slice(0, 400),
 })"""
+
+
+class _PageView(TypedDict):
+    width: int
+    height: int
+    scrollX: int
+    scrollY: int
+    title: str
 
 
 class ChromeSession:
@@ -137,11 +146,12 @@ class ChromeSession:
             text = await page.aria_snapshot(
                 mode="ai", boxes=True, timeout=self._config.action_timeout_ms
             )
-            view = cast(dict[str, int], await page.evaluate(_VIEWPORT_SCRIPT))
+            view = cast(_PageView, await page.evaluate(_VIEWPORT_SCRIPT))
             self._issued_refs = parse_snapshot_refs(text)
             return RawSnapshot(
                 text=text,
                 url=page.url,
+                title=view["title"],
                 viewport_width=view["width"],
                 viewport_height=view["height"],
                 scroll_x=view["scrollX"],

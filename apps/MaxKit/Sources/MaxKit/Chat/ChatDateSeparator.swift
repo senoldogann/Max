@@ -44,3 +44,31 @@ public struct ChatDateSeparator: View {
         return formatter.string(from: date)
     }
 }
+
+struct ChatTimeSeparator {
+    let date: Date
+    let includesDay: Bool
+
+    func label(calendar: Calendar, locale: Locale, now: Date) -> String {
+        let time = date.formatted(Date.FormatStyle(
+            date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone
+        ))
+        guard includesDay else { return time }
+        let day = ChatDateSeparator.title(for: date, calendar: calendar, locale: locale, now: now)
+        return "\(day) · \(time)"
+    }
+}
+
+func chatTimeSeparators(_ messages: [ChatMessage], calendar: Calendar) -> [UUID: ChatTimeSeparator] {
+    var separators: [UUID: ChatTimeSeparator] = [:]
+    var previous: Date?
+    for message in messages {
+        let newDay = previous.map { !calendar.isDate($0, inSameDayAs: message.date) } ?? true
+        let afterGap = previous.map { message.date.timeIntervalSince($0) >= 30 * 60 } ?? false
+        if newDay || afterGap {
+            separators[message.id] = ChatTimeSeparator(date: message.date, includesDay: newDay)
+        }
+        previous = message.date
+    }
+    return separators
+}

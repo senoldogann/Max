@@ -2,7 +2,7 @@
 
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -17,7 +17,8 @@ from maxd.store.run_queue import MessageRun, enqueue
 def _scheduled(path: Path) -> MessageRun:
     at = datetime.fromisoformat("2026-12-10T09:00:00Z")
     schedule = ScheduleStore(path).create(
-        ScheduleSpec(prompt="Summarize", kind="once", run_at=at, approval_mode="full_auto")
+        ScheduleSpec(prompt="Summarize", kind="once", run_at=at, approval_mode="full_auto"),
+        datetime(2026, 12, 10, 8, 0, tzinfo=UTC),
     )
     return MessageRun(None, schedule.prompt, schedule.provider, "full_auto", DueSlot(schedule, at))
 
@@ -47,5 +48,9 @@ def test_a_queued_snapshot_cannot_run_after_the_schedule_is_disabled(tmp_path: P
     initialize_database(db)
     message = _scheduled(db)
     assert message.due is not None
-    ScheduleStore(db).patch(message.due.schedule.id, SchedulePatch(enabled=False))
+    ScheduleStore(db).patch(
+        message.due.schedule.id,
+        SchedulePatch(enabled=False),
+        datetime(2026, 12, 10, 9, 0, tzinfo=UTC),
+    )
     assert enqueue(db, message) is None

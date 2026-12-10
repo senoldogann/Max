@@ -55,4 +55,44 @@ final class GoalIntegrationTests: XCTestCase {
         let afterDelete = try await client.listGoals()
         XCTAssertFalse(afterDelete.contains { $0.id == created.id })
     }
+
+    /// The session's edit and delete, on a goal that has no schedules.
+    func testEditAndDeleteGoalWithNoSchedulesAgainstRealMaxd() async throws {
+        let client = try makeClient()
+
+        let created = try await client.createGoal(
+            GoalSpec(
+                title: "MaxKit edit goal \(UUID().uuidString)",
+                category: "Learning",
+                status: .tracking,
+                progressNote: ""
+            )
+        )
+        addTeardownBlock { [client] in
+            if try await client.listGoals().contains(where: { $0.id == created.id }) {
+                try await client.deleteGoal(id: created.id)
+            }
+        }
+
+        let session = await MainActor.run { GoalsSession(client: client) }
+        await session.load()
+        let editedTitle = "MaxKit edited goal \(UUID().uuidString)"
+        let edited = await session.edit(
+            created, title: editedTitle, category: "Work", tracking: false
+        )
+        XCTAssertTrue(edited)
+        let sessionGoals = await session.goals
+        let sessionGoal = sessionGoals.first { $0.id == created.id }
+        XCTAssertEqual(sessionGoal?.title, editedTitle)
+        XCTAssertEqual(sessionGoal?.category, "Work")
+        XCTAssertEqual(sessionGoal?.status, .active)
+
+        let listed = try await client.listGoals()
+        XCTAssertEqual(listed.first { $0.id == created.id }?.title, editedTitle)
+
+        let deleted = await session.delete(created)
+        XCTAssertTrue(deleted)
+        let afterDelete = try await client.listGoals()
+        XCTAssertFalse(afterDelete.contains { $0.id == created.id })
+    }
 }
