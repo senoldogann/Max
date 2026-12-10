@@ -1,13 +1,19 @@
 import Foundation
 import MaxKit
 
+/// A version mismatch: the side that must update, and the sentence that says so.
+struct MacUpdate: Equatable, Sendable {
+    let side: UpdateSide
+    let message: String
+}
+
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
     case ready(ChatSession, LiveViewModel, DesktopLiveViewModel, GoalsSession, MaxClient)
     /// maxd did not answer, but the chat can still open on its cached history.
     case offline(ChatSession, String)
-    /// The engine's API version does not match this app; the message says which side to update.
-    case needsUpdate(String)
+    /// The engine's API version does not match this app's.
+    case needsUpdate(MacUpdate)
     case unavailable(String)
 
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
@@ -52,8 +58,26 @@ enum MacConnection {
             }
             return .unavailable(error.localizedDescription)
         }
-        switch compatibility(server: server, client: .current) {
-        case .ok:
+        switch updateSide(compatibility(server: server, client: .current)) {
+        case .mac:
+            return .needsUpdate(
+                MacUpdate(
+                    side: .mac,
+                    message: String(
+                        localized: "Update Max on the Mac. The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                    )
+                )
+            )
+        case .app:
+            return .needsUpdate(
+                MacUpdate(
+                    side: .app,
+                    message: String(
+                        localized: "Update this app. This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                    )
+                )
+            )
+        case nil:
             let live = LiveViewModel(
                 client: LiveClient(session: .shared),
                 baseURL: liveBaseURL,
@@ -77,18 +101,6 @@ enum MacConnection {
                 desktop,
                 GoalsSession(client: client),
                 client
-            )
-        case .updateMac:
-            return .needsUpdate(
-                String(
-                    localized: "Update Max on the Mac. The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
-                )
-            )
-        case .updateApp:
-            return .needsUpdate(
-                String(
-                    localized: "Update this app. This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
-                )
             )
         }
     }

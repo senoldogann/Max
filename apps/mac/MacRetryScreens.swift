@@ -1,3 +1,4 @@
+import MaxKit
 import SwiftUI
 
 /// The two screens a launch can stop on, each with a way to try the engine again.
@@ -5,23 +6,34 @@ import SwiftUI
 /// The app checks the engine once, at launch. Until now these screens were dead
 /// ends: after starting the engine or updating Max the owner had to quit and
 /// open the app again. The button reruns the root's `connect()`.
+///
+/// They are drawn here, on the window background and filling the detail column,
+/// rather than with `ContentUnavailableView`, which lays itself out as a small
+/// box on its own background.
 
-/// "Update Max": the engine's API version and this app's do not match.
+/// "Update Max on the Mac" or "Update this app": the engine's API version and
+/// this app's do not match.
 struct MacUpdateScreen: View {
-    /// The sentence that says which side to update.
-    let message: String
-    /// A retry is running: the button is disabled and shows progress.
+    let update: MacUpdate
     let isRetrying: Bool
     let onTryAgain: () -> Void
 
-    var body: some View {
-        ContentUnavailableView {
-            Label("Update Max", systemImage: "arrow.down.circle")
-        } description: {
-            Text(message)
-        } actions: {
-            MacTryAgainButton(isRetrying: isRetrying, action: onTryAgain)
+    /// The side the sentence names, so the title can never ask for the other.
+    private var title: String {
+        switch update.side {
+        case .mac: return String(localized: "Update Max on the Mac")
+        case .app: return String(localized: "Update this app")
         }
+    }
+
+    var body: some View {
+        MacStoppedScreen(
+            symbol: "arrow.down.circle",
+            title: title,
+            message: update.message,
+            isRetrying: isRetrying,
+            onTryAgain: onTryAgain
+        )
     }
 }
 
@@ -34,16 +46,42 @@ struct MacNotRunningScreen: View {
     let onTryAgain: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label(
-                "Max's engine is not running on this Mac.",
-                systemImage: "bolt.horizontal.circle"
-            )
-        } description: {
-            Text(reason)
-        } actions: {
+        MacStoppedScreen(
+            symbol: "bolt.horizontal.circle",
+            title: String(localized: "Max's engine is not running on this Mac."),
+            message: reason,
+            isRetrying: isRetrying,
+            onTryAgain: onTryAgain
+        )
+    }
+}
+
+/// One stopped screen: a glyph, a title, the reason and the retry button, on the
+/// window background and filling the detail column.
+struct MacStoppedScreen: View {
+    let symbol: String
+    let title: String
+    let message: String
+    let isRetrying: Bool
+    let onTryAgain: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
+            MaxTheme.verbatim(title, style: .screenTitle, color: .textPrimary)
+                .multilineTextAlignment(.center)
+            MaxTheme.verbatim(message, style: .body, color: .textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
             MacTryAgainButton(isRetrying: isRetrying, action: onTryAgain)
+                .padding(.top, 4)
         }
+        .padding(MaxTheme.Spacing.screenMargin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(MaxTheme.ColorToken.background.color)
     }
 }
 
