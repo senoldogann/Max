@@ -99,6 +99,10 @@ actor EngineInstaller {
         try layout.prepare(stage, version: version)
         let lock = try await stopAndLockEngine(log: log)
         defer { close(lock) }
+        let backups = EngineDatabaseBackup(root: layout.root)
+        if let backup = try backups.save(oldVersion: layout.version, now: Date()) {
+            try layout.recordDatabaseBackup(backup, in: stage)
+        }
         try layout.activate(stage)
     }
 
@@ -111,23 +115,24 @@ actor EngineInstaller {
             try layout.finish()
             return
         }
+        let databaseBackup = layout.databaseBackup
         let restored: Bool
         do {
             let lock = try await stopAndLockEngine(log: log)
             defer { close(lock) }
             restored = try layout.rollback()
         } catch {
-            throw EngineInstallFailure.rollbackFailed
+            throw EngineInstallFailure.rollbackFailed(databaseBackup)
         }
         if restored {
             guard (try? await launchctl(["kickstart", "-k", job], log: log)) == 0,
                   await engineIsHealthy(version: layout.version, currentAPI: false)
             else {
-                throw EngineInstallFailure.rollbackFailed
+                throw EngineInstallFailure.rollbackFailed(databaseBackup)
             }
-            throw EngineInstallFailure.rolledBack
+            throw EngineInstallFailure.rolledBack(databaseBackup)
         }
-        throw EngineInstallFailure.firstInstallFailed
+        throw EngineInstallFailure.firstInstallFailed(databaseBackup)
     }
 
     private func stopAndLockEngine(log: FileHandle) async throws -> Int32 {
@@ -216,13 +221,20 @@ actor EngineInstaller {
         let files = try FileManager.default.contentsOfDirectory(
             at: layout.root, includingPropertiesForKeys: [.contentModificationDateKey]
         )
-        for file in files where file.lastPathComponent.hasPrefix(".engine-prepare-") {
+        for file in files where isAbandonedStageName(file.lastPathComponent) {
             if let modified = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                modified < cutoff
             {
                 try FileManager.default.removeItem(at: file)
             }
         }
+    }
+
+    private func isAbandonedStageName(_ name: String) -> Bool {
+        for prefix in [".engine-prepare-", ".max-db-backup-"] where name.hasPrefix(prefix) {
+            return UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+        }
+        return false
     }
 
     private func posixFailure() -> POSIXError {

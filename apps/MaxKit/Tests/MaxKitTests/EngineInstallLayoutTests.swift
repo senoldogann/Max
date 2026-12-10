@@ -74,6 +74,16 @@ final class EngineInstallLayoutTests: XCTestCase {
         )
     }
 
+    func testPendingInstallKeepsBackupPathAcrossAppRestart() throws {
+        let layout = try makeLayout()
+        let candidate = try stage(layout, version: "2")
+        let backup = layout.root.appendingPathComponent("backups/maxd-1.sqlite3")
+        try layout.recordDatabaseBackup(backup, in: candidate)
+        try layout.activate(candidate)
+
+        XCTAssertEqual(EngineInstallLayout(root: layout.root).databaseBackup, backup)
+    }
+
     private func makeLayout() throws -> EngineInstallLayout {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

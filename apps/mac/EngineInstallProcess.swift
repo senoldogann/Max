@@ -38,7 +38,7 @@ enum EngineInstallFailure: Error, Sendable {
     case busy
     case timedOut
     case prepare
-    case rolledBack
-    case firstInstallFailed
-    case rollbackFailed
+    case rolledBack(URL?)
+    case firstInstallFailed(URL?)
+    case rollbackFailed(URL?)
 }

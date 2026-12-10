@@ -207,7 +207,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
   tells the owner. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
-  instead of failing quietly. One version number for the whole repo.
+  instead of failing quietly. One version number for the whole repo. Database migrations are additive only:
+  they may add tables, columns or indexes, but do not drop, rename or rewrite existing data in place.
+  Older maxd versions can open a newer user_version so an engine rollback remains viable. A non-additive
+  change needs a separate owner-approved plan.
+  Before a new engine starts, Max stops the agent and copies maxd.sqlite3 and any WAL/SHM sidecars to
+  `backups/maxd-<previous engine version>.sqlite3` and matching sidecar names in its data directory.
+  The three latest backups are kept. The installer never writes the live database; if health fails, Max
+  rolls back only the engine and shows the backup path. Restoring database data is the owner's choice.
 - **Logs:** structured JSON lines in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields, secrets never logged.
 
 ## Apps

@@ -25,6 +25,18 @@ public struct EngineInstallLayout: Sendable {
     public var version: String? { version(in: engine) }
     public var isPending: Bool { FileManager.default.fileExists(atPath: pending(in: engine).path) }
 
+    public var databaseBackup: URL? {
+        guard let name = try? String(contentsOf: backupReceipt(in: engine), encoding: .utf8),
+              name.hasPrefix("maxd-"), name.hasSuffix(".sqlite3"),
+              !name.contains("/")
+        else { return nil }
+        return root.appendingPathComponent("backups").appendingPathComponent(name)
+    }
+
+    public func recordDatabaseBackup(_ url: URL, in source: URL) throws {
+        try url.lastPathComponent.write(to: backupReceipt(in: source), atomically: true, encoding: .utf8)
+    }
+
     public func prepare(_ source: URL, version: String) throws {
         try version.write(to: receipt(in: source), atomically: true, encoding: .utf8)
         try Data().write(to: pending(in: source), options: .atomic)
@@ -36,7 +48,7 @@ public struct EngineInstallLayout: Sendable {
         try removeIfPresent(candidate)
         try FileManager.default.moveItem(at: source, to: candidate)
         if FileManager.default.fileExists(atPath: engine.path) {
-            try exchange(candidate, engine)
+            try exchangeEngineDirectories(candidate, engine)
             // If interrupted here, recoverBackup recognises the files in engine.new.
             try recoverBackup()
         } else {
@@ -58,7 +70,7 @@ public struct EngineInstallLayout: Sendable {
     public func rollback() throws -> Bool {
         try recoverBackup()
         if FileManager.default.fileExists(atPath: backup.path) {
-            try exchange(backup, engine)
+            try exchangeEngineDirectories(backup, engine)
             return true
         }
         try removeIfPresent(engine)
@@ -77,10 +89,8 @@ public struct EngineInstallLayout: Sendable {
         directory.appendingPathComponent(".max-install-pending")
     }
 
-    private func exchange(_ first: URL, _ second: URL) throws {
-        guard renameatx_np(AT_FDCWD, first.path, AT_FDCWD, second.path, UInt32(RENAME_SWAP)) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
+    private func backupReceipt(in directory: URL) -> URL {
+        directory.appendingPathComponent(".max-database-backup")
     }
 
     private func removeIfPresent(_ path: URL) throws {
@@ -92,7 +102,14 @@ public struct EngineInstallLayout: Sendable {
     }
 }
 
+func exchangeEngineDirectories(_ first: URL, _ second: URL) throws {
+    guard renameatx_np(AT_FDCWD, first.path, AT_FDCWD, second.path, UInt32(RENAME_SWAP)) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+}
+
 public enum EngineLayoutError: Error, Equatable {
     case inUse
+    case invalidBackup
 }
 #endif

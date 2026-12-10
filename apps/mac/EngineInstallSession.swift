@@ -58,12 +58,12 @@ final class EngineInstallSession {
             String(localized: "Max is still closing or updating. Try again in a moment.")
         case .timedOut, .prepare:
             String(localized: "Max could not install its engine. Check your internet connection and free disk space, then try again.")
-        case .rolledBack:
-            String(localized: "The update did not start. Max restored the previous engine.")
-        case .firstInstallFailed:
-            String(localized: "The new engine did not start. Open the logs before trying again.")
-        case .rollbackFailed:
-            String(localized: "Max could not restart the engine safely. Open the logs before trying again.")
+        case .rolledBack(let backup):
+            withBackup(String(localized: "The update did not start. Max restored the previous engine."), backup)
+        case .firstInstallFailed(let backup):
+            withBackup(String(localized: "The new engine did not start. Open the logs before trying again."), backup)
+        case .rollbackFailed(let backup):
+            withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
         case nil:
             if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC {
                 String(localized: "Free up some disk space, then try again.")
@@ -72,6 +72,11 @@ final class EngineInstallSession {
             }
         }
     }
+    private func withBackup(_ message: String, _ backup: URL?) -> String {
+        guard let backup else { return message }
+        return message + "\n" + String(localized: "Database backup: \(backup.path)")
+    }
+
 }
 
 struct EngineInstallStatusView: View {
