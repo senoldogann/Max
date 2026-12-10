@@ -131,6 +131,74 @@ final class ApprovalTests: XCTestCase {
         XCTAssertNil(pending.decidedByDevice)
     }
 
+    func testHistoryMergesEveryStatusNewestDecisionFirst() {
+        let allowed = approval(
+            id: "a1", status: .allowed, category: .send,
+            createdAt: "2026-12-10T04:30:00+00:00", decidedAt: "2026-12-10T04:40:00+00:00"
+        )
+        let denied = approval(
+            id: "a2", status: .denied, category: .send,
+            createdAt: "2026-12-10T04:35:00+00:00", decidedAt: "2026-12-10T04:36:00+00:00"
+        )
+        let expired = approval(
+            id: "a3", status: .expired, category: .send,
+            createdAt: "2026-12-10T04:20:00+00:00", decidedAt: nil
+        )
+
+        let history = mergedApprovalHistory([[allowed], [denied], [expired]])
+
+        XCTAssertEqual(history.map(\.id), ["a1", "a2", "a3"])
+        XCTAssertEqual(mergedApprovalHistory([[], [], []]), [])
+    }
+
+    func testRowPresentationReadsByStatusAndCategory() {
+        let cases: [(ApprovalStatus, ApprovalCategory, String, MaxTheme.ColorToken, MaxIcon)] = [
+            (.pending, .payment, "Pending", .badgeYellow, .wallet),
+            (.allowed, .send, "Allowed", .statusGreen, .send),
+            (.denied, .delete, "Denied", .destructive, .fileText),
+            (.expired, .systemSettings, "Expired", .textTertiary, .settings),
+        ]
+        for (status, category, text, color, icon) in cases {
+            let row = approvalRowPresentation(
+                for: approval(
+                    id: "a1", status: status, category: category,
+                    createdAt: "2026-12-10T04:30:00+00:00", decidedAt: nil
+                )
+            )
+            XCTAssertEqual(row.statusText, text)
+            XCTAssertEqual(row.statusColor, color)
+            XCTAssertEqual(row.icon, icon)
+        }
+    }
+
+    func testConversationApprovalModeParsesOnlyKnownModes() {
+        XCTAssertEqual(conversationApprovalMode(conversation(mode: "ask_risky")), .askRisky)
+        XCTAssertEqual(conversationApprovalMode(conversation(mode: "full_auto")), .fullAuto)
+        XCTAssertNil(conversationApprovalMode(conversation(mode: nil)))
+        XCTAssertNil(conversationApprovalMode(conversation(mode: "sometimes")))
+    }
+
+    private func approval(
+        id: String,
+        status: ApprovalStatus,
+        category: ApprovalCategory,
+        createdAt: String,
+        decidedAt: String?
+    ) -> Approval {
+        Approval(
+            id: id, runID: "r1", tool: "send_message", category: category,
+            summary: "Send the reply to Acme", status: status,
+            createdAt: createdAt, decidedAt: decidedAt, decidedByDevice: nil
+        )
+    }
+
+    private func conversation(mode: String?) -> ConversationOut {
+        ConversationOut(
+            id: "c1", title: nil, createdAt: "2026-12-10T04:30:00+00:00",
+            displayTitle: nil, lastMessageAt: nil, preview: nil, approvalMode: mode
+        )
+    }
+
     func testCategoryLabels() {
         XCTAssertEqual(ApprovalCategory.payment.label, "Payment")
         XCTAssertEqual(ApprovalCategory.send.label, "Send")

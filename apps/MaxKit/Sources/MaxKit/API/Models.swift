@@ -192,7 +192,7 @@ extension ApprovalStatus {
 }
 
 /// One approval, as returned by the approval routes.
-public struct Approval: Codable, Equatable, Sendable {
+public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var runID: String
     public var tool: String

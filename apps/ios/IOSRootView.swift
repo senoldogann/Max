@@ -90,7 +90,7 @@ struct IOSRootView: View {
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .task { await chatSession?.start() }
         .sheet(isPresented: $isProfilePresented) {
-            ProfileSheet(avatarState: avatarState, connection: connection)
+            ProfileSheet(avatarState: avatarState, connection: connection, chatSession: chatSession)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isSettingsPresented) {

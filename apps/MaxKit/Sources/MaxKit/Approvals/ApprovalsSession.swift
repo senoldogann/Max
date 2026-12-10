@@ -1,0 +1,80 @@
+import Foundation
+import Observation
+
+/// The approvals list: what is waiting for the owner, and the decided history.
+///
+/// A thin adapter: the rows arrive from `MaxClient`, the history merge is the
+/// pure `mergedApprovalHistory`, and the screen reads plain state.
+@MainActor
+@Observable
+public final class ApprovalsSession {
+    /// The approvals still waiting for a decision, newest first.
+    public private(set) var pending: [Approval] = []
+    /// The allowed, denied and expired approvals merged, newest first.
+    public private(set) var history: [Approval] = []
+    /// True while a fetch is in flight.
+    public private(set) var isLoading = false
+    /// Why the last fetch or decision failed, or nil.
+    public private(set) var errorText: String?
+    /// True once a fetch has finished, so the screen can tell an empty
+    /// history from an unloaded one.
+    public private(set) var hasLoaded = false
+    /// The approvals whose decision is on its way to maxd, so their buttons rest.
+    public private(set) var decidingIDs: Set<String> = []
+
+    private let client: MaxClient
+
+    public init(client: MaxClient) {
+        self.client = client
+    }
+
+    /// Fetches the pending approvals and the three history statuses. A failure
+    /// keeps the rows already shown and sets `errorText`.
+    public func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorText = nil
+        do {
+            try await fetch()
+        } catch {
+            errorText = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    /// Sends the owner's decision for one pending approval, then reloads so
+    /// the row moves into the history. A failure reloads too, because maxd
+    /// may have settled the approval another way, and keeps maxd's own
+    /// message on screen.
+    public func decide(id: String, allow: Bool) async {
+        guard pending.contains(where: { $0.id == id }), !decidingIDs.contains(id) else {
+            return
+        }
+        decidingIDs.insert(id)
+        var failure: String?
+        do {
+            _ = try await client.decideApproval(id: id, allow: allow)
+        } catch {
+            failure = decisionErrorMessage(for: error)
+        }
+        decidingIDs.remove(id)
+        await load()
+        if let failure {
+            errorText = failure
+        }
+    }
+
+    private func fetch() async throws {
+        async let pendingRows = client.listApprovals(status: .pending, limit: 30)
+        async let allowedRows = client.listApprovals(status: .allowed, limit: 30)
+        async let deniedRows = client.listApprovals(status: .denied, limit: 30)
+        async let expiredRows = client.listApprovals(status: .expired, limit: 30)
+        pending = try await pendingRows
+        history = mergedApprovalHistory([
+            try await allowedRows,
+            try await deniedRows,
+            try await expiredRows,
+        ])
+        hasLoaded = true
+    }
+}
