@@ -28,7 +28,7 @@ WITH recent AS (
 )
 SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status, r.title,
        e.type, json_extract(e.data, '$.text'), json_extract(e.data, '$.code'),
-       json_extract(e.data, '$.message')
+       json_extract(e.data, '$.message'), json_extract(e.data, '$.starts_turn')
 FROM recent r
 LEFT JOIN run_events e ON e.run_id = r.id AND (
     (r.status = 'done' AND e.type = 'text_delta') OR (r.status = 'error' AND e.type = 'error')
@@ -36,7 +36,9 @@ LEFT JOIN run_events e ON e.run_id = r.id AND (
 ORDER BY r.finished_at DESC, r.id DESC, e.id
 """
 
-type _Row = tuple[str, str, str, str, str, str, str | None, str | None, str | None, str | None]
+type _Row = tuple[
+    str, str, str, str, str, str, str | None, str | None, str | None, str | None, int | None
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +81,9 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
     results: dict[str, _Result] = {}
     with closing(connect(database_path)) as db:
         for raw in db.execute(_QUERY, (limit,)):
-            run, schedule, chat, finished, status, title, kind, delta, code, error = cast(_Row, raw)
+            run, schedule, chat, finished, status, title, kind, delta, code, error, starts_turn = (
+                cast(_Row, raw)
+            )
             result = results.get(run)
             if result is None:
                 result = _Result(
@@ -87,6 +91,8 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
                 )
                 results[run] = result
             if kind == "text_delta" and delta is not None:
+                if starts_turn == 1:
+                    result.chunks.clear()
                 result.chunks.append(delta)
             elif kind == "error":
                 result.status = "interrupted" if code == "interrupted" else "failed"

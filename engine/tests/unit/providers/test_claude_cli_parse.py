@@ -8,6 +8,7 @@ import pytest
 
 from maxd.providers.base import ChatMessage, Done, Error, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import build_command, build_prompt, parse_stream_line
+from maxd.providers.claude_cli.parse import ReplyStream
 
 _SESSION = "3e871695-6bdc-47d1-853c-58d95d3dffd3"
 
@@ -33,6 +34,45 @@ def _delta(text: str, parent: str | None) -> str:
 def test_top_level_text_deltas_become_text_events() -> None:
     assert parse_stream_line(_delta("Merhaba!", None)) == [TextDelta(text="Merhaba!")]
     assert parse_stream_line(_delta("inside a tool", "toolu_1")) == []
+
+
+@pytest.mark.parametrize("with_starts", [False, True])
+def test_reply_boundaries_use_message_starts_before_tool_position(with_starts: bool) -> None:
+    stream = ReplyStream()
+    start = _line(
+        {
+            "type": "stream_event",
+            "event": {"type": "message_start", "message": {"id": "turn-1"}},
+        }
+    )
+    if with_starts:
+        assert stream.parse(start) == []
+    assert stream.parse(_delta("First.", None)) == [TextDelta("First.")]
+    assert stream.parse(
+        _line(
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "tool_use", "id": "tool-1", "name": "example"}]},
+            }
+        )
+    ) == [ToolCall("tool-1", "example")]
+    if with_starts:
+        # Another event for the same message is not a new turn.
+        assert stream.parse(start) == []
+        assert stream.parse(_delta(" Still the first.", None)) == [TextDelta(" Still the first.")]
+        assert (
+            stream.parse(
+                _line(
+                    {
+                        "type": "stream_event",
+                        "event": {"type": "message_start", "message": {"id": "turn-2"}},
+                    }
+                )
+            )
+            == []
+        )
+    assert stream.parse(_delta("Final ", None)) == [TextDelta("\n\nFinal ", starts_turn=True)]
+    assert stream.parse(_delta("answer.", None)) == [TextDelta("answer.")]
 
 
 def test_lines_without_run_events_map_to_nothing() -> None:

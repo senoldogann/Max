@@ -9,8 +9,8 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - top-level assistant ``tool_use`` blocks → ``ToolCall``
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
-Every other line (init, status, partial message starts and stops, whole assistant text)
-carries nothing the run needs and maps to no event.
+Model message starts delimit reply turns; other framing lines and whole
+assistant text do not emit events.
 """
 
 import json
@@ -193,12 +193,21 @@ def parse_stream_line(raw: str) -> list[StreamEvent]:
     Raises ``ValueError`` when the line is not a JSON object, which means the CLI's output
     format changed and the run cannot be trusted.
     """
+    line = _decode_line(raw)
+    return _line_events(line) if line is not None else []
+
+
+def _decode_line(raw: str) -> JsonObject | None:
     stripped: str = raw.strip()
     if not stripped:
-        return []
+        return None
     line: JsonObject | None = _object(json.loads(stripped))
     if line is None:
         raise ValueError(f"claude stream line is not a JSON object: {stripped[:200]}")
+    return line
+
+
+def _line_events(line: JsonObject) -> list[StreamEvent]:
     match line.get("type"):
         case "stream_event":
             return _text_delta(line)
@@ -210,3 +219,51 @@ def parse_stream_line(raw: str) -> list[StreamEvent]:
             return _result(line)
         case _:
             return []
+
+
+def _message_start(line: JsonObject) -> JsonObject | None:
+    if line.get("type") != "stream_event" or line.get("parent_tool_use_id") is not None:
+        return None
+    event = _object(line.get("event"))
+    if event is None or event.get("type") != "message_start":
+        return None
+    return _object(event.get("message"))
+
+
+class ReplyStream:
+    """One CLI run's text boundaries; streaming stays incremental within a turn."""
+
+    def __init__(self) -> None:
+        self._message_id: str | None = None
+        self._has_message_starts = False
+        self._has_text = False
+        self._starts_turn = False
+
+    def parse(self, raw: str) -> list[StreamEvent]:
+        line = _decode_line(raw)
+        if line is None:
+            return []
+        message = _message_start(line)
+        if message is not None:
+            self._start_message(message.get("id"))
+        return [self._with_boundary(event) for event in _line_events(line)]
+
+    def _start_message(self, message_id: object) -> None:
+        if isinstance(message_id, str) and message_id and message_id == self._message_id:
+            return
+        self._message_id = message_id if isinstance(message_id, str) else None
+        self._has_message_starts = True
+        self._starts_turn = self._has_text
+
+    def _with_boundary(self, event: StreamEvent) -> StreamEvent:
+        # Some CLI streams omit message starts. A top-level tool call then
+        # gives us the boundary before the next assistant text.
+        if isinstance(event, ToolCall) and not self._has_message_starts:
+            self._starts_turn = self._has_text
+        if not isinstance(event, TextDelta):
+            return event
+        self._has_text = True
+        if not self._starts_turn:
+            return event
+        self._starts_turn = False
+        return TextDelta("\n\n" + event.text, starts_turn=True)
