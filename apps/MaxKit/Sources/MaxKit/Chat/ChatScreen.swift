@@ -8,8 +8,9 @@ public struct ChatScreen: View {
     @Bindable private var session: ChatSession
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
-    @State private var liveBrowser: LiveViewModel?
     @State private var transcriptViewportHeight: CGFloat = 0
+    /// Reply bubbles that already popped in, so scrolling never replays one.
+    @State private var poppedReplyIDs: Set<UUID> = []
 
     public init(session: ChatSession) {
         self.session = session
@@ -38,9 +39,6 @@ public struct ChatScreen: View {
             readOnlyStatus
         }
         .background(MaxTheme.ColorToken.background.color)
-        .sheet(item: $liveBrowser) { model in
-            ChatBrowserSheet(model: model)
-        }
     }
 
     /// The text field's binding: writes go through the session so an edit clears the
@@ -101,6 +99,7 @@ public struct ChatScreen: View {
                     }
                     if showsChatTypingIndicator(session.transcript) {
                         typingIndicator
+                            .id(Self.typingIndicatorID)
                     }
                     if let failure = session.transcript.failure {
                         failureLine(failure)
@@ -121,13 +120,15 @@ public struct ChatScreen: View {
             }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
-            .onChange(of: session.transcript.messages.last) { _, last in
+            // Scroll as a bubble pops in, not while its text is collected.
+            .onChange(of: lastVisibleChatMessageID(session.transcript)) { _, last in
                 guard let last else { return }
-                proxy.scrollTo(ChatTimelineRow.ID.message(last.id), anchor: .bottom)
+                proxy.scrollTo(ChatTimelineRow.ID.message(last), anchor: .bottom)
             }
-            .onChange(of: session.transcript.activities.last?.id) { _, last in
-                guard last != nil else { return }
-                proxy.scrollTo(ChatTimelineRow.ID.liveActivity, anchor: .bottom)
+            // The dots sit under the owner's bubble; bring them into view when a run starts.
+            .onChange(of: showsChatTypingIndicator(session.transcript)) { _, shows in
+                guard shows else { return }
+                withAnimation { proxy.scrollTo(Self.typingIndicatorID, anchor: .bottom) }
             }
             .onChange(of: session.transcript.approvals.last?.id) { _, last in
                 guard let last else { return }
@@ -146,7 +147,13 @@ public struct ChatScreen: View {
                 if let separator = separators[message.id] {
                     ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                 }
-                MessageBubble(message)
+                MessageBubble(message, popsIn: popsIn(message)) {
+                    // Mark it after the pop, so the mark cannot cut it short.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(450))
+                        poppedReplyIDs.insert(message.id)
+                    }
+                }
                 if let failure = message.failure {
                     failureLine(failure)
                 }
@@ -155,45 +162,74 @@ public struct ChatScreen: View {
             ApprovalCard(approval: approval) { allow in
                 Task { await session.decideApproval(id: approval.id, allow: allow) }
             }
-        case .activity(let presentation):
-            if let caption = chatBrowserCaption(session.transcript), case .live(let steps) = presentation {
-                if steps.count > 1 {
-                    ToolActivityList(presentation: .live(Array(steps.dropLast())))
-                }
-                BrowserActivityCard(caption: caption) {
-                    Task { await openBrowser() }
-                }
-            } else {
-                ToolActivityList(presentation: presentation)
-            }
         }
     }
 
-    private func openBrowser() async {
-        guard liveBrowser == nil, let model = await session.makeChatLiveView() else { return }
-        liveBrowser = model
+    /// Only the reply that just completed pops in, and only once.
+    private func popsIn(_ message: ChatMessage) -> Bool {
+        message.id == session.transcript.completedReplyID
+            && !poppedReplyIDs.contains(message.id)
     }
+
+    private static let typingIndicatorID = "typing-indicator"
 
     private var typingIndicator: some View {
-        ChatBubbleLane(trailing: false) {
-            HStack(spacing: 5) {
-                ForEach(0..<3) { _ in
-                    Circle()
-                        .fill(MaxTheme.ColorToken.textSecondary.color)
-                        .frame(width: 5, height: 5)
-                }
-            }
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-            .padding(.vertical, 12)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(localized("Max is typing")))
+        TypingDots()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(localized("Max is typing")))
     }
 
     private func failureLine(_ text: String) -> some View {
         MaxTheme.verbatim(text, style: .caption, color: .destructive)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
+    }
+}
+
+/// Three dots pulsing big to small in turn while Max works or a reply is
+/// being collected. Reduce Motion keeps the static dots.
+private struct TypingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ChatBubbleLane(trailing: false) {
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { index in
+                    dot(index)
+                }
+            }
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.vertical, 12)
+            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func dot(_ index: Int) -> some View {
+        if reduceMotion {
+            circle(scale: 1, opacity: 1)
+        } else {
+            TimelineView(.animation) { context in
+                let pulse = Self.pulse(at: context.date, index: index)
+                circle(scale: 0.55 + 0.45 * pulse, opacity: 0.4 + 0.6 * pulse)
+            }
+        }
+    }
+
+    private func circle(scale: CGFloat, opacity: Double) -> some View {
+        Circle()
+            .fill(MaxTheme.ColorToken.textSecondary.color)
+            .frame(width: 5, height: 5)
+            .scaleEffect(scale)
+            .opacity(opacity)
+    }
+
+    /// 1 at the dot's turn, 0 half a cycle later; each dot starts 0.15 s
+    /// after the one before it, on a 0.9 s cycle.
+    private static func pulse(at date: Date, index: Int) -> Double {
+        let cycle = 0.9
+        let local = (date.timeIntervalSinceReferenceDate - Double(index) * 0.15)
+            .truncatingRemainder(dividingBy: cycle)
+        return 0.5 + 0.5 * cos(2 * Double.pi * local / cycle)
     }
 }

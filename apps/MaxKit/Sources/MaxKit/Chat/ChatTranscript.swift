@@ -44,10 +44,13 @@ public struct ChatTranscript: Equatable, Sendable {
     public var messages: [ChatMessage]
     /// The approval cards asked in this chat, in the order Max asked them.
     public var approvals: [ChatApproval]
-    /// Visible, deduplicated work for the current or just finished run.
-    public var activities: [ChatToolStep]
-    /// The reply being streamed, if a run is writing one.
-    public var streamingMessageID: UUID?
+    /// The reply segment still being collected from text deltas. It stays
+    /// hidden until a non-text event or the end of the run completes it,
+    /// then the whole bubble pops in at once.
+    public var collectingReplyID: UUID?
+    /// The reply segment most recently completed, so its bubble can pop in.
+    /// Nil until a segment completes in this transcript.
+    public var completedReplyID: UUID?
     /// The tool the run is executing, as the engine names it.
     public var activeToolName: String?
     /// Characters of assistant text streamed in the current run.
@@ -61,8 +64,8 @@ public struct ChatTranscript: Equatable, Sendable {
     public init(
         messages: [ChatMessage],
         approvals: [ChatApproval],
-        activities: [ChatToolStep],
-        streamingMessageID: UUID?,
+        collectingReplyID: UUID?,
+        completedReplyID: UUID?,
         activeToolName: String?,
         streamedTextLength: Int,
         isRunning: Bool,
@@ -71,8 +74,8 @@ public struct ChatTranscript: Equatable, Sendable {
     ) {
         self.messages = messages
         self.approvals = approvals
-        self.activities = activities
-        self.streamingMessageID = streamingMessageID
+        self.collectingReplyID = collectingReplyID
+        self.completedReplyID = completedReplyID
         self.activeToolName = activeToolName
         self.streamedTextLength = streamedTextLength
         self.isRunning = isRunning
@@ -90,8 +93,8 @@ public struct ChatTranscript: Equatable, Sendable {
         ChatTranscript(
             messages: messages,
             approvals: [],
-            activities: [],
-            streamingMessageID: nil,
+            collectingReplyID: nil,
+            completedReplyID: nil,
             activeToolName: nil,
             streamedTextLength: 0,
             isRunning: false,
@@ -105,9 +108,9 @@ public struct ChatTranscript: Equatable, Sendable {
 public func startingRun(with text: String, at date: Date, in transcript: ChatTranscript) -> ChatTranscript {
     var next = transcript
     next.messages.append(ChatMessage(id: UUID(), role: .owner, text: text, date: date, failure: nil))
-    next.streamingMessageID = nil
+    next.collectingReplyID = nil
+    next.completedReplyID = nil
     next.activeToolName = nil
-    next.activities = []
     next.streamedTextLength = 0
     next.isRunning = true
     next.failure = nil
@@ -128,8 +131,11 @@ public func applying(
         next.activeToolName = nil
         next.streamedTextLength += text.count
         appendReplyText(text, at: date, to: &next)
-    case .toolCall(let id, let name, let arguments):
-        next = recordingToolCall(id: id, name: name, argumentsJSON: arguments, in: next)
+    case .toolCall(_, let name, _):
+        // A tool call closes the reply segment before it; the tool itself
+        // never shows in the transcript.
+        next = completingReplySegment(in: next)
+        next.activeToolName = name
     case .usage:
         break
     case .approvalRequested(let id, let category, let summary):
@@ -149,17 +155,14 @@ public func applying(
     return next
 }
 
-/// Keep the avatar behavior and record one visible entry per recognized call id.
-private func recordingToolCall(
-    id: String, name: String, argumentsJSON: String?, in transcript: ChatTranscript
-) -> ChatTranscript {
-    guard !transcript.activities.contains(where: { $0.id == id }) else { return transcript }
+/// The transcript after the reply segment being collected is complete: its
+/// bubble may show, whole. Completing when nothing is collecting changes
+/// nothing, so bookkeeping events never split a reply.
+func completingReplySegment(in transcript: ChatTranscript) -> ChatTranscript {
+    guard let id = transcript.collectingReplyID else { return transcript }
     var next = transcript
-    next.activeToolName = name
-    next.streamingMessageID = nil
-    if let activity = toolActivity(name: name, argumentsJSON: argumentsJSON) {
-        next.activities.append(ChatToolStep(id: id, activity: activity))
-    }
+    next.collectingReplyID = nil
+    next.completedReplyID = id
     return next
 }
 
@@ -191,15 +194,15 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
 public func requestingApproval(
     id: String, category: ApprovalCategory, summary: String, in transcript: ChatTranscript
 ) -> ChatTranscript {
-    guard !transcript.approvals.contains(where: { $0.id == id }) else { return transcript }
-    var next = transcript
+    var next = completingReplySegment(in: transcript)
+    guard !next.approvals.contains(where: { $0.id == id }) else { return next }
     next.approvals.append(
         ChatApproval(
             id: id,
             category: category,
             summary: summary,
             status: .pending,
-            afterMessageID: transcript.messages.last?.id,
+            afterMessageID: next.messages.last?.id,
             isDeciding: false,
             decisionError: nil
         )
@@ -264,7 +267,7 @@ private func updatingApproval(
 
 /// Streamed text extends the reply being written, or starts a new one after a tool call.
 private func appendReplyText(_ text: String, at date: Date, to transcript: inout ChatTranscript) {
-    if let id = transcript.streamingMessageID,
+    if let id = transcript.collectingReplyID,
         let index = transcript.messages.lastIndex(where: { $0.id == id })
     {
         let current = transcript.messages[index]
@@ -275,7 +278,7 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
     }
     let id = UUID()
     transcript.messages.append(ChatMessage(id: id, role: .assistant, text: text, date: date, failure: nil))
-    transcript.streamingMessageID = id
+    transcript.collectingReplyID = id
 }
 
 /// The transcript after the run stops without a reply: the messages stay,
@@ -283,10 +286,9 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
 /// and the run no longer counts as running. A failure caption is the
 /// caller's job: a lost engine already says so under the composer.
 func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
-    var next = transcript
+    var next = completingReplySegment(in: transcript)
     next.isRunning = false
     next.activeToolName = nil
-    next.streamingMessageID = nil
     next.streamedTextLength = 0
     return next
 }

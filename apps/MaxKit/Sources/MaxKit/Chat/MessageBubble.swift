@@ -5,28 +5,40 @@ import SwiftUI
 /// Assistant messages sit on the left in `surfaceMuted` without an avatar; the owner's
 /// messages sit on the right in `userBubble` with inverted text. See `docs/design.md`,
 /// "Screens and components → Chat".
+///
+/// A reply that just completed pops in whole: scale and opacity on a short
+/// spring, opacity only under Reduce Motion. History never pops.
 public struct MessageBubble: View {
 
-    @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var popped = false
 
     private let message: ChatMessage
+    private let popsIn: Bool
+    private let onPopped: () -> Void
 
-    public init(_ message: ChatMessage) {
+    public init(_ message: ChatMessage, popsIn: Bool = false, onPopped: @escaping () -> Void = {}) {
         self.message = message
+        self.popsIn = popsIn
+        self.onPopped = onPopped
     }
 
     public var body: some View {
         ChatBubbleLane(trailing: message.role.isOwner) {
             bubble
         }
+        .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
+        .opacity(popsIn && !popped ? 0 : 1)
+        .onAppear {
+            guard popsIn, !popped else { return }
+            withAnimation(.spring(duration: 0.35)) { popped = true }
+            onPopped()
+        }
         .accessibilityElement(children: .combine)
     }
 
     private var bubble: some View {
-        Text(attributedText)
-            .font(MaxTheme.TextStyle.body.font)
-            .foregroundStyle(foregroundColor)
-            .lineSpacing(lineSpacing)
+        content
             .multilineTextAlignment(.leading)
             .textSelection(.enabled)
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -38,26 +50,20 @@ public struct MessageBubble: View {
             .accessibilityLabel(spokenText)
     }
 
-    /// The message with its inline Markdown, links in the `link` token.
-    private var attributedText: AttributedString {
-        var attributed = MarkdownInline.attributed(message.text)
-        let references = MarkdownInline.referenceRanges(in: attributed)
-        let runs = attributed.runs.map { ($0.range, $0.link, $0.inlinePresentationIntent) }
-        for (range, link, intent) in runs {
-            if link != nil {
-                attributed[range].foregroundColor = MaxTheme.ColorToken.link.color
-                attributed[range].underlineStyle = .none
-            } else if intent?.contains(.code) == true {
-                attributed[range].font = MaxTheme.TextStyle.code.font
-                if !message.role.isOwner {
-                    attributed[range].foregroundColor = MaxTheme.ColorToken.textSecondary.color
-                }
-            }
+    /// Assistant bubbles render Markdown blocks, lists included; the owner's
+    /// stay a single run of inline text.
+    @ViewBuilder
+    private var content: some View {
+        if message.role.isOwner {
+            MarkdownBlocksView(
+                content: message.text,
+                lists: false,
+                foreground: foregroundColor,
+                codeForeground: nil
+            )
+        } else {
+            MarkdownBlocksView(content: message.text, foreground: foregroundColor)
         }
-        for range in references {
-            attributed[range].foregroundColor = MaxTheme.ColorToken.link.color
-        }
-        return attributed
     }
 
     private var backgroundColor: Color {
