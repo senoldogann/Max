@@ -206,6 +206,26 @@ def test_startup_expires_pending_approval_before_interrupted_event(tmp_path: Pat
     assert [row.type for row in events] == ["approval_requested", "approval_resolved", "error"]
 
 
+def test_listing_returns_the_newest_approvals_first(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    create_app(settings, None)
+    conversations = ConversationStore(settings.database_path)
+    approvals = ApprovalStore(settings.database_path)
+    opened: list[str] = []
+    for index in range(3):
+        conversation = conversations.create_conversation(f"Chat {index}")
+        conversations.update_conversation(conversation.id, None, "ask_risky")
+        record = enqueue(
+            settings.database_path,
+            MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
+        )
+        assert record is not None
+        approval = approvals.open(ApprovalRequest(record.id, "browser_act", "send", "Send", {}))
+        assert approval is not None
+        opened.append(approval.id)
+    assert [approval.id for approval in approvals.list("pending", 2)] == opened[:0:-1]
+
+
 def test_approval_schema_upgrade_preserves_conversations_and_runs(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     with closing(connect(settings.database_path)) as db, db:

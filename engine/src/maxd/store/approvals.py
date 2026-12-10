@@ -104,12 +104,13 @@ class ApprovalStore:
         )
 
     def list(self, status: ApprovalStatus, limit: int) -> list[Approval]:
+        """The newest approvals with this status first, so a limit drops the oldest."""
         with closing(connect(self.database_path)) as db:
             rows = cast(
                 list[_Row],
                 db.execute(
                     f"SELECT {_COLUMNS} FROM approvals WHERE status=?"
-                    " ORDER BY created_at, id LIMIT ?",
+                    " ORDER BY created_at DESC, id DESC LIMIT ?",
                     (status, limit),
                 ).fetchall(),
             )
