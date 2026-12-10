@@ -132,16 +132,21 @@ final class MaxMacUITests: XCTestCase {
             app.buttons[E2EHarness.Label.refresh].waitForExistence(timeout: 15),
             "Etkinlik toolbar '\(E2EHarness.Label.refresh)' did not appear"
         )
+        // On macOS a plain SwiftUI Text exposes its string as the
+        // accessibility value, not the label; rows carry explicit labels.
         let predicate = NSPredicate(
-            format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+            format: "label == %@ OR value == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+            E2EHarness.Label.activityEmpty,
             E2EHarness.Label.activityEmpty,
             "Zamanlanmış iş,",
             "\(E2EHarness.Label.mainChat),"
         )
         let loaded = app.descendants(matching: .any).matching(predicate).firstMatch
-        XCTAssertTrue(
-            loaded.waitForExistence(timeout: 15),
-            "Etkinlik showed neither its empty state nor a row"
-        )
+        if !loaded.waitForExistence(timeout: 15) {
+            XCTFail(
+                "Etkinlik showed neither its empty state nor a row. Accessibility tree:\n"
+                    + app.debugDescription
+            )
+        }
     }
 }
