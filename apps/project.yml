@@ -1,0 +1,72 @@
+name: Max
+
+options:
+  bundleIdPrefix: dev.senoldogan
+  createIntermediateGroups: true
+  groupSortPosition: top
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.2"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    CODE_SIGN_STYLE: Automatic
+    # Never hard-code the team. A signed build passes MAX_DEVELOPMENT_TEAM=<team id>.
+    DEVELOPMENT_TEAM: $(MAX_DEVELOPMENT_TEAM)
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  MaxKit:
+    path: MaxKit
+
+targets:
+  MaxIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
+        PRODUCT_NAME: Max
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Max
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+    dependencies:
+      - package: MaxKit
+        product: MaxKit
+
+  MaxMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: mac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
+        PRODUCT_NAME: Max
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Max
+        ENABLE_HARDENED_RUNTIME: YES
+    dependencies:
+      - package: MaxKit
+        product: MaxKit
+
+# Schemes list app targets only. MaxKit is a Swift package product and is built
+# through the app that depends on it, so it must not appear as a scheme target.
+schemes:
+  MaxIOS:
+    build:
+      targets:
+        MaxIOS: all
+  MaxMac:
+    build:
+      targets:
+        MaxMac: all

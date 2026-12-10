@@ -33,3 +33,16 @@ From `engine/`:
 - Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
 - Type check: `uv run basedpyright`
 - Run: `uv run maxd` (127.0.0.1:8770; data dir `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`)
+
+## Apps
+
+From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
+
+- Generate the project after changing `project.yml` or adding files: `xcodegen generate`
+- MaxKit tests: `cd MaxKit && swift test`
+- Build the iOS app without signing:
+  `xcodebuild -project Max.xcodeproj -scheme MaxIOS -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
+- Build the Mac app without signing:
+  `xcodebuild -project Max.xcodeproj -scheme MaxMac -destination 'generic/platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
+- Signed builds pass the team as a build setting, never in the repo: `MAX_DEVELOPMENT_TEAM=<team id>`
+- CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.

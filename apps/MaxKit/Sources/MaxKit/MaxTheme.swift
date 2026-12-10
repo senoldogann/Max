@@ -1,0 +1,207 @@
+import SwiftUI
+
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// The Max design language from `docs/design.md`: colors, text styles, spacing and radii.
+///
+/// These values mirror that document. Add a token to the document first, then here.
+public enum MaxTheme {
+
+    /// A light and dark hex value for one token.
+    public struct ColorPair: Sendable, Equatable {
+        public let light: String
+        public let dark: String
+
+        public init(light: String, dark: String) {
+            self.light = light
+            self.dark = dark
+        }
+    }
+
+    /// Every color token in `docs/design.md`.
+    public enum ColorToken: String, CaseIterable, Sendable {
+        case background
+        case surface
+        case surfaceMuted
+        case textPrimary
+        case textSecondary
+        case textTertiary
+        case userBubble
+        case separator
+        case link
+        case statusGreen
+        case statusBlue
+        case badgeYellow
+        case destructive
+
+        public var pair: ColorPair {
+            switch self {
+            case .background: return ColorPair(light: "#FAFAFA", dark: "#000000")
+            case .surface: return ColorPair(light: "#FFFFFF", dark: "#1C1C1E")
+            case .surfaceMuted: return ColorPair(light: "#F2F2F3", dark: "#2C2C2E")
+            case .textPrimary: return ColorPair(light: "#111111", dark: "#F5F5F5")
+            case .textSecondary: return ColorPair(light: "#6B6B70", dark: "#9A9AA0")
+            case .textTertiary: return ColorPair(light: "#A1A1A6", dark: "#6B6B70")
+            case .userBubble: return ColorPair(light: "#111111", dark: "#F5F5F5")
+            case .separator: return ColorPair(light: "#E6E6E8", dark: "#2C2C2E")
+            case .link: return ColorPair(light: "#2F6FDE", dark: "#5A93F0")
+            case .statusGreen: return ColorPair(light: "#34A853", dark: "#34A853")
+            case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")
+            case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
+            case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
+            }
+        }
+
+        /// The token as a color that follows the current appearance.
+        public var color: Color {
+            Color(pair: pair)
+        }
+
+        /// The color used on top of this token: inverted bubbles and cards read on it.
+        public var contrastingColor: Color {
+            switch self {
+            case .userBubble: return MaxTheme.ColorToken.background.color
+            default: return MaxTheme.ColorToken.textPrimary.color
+            }
+        }
+    }
+
+    /// Every text style in the type-scale table of `docs/design.md`.
+    public enum TextStyle: String, CaseIterable, Sendable {
+        case screenTitle
+        case profileName
+        case sheetTitle
+        case rowTitle
+        case body
+        case rowSubtitle
+        case caption
+        case sectionHeader
+        case cardTitle
+        case cardMeta
+        case code
+        case namePill
+
+        public var font: Font {
+            switch self {
+            case .screenTitle: return .system(.title, design: .default, weight: .semibold)
+            case .profileName: return .system(.title2, design: .default, weight: .semibold)
+            case .sheetTitle: return .system(.headline, design: .default, weight: .semibold)
+            case .rowTitle: return .system(.headline, design: .default, weight: .semibold)
+            case .body: return .system(.body, design: .default, weight: .regular)
+            case .rowSubtitle: return .system(.subheadline, design: .default, weight: .regular)
+            case .caption: return .system(.footnote, design: .default, weight: .regular)
+            case .sectionHeader: return .system(.footnote, design: .default, weight: .medium)
+            case .cardTitle: return .system(.title2, design: .default, weight: .bold)
+            case .cardMeta: return .system(.caption, design: .monospaced, weight: .regular)
+            case .code: return .system(.subheadline, design: .monospaced, weight: .regular)
+            case .namePill: return .system(.subheadline, design: .default, weight: .semibold)
+            }
+        }
+
+        public var colorToken: ColorToken {
+            switch self {
+            case .rowSubtitle, .caption: return .textSecondary
+            case .sectionHeader: return .textTertiary
+            default: return .textPrimary
+            }
+        }
+
+        /// Extra letter spacing in points, or nil for the system default.
+        public var tracking: CGFloat? {
+            switch self {
+            case .sectionHeader: return 0.5
+            case .cardMeta: return 1.5
+            default: return nil
+            }
+        }
+
+        public var isUppercase: Bool {
+            switch self {
+            case .sectionHeader, .cardMeta: return true
+            default: return false
+            }
+        }
+    }
+
+    public enum Spacing {
+        public static let screenMargin: CGFloat = 16
+        public static let listRowVertical: CGFloat = 14
+        public static let sectionGap: CGFloat = 32
+        public static let avatarSize: CGFloat = 80
+        public static let namePillOverlap: CGFloat = 12
+        public static let rowIconColumn: CGFloat = 40
+        public static let rowIconSize: CGFloat = 24
+        public static let leadingAvatarSize: CGFloat = 56
+        public static let sectionDotSize: CGFloat = 10
+        public static let sectionDotContainer: CGFloat = 28
+        public static let sectionDotOpacity: Double = 0.2
+    }
+
+    public enum Radius {
+        public static let bubble: CGFloat = 22
+        public static let card: CGFloat = 24
+        public static let sheet: CGFloat = 32
+        public static let imageCard: CGFloat = 24
+    }
+
+    /// Text in one style, with its color, case and tracking applied.
+    public static func text(_ string: String, style: TextStyle) -> Text {
+        let content = Text(style.isUppercase ? string.uppercased() : string)
+            .font(style.font)
+            .foregroundStyle(style.colorToken.color)
+        guard let tracking = style.tracking else { return content }
+        return content.tracking(tracking)
+    }
+}
+
+/// Parses the `#RRGGBB` values used by the design tokens. Pure, so it runs on either platform.
+public enum MaxHex {
+    /// The red, green and blue components in the 0...1 range. Malformed input returns black.
+    public static func components(_ hex: String) -> (red: Double, green: Double, blue: Double) {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
+            return (red: 0, green: 0, blue: 0)
+        }
+        return (
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+}
+
+extension Color {
+    /// A dynamic color from a light and dark pair.
+    public init(pair: MaxTheme.ColorPair) {
+        #if os(macOS)
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return NSColor(hex: isDark ? pair.dark : pair.light)
+        })
+        #else
+        self.init(uiColor: UIColor { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? pair.dark : pair.light)
+        })
+        #endif
+    }
+}
+
+#if os(macOS)
+extension NSColor {
+    convenience init(hex: String) {
+        let rgb = MaxHex.components(hex)
+        self.init(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+    }
+}
+#else
+extension UIColor {
+    convenience init(hex: String) {
+        let rgb = MaxHex.components(hex)
+        self.init(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+    }
+}
+#endif

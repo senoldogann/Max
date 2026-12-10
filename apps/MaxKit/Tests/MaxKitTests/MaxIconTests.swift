@@ -1,0 +1,57 @@
+import XCTest
+@testable import MaxKit
+
+final class MaxIconTests: XCTestCase {
+
+    /// Every icon case must resolve to a shipped asset: an imageset with a Contents.json
+    /// that lists its SVG, and the SVG itself.
+    func testEveryIconResolvesToAnAsset() throws {
+        let catalog = Self.assetCatalogURL
+
+        for icon in MaxIcon.allCases {
+            let imageset = catalog.appendingPathComponent("\(icon.assetName).imageset", isDirectory: true)
+            let contentsURL = imageset.appendingPathComponent("Contents.json")
+            let svgURL = imageset.appendingPathComponent("\(icon.assetName).svg")
+
+            XCTAssertFalse(icon.assetName.isEmpty, "\(icon) has an empty asset name")
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: contentsURL.path),
+                "Missing Contents.json for \(icon.assetName)"
+            )
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: svgURL.path),
+                "Missing SVG for \(icon.assetName)"
+            )
+
+            let data = try Data(contentsOf: contentsURL)
+            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let images = json?["images"] as? [[String: Any]] ?? []
+            let fileNames = images.compactMap { $0["filename"] as? String }
+            XCTAssertTrue(
+                fileNames.contains("\(icon.assetName).svg"),
+                "Contents.json for \(icon.assetName) does not list its SVG"
+            )
+        }
+    }
+
+    #if canImport(UIKit)
+    /// On Apple platforms the asset must also load from the MaxKit resource bundle.
+    func testEveryIconLoadsFromTheResourceBundle() {
+        for icon in MaxIcon.allCases {
+            XCTAssertNotNil(
+                UIImage(named: icon.assetName, in: .module, compatibleWith: nil),
+                "\(icon.assetName) does not load from the MaxKit bundle"
+            )
+        }
+    }
+    #endif
+
+    /// Path of `Sources/MaxKit/Resources/Media.xcassets`, from this test file.
+    private static var assetCatalogURL: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // MaxKitTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // MaxKit package root
+            .appendingPathComponent("Sources/MaxKit/Resources/Media.xcassets", isDirectory: true)
+    }
+}
