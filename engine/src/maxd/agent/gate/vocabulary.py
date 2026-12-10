@@ -27,7 +27,9 @@ SUBMIT_ACTIONS = frozenset({"submit", "press enter", "pressenter", "enter"})
 SUBMIT_KEYS = frozenset({"enter", "return"})
 SETTINGS_CHANGE_ACTIONS = frozenset({"toggle", "set value", "setvalue", "select"})
 
-# Roles that cannot commit anything by themselves.
+# Roles that cannot commit anything by themselves. "link" is not here:
+# a link styled as a button can pay or send, so the classifier checks
+# link names against the payment and send phrases (and only those).
 PASSIVE_ROLES = frozenset(
     {
         "heading",
@@ -41,7 +43,6 @@ PASSIVE_ROLES = frozenset(
         "combobox",
         "listbox",
         "tab",
-        "link",
     }
 )
 # Accessibility role spellings mapped to the ARIA name used above.
@@ -121,6 +122,17 @@ SEND_PHRASES = (
 # Sending a login or verification code goes to the owner, not to a person.
 SEND_EXEMPT_TOKENS = frozenset(
     {"code", "otp", "verification", "kod", "kodu", "doğrulama", "dogrulama"}
+)
+# Link names that contain a payment or send word but only navigate or
+# choose: "Pay with PayPal" / "PayPal ile öde" picks a provider whose
+# own confirmation follows, and a "Send feedback" / "Geri bildirim
+# gönder" link opens the form whose button does the sending. These
+# exempt a link (never a button) from the phrases above.
+PAYMENT_LINK_NAVIGATION_PHRASES = ("pay with", "ile öde")
+SEND_LINK_NAVIGATION_PHRASES = (
+    "send feedback",
+    "geri bildirim gönder",
+    "geri bildirim yolla",
 )
 DELETE_PHRASES = (
     "delete",
