@@ -33,11 +33,21 @@ mutate engine state:
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
 4. The pairing phase (see below).
-5. Last, the Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+5. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the read-only test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache.
+6. Last, the Mac live-offline phase (task 111): one test
+   (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
+   sends one turn against the live maxd, POSTs `offline-live-ready`
+   to the script's one-shot signal listener on 127.0.0.1:8772 (the
+   sandboxed test runner cannot write the signal file itself), and
+   the script kills maxd through the same pid file; the same test,
+   in the same app instance, watches the not-reachable line appear
+   within 10 s of the signal. Two invocations cannot work: CI on
+   #133 showed the first invocation's app quits when the session
+   ends, so no attach test can join it.
 
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
@@ -98,6 +108,13 @@ conversation through the API and PATCHes it to `approval_mode ask_risky`
   script kills maxd via `<data-dir>/e2e-maxd.pid`, then the read-only
   test relaunches; cached history shows under the not-reachable line,
   composer disabled.
+- `testOfflineLiveNoticesKilledMaxd` (task 111) — chat fixture phase
+  of its own, one invocation: the test sends one turn, POSTs
+  `offline-live-ready` to the script's one-shot signal listener on
+  127.0.0.1:8772, the script kills maxd via
+  `<data-dir>/e2e-maxd.pid`, and the same test watches the
+  not-reachable line appear within 10 s of the signal, the reply stay
+  on screen, composer disabled.
 
 Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
@@ -196,6 +213,16 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
 - The offline flow covers the relaunch path: maxd dying under a running
   app shows no live banner today, so the phase kills maxd between the
   prime and read-only tests and relaunches onto the cached history.
+- The live-offline test runs in one `xcodebuild` invocation with an
+  HTTP signal: the XCUITest session ends the app when the invocation
+  ends (CI on #133), so a second invocation cannot attach to the
+  primed app. The test POSTs `offline-live-ready` to the script's
+  one-shot listener on 127.0.0.1:8772 once the chat is idle; the
+  listener writes the signal file `run-ui-tests.sh` waits for
+  (failing the phase if the test exits first or never signals), kills
+  maxd through the pid file, and the same test asserts the line within
+  10 s of the signal. The shared helper is `run_signalled_test`; the
+  stopped phase (task 112) uses the same pattern once it merges.
 - Dark mode is asserted by launch only, not by screenshot.
 - On the Mac, the first pending approval also triggers the system
   notification-permission prompt; the waiting-approval test may need that

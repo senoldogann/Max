@@ -13,8 +13,15 @@ import XCTest
 /// Offline runs as a prime test (`MAX_E2E_OFFLINE_PRIME=1`), then
 /// run-ui-tests.sh kills maxd through its pid file and runs the read-only
 /// test (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
-/// allowed to signal another process. In the shared chat phase every
-/// test here skips. See `apps/uitests/README.md`.
+/// allowed to signal another process. The live-offline test (task 111)
+/// runs in its own phase on the chat fixture, in one xcodebuild
+/// invocation: it sends one turn, POSTs `offline-live-ready` to the
+/// script's one-shot signal listener on 127.0.0.1:8772, and the script
+/// kills maxd through the same pid file; the same test then watches
+/// the not-reachable line appear while the chat is open. A second
+/// invocation cannot attach: CI on #133 showed the XCUITest session
+/// ends the app when the first invocation ends. In the shared chat
+/// phase every test here skips. See `apps/uitests/README.md`.
 final class MaxMacApprovalUITests: XCTestCase {
 
     /// Turkish labels, each the `tr` value of a shipped MaxKit string.
@@ -126,7 +133,70 @@ final class MaxMacApprovalUITests: XCTestCase {
         XCTAssertFalse(composer.isEnabled, "composer is editable on cached history")
     }
 
+    /// Live-offline (task 111): one chat turn against the live maxd,
+    /// then signal run-ui-tests.sh to kill maxd and watch the
+    /// not-reachable line appear while the chat is still open, in the
+    /// same test and the same app instance. One invocation: the
+    /// XCUITest session ends the app when the xcodebuild call ends
+    /// (CI on #133: the attach test found no running app), so no
+    /// second invocation can join the primed app. The script kills
+    /// maxd through its pid file -- the test runner may not be allowed
+    /// to signal another process -- and fails the phase if this test
+    /// exits before signalling. The signal is an HTTP POST to the
+    /// script's one-shot listener: the runner is sandboxed and cannot
+    /// write the signal file into the data directory itself (CI on
+    /// #133: NSCocoaErrorDomain 513).
+    @MainActor
+    func testOfflineLiveNoticesKilledMaxd() async throws {
+        let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_LIVE")
+        let app = E2EHarness.launch(dataDirectory: dataDirectory)
+        E2EHarness.sendMessageAndAwaitReply(in: app)
+        // The mic control returns only when the run ended, so the chat
+        // is idle when maxd is killed.
+        XCTAssertTrue(
+            app.buttons[Label.record].waitForExistence(timeout: 15),
+            "run did not finish before going offline"
+        )
+        // Signal run-ui-tests.sh to kill maxd, then the watch's lost
+        // transition must put the not-reachable line under the composer
+        // and disable it, within 10 s of the signal. The POST goes to
+        // the script's one-shot listener on 127.0.0.1:8772, which
+        // writes the signal file the script polls for; the listener
+        // answers 2xx only for the expected signal name.
+        let signalled = Date()
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:8772/signal/offline-live-ready")!)
+        request.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        XCTAssertTrue((200..<300).contains(status), "signal listener answered \(status)")
+        // The caption carries its text as the value only (see the
+        // read-only test); no sidebar row in this phase can hold it,
+        // so the value match is safe.
+        let notReachable = app.staticTexts
+            .matching(NSPredicate(format: "value CONTAINS %@", Label.notReachable)).firstMatch
+        XCTAssertTrue(
+            notReachable.waitForExistence(timeout: 10),
+            "'\(Label.notReachable)' did not appear within 10 s of the signal. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertLessThan(
+            Date().timeIntervalSince(signalled), 10,
+            "not-reachable line appeared later than 10 s after the signal"
+        )
+        // The loss must not wipe the transcript the chat was showing.
+        assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
+        let composer = E2EHarness.composer(in: app)
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing after the loss")
+        XCTAssertFalse(composer.isEnabled, "composer is still editable after maxd died")
+    }
+
     // MARK: - Phase, API and UI helpers
+
+    /// Skips unless this is the test's phase.
+    @MainActor
+    private func requireFlag(_ flag: String) throws {
+        let value = ProcessInfo.processInfo.environment[flag] ?? ""
+        try XCTSkipUnless(value == "1", "\(flag) is not 1; not this test's phase.")
+    }
 
     /// The approval window the phase gave maxd, in seconds, or nil when
     /// the runner got no value (a by-hand run: the engine default applies).
@@ -165,8 +235,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     /// The data directory, or a skip when this phase is not the test's.
     @MainActor
     private func requirePhase(_ flag: String) throws -> String {
-        let value = ProcessInfo.processInfo.environment[flag] ?? ""
-        try XCTSkipUnless(value == "1", "\(flag) is not 1; not this test's phase.")
+        try requireFlag(flag)
         return try E2EHarness.requireDataDirectory()
     }
 
