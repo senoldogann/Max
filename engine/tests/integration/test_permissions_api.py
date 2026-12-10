@@ -1,0 +1,56 @@
+"""The existing device guard protects a read-only permission report."""
+
+from pathlib import Path
+from typing import cast
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from maxd.api import create_app
+from maxd.settings import Settings
+from maxd.store import DeviceTokenStore
+
+
+def _client(tmp_path: Path) -> tuple[httpx.Client, dict[str, str]]:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    return cast(httpx.Client, TestClient(app)), {"Authorization": f"Bearer {token}"}
+
+
+def test_permissions_route_requires_a_device_token(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    with client:
+        assert client.get("/v1/permissions").status_code == 401
+
+
+def test_permissions_returns_501_outside_macos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
+    client, headers = _client(tmp_path)
+    with client:
+        result = client.get("/v1/permissions", headers=headers)
+        assert result.status_code == 501
+        assert result.json()["detail"] == "Mac permissions are only available on macOS."
+
+
+def test_permissions_serializes_the_engine_grants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maxd.desktop.permissions import permission_report
+
+    monkeypatch.setattr(
+        "maxd.api.permissions.read_permissions", lambda: permission_report(True, False)
+    )
+    client, headers = _client(tmp_path)
+    with client:
+        response = client.get("/v1/permissions", headers=headers)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {
+            "accessibility": "granted",
+            "screen_recording": "denied",
+            "automation": [],
+        }
