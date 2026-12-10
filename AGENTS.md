@@ -23,3 +23,13 @@ Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the c
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
 - Speed budgets in `docs/architecture.md` are acceptance criteria for browser and desktop PRs.
+
+## Engine
+
+From `engine/`:
+
+- Setup: `uv sync`
+- Test: `uv run pytest`
+- Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
+- Type check: `uv run basedpyright`
+- Run: `uv run maxd` (127.0.0.1:8770; data dir `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`)
