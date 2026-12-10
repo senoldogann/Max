@@ -20,6 +20,7 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case microphone = "mic"
     case more = "ellipsis"
     case disclosure = "chevron-right"
+    case back = "chevron-left"
     case squarePlus = "square-plus"
     case settings = "settings"
     case close = "x"
