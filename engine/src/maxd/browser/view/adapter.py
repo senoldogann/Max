@@ -1,0 +1,92 @@
+"""BrowserView: the thin adapter the tools layer wraps.
+
+One ``ChromeSession``, the last view kept as the diff base, and three calls
+that return what the model reads: ``navigate``, ``look`` (always the full
+budgeted view, resetting the diff base) and ``act`` (the per-step outcomes
+followed by the settled diff). A typed driver error is one actionable line,
+never swallowed and never a stack of Playwright text.
+"""
+
+import secrets
+from collections.abc import Sequence
+
+from maxd.browser.driver import BrowserDriverError, ChromeSession, Step, StepResult
+from maxd.browser.view.render import PreviousView, RenderedView, render_view
+
+_HINTS: dict[str, str] = {
+    "stale_ref": "look again and use a ref from the new view",
+    "target_not_actionable": "look again; the target may have moved, hidden or changed",
+    "navigation_timeout": "check the URL, or try navigating again",
+    "browser_error": "look again to see the current page",
+}
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _error_line(code: str, message: str) -> str:
+    hint: str = _HINTS.get(code, _HINTS["browser_error"])
+    return f"error [{code}]: {_one_line(message)}; {hint}"
+
+
+def _outcome_line(result: StepResult) -> str:
+    if result.ok:
+        settled: str = "" if result.settled else " (page did not settle)"
+        return f"step {result.index + 1} {result.action}: ok{settled}"
+    code: str = result.error_code or "browser_error"
+    return f"step {result.index + 1} {result.action}: " + _error_line(
+        code, result.error or "the step failed"
+    )
+
+
+class BrowserView:
+    """The model-facing browser: navigate, look, and act for a settled diff."""
+
+    def __init__(self, session: ChromeSession) -> None:
+        self._session = session
+        self._previous: PreviousView | None = None
+
+    async def navigate(self, url: str) -> str:
+        """Go to ``url`` and return the full budgeted view of the page there."""
+        try:
+            await self._session.navigate(url)
+            return await self._full_view()
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+
+    async def look(self) -> str:
+        """The full budgeted view of the current page; resets the diff base."""
+        try:
+            return await self._full_view()
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+
+    async def act(self, steps: Sequence[Step]) -> str:
+        """Run ``steps``, then return their outcomes and the settled diff.
+
+        The page is read again even when a step failed, so a stale ref comes
+        back with the current view's refs next to the actionable line.
+        """
+        try:
+            result = await self._session.act(steps)
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+        except ValueError as error:
+            return f"error [invalid_steps]: {_one_line(str(error))}"
+        lines: list[str] = [_outcome_line(step) for step in result.results]
+        try:
+            snapshot = await self._session.snapshot()
+        except BrowserDriverError as error:
+            lines.append(_error_line(error.code, str(error)))
+            return "\n".join(lines)
+        rendered: RenderedView = render_view(snapshot, self._previous, secrets.token_hex(8))
+        self._previous = rendered.previous
+        lines.append(rendered.text)
+        return "\n".join(lines)
+
+    async def _full_view(self) -> str:
+        snapshot = await self._session.snapshot()
+        rendered: RenderedView = render_view(snapshot, None, secrets.token_hex(8))
+        self._previous = rendered.previous
+        return rendered.text
