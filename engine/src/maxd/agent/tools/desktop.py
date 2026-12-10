@@ -6,6 +6,7 @@ from typing import cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
@@ -57,14 +58,14 @@ class DesktopTools:
             )
         )
 
-    async def look(self, arguments: JsonObject) -> ToolResult:
+    async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             request = _Look.model_validate(arguments)
             async with self._desktop.actions:
                 bundle = await self._desktop.identify(request.app)
                 epoch = self._desktop.epoch
             decision = await self._gate.check(
-                "desktop_look", ToolTarget("", "look", app_bundle_id=bundle)
+                run, "desktop_look", ToolTarget("", "look", app_bundle_id=bundle)
             )
             if not decision.allowed:
                 return ToolResult(decision.reason or "Desktop access was not approved.", True)
@@ -97,7 +98,7 @@ class DesktopTools:
             text=step.text,
         )
 
-    async def act(self, arguments: JsonObject) -> ToolResult:
+    async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         completed = 0
         try:
             steps = _Act.model_validate(arguments).steps
@@ -111,7 +112,7 @@ class DesktopTools:
             if risky_batch("desktop_act", approvals):
                 raise DesktopError(RISKY_BATCH)
             for approval in approvals:
-                decision = await self._gate.check("desktop_act", approval)
+                decision = await self._gate.check(run, "desktop_act", approval)
                 if not decision.allowed:
                     raise DesktopError(decision.reason or "Desktop action was not approved.")
             async with self._desktop.actions:

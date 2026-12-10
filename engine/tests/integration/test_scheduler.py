@@ -14,7 +14,7 @@ from maxd.api import app as app_factory
 from maxd.api import create_app
 from maxd.api.run_launch import RunLauncher
 from maxd.desktop.service import DesktopError
-from maxd.providers.base import ChatMessage, Done, StreamEvent, TextDelta
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules import scheduler as scheduling
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleOut, ScheduleSpec
@@ -54,7 +54,7 @@ class RecordingProvider:
         self.messages: list[list[ChatMessage]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
         self.messages.append(messages)
         yield TextDelta("done")

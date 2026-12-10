@@ -2,14 +2,17 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from typing import Literal
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
 from maxd.desktop.service import DesktopError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.providers.base import ChatMessage, Done, Error, Provider, TextDelta
+from maxd.providers.base import ChatMessage, Done, Error, McpConnection, Provider, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
@@ -24,80 +27,98 @@ STOPPED_MESSAGE = "Stopped by the owner."
 StopOutcome = Literal["stopped", "unknown", "finished"]
 
 
+@dataclass(frozen=True, slots=True)
+class RunToolAccess:
+    url: str
+    tokens: RunTokens
+
+    @contextmanager
+    def lease(self, run: RunContext) -> Generator[McpConnection]:
+        token = self.tokens.mint(run)
+        try:
+            yield McpConnection(self.url, token)
+        finally:
+            self.tokens.revoke(token)
+
+
+@dataclass(frozen=True, slots=True)
+class _Outcome:
+    event: Done | Error
+    reply: str = ""
+
+
+async def _stream_run(
+    settings: Settings,
+    provider: Provider,
+    run: RunContext,
+    history: list[ChatMessage],
+    mcp: McpConnection | None,
+) -> _Outcome:
+    store = RunStore(settings.database_path)
+    text: list[str] = []
+    # Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
+    contents = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).read()
+    system_prompt = build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
+    async for event in provider.stream(history, system_prompt, mcp):
+        if isinstance(event, Done):
+            return _Outcome(event, "".join(text))
+        if isinstance(event, Error):
+            return _Outcome(event, "")
+        store.append_event(run.run_id, event)
+        if isinstance(event, TextDelta):
+            text.append(event.text)
+    return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
+
+
 async def _execute_run(
-    database_path: Path,
-    data_dir: Path,
+    settings: Settings,
     provider: Provider | None,
-    run: Run,
+    access: RunToolAccess | None,
+    record: Run,
     history: list[ChatMessage],
     failure: str | None,
 ) -> None:
-    """Drive one run: persist every provider event, then finish the run.
-
-    Without a provider the run fails at once with an ``unavailable`` error
-    event. The assistant message is stored only after a ``done`` event, from
-    the joined text deltas.
-    """
-    run_store = RunStore(database_path)
-    conversation_store = ConversationStore(database_path)
-    run_id, conversation_id = run.id, run.conversation_id
+    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    store = RunStore(settings.database_path)
     if provider is None or failure is not None:
-        run_store.append_event(
-            run_id, Error(code="unavailable", message=failure or "no provider is configured")
+        outcome = _Outcome(Error("unavailable", failure or "no provider is configured"), "")
+    else:
+        try:
+            with access.lease(run) if access is not None else nullcontext(None) as connection:
+                outcome = await _stream_run(settings, provider, run, history, connection)
+        except Exception as error:
+            # Provider failures may include prompt data or credentials in their text.
+            kind = type(error).__name__
+            safe = RuntimeError(f"Provider failure: {kind}")
+            logger.error(
+                "run_failed",
+                extra={"run_id": run.run_id, "error": kind},
+                exc_info=(RuntimeError, safe, error.__traceback__),
+            )
+            outcome = _Outcome(Error("transient", "provider failed"), "")
+    # Never publish a terminal event while its tool token is still authorized.
+    if outcome.reply:
+        ConversationStore(settings.database_path).add_message(
+            record.conversation_id, "assistant", outcome.reply
         )
-        run_store.finish_run(run_id, "error")
-        return
-    text_parts: list[str] = []
-    terminal = False
-    try:
-        # Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
-        contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-        system_prompt = build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
-        async for event in provider.stream(history, system_prompt):
-            run_store.append_event(run_id, event)
-            if isinstance(event, TextDelta):
-                text_parts.append(event.text)
-            elif isinstance(event, Done):
-                terminal = True
-                if text_parts:
-                    conversation_store.add_message(
-                        conversation_id, "assistant", "".join(text_parts)
-                    )
-                run_store.finish_run(run_id, "done")
-                break
-            elif isinstance(event, Error):
-                terminal = True
-                run_store.finish_run(run_id, "error")
-                break
-    except asyncio.CancelledError:
-        # A stop cancels this task; the terminal event is written by the
-        # stop path once the task is dead, so the run never gets two.
-        raise
-    except Exception:
-        logger.exception("run_failed", extra={"run_id": run_id})
-        run_store.append_event(run_id, Error(code="transient", message="provider failed"))
-        run_store.finish_run(run_id, "error")
-        return
-    if not terminal:
-        run_store.append_event(
-            run_id,
-            Error(
-                code="transient",
-                message="provider stream ended without a terminal event",
-            ),
-        )
-        run_store.finish_run(run_id, "error")
+    store.append_event(run.run_id, outcome.event)
+    store.finish_run(run.run_id, "done" if isinstance(outcome.event, Done) else "error")
 
 
 class RunLauncher:
     def __init__(
-        self, settings: Settings, provider: Provider | None, desktop_ready: Callable[[], None]
+        self,
+        settings: Settings,
+        provider: Provider | None,
+        desktop_ready: Callable[[], None],
+        access: RunToolAccess | None,
     ) -> None:
         self.settings = settings
         self.provider = provider
         self.tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
+        self._access = access
 
     def _task_done(self, task: asyncio.Task[None]) -> None:
         """Drop a finished run task from both indexes."""
@@ -154,9 +175,9 @@ class RunLauncher:
         ]
         task = asyncio.create_task(
             _execute_run(
-                self.settings.database_path,
-                self.settings.data_dir,
+                self.settings,
                 self.provider,
+                self._access,
                 run,
                 history,
                 failure,

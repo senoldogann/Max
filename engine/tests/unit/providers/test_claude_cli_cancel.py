@@ -34,7 +34,7 @@ async def _collect(provider: ClaudeSubscriptionProvider) -> list[StreamEvent]:
     return [
         event
         async for event in provider.stream(
-            [ChatMessage(role="user", text="hi")], BASE_SYSTEM_PROMPT
+            [ChatMessage(role="user", text="hi")], BASE_SYSTEM_PROMPT, None
         )
     ]
 
@@ -44,7 +44,7 @@ def test_cancel_kills_the_child_process(tmp_path: Path) -> None:
     script.write_text(_FAKE_CLAUDE, encoding="utf-8")
     script.chmod(0o755)
     pid_file = tmp_path / "fake-claude.pid"
-    provider = ClaudeSubscriptionProvider(executable=script, cwd=tmp_path, mcp_connection=None)
+    provider = ClaudeSubscriptionProvider(executable=script, cwd=tmp_path)
 
     async def cancel_mid_stream() -> None:
         task = asyncio.create_task(_collect(provider), name="fake-claude-run")

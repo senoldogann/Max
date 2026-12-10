@@ -9,6 +9,7 @@ from time import monotonic
 
 import pytest
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.registry import ToolRegistry
@@ -26,7 +27,7 @@ _BUNDLE = "com.apple.TextEdit"
 async def _editor_ref(tools: ToolRegistry, token: str) -> str:
     end = monotonic() + 8
     while monotonic() < end:
-        view = await tools.call("desktop_look", {})
+        view = await tools.call(RunContext("fixture", "full_auto", None), "desktop_look", {})
         if not view.is_error:
             lines = view.text.splitlines()
             for line in lines:
@@ -52,6 +53,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref(tools, marker)
             result = await tools.call(
+                RunContext("fixture", "full_auto", None),
                 "desktop_act",
                 {
                     "steps": [

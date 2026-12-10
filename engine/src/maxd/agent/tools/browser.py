@@ -9,6 +9,7 @@ from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
@@ -111,13 +112,13 @@ class BrowserTools:
             )
         )
 
-    async def _authorize(self, tool: str, target: ToolTarget) -> ToolResult | None:
-        decision = await self._gate.check(tool, target)
+    async def _authorize(self, run: RunContext, tool: str, target: ToolTarget) -> ToolResult | None:
+        decision = await self._gate.check(run, tool, target)
         if decision.allowed:
             return None
         return ToolResult(decision.reason or "Max did not allow this action.", True)
 
-    async def navigate(self, arguments: JsonObject) -> ToolResult:
+    async def navigate(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             url = _Navigate.model_validate(arguments).url
         except ValidationError:
@@ -129,7 +130,7 @@ class BrowserTools:
         async with self._browser.actions:
             view = self._browser.view()
             previous_epoch = view.epoch
-        if denied := await self._authorize("browser_navigate", ToolTarget(url, "navigate")):
+        if denied := await self._authorize(run, "browser_navigate", ToolTarget(url, "navigate")):
             return denied
         async with self._browser.actions:
             if view.epoch != previous_epoch:
@@ -141,7 +142,7 @@ class BrowserTools:
                 _log_browser_failure("browser_navigate", error)
                 return ToolResult("The browser could not open this page.", True)
 
-    async def look(self, arguments: JsonObject) -> ToolResult:
+    async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             _NoArguments.model_validate(arguments)
         except ValidationError:
@@ -154,7 +155,7 @@ class BrowserTools:
             except BrowserDriverError:
                 url = None  # The lazy browser has not started yet.
         if denied := await self._authorize(
-            "browser_look", ToolTarget(url or "about:blank", "look")
+            run, "browser_look", ToolTarget(url or "about:blank", "look")
         ):
             return denied
         async with self._browser.actions:
@@ -200,7 +201,7 @@ class BrowserTools:
             return ToolResult(RISKY_BATCH, True)
         return _Plan(view.epoch, tuple(targets), tuple(identities))
 
-    async def act(self, arguments: JsonObject) -> ToolResult:
+    async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             steps = _Act.model_validate(arguments).steps
         except ValidationError:
@@ -212,7 +213,7 @@ class BrowserTools:
             if isinstance(planned, ToolResult):
                 return planned
             for target in planned.targets:
-                if denied := await self._authorize("browser_act", target):
+                if denied := await self._authorize(run, "browser_act", target):
                     return denied
             async with self._browser.actions:
                 if view.epoch != planned.epoch:

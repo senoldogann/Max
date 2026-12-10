@@ -23,7 +23,6 @@ def test_a_short_run_streams_text_usage_and_done(tmp_path: Path) -> None:
     provider = ClaudeSubscriptionProvider(
         executable=Path(_CLAUDE),
         cwd=tmp_path,
-        mcp_connection=None,
     )
     history = [
         ChatMessage(role="user", text="My favourite colour is teal. Just say ok."),
@@ -32,7 +31,7 @@ def test_a_short_run_streams_text_usage_and_done(tmp_path: Path) -> None:
     ]
 
     async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream(history, BASE_SYSTEM_PROMPT)]
+        return [event async for event in provider.stream(history, BASE_SYSTEM_PROMPT, None)]
 
     events = asyncio.run(collect())
     text = "".join(event.text for event in events if isinstance(event, TextDelta))

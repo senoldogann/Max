@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import FullAutoGate
 from maxd.browser.driver import BrowserConfig, ChromeSession
@@ -23,10 +24,12 @@ def _fake_run(tmp_path: Path, script: str) -> list[StreamEvent]:
     executable.write_text("#!/bin/sh\ncat >/dev/null\n" + script, encoding="utf-8")
     executable.chmod(0o700)
     connection = McpConnection("http://127.0.0.1:8770/mcp", _TOKEN)
-    provider = ClaudeSubscriptionProvider(executable, tmp_path, connection)
+    provider = ClaudeSubscriptionProvider(executable, tmp_path)
 
     async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream([ChatMessage("user", "hello")], "")]
+        return [
+            event async for event in provider.stream([ChatMessage("user", "hello")], "", connection)
+        ]
 
     return asyncio.run(collect())
 
@@ -70,7 +73,11 @@ def test_browser_failure_logs_action_and_trace_without_typed_values(
     result = asyncio.run(
         BrowserTools(browser, FullAutoGate())
         .registry()
-        .call("browser_navigate", {"url": "https://example.test/"})
+        .call(
+            RunContext("fixture", "full_auto", None),
+            "browser_navigate",
+            {"url": "https://example.test/"},
+        )
     )
     assert result.is_error
     record = next(record for record in caplog.records if record.msg == "browser_tool_failed")

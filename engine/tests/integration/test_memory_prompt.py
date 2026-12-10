@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 
 from maxd.api import create_app
-from maxd.providers.base import ChatMessage, Done, StreamEvent, TextDelta
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 
@@ -22,7 +22,7 @@ class _RecordingProvider:
         self.system_prompts: list[str] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
         self.system_prompts.append(system_prompt)
         yield TextDelta(text="ok")

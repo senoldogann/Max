@@ -12,11 +12,9 @@ import os
 import re
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, suppress
-from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from maxd.providers.base import ChatMessage, Done, Error, StreamEvent
+from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     build_command,
@@ -30,23 +28,6 @@ _LINE_LIMIT_BYTES = 16 * 1024 * 1024
 _STDERR_TAIL_CHARS = 500
 _HIDDEN_ENV = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "MAX_OPENCODE_GO_KEY"})
 _BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+")
-
-
-@dataclass(frozen=True, slots=True)
-class McpConnection:
-    url: str
-    token: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        parsed = urlsplit(self.url)
-        if (
-            parsed.scheme != "http"
-            or parsed.hostname != "127.0.0.1"
-            or parsed.username is not None
-            or parsed.password is not None
-            or not self.token
-        ):
-            raise ValueError("Max MCP requires a loopback URL and a private token")
 
 
 def _child_env(connection: McpConnection | None) -> dict[str, str]:
@@ -71,47 +52,46 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
         await process.wait()
 
 
+def _redact_local_token(text: str, mcp: McpConnection | None) -> str:
+    return text if mcp is None else text.replace(mcp.token, "[redacted]")
+
+
+def _diagnostic(text: str, mcp: McpConnection | None) -> str:
+    return _BEARER.sub(r"\1[redacted]", _redact_local_token(text, mcp))
+
+
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt and no built-in tools."""
 
-    def __init__(self, executable: Path, cwd: Path, mcp_connection: McpConnection | None) -> None:
+    def __init__(self, executable: Path, cwd: Path) -> None:
         self._executable = executable
-        self._mcp = mcp_connection
         self._cwd = cwd
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
         prompt: str = build_prompt(messages)
-        command = build_command(
-            self._executable, system_prompt, self._mcp.url if self._mcp else None
-        )
+        command = build_command(self._executable, system_prompt, mcp.url if mcp else None)
         process = await asyncio.create_subprocess_exec(
             *command,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=self._cwd,
-            env=_child_env(self._mcp),
+            env=_child_env(mcp),
             limit=_LINE_LIMIT_BYTES,
         )
         logger.info("claude_run_started", extra={"pid": process.pid, "turns": len(messages)})
         try:
-            async with aclosing(self._events(process, prompt)) as events:
+            async with aclosing(self._events(process, prompt, mcp)) as events:
                 async for event in events:
                     yield event
         finally:
             await _stop(process)
 
-    def _redact_local_token(self, text: str) -> str:
-        return text if self._mcp is None else text.replace(self._mcp.token, "[redacted]")
-
-    def _diagnostic(self, text: str) -> str:
-        return _BEARER.sub(r"\1[redacted]", self._redact_local_token(text))
-
     async def _events(
-        self, process: asyncio.subprocess.Process, prompt: str
+        self, process: asyncio.subprocess.Process, prompt: str, mcp: McpConnection | None
     ) -> AsyncGenerator[StreamEvent]:
         stdin, stdout, stderr = process.stdin, process.stdout, process.stderr
         if stdin is None or stdout is None or stderr is None:
@@ -123,10 +103,10 @@ class ClaudeSubscriptionProvider:
             stdin.close()
             async for raw in stdout:
                 try:
-                    line = self._redact_local_token(raw.decode())
+                    line = _redact_local_token(raw.decode(), mcp)
                     events = parse_stream_line(line)
                 except (UnicodeDecodeError, ValueError):
-                    excerpt = self._diagnostic(raw.decode(errors="replace")).strip()[:200]
+                    excerpt = _diagnostic(raw.decode(errors="replace"), mcp).strip()[:200]
                     logger.warning(
                         "claude_stream_malformed",
                         extra={"pid": process.pid, "line_excerpt": excerpt},
@@ -135,7 +115,7 @@ class ClaudeSubscriptionProvider:
                     return
                 for event in events:
                     if isinstance(event, Error):
-                        event = Error(event.code, self._diagnostic(event.message))
+                        event = Error(event.code, _diagnostic(event.message, mcp))
                     yield event
                     if isinstance(event, Done | Error):
                         logger.info(
@@ -144,7 +124,7 @@ class ClaudeSubscriptionProvider:
                         )
                         return
             code = await process.wait()
-            stderr_tail = self._diagnostic((await stderr_task).decode(errors="replace")).strip()[
+            stderr_tail = _diagnostic((await stderr_task).decode(errors="replace"), mcp).strip()[
                 -_STDERR_TAIL_CHARS:
             ]
             logger.warning(

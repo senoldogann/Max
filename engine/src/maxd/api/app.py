@@ -33,7 +33,7 @@ from maxd.api.responses import (
     VersionOut,
     run_event_from_json,
 )
-from maxd.api.run_launch import RunLauncher
+from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.desktop.screen import require_desktop_ready
@@ -283,7 +283,10 @@ def _create_app(
     schedules = ScheduleStore(settings.database_path)
     schedules_changed = asyncio.Event()
     clock = SystemClock()
-    launcher = RunLauncher(settings, provider, require_desktop_ready)
+    access = (
+        RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens) if mcp else None
+    )
+    launcher = RunLauncher(settings, provider, require_desktop_ready, access)
 
     app = FastAPI(
         title="Max engine",

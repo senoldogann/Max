@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
 from typing import cast
 
 from mcp import types
@@ -13,17 +12,19 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.browser.service import BrowserService
 
 MCP_PATH = "/mcp"
+_RUN_STATE = "max_run_context"
 
 
 class LocalMcp:
-    def __init__(self, browser: BrowserService, registry: ToolRegistry) -> None:
+    def __init__(self, browser: BrowserService, registry: ToolRegistry, tokens: RunTokens) -> None:
         self.browser = browser
-        self.token = secrets.token_urlsafe(32)
-        self._authorization = f"Bearer {self.token}".encode("ascii")
+        self.tokens = tokens
         server: Server = Server("max")
 
         @server.list_tools()
@@ -37,7 +38,16 @@ class LocalMcp:
 
         @server.call_tool(validate_input=False)
         async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
-            result = await registry.call(name, cast(JsonObject, arguments))
+            request = server.request_context.request
+            run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
+            if not isinstance(run, RunContext):
+                return types.CallToolResult(
+                    content=[
+                        types.TextContent(type="text", text="Run authentication is required.")
+                    ],
+                    isError=True,
+                )
+            result = await registry.call(run, name, cast(JsonObject, arguments))
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text=result.text)], isError=result.is_error
             )
@@ -60,11 +70,18 @@ class LocalMcp:
             await Response(status_code=403)(scope, receive, send)
             return
         values = Headers(scope=scope).getlist("authorization")
-        if len(values) != 1 or not secrets.compare_digest(
-            values[0].encode("latin-1"), self._authorization
-        ):
+        run = (
+            self.tokens.resolve(values[0][7:])
+            if len(values) == 1 and values[0].startswith("Bearer ")
+            else None
+        )
+        if run is None:
             await Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})(
                 scope, receive, send
             )
             return
-        await self.sessions.handle_request(scope, receive, send)
+        # The SDK carries this HTTP request through its per-call RequestContext.
+        # Do not mutate lifespan state or stash the current run on the server.
+        state = cast(dict[str, object], scope.get("state", {}))
+        scoped = {**scope, "state": {**state, _RUN_STATE: run}}
+        await self.sessions.handle_request(scoped, receive, send)

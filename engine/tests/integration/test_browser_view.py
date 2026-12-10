@@ -12,6 +12,7 @@ from typing import Protocol, cast
 import pytest
 
 from maxd.action_identity import TARGET_CHANGED
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import FullAutoGate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
@@ -19,6 +20,8 @@ from maxd.browser.driver import BrowserConfig, ChromeSession, Step
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
+
+_RUN = RunContext("fixture", "full_auto", None)
 
 # The driver integration test's fixture page, plus a second page to navigate to.
 _PAGE = """<!doctype html>
@@ -141,13 +144,13 @@ def test_reading_shows_visible_prose_and_does_not_invent_a_heading(tmp_path: Pat
         service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
         tools = BrowserTools(service, FullAutoGate())
         try:
-            page = await tools.navigate({"url": url + "second"})
+            page = await tools.navigate(_RUN, {"url": url + "second"})
             assert not page.is_error
             assert re.search(r'- heading "Second page" \[level=1\] \[ref=e\d+\]', page.text)
             assert "Somewhere else entirely." in page.text
 
-            opened = await tools.navigate({"url": url + "title-only"})
-            looked = await tools.look({})
+            opened = await tools.navigate(_RUN, {"url": url + "title-only"})
+            looked = await tools.look(_RUN, {})
             for result in (opened, looked):
                 assert not result.is_error
                 assert result.text.startswith("<web_content ")
@@ -187,12 +190,12 @@ class _DuringGate:
         self.mode = mode
         self.url = url
 
-    async def check(self, tool: str, target: ToolTarget) -> GateDecision:
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         if tool == "browser_act":
             async with asyncio.timeout(3):
                 if self.mode == "tool_navigation":
                     result = await BrowserTools(self.browser, FullAutoGate()).navigate(
-                        {"url": self.url + "second"}
+                        _RUN, {"url": self.url + "second"}
                     )
                     assert not result.is_error
                 else:
@@ -217,11 +220,11 @@ def test_a_target_changed_during_gate_does_not_click(
         service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
         tools = BrowserTools(service, _DuringGate(service, during, url))
         try:
-            original = await tools.navigate({"url": url})
+            original = await tools.navigate(_RUN, {"url": url})
             button = ref_in_view(original.text, "button", "Go")
-            result = await tools.act({"steps": [{"action": "click", "ref": button}]})
+            result = await tools.act(_RUN, {"steps": [{"action": "click", "ref": button}]})
             assert result.is_error and TARGET_CHANGED in result.text
-            latest = await tools.look({})
+            latest = await tools.look(_RUN, {})
             assert not latest.is_error
             assert "Hello " not in latest.text
             assert ("Second page" if during == "tool_navigation" else "Pay now") in latest.text
@@ -237,12 +240,12 @@ def test_live_form_fields_put_risky_browser_steps_in_their_own_call(tmp_path: Pa
         service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
         tools = BrowserTools(service, FullAutoGate())
         try:
-            page = await tools.navigate({"url": url + "pay"})
+            page = await tools.navigate(_RUN, {"url": url + "pay"})
             button = ref_in_view(page.text, "button", "Continue")
             click: JsonObject = {"action": "click", "ref": button}
-            denied = await tools.act({"steps": [click, {"action": "scroll"}]})
+            denied = await tools.act(_RUN, {"steps": [click, {"action": "scroll"}]})
             assert denied.is_error and "Send that step alone" in denied.text
-            allowed = await tools.act({"steps": [click]})
+            allowed = await tools.act(_RUN, {"steps": [click]})
             assert not allowed.is_error
         finally:
             await service.close()
