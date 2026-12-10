@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from maxd.json_types import JsonObject
-from maxd.providers.base import StreamEvent, event_from_dict, event_to_dict
+from maxd.providers.base import Error, StreamEvent, event_from_dict, event_to_dict
 from maxd.store.db import connect, initialize_database
 
 
@@ -135,6 +135,38 @@ class RunStore:
                 ).fetchall(),
             )
         return [_row_to_event(row) for row in rows]
+
+    def list_in_flight(self) -> list[Run]:
+        """List the runs that have not reached a terminal status, oldest first."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[tuple[str, str, str, str, str | None]]",
+                connection.execute(
+                    "SELECT id, conversation_id, status, created_at, finished_at"
+                    " FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at ASC",
+                ).fetchall(),
+            )
+        return [_row_to_run(row) for row in rows]
+
+    def interrupt_run(self, run_id: str, message: str) -> None:
+        """End an in-flight run: one ``interrupted`` error event, then the error status.
+
+        Both writes share one transaction, so a crash between them cannot
+        leave a terminal event on a run that still looks in flight.
+        """
+        self.initialize()
+        data = event_to_dict(Error(code="interrupted", message=message))
+        now = _utc_now()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
+                (run_id, data["type"], json.dumps(data), now),
+            )
+            connection.execute(
+                "UPDATE runs SET status = ?, finished_at = ? WHERE id = ?",
+                ("error", now, run_id),
+            )
 
     def finish_run(self, run_id: str, status: str) -> None:
         """Mark a run ``done`` or ``error`` with its finish time."""

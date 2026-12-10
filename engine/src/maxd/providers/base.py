@@ -3,8 +3,9 @@
 A provider streams typed events for a run: text deltas, tool calls, token
 usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
 are protocol-level categories (``auth``, ``entitlement``, ``quota``,
-``reset``, ``transient``, ``malformed``, ``unavailable``); provider response
-bodies are never logged or surfaced, only the code and a short message.
+``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``);
+provider response bodies are never logged or surfaced, only the code and a
+short message.
 
 Event serialisation lives here too, as pure functions, so the store and the
 SSE adapter share one mapping between events and JSON.
@@ -24,6 +25,7 @@ ErrorCode = Literal[
     "transient",
     "malformed",
     "unavailable",
+    "interrupted",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -34,6 +36,7 @@ ERROR_CODES: tuple[str, ...] = (
     "transient",
     "malformed",
     "unavailable",
+    "interrupted",
 )
 
 
@@ -145,7 +148,16 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
     """Narrow the stored error code to its literal, rejecting unknowns."""
     code: JsonValue = data.get("code")
     match code:
-        case "auth" | "entitlement" | "quota" | "reset" | "transient" | "malformed" | "unavailable":
+        case (
+            "auth"
+            | "entitlement"
+            | "quota"
+            | "reset"
+            | "transient"
+            | "malformed"
+            | "unavailable"
+            | "interrupted"
+        ):
             return code
         case _:
             raise ValueError(f"unknown error code {code!r}")
