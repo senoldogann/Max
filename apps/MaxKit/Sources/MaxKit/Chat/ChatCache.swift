@@ -80,7 +80,7 @@ public func messageOut(from message: ChatMessage, conversationID: String) -> Mes
         text: message.text,
         createdAt: iso8601String(message.date),
         failure: message.failureSource ?? message.failure.map {
-            MessageFailureOut(code: RunErrorCode(rawValue: "cached_caption"), message: $0, errorDetail: nil)
+            MessageFailureOut(code: .cachedCaption, message: $0, errorDetail: nil)
         }
     )
 }

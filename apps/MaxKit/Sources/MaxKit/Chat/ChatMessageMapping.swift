@@ -39,7 +39,9 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
         date: try isoDate(message.createdAt),
         failure: message.failure.map { runErrorText(for: $0, locale: locale) }
     )
-    mapped.failureSource = message.failure
+    if let failure = message.failure, failure.code != .cachedCaption {
+        mapped.failureSource = failure
+    }
     return mapped
 }
 

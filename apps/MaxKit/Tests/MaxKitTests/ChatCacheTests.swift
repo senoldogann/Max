@@ -93,7 +93,8 @@ final class ChatCacheTests: XCTestCase {
         let stored = messageOut(from: original, conversationID: "c1")
         XCTAssertEqual(stored.id, "4e1e9d99f1fe4f4bb4885f195cbccf36")
         XCTAssertEqual(stored.role, "user")
-        XCTAssertEqual(try chatMessage(from: stored), original)
+        XCTAssertEqual(stored.failure?.code, .cachedCaption)
+        XCTAssertEqual(try chatMessage(from: stored, locale: Locale(identifier: "tr")), original)
     }
 
     func testLiveConnectionWinsOverCache() throws {

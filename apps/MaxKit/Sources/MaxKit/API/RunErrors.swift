@@ -17,6 +17,9 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public static let unavailable = Self(rawValue: "unavailable")
     public static let interrupted = Self(rawValue: "interrupted")
 
+    // Reserved for a display-only caption in the local chat cache.
+    static let cachedCaption = Self(rawValue: "cached_caption")
+
     public init(from decoder: Decoder) throws {
         self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
     }
