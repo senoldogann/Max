@@ -95,8 +95,13 @@ class Provider(Protocol):
     function); callers consume it with ``async for``.
     """
 
-    def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
-        """Stream events for a run over the conversation history."""
+    def stream(self, messages: list[ChatMessage], system_prompt: str) -> AsyncIterator[StreamEvent]:
+        """Stream events for a run over the conversation history.
+
+        ``system_prompt`` is built fresh for every run (base prompt plus the
+        owner's SOUL.md and MEMORY.md), so it travels per call, not per
+        provider.
+        """
         ...
 
 

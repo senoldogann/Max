@@ -33,7 +33,9 @@ from maxd.store import DeviceTokenStore
 class FakeProvider:
     """Streams two text deltas, usage, then done."""
 
-    async def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str
+    ) -> AsyncIterator[StreamEvent]:
         assert messages[-1].role == "user"
         yield TextDelta(text="Hello")
         yield TextDelta(text=" world")

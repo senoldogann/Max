@@ -74,20 +74,21 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt and no built-in tools."""
 
-    def __init__(
-        self, executable: Path, system_prompt: str, cwd: Path, mcp_connection: McpConnection | None
-    ) -> None:
+    def __init__(self, executable: Path, cwd: Path, mcp_connection: McpConnection | None) -> None:
+        self._executable = executable
         self._mcp = mcp_connection
-        self._command = build_command(
-            executable, system_prompt, mcp_connection.url if mcp_connection else None
-        )
         self._cwd = cwd
 
-    async def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str
+    ) -> AsyncIterator[StreamEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
         prompt: str = build_prompt(messages)
+        command = build_command(
+            self._executable, system_prompt, self._mcp.url if self._mcp else None
+        )
         process = await asyncio.create_subprocess_exec(
-            *self._command,
+            *command,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

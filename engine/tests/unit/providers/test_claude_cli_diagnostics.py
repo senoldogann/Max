@@ -23,10 +23,10 @@ def _fake_run(tmp_path: Path, script: str) -> list[StreamEvent]:
     executable.write_text("#!/bin/sh\ncat >/dev/null\n" + script, encoding="utf-8")
     executable.chmod(0o700)
     connection = McpConnection("http://127.0.0.1:8770/mcp", _TOKEN)
-    provider = ClaudeSubscriptionProvider(executable, "", tmp_path, connection)
+    provider = ClaudeSubscriptionProvider(executable, tmp_path, connection)
 
     async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream([ChatMessage("user", "hello")])]
+        return [event async for event in provider.stream([ChatMessage("user", "hello")], "")]
 
     return asyncio.run(collect())
 
