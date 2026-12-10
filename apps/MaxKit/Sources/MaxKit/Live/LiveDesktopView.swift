@@ -21,6 +21,11 @@ public final class DesktopLiveViewModel: Identifiable {
     /// Frames handed to the display layer since this model started; the
     /// rendered frame rate is measured from this against wall time.
     public private(set) var enqueuedFrameCount = 0
+    /// Rendered fps over the last completed one-second window of
+    /// enqueued frames; zero until then and after the stream stops.
+    public private(set) var renderedFramesPerSecond: Double = 0
+    /// Seconds from `start()` to the first enqueued key frame, if any.
+    public private(set) var timeToFirstKeyFrame: TimeInterval?
 
     /// The layer the view hosts. Owned here so frames enqueue even while
     /// SwiftUI rebuilds the representable around it.
@@ -43,6 +48,10 @@ public final class DesktopLiveViewModel: Identifiable {
     /// and must never go backwards, so anything at or below this is not
     /// sent again; a fresh connection resets it.
     private var lastAckedSequence: UInt64?
+    private var startedAt: Date?
+    /// The open one-second frame-rate window and its starting count.
+    private var frameRateWindowStart: Date?
+    private var frameRateWindowStartCount = 0
 
     public init(
         client: LiveClient,
@@ -64,6 +73,11 @@ public final class DesktopLiveViewModel: Identifiable {
     public func start() async {
         wantsStream = true
         guard streamTask == nil else { return }
+        startedAt = Date()
+        timeToFirstKeyFrame = nil
+        renderedFramesPerSecond = 0
+        frameRateWindowStart = nil
+        frameRateWindowStartCount = enqueuedFrameCount
         errorMessage = nil
         playback.reset()
         formatDescription = nil
@@ -102,6 +116,9 @@ public final class DesktopLiveViewModel: Identifiable {
         }
         flush(removeImage: true)
         latestFrameDate = nil
+        renderedFramesPerSecond = 0
+        frameRateWindowStart = nil
+        startedAt = nil
     }
 
     /// The app came back from the background: whatever the layer holds is
@@ -166,6 +183,7 @@ public final class DesktopLiveViewModel: Identifiable {
             )
             displayLayer.sampleBufferRenderer.enqueue(sampleBuffer)
             enqueuedFrameCount += 1
+            recordEnqueuedFrame(isKeyFrame: frame.isKeyFrame)
             latestFrameDate = frame.captureDate
             errorMessage = nil
             return true
@@ -174,6 +192,25 @@ public final class DesktopLiveViewModel: Identifiable {
             Task { await requestKeyFrame() }
             return false
         }
+    }
+
+    /// Updates `timeToFirstKeyFrame` and the one-second fps window.
+    private func recordEnqueuedFrame(isKeyFrame: Bool) {
+        let now = Date()
+        if isKeyFrame, timeToFirstKeyFrame == nil, let startedAt {
+            timeToFirstKeyFrame = now.timeIntervalSince(startedAt)
+        }
+        guard let frameRateWindowStart else {
+            self.frameRateWindowStart = now
+            frameRateWindowStartCount = enqueuedFrameCount
+            return
+        }
+        let elapsed = now.timeIntervalSince(frameRateWindowStart)
+        guard elapsed >= 1 else { return }
+        renderedFramesPerSecond =
+            Double(enqueuedFrameCount - frameRateWindowStartCount) / elapsed
+        self.frameRateWindowStart = now
+        frameRateWindowStartCount = enqueuedFrameCount
     }
 
     /// Sends the cumulative ACK for an enqueued frame. Every enqueued
@@ -266,6 +303,9 @@ public final class DesktopLiveViewModel: Identifiable {
 public struct LiveDesktopView: View {
     @Bindable private var model: DesktopLiveViewModel
     @Environment(\.scenePhase) private var scenePhase
+    /// Serializes scene-phase stops/starts so a stop's socket close
+    /// cannot land on a restarted stream.
+    @State private var scenePhaseTask: Task<Void, Never>?
 
     public init(model: DesktopLiveViewModel) {
         self.model = model
@@ -284,6 +324,11 @@ public struct LiveDesktopView: View {
                     MaxTheme.text(localized("Waiting for the Mac desktop…"), style: .caption)
                         .padding(MaxTheme.Spacing.screenMargin)
                 }
+                #if DEBUG
+                    debugReadout
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(8)
+                #endif
             }
             .aspectRatio(16 / 10, contentMode: .fit)
             .frame(maxWidth: .infinity)
@@ -292,11 +337,31 @@ public struct LiveDesktopView: View {
             }
         }
         .task { await model.start() }
-        .onDisappear { Task { await model.stop() } }
+        .onDisappear {
+            scenePhaseTask?.cancel()
+            Task { await model.stop() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await model.returnedFromBackground() }
-            }
+            #if os(iOS)
+                // Backgrounding stops the stream and closes the socket,
+                // so capture ends on the Mac. This view only exists while
+                // the Desktop tab is selected, so becoming active with it
+                // still here restarts a fresh stream from a key frame.
+                let previous = scenePhaseTask
+                scenePhaseTask = Task {
+                    await previous?.value
+                    guard !Task.isCancelled else { return }
+                    switch phase {
+                    case .background: await model.stop()
+                    case .active: await model.start()
+                    default: break
+                    }
+                }
+            #else
+                if phase == .active {
+                    Task { await model.returnedFromBackground() }
+                }
+            #endif
         }
     }
 
@@ -314,4 +379,17 @@ public struct LiveDesktopView: View {
             }
         }
     }
+
+    #if DEBUG
+        /// DEBUG-only bench readout; verbatim numbers, no catalog strings.
+        private var debugReadout: some View {
+            let firstKey =
+                model.timeToFirstKeyFrame.map { String(format: "%.2f s", $0) } ?? "—"
+            let text = String(
+                format: "%.0f fps · first key %@", model.renderedFramesPerSecond, firstKey)
+            return MaxTheme.verbatim(text, style: .caption)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+        }
+    #endif
 }
