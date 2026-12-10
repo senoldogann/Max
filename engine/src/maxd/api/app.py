@@ -29,6 +29,7 @@ from maxd.api.responses import (
     VersionOut,
     run_event_from_json,
 )
+from maxd.api.run_control import register_run_control
 from maxd.api.run_launch import RunLauncher
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
@@ -280,6 +281,7 @@ def _create_app(
     _register_conversation_routes(protected, conversation_store, run_store)
     _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
+    register_run_control(protected, launcher, run_store)
     register_live_route(app, token_store, live_hub)
     register_goals(protected, GoalStore(settings.database_path))
     register_schedules(protected, schedules, schedules_changed)

@@ -24,6 +24,8 @@ EXPECTED_SCHEMAS = (
     "DoneEvent",
     "ErrorEvent",
     "ActivityItemOut",
+    "ActiveRunOut",
+    "StoppedRunsOut",
 )
 
 EXPECTED_EVENT_REFS = {
