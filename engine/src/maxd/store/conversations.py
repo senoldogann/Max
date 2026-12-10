@@ -1,5 +1,6 @@
 """Conversations and their messages."""
 
+import sqlite3
 import uuid
 from contextlib import closing
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
 from maxd.store.db import connect, initialize_database
 
 
@@ -25,6 +27,15 @@ class Conversation:
     id: str
     title: str | None
     created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationSummary(Conversation):
+    """The conversation row plus the fields needed by the chat list."""
+
+    display_title: str
+    last_message_at: str | None
+    preview: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +65,60 @@ def _row_to_message(row: tuple[str, str, str, str, str]) -> Message:
     )
 
 
+# Rank message ids, not text, so the sorts do not copy all message bodies.
+_SUMMARIES = """
+WITH ranked AS (
+    SELECT id, conversation_id, role,
+           row_number() OVER (
+               PARTITION BY conversation_id ORDER BY created_at DESC, id DESC
+           ) AS latest,
+           row_number() OVER (
+               PARTITION BY conversation_id ORDER BY role != 'user', created_at, id
+           ) AS first_user
+    FROM messages
+    WHERE :id IS NULL OR conversation_id = :id
+)
+SELECT c.id, c.title, c.created_at, first.text, last.created_at, last.text
+FROM conversations c
+LEFT JOIN ranked oldest ON oldest.conversation_id = c.id
+    AND oldest.first_user = 1 AND oldest.role = 'user'
+LEFT JOIN ranked newest ON newest.conversation_id = c.id AND newest.latest = 1
+LEFT JOIN messages first ON first.id = oldest.id
+LEFT JOIN messages last ON last.id = newest.id
+WHERE (:id IS NULL OR c.id = :id)
+    AND (:query = '' OR search_matches(display_title(c.title, first.text), :query, :turkish_query)
+         OR c.id IN (
+             SELECT conversation_id FROM messages WHERE search_matches(text, :query, :turkish_query)
+         ))
+ORDER BY coalesce(last.created_at, c.created_at) DESC, c.id DESC
+"""
+
+
+def _summaries(
+    connection: sqlite3.Connection, query: str | None, conversation_id: str | None
+) -> list[ConversationSummary]:
+    connection.create_function("search_matches", 3, search_matches, deterministic=True)
+    connection.create_function("display_title", 2, display_title, deterministic=True)
+    folded, turkish = search_keys(query or "")
+    rows = cast(
+        "list[tuple[str, str | None, str, str | None, str | None, str | None]]",
+        connection.execute(
+            _SUMMARIES, {"query": folded, "turkish_query": turkish, "id": conversation_id}
+        ).fetchall(),
+    )
+    return [
+        ConversationSummary(
+            id=key,
+            title=title,
+            created_at=created,
+            display_title=display_title(title, first_text),
+            last_message_at=last_at,
+            preview=message_preview(last_text),
+        )
+        for key, title, created, first_text, last_at, last_text in rows
+    ]
+
+
 @dataclass(frozen=True, slots=True)
 class ConversationStore:
     """The conversations and messages tables in the engine SQLite store."""
@@ -75,18 +140,20 @@ class ConversationStore:
             )
         return conversation
 
-    def list_conversations(self) -> list[Conversation]:
-        """List conversations, newest first."""
+    def list_conversations(self, query: str | None) -> list[ConversationSummary]:
+        """List or search conversations by last activity, newest first."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
-            rows = cast(
-                "list[tuple[str, str | None, str]]",
-                connection.execute(
-                    "SELECT id, title, created_at FROM conversations"
-                    " ORDER BY created_at DESC, id DESC"
-                ).fetchall(),
-            )
-        return [_row_to_conversation(row) for row in rows]
+            return _summaries(connection, query, None)
+
+    def rename_conversation(self, conversation_id: str, title: str) -> ConversationSummary | None:
+        """Rename an existing conversation without touching its activity time."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id)
+            ).rowcount
+            return _summaries(connection, None, conversation_id)[0] if changed else None
 
     def get_conversation(self, conversation_id: str) -> Conversation | None:
         """Return one conversation, or ``None`` when it does not exist."""

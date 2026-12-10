@@ -104,6 +104,12 @@ def test_openapi_routes_reference_named_schemas(tmp_path: Path) -> None:
     assert _response_schema(schema, "/v1/conversations", "post", "201") == {
         "$ref": "#/components/schemas/ConversationOut"
     }
+    assert _response_schema(schema, "/v1/conversations", "get", "200")["items"] == {
+        "$ref": "#/components/schemas/ConversationOut"
+    }
+    assert _response_schema(schema, "/v1/conversations/{conversation_id}", "patch", "200") == {
+        "$ref": "#/components/schemas/ConversationOut"
+    }
     assert _response_schema(schema, "/v1/health", "get", "200") == {
         "$ref": "#/components/schemas/HealthOut"
     }

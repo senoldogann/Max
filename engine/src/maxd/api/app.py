@@ -16,18 +16,16 @@ from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.activity import register_activity
 from maxd.api.auth import require_device_token
+from maxd.api.conversations import register_conversations
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
-from maxd.api.messages import message_responses
 from maxd.api.permissions import register_permissions
 from maxd.api.responses import (
     ActiveRunOut,
-    ConversationOut,
     CreatedRun,
     HealthOut,
-    MessageOut,
     RunEventOut,
     StoppedRunsOut,
     VersionOut,
@@ -51,12 +49,6 @@ logger = logging.getLogger(__name__)
 
 API_VERSION = 1
 POLL_INTERVAL_SECONDS = 0.05
-
-
-class CreateConversationBody(BaseModel):
-    """Body of ``POST /v1/conversations``."""
-
-    title: str | None = None
 
 
 class CreateMessageBody(BaseModel):
@@ -110,38 +102,6 @@ async def _stream_run_events(
         if run is not None and run.status in ("done", "error"):
             return
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
-
-
-def _register_conversation_routes(
-    protected: APIRouter, conversation_store: ConversationStore, run_store: RunStore
-) -> None:
-    """Register conversation and message-listing routes."""
-
-    @protected.post("/v1/conversations", status_code=201)
-    def create_conversation(body: CreateConversationBody) -> ConversationOut:
-        conversation = conversation_store.create_conversation(body.title)
-        return ConversationOut(
-            id=conversation.id,
-            title=conversation.title,
-            created_at=conversation.created_at,
-        )
-
-    @protected.get("/v1/conversations")
-    def list_conversations() -> list[ConversationOut]:
-        return [
-            ConversationOut(
-                id=conversation.id,
-                title=conversation.title,
-                created_at=conversation.created_at,
-            )
-            for conversation in conversation_store.list_conversations()
-        ]
-
-    @protected.get("/v1/conversations/{conversation_id}/messages")
-    def list_messages(conversation_id: str) -> list[MessageOut]:
-        if conversation_store.get_conversation(conversation_id) is None:
-            raise HTTPException(status_code=404, detail="conversation not found")
-        return message_responses(conversation_store, run_store, conversation_id)
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
@@ -317,7 +277,7 @@ def _create_app(
     def version() -> VersionOut:
         return VersionOut(api_version=API_VERSION, engine_version=__version__)
 
-    _register_conversation_routes(protected, conversation_store, run_store)
+    register_conversations(protected, conversation_store, run_store)
     _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
     _register_run_stop_routes(protected, launcher, run_store)

@@ -20,6 +20,9 @@ class ConversationOut(BaseModel):
     id: str
     title: str | None
     created_at: str
+    display_title: str
+    last_message_at: str | None
+    preview: str | None
 
 
 class MessageFailureOut(BaseModel):

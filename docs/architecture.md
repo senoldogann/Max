@@ -72,6 +72,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
+  `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
+  title and last-message preview. Its optional `query` matches chat titles and messages case-insensitively.
+  `PATCH /v1/conversations/{conversation_id}` renames a chat without changing its last activity.
 - **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
