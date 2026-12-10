@@ -153,6 +153,9 @@ struct MacRootView: View {
     /// session live; the root then reconnects fully so Goals and Live come back.
     private func offlineChat(session: ChatSession) -> some View {
         ChatScreen(session: session)
+            // Without the live chat's inspector, the window toolbar draws an
+            // opaque background with a hairline under it; hide it to match.
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar {
                 Button("Reconnect", systemImage: "arrow.clockwise") {
                     Task { await connect() }
