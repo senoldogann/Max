@@ -32,22 +32,25 @@ branding: avatar, illustrations and colors for identity are Max's own.
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
-## Type scale (iOS points; macOS uses the same values)
+## Type scale
 
-| Style | Size / weight | Example |
+Sizes are the iOS default (Large) Dynamic Type sizes; every style is a system text style so it scales. macOS uses the
+same text styles, which resolve to the smaller Mac sizes.
+
+| Style | iOS size / weight (text style) | Example |
 |---|---|---|
-| `screenTitle` | 28 semibold | "Goals", "Ideas", "Feed" |
-| `profileName` | 22 semibold | name under the avatar on the profile sheet |
-| `sheetTitle` | 17 semibold, centered | "Settings" |
-| `rowTitle` | 17 semibold | goal title, idea title, schedule title |
-| `body` | 17 regular | chat bubbles, settings rows |
-| `rowSubtitle` | 15 regular, `textSecondary` | goal progress line, activity detail |
-| `caption` | 13 regular, `textSecondary` | timestamps, "Every day 10:16" |
-| `sectionHeader` | 13 medium, uppercase, tracking +0.5, `textTertiary` | "TABS", "CHANNELS" |
-| `cardTitle` | 22 bold, white | "SOUL", "MEMORY" |
-| `cardMeta` | 12 regular SF Mono, uppercase, tracking +1.5, white 70% | card subtitle and date |
-| `code` | 15 regular SF Mono | inline code in chat |
-| `namePill` | 15 semibold | avatar name pill |
+| `screenTitle` | 28 semibold (`.title`) | "Goals", "Ideas", "Feed" |
+| `profileName` | 22 semibold (`.title2`) | name under the avatar on the profile sheet |
+| `sheetTitle` | 17 semibold (`.headline`), centered | "Settings" |
+| `rowTitle` | 17 semibold (`.headline`) | goal title, idea title, schedule title |
+| `body` | 17 regular (`.body`) | chat bubbles, settings rows |
+| `rowSubtitle` | 15 regular (`.subheadline`), `textSecondary` | goal progress line, activity detail |
+| `caption` | 13 regular (`.footnote`), `textSecondary` | timestamps, "Every day 10:16" |
+| `sectionHeader` | 13 medium (`.footnote`), uppercase, tracking +0.5, `textTertiary` | "TABS", "CHANNELS" |
+| `cardTitle` | 22 bold (`.title2`), white | "SOUL", "MEMORY" |
+| `cardMeta` | 12 regular SF Mono (`.caption`), uppercase, tracking +1.5, white 70% | card subtitle and date |
+| `code` | 15 regular SF Mono (`.subheadline`) | inline code in chat |
+| `namePill` | 15 semibold (`.subheadline`) | avatar name pill |
 
 Line height: system default; chat bubbles use 1.3x.
 
@@ -55,11 +58,11 @@ Line height: system default; chat bubbles use 1.3x.
 
 - Screen side margin 16; list row vertical padding 14; gap between sections 32.
 - Radius: chat bubble 22, grouped card 24, sheet 32, image card 24, capsule controls fully rounded.
-- Circular corner buttons: 44 pt hit area, 40 pt visual, `surface` with 1 pt `separator` stroke and a soft shadow
-  (y 2, blur 8, 6% black). On iOS 26 use `.glassEffect()` on these instead of the shadow.
+- Circular corner buttons and the avatar live in `ToolbarItem` placements (leading, principal, trailing), which gives
+  them glass and the scroll edge effect for free. Glass is for navigation only, never for bubbles or cards.
 - Avatar: 80 pt circle at the top center of every main screen; name pill overlaps its bottom edge by 12 pt.
-- Bottom tab bar: floating capsule 64 pt high, 16 pt from the screen edges and the home indicator, 5 equal
-  slots; the selected slot gets a `surfaceMuted` capsule behind the icon. Icons only, no labels.
+- Bottom tab bar: the system `TabView` (iOS 26 already draws it as a floating glass capsule) with 5 icon-only tabs and
+  `.tabBarMinimizeBehavior(.onScrollDown)`. No custom tab bar.
 - Row icon column: 24 pt icon in a 40 pt column; leading list avatars 56 pt circles.
 
 ## Icons
@@ -88,9 +91,8 @@ Line height: system default; chat bubbles use 1.3x.
   the left, placeholder "Message", `mic` on the right, sitting above the tab bar. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button.
-- **Drawer (menu):** title = assistant name (28 semibold); sections TABS (Chat, Feed, Ideas, Goals, Library, each
-  icon + 17 regular label, selected row in a `surfaceMuted` capsule), "Create space", CHANNELS, SIDE CHATS. Footer:
-  settings circle, search capsule, compose circle.
+- **Drawer (menu):** title = assistant name (28 semibold); "Create space", CHANNELS, SIDE CHATS. The five tabs live
+  only in the tab bar, not repeated here. Footer: settings circle, search capsule, compose circle.
 - **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot); rows = square checkbox (24 pt,
   radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis`; "Create a goal" lists categories with a
   trailing `plus`.
@@ -111,6 +113,8 @@ Line height: system default; chat bubbles use 1.3x.
 
 ## macOS
 
-Same tokens and type. The Mac window uses a sidebar with the drawer's sections instead of the bottom tab bar, the
-chat in the main column, and the profile segments (Activity, Approvals, Live view, Schedules, Soul and Memory) in an
-inspector. A menu bar item shows status, the live view and the kill switch.
+Same color tokens and text styles; Mac conventions for size and controls. `NavigationSplitView` with the five tabs
+and the drawer's sections in the sidebar, the chat in the detail column, and the profile segments (Activity,
+Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with
+`Form(.grouped)`. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
+item shows status, the live view and the kill switch.
