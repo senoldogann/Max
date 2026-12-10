@@ -5,7 +5,7 @@ import MaxKit
 /// of 60 pt rows with a leading outline icon and a trailing chevron.
 ///
 /// The sheet is `surfaceMuted`, so the white cards stand out. See `docs/design.md`, "Settings".
-/// Permissions pushes its screen on the connection; a row with no screen
+/// Appearance and Permissions push their screens (Permissions on the connection); a row with no screen
 /// yet pushes a placeholder page.
 struct SettingsSheet: View {
 
