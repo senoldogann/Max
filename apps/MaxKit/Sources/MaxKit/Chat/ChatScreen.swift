@@ -58,7 +58,7 @@ public struct ChatScreen: View {
             let saved = relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale)
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.text(
-                    localized("Max is not reachable. Showing history from \(saved)."),
+                    localized("Max is not reachable. Showing saved history (\(saved))."),
                     style: .caption, color: .textSecondary
                 )
                 Button {

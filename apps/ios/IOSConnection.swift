@@ -12,6 +12,8 @@ import SwiftUI
 /// for the Simulator, so a device build has no path to the token file.
 enum IOSConnection {
     case connected(MaxClient)
+    /// maxd did not answer, but the chat can still open on its cached history.
+    case offline(ChatSession, String)
     case unavailable(String)
 
     /// Reads the local device token in the Simulator; unavailable on a device.
@@ -37,8 +39,12 @@ enum IOSConnection {
 
     /// Why there is no connection, or nil when connected.
     var unavailableReason: String? {
-        if case .unavailable(let reason) = self { return reason }
-        return nil
+        switch self {
+        case .connected:
+            return nil
+        case .offline(_, let reason), .unavailable(let reason):
+            return reason
+        }
     }
 }
 

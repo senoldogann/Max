@@ -1755,18 +1755,18 @@
         }
       }
     },
-    "Max is not reachable. Showing history from %@." : {
+    "Max is not reachable. Showing saved history (%@)." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max is not reachable. Showing history from %@."
+            "value" : "Max is not reachable. Showing saved history (%@)."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'e ulaşılamıyor. %@ kaydedilmiş geçmiş gösteriliyor."
+            "value" : "Max'e ulaşılamıyor. Kaydedilmiş geçmiş gösteriliyor (%@)."
           }
         }
       }

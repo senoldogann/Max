@@ -283,7 +283,11 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
     transcript.streamingMessageID = id
 }
 
-private func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
+/// The transcript after the run stops without a reply: the messages stay,
+/// including a reply streamed so far and a message that never reached maxd,
+/// and the run no longer counts as running. A failure caption is the
+/// caller's job: a lost engine already says so under the composer.
+func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
     var next = transcript
     next.isRunning = false
     next.activeToolName = nil

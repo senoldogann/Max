@@ -267,6 +267,13 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for grants,
   cookie import and pairing. Dictation as on iOS.
+- **Noticing a lost engine:** while a chat is open and the app is in the foreground, the chat session polls the
+  device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed send, mean the
+  engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is never polled:
+  it answers unpaired devices too. A lost engine leaves the chat read-only on its cached history with the composer
+  disabled, keeps what is on screen, and puts a message that never reached the engine back in the composer. When
+  the engine answers again the chat reloads its conversation without a relaunch; a token the engine no longer
+  accepts asks the app to reconnect with a fresh one instead. The phone over the tailnet behaves the same way.
 - **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
   device token in the Keychain.
 - **Tailnet exposure:** maxd binds two loopback sockets: the Mac app uses 8770; only `MAX_TAILNET_PORT`

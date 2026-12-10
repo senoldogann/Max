@@ -22,6 +22,10 @@ public enum ChatConnection: Equatable, Sendable {
     case connected([ChatMessage])
     /// maxd did not answer; the error's words.
     case unreachable(String)
+    /// maxd answered with an error, so the failure is not a lost engine:
+    /// a rejected token or a response the app could not read. The
+    /// error's words.
+    case failed(String)
 }
 
 /// The cache on disk, as the start resolution reads it.
@@ -44,6 +48,8 @@ public func resolveChatStart(
     switch connection {
     case .connected(let messages):
         return .live(messages: messages)
+    case .failed(let error):
+        return .failed(error: error)
     case .unreachable(let error):
         switch cache {
         case .none:

@@ -1,53 +1,13 @@
 import MaxKit
 import SwiftUI
 
-/// Which panel the inspector shows; the app owns the choice so the menu bar item can set it.
-enum InspectorPanel: Equatable {
-    case live
-    case memory
-    case approvals
-}
-
 /// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
 struct MacRootView: View {
-    enum Destination: String, CaseIterable, Identifiable {
-        case chat
-        case activity
-        case feed
-        case ideas
-        case goals
-        case schedules
-        case library
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .chat: return String(localized: "Chat")
-            case .activity: return String(localized: "Activity")
-            case .feed: return String(localized: "Feed")
-            case .ideas: return String(localized: "Ideas")
-            case .goals: return String(localized: "Goals")
-            case .schedules: return String(localized: "Schedules")
-            case .library: return String(localized: "Library")
-            }
-        }
-
-        var icon: MaxIcon {
-            switch self {
-            case .chat: return .chat
-            case .activity: return .list
-            case .feed: return .feed
-            case .ideas: return .ideas
-            case .goals: return .goals
-            case .schedules: return .clockThree
-            case .library: return .library
-            }
-        }
-    }
-
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
+    @Environment(\.scenePhase) private var scenePhase
+    /// Guards `connect()` against a second run while one is in flight.
+    @State private var isConnecting = false
     @State private var activitySession: ActivitySession?
     @State private var feedSession: FeedSession?
     @State private var ideasSession: IdeasSession?
@@ -120,6 +80,9 @@ struct MacRootView: View {
             }
         }
         .task { await connect() }
+        .onChange(of: scenePhase) { _, phase in
+            connection.session?.setForegroundActive(phase == .active)
+        }
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
@@ -181,7 +144,14 @@ struct MacRootView: View {
     }
 
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
+    ///
+    /// A second call while one is in flight is a no-op. The draft the chat
+    /// being replaced was holding survives the reconnect: it is read after
+    /// the new connect, so text typed while maxd was coming back is kept too.
     private func connect() async {
+        guard !isConnecting else { return }
+        isConnecting = true
+        defer { isConnecting = false }
         let next = await MacConnection.connect()
         if case .ready(_, _, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
@@ -198,8 +168,15 @@ struct MacRootView: View {
             approvalsSession = nil
             sideChatList = nil
         }
+        let draft = connection.session?.draft
+        let dictated = connection.session?.draftIsDictated == true
+        connection.session?.stopWatching()
         connection = next
+        next.session?.setForegroundActive(scenePhase == .active)
         await next.session?.start()
+        if let draft, !draft.isEmpty {
+            next.session?.restoreDraft(draft, dictated: dictated)
+        }
         await reloadSideChats()
     }
 
@@ -214,6 +191,16 @@ struct MacRootView: View {
             ideasColumn
         case (.chat, .ready(let session, let live, let desktop, _, let client)):
             ChatScreen(session: session)
+                .onChange(of: session.connectionState) { _, state in
+                    switch state {
+                    case .lost:
+                        switchToOffline(session: session)
+                    case .staleToken:
+                        Task { await connect() }
+                    case .live:
+                        break
+                    }
+                }
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
                         Task { await connect() }
@@ -305,15 +292,22 @@ struct MacRootView: View {
             .onChange(of: session.isConnected) { _, connected in
                 if connected { Task { await connect() } }
             }
+            .onChange(of: session.connectionState) { _, state in
+                if state == .staleToken { Task { await connect() } }
+            }
     }
 
-    /// The "Max is not running" view, with why there is no connection.
-    private func unavailableView(reason: String) -> some View {
-        ContentUnavailableView(
-            "Max is not running",
-            systemImage: "bolt.horizontal.circle",
-            description: Text("Start maxd, then reopen Max.\n\(reason)")
-        )
+    /// Moves a live chat that lost maxd to the offline state: the other
+    /// destinations show why they have nothing, and the chat keeps its
+    /// session, so the draft and the transcript survive the move.
+    private func switchToOffline(session: ChatSession) {
+        activitySession = nil
+        feedSession = nil
+        ideasSession = nil
+        schedulesSession = nil
+        approvalsSession = nil
+        sideChatList = nil
+        connection = .offline(session, session.lastConnectionError ?? "")
     }
 
     /// A waiting-notification click: the chat, with the Approvals panel open.
