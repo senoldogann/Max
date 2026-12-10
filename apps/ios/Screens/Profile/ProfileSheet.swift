@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// The profile sheet: close and share circles, the avatar with its edit badge, the name and the
 /// connection status, the five-segment bar, and one static sample per segment.
