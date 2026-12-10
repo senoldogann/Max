@@ -1,0 +1,227 @@
+"""Device-gated problem reports use the same local-only store on both listeners."""
+
+import asyncio
+import base64
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import cast
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from starlette.types import ASGIApp
+
+from maxd.api import create_app
+from maxd.api.listeners import Listeners
+from maxd.settings import Settings
+from maxd.store import DeviceTokenStore
+
+
+def report() -> dict[str, object]:
+    return {
+        "id": str(uuid4()),
+        "created_at": "2026-12-10T20:00:00Z",
+        "note": "PRIVATE PROBLEM NOTE",
+        "platform": "ios",
+        "app_version": "0.1.0",
+        "app_build": "17",
+        "os_version": "26.0",
+        "device_model": "iPhone",
+        "api_version": 2,
+        "connection": "live",
+        "screen": "chat",
+        "conversation_id": None,
+        "events": [{"kind": "screen", "at": "2026-12-10T20:00:00Z", "screen": "chat"}],
+        "previous_session_events": [],
+        "screenshot_jpeg": base64.b64encode(b"\xff\xd8\xfftest-jpeg").decode("ascii"),
+    }
+
+
+def service(path: Path) -> tuple[Listeners, Settings, dict[str, str], dict[str, str]]:
+    settings = Settings(data_dir=path)
+    app = create_app(settings, None)
+    tokens = DeviceTokenStore(settings.database_path)
+    local = tokens.replace_local_token("local")
+    paired = tokens.create_device_token("phone")
+    tailnet = cast(ASGIApp, app.state.tailnet_app)
+    return (
+        Listeners(app, tailnet, settings.tailnet_port),
+        settings,
+        {"Authorization": f"Bearer {local}"},
+        {"Authorization": f"Bearer {paired}"},
+    )
+
+
+def test_create_replay_conflict_and_no_read_route_on_both_listeners(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app, settings, local, paired = service(tmp_path)
+    body = report()
+    route = f"/v1/reports/{body['id']}"
+    request_id = str(uuid4())
+
+    async def scenario() -> tuple[httpx.Response, httpx.Response, httpx.Response, httpx.Response]:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            httpx.AsyncClient(
+                transport=transport, base_url=f"http://127.0.0.1:{settings.port}"
+            ) as mac,
+            httpx.AsyncClient(
+                transport=transport, base_url=f"http://127.0.0.1:{settings.tailnet_port}"
+            ) as phone,
+        ):
+            return (
+                await mac.put(route, json=body, headers=local | {"X-Max-Request-Id": request_id}),
+                await phone.put(route, json=dict(reversed(list(body.items()))), headers=paired),
+                await phone.put(route, json=body | {"note": "other"}, headers=paired),
+                await phone.get(route, headers=paired),
+            )
+
+    with caplog.at_level(logging.INFO):
+        created, replay, conflict, read = asyncio.run(scenario())
+    assert (created.status_code, replay.status_code) == (201, 200)
+    assert created.json() == replay.json() == {"id": body["id"]}
+    assert conflict.status_code == 409 and conflict.content == b""
+    assert read.status_code in {404, 405}
+    received = [log for log in caplog.records if log.msg == "report_received"]
+    assert len(received) == 1
+    assert "PRIVATE PROBLEM NOTE" not in repr(received[0].__dict__)
+    assert any(log.__dict__.get("request_id") == request_id for log in caplog.records)
+    gallery = tmp_path / "reports"
+    assert gallery.stat().st_mode & 0o777 == 0o700
+    image = gallery / f"{body['id']}.jpg"
+    assert image.stat().st_mode & 0o777 == 0o600
+    assert image.read_bytes().startswith(b"\xff\xd8\xff")
+
+
+def test_invalid_reports_do_not_echo_the_payload(tmp_path: Path) -> None:
+    app, _, headers, _ = service(tmp_path)
+    body = report()
+    url = f"/v1/reports/{body['id']}"
+    invalid = (
+        body | {"platform": "not-a-platform", "secret_extra": "PRIVATE EXTRA"},
+        body | {"screenshot_jpeg": "cHJpdmF0ZSBub24tSlBFRw=="},
+        body | {"id": str(uuid4())},
+        body | {"created_at": "1700000000"},
+        body | {"events": [{"kind": "stream", "at": body["created_at"], "event": "unrecognized"}]},
+    )
+    with cast(httpx.Client, TestClient(app)) as client:
+        for bad in invalid:
+            out = client.put(url, headers=headers, json=bad)
+            assert out.status_code == 422
+            assert out.json() == {"detail": "Invalid problem report."}
+        out = client.put(url, headers=headers, content=b"{PRIVATE INPUT")
+        assert out.status_code == 422
+        assert b"PRIVATE" not in out.content
+
+
+def test_body_limit_is_streamed_and_authentication_precedes_body_read(tmp_path: Path) -> None:
+    app, _, headers, _ = service(tmp_path)
+    url = f"/v1/reports/{uuid4()}"
+    chunks = 0
+
+    async def upload() -> AsyncIterator[bytes]:
+        nonlocal chunks
+        for _ in range(10):
+            chunks += 1
+            yield b"x" * (1024 * 1024)
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
+            unauthorized = await client.put(url, content=upload())
+            assert unauthorized.status_code == 401
+            assert chunks == 0
+            oversized = await client.put(url, headers=headers, content=upload())
+            assert oversized.status_code == 413
+            assert "content-length" not in oversized.request.headers
+            assert chunks == 7
+
+    asyncio.run(scenario())
+
+
+def test_new_report_rate_limit_does_not_consume_or_reject_replays(tmp_path: Path) -> None:
+    app, _, headers, _ = service(tmp_path)
+    created = report() | {"screenshot_jpeg": None}
+    url = f"/v1/reports/{created['id']}"
+    with cast(httpx.Client, TestClient(app)) as client:
+        assert client.put(url, headers=headers, json=created).status_code == 201
+        for _ in range(8):
+            assert client.put(url, headers=headers, json=created).status_code == 200
+        for _ in range(29):
+            candidate = created | {"id": str(uuid4())}
+            assert (
+                client.put(
+                    f"/v1/reports/{candidate['id']}", headers=headers, json=candidate
+                ).status_code
+                == 201
+            )
+        denied = client.put(f"/v1/reports/{uuid4()}", headers=headers, content=b"must not parse")
+        assert denied.status_code == 429
+        assert client.put(url, headers=headers, json=created).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("limit", "value"),
+    [("MAX_OPEN", 1), ("MAX_SCREENSHOT_TOTAL", 16)],
+)
+def test_capacity_reports_counts_but_does_not_refuse_a_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str, value: int
+) -> None:
+    monkeypatch.setattr(f"maxd.store.reports.{limit}", value)
+    app, _, headers, _ = service(tmp_path)
+    first, second = report(), report()
+    url = f"/v1/reports/{first['id']}"
+    with cast(httpx.Client, TestClient(app)) as client:
+        assert client.put(url, headers=headers, json=first).status_code == 201
+        rejected = client.put(f"/v1/reports/{second['id']}", headers=headers, json=second)
+        assert rejected.status_code == 507
+        assert rejected.json() == {"detail": {"open_reports": 1, "screenshot_bytes": 12}}
+        assert client.put(url, headers=headers, json=first).status_code == 200
+        assert not (tmp_path / "reports" / f"{second['id']}.jpg").exists()
+
+
+def test_simultaneous_retries_only_create_one_report(tmp_path: Path) -> None:
+    app, _, local, paired = service(tmp_path)
+    first = report()
+    url = f"/v1/reports/{first['id']}"
+
+    async def scenario() -> list[int]:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
+            results = await asyncio.gather(
+                client.put(url, headers=local, json=first),
+                client.put(url, headers=paired, json=first),
+                client.put(url, headers=paired, json=first),
+            )
+            return [result.status_code for result in results]
+
+    assert sorted(asyncio.run(scenario())) == [200, 200, 201]
+    assert len(list((tmp_path / "reports").iterdir())) == 1
+
+
+@pytest.mark.parametrize("kind", ["combined_events", "event_count", "screenshot_bytes"])
+def test_input_limits_reject_without_persisting(tmp_path: Path, kind: str) -> None:
+    app, _, headers, _ = service(tmp_path)
+    body = report()
+    event = {"kind": "decode", "at": body["created_at"], "type": "x", "coding_path": "é" * 300}
+    if kind == "combined_events":
+        body |= {"events": [event] * 60, "previous_session_events": [event] * 60}
+    elif kind == "event_count":
+        body |= {"events": [event] * 201}
+    else:
+        too_large = b"\xff\xd8\xff" + b"x" * (4 * 1024 * 1024 - 2)
+        body |= {"screenshot_jpeg": base64.b64encode(too_large).decode("ascii")}
+    path = f"/v1/reports/{body['id']}"
+    with cast(httpx.Client, TestClient(app)) as client:
+        rejected = client.put(path, headers=headers, json=body)
+        assert rejected.status_code == 422
+        assert rejected.json() == {"detail": "Invalid problem report."}
+        assert not (tmp_path / "reports").exists()
+        assert (
+            client.put(path, headers=headers, json=report() | {"id": body["id"]}).status_code == 201
+        )

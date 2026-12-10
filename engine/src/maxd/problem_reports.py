@@ -1,0 +1,165 @@
+"""Typed input and bounded, canonical encoding for a submitted problem report."""
+
+import base64
+import binascii
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Annotated, Literal, cast
+
+from pydantic import UUID4, AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+
+MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
+MAX_EVENT_BYTES = 64 * 1024
+type Platform = Literal["ios", "macos"]
+type Connection = Literal["live", "lost", "stale_token", "unavailable", "offline", "needs_update"]
+type Screen = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{0,63}$")]
+type Short = Annotated[str, Field(max_length=64)]
+
+
+_UTC_WIRE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|\+00:00)"
+)
+
+
+def _require_timestamp(value: object) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and _UTC_WIRE.fullmatch(value):
+        return datetime.fromisoformat(value)
+    raise ValueError("ISO 8601 UTC timestamp required")
+
+
+def _utc(value: datetime) -> datetime:
+    if value.utcoffset() != timedelta():
+        raise ValueError("UTC timestamp required")
+    return value
+
+
+type UTCStamp = Annotated[datetime, BeforeValidator(_require_timestamp), AfterValidator(_utc)]
+
+
+class _Wire(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", strict=True, allow_inf_nan=False, hide_input_in_errors=True
+    )
+
+
+class _Event(_Wire):
+    at: UTCStamp
+
+
+class HttpEvent(_Event):
+    kind: Literal["http"]
+    method: str
+    route: str
+    status: int
+    ms: Annotated[float, Field(ge=0)]
+    error_code: str | None = None
+
+
+class StreamEvent(_Event):
+    kind: Literal["stream"]
+    event: Literal["connect", "disconnect", "reconnect", "decode_failure"]
+    detail: Annotated[str, Field(max_length=200)]
+
+
+class ConnectionEvent(_Event):
+    kind: Literal["connection"]
+    previous: Connection = Field(alias="from")
+    to: Connection
+    reason: Annotated[str, Field(max_length=200)]
+
+
+class DecodeEvent(_Event):
+    kind: Literal["decode"]
+    type: Annotated[str, Field(max_length=100)]
+    coding_path: Annotated[str, Field(max_length=300)]
+
+
+class ScreenEvent(_Event):
+    kind: Literal["screen"]
+    screen: Screen
+
+
+class PollEvent(_Event):
+    kind: Literal["poll"]
+    route: str
+    status: int
+    count: Annotated[int, Field(ge=1)]
+
+
+type ReportEvent = Annotated[
+    HttpEvent | StreamEvent | ConnectionEvent | DecodeEvent | ScreenEvent | PollEvent,
+    Field(discriminator="kind"),
+]
+
+
+class ReportBody(_Wire):
+    id: UUID4
+    created_at: UTCStamp
+    note: Annotated[str, Field(min_length=1, max_length=4000)]
+    platform: Platform
+    app_version: Short
+    app_build: Short
+    os_version: Short
+    device_model: Short
+    api_version: int
+    connection: Connection
+    screen: Screen
+    conversation_id: str | None = None
+    events: Annotated[list[ReportEvent], Field(max_length=200)]
+    previous_session_events: Annotated[list[ReportEvent], Field(max_length=200)]
+    screenshot_jpeg: str | None = None
+
+
+class InvalidReport(ValueError):
+    """The input did not match the report contract."""
+
+
+@dataclass(frozen=True, slots=True)
+class ReportSubmission:
+    body: ReportBody
+    body_sha256: str
+    screenshot: bytes | None
+
+
+def _screenshot(value: str | None) -> bytes | None:
+    if value is None:
+        return None
+    if len(value) > (MAX_SCREENSHOT_BYTES + 2) // 3 * 4:
+        raise InvalidReport
+    try:
+        data = base64.b64decode(value, validate=True)
+    except (ValueError, binascii.Error):
+        raise InvalidReport from None
+    if len(data) > MAX_SCREENSHOT_BYTES or not data.startswith(b"\xff\xd8\xff"):
+        raise InvalidReport
+    return data
+
+
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise InvalidReport
+    return result
+
+
+def parse_report(data: bytearray) -> ReportSubmission:
+    try:
+        body = ReportBody.model_validate_json(data)
+        raw = cast(dict[str, object], json.loads(data, object_pairs_hook=_unique_keys))
+        events = {key: raw[key] for key in ("events", "previous_session_events")}
+        event_bytes = json.dumps(events, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(event_bytes) > MAX_EVENT_BYTES:
+            raise InvalidReport
+        # The hash covers source fields, including any screenshot, in sorted,
+        # compact JSON. The store persists typed metadata without the base64.
+        canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (ValueError, RecursionError):
+        raise InvalidReport from None
+    return ReportSubmission(
+        body, hashlib.sha256(canonical.encode()).hexdigest(), _screenshot(body.screenshot_jpeg)
+    )

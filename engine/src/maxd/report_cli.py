@@ -1,0 +1,94 @@
+"""Read and resolve problem reports locally, without an engine or device token."""
+
+import argparse
+import json
+import sqlite3
+import sys
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from maxd.settings import Settings
+from maxd.store.reports import ReportCapacity, ReportStatus, ReportStore
+
+
+@dataclass(frozen=True, slots=True)
+class Command:
+    action: Literal["list", "show", "close", "reopen", "delete"]
+    key: UUID | None
+    status: ReportStatus | None
+    by: str | None
+
+
+def _report_id(raw: str) -> UUID:
+    try:
+        key = UUID(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a UUID v4") from None
+    if key.version != 4:
+        raise argparse.ArgumentTypeError("expected a UUID v4")
+    return key
+
+
+def _parse(argv: list[str]) -> Command:
+    parser = argparse.ArgumentParser(prog="maxd-reports", description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("list").add_argument("--status", choices=("open", "closed"))
+    for action in ("show", "close", "reopen", "delete"):
+        command = sub.add_parser(action)
+        command.add_argument("key", type=_report_id)
+        if action == "close":
+            command.add_argument("--by", required=True)
+    args = parser.parse_args(argv, namespace=argparse.Namespace(key=None, status=None, by=None))
+    return Command(args.action, args.key, args.status, args.by)
+
+
+def _execute(store: ReportStore, command: Command) -> bool:
+    if command.action == "list":
+        print(json.dumps([asdict(row) for row in store.list(command.status)], indent=2))
+        return True
+    key = command.key
+    if key is None:
+        raise RuntimeError("Report ID required by the command")
+    match command.action:
+        case "show":
+            row = store.show(key)
+            if row is None:
+                return False
+            print(json.dumps(row.as_json(), indent=2))
+            return True
+        case "close":
+            if command.by is None:
+                raise RuntimeError("Closing text required by the command")
+            return store.close(key, command.by, datetime.now(UTC))
+        case "reopen":
+            return store.reopen(key)
+        case "delete":
+            return store.delete(key)
+
+
+def run(argv: list[str], data_dir: Path) -> int:
+    command = _parse(argv)
+    store = ReportStore(data_dir / "maxd.sqlite3", data_dir / "reports")
+    try:
+        store.initialize()
+        if _execute(store, command):
+            return 0
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    except ReportCapacity:
+        print("Too many open problem reports.", file=sys.stderr)
+        return 1
+    except (OSError, sqlite3.Error):
+        print("Could not access the local report store.", file=sys.stderr)
+        return 1
+    print("Problem report not found.", file=sys.stderr)
+    return 1
+
+
+def main() -> None:
+    settings = Settings.from_env()
+    raise SystemExit(run(sys.argv[1:], settings.data_dir))
