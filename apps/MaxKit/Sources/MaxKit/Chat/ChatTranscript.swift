@@ -44,6 +44,8 @@ public struct ChatTranscript: Equatable, Sendable {
     public var messages: [ChatMessage]
     /// The approval cards asked in this chat, in the order Max asked them.
     public var approvals: [ChatApproval]
+    /// Visible, deduplicated work for the current or just finished run.
+    public var activities: [ChatToolStep]
     /// The reply being streamed, if a run is writing one.
     public var streamingMessageID: UUID?
     /// The tool the run is executing, as the engine names it.
@@ -59,6 +61,7 @@ public struct ChatTranscript: Equatable, Sendable {
     public init(
         messages: [ChatMessage],
         approvals: [ChatApproval],
+        activities: [ChatToolStep],
         streamingMessageID: UUID?,
         activeToolName: String?,
         streamedTextLength: Int,
@@ -68,6 +71,7 @@ public struct ChatTranscript: Equatable, Sendable {
     ) {
         self.messages = messages
         self.approvals = approvals
+        self.activities = activities
         self.streamingMessageID = streamingMessageID
         self.activeToolName = activeToolName
         self.streamedTextLength = streamedTextLength
@@ -86,6 +90,7 @@ public struct ChatTranscript: Equatable, Sendable {
         ChatTranscript(
             messages: messages,
             approvals: [],
+            activities: [],
             streamingMessageID: nil,
             activeToolName: nil,
             streamedTextLength: 0,
@@ -102,6 +107,7 @@ public func startingRun(with text: String, at date: Date, in transcript: ChatTra
     next.messages.append(ChatMessage(id: UUID(), role: .owner, text: text, date: date, failure: nil))
     next.streamingMessageID = nil
     next.activeToolName = nil
+    next.activities = []
     next.streamedTextLength = 0
     next.isRunning = true
     next.failure = nil
@@ -116,9 +122,8 @@ public func applying(_ event: RunEvent, at date: Date, to transcript: ChatTransc
         next.activeToolName = nil
         next.streamedTextLength += text.count
         appendReplyText(text, at: date, to: &next)
-    case .toolCall(_, let name, _):
-        next.activeToolName = name
-        next.streamingMessageID = nil
+    case .toolCall(let id, let name, let arguments):
+        next = recordingToolCall(id: id, name: name, argumentsJSON: arguments, in: next)
     case .usage:
         break
     case .approvalRequested(let id, let category, let summary):
@@ -132,6 +137,20 @@ public func applying(_ event: RunEvent, at date: Date, to transcript: ChatTransc
         next = endingRun(next)
         next.failure = message
         next.pendingReactions.insert(.blocked)
+    }
+    return next
+}
+
+/// Keep the avatar behavior and record one visible entry per recognized call id.
+private func recordingToolCall(
+    id: String, name: String, argumentsJSON: String?, in transcript: ChatTranscript
+) -> ChatTranscript {
+    guard !transcript.activities.contains(where: { $0.id == id }) else { return transcript }
+    var next = transcript
+    next.activeToolName = name
+    next.streamingMessageID = nil
+    if let activity = toolActivity(name: name, argumentsJSON: argumentsJSON) {
+        next.activities.append(ChatToolStep(id: id, activity: activity))
     }
     return next
 }
