@@ -75,7 +75,7 @@ public struct GoalsScreen: View {
                         height: MaxTheme.Spacing.rowIconSize
                     )
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                    .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+                // The plus sits in the checkbox column, so the label lines up with the goal titles.
                 MaxTheme.text("Create a goal", style: .body)
                 Spacer(minLength: 8)
             }
@@ -232,6 +232,7 @@ private struct CreateGoalSheet: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .labelsHidden()
             }
             Toggle("Track this goal", isOn: $tracking)
             if let failure = session.failure {
