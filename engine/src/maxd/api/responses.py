@@ -8,7 +8,7 @@ the SSE route references it in its OpenAPI description.
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
@@ -54,7 +54,7 @@ class HealthOut(BaseModel):
 class TextDeltaEvent(BaseModel):
     """A piece of the assistant reply text."""
 
-    type: Literal["text_delta"] = "text_delta"
+    type: Literal["text_delta"]
     text: str
 
 
@@ -62,9 +62,14 @@ class ToolCallEvent(BaseModel):
     """A request from the model to call a tool.
 
     ``id`` is the provider's call id; the tool result must echo it back.
+    Stored events omit ``arguments_json`` when there are none, so it has a
+    default; the wire always carries it (``null`` when absent), so the
+    published schema marks it required.
     """
 
-    type: Literal["tool_call"] = "tool_call"
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    type: Literal["tool_call"]
     id: str
     name: str
     arguments_json: str | None = None
@@ -73,21 +78,21 @@ class ToolCallEvent(BaseModel):
 class UsageEvent(BaseModel):
     """Token usage for the run so far; either count may be unknown."""
 
-    type: Literal["usage"] = "usage"
-    input_tokens: int | None = None
-    output_tokens: int | None = None
+    type: Literal["usage"]
+    input_tokens: int | None
+    output_tokens: int | None
 
 
 class DoneEvent(BaseModel):
     """The run finished successfully; no more events follow."""
 
-    type: Literal["done"] = "done"
+    type: Literal["done"]
 
 
 class ErrorEvent(BaseModel):
     """The run failed; no more events follow."""
 
-    type: Literal["error"] = "error"
+    type: Literal["error"]
     code: ErrorCode
     message: str
 

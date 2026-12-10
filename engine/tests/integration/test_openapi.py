@@ -71,6 +71,9 @@ def test_openapi_has_named_response_schemas(tmp_path: Path) -> None:
     schemas = _as_object(_child(schema["components"], "schemas"))
     for name in EXPECTED_SCHEMAS:
         assert name in schemas, f"missing named schema: {name}"
+    for name in EXPECTED_EVENT_REFS:
+        required = _as_list(_child(schemas[name], "required"))
+        assert "type" in required, f"{name} must require its discriminator"
     tool_call = _as_object(schemas["ToolCallEvent"])
     properties = _as_object(tool_call["properties"])
     assert "id" in properties
