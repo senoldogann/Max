@@ -1,0 +1,142 @@
+"""Parsing the Claude Code CLI's stream-json output, with lines shaped like real runs."""
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from maxd.providers.base import ChatMessage, Done, Error, TextDelta, Usage
+from maxd.providers.claude_cli import build_command, build_prompt, parse_stream_line
+
+_SESSION = "3e871695-6bdc-47d1-853c-58d95d3dffd3"
+
+
+def _line(payload: Mapping[str, object]) -> str:
+    return json.dumps({**payload, "session_id": _SESSION}) + "\n"
+
+
+def _delta(text: str, parent: str | None) -> str:
+    return _line(
+        {
+            "type": "stream_event",
+            "event": {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": text},
+            },
+            "parent_tool_use_id": parent,
+        }
+    )
+
+
+def test_top_level_text_deltas_become_text_events() -> None:
+    assert parse_stream_line(_delta("Merhaba!", None)) == [TextDelta(text="Merhaba!")]
+    assert parse_stream_line(_delta("inside a tool", "toolu_1")) == []
+
+
+def test_lines_without_run_events_map_to_nothing() -> None:
+    payloads: tuple[Mapping[str, object], ...] = (
+        {"type": "system", "subtype": "init", "tools": []},
+        {"type": "system", "subtype": "status", "status": "requesting"},
+        {"type": "stream_event", "event": {"type": "message_start"}},
+        {
+            "type": "stream_event",
+            "event": {"type": "content_block_delta", "delta": {"type": "thinking_delta"}},
+        },
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "Merhaba!"}]}},
+        {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning"}},
+    )
+    for payload in payloads:
+        assert parse_stream_line(_line(payload)) == []
+    assert parse_stream_line("\n") == []
+
+
+def test_a_successful_result_reports_usage_then_done() -> None:
+    result = _line(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": False,
+            "result": "Merhaba!",
+            "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 930,
+                "cache_read_input_tokens": 10,
+                "output_tokens": 8,
+            },
+        }
+    )
+    assert parse_stream_line(result) == [Usage(input_tokens=942, output_tokens=8), Done()]
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(401, "auth"), (403, "entitlement"), (429, "quota"), (529, "transient"), (404, "unavailable")],
+)
+def test_an_error_result_maps_the_api_status_to_a_code(status: int, code: str) -> None:
+    result = _line(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": True,
+            "api_error_status": status,
+            "result": "There's an issue with the selected model (no-such-model).",
+        }
+    )
+    assert parse_stream_line(result) == [
+        Error(code=code, message="There's an issue with the selected model (no-such-model).")  # pyright: ignore[reportArgumentType] codes come from the parametrize table
+    ]
+
+
+def test_a_rejected_window_is_a_quota_error_with_its_reset_time() -> None:
+    line = _line(
+        {
+            "type": "rate_limit_event",
+            "rate_limit_info": {
+                "status": "rejected",
+                "rateLimitType": "five_hour",
+                "resetsAt": 1796883000,
+            },
+        }
+    )
+    [event] = parse_stream_line(line)
+    assert isinstance(event, Error)
+    assert event.code == "quota"
+    assert "five-hour limit is used up" in event.message
+    assert "2026-" in event.message
+
+
+def test_a_line_that_is_not_a_json_object_is_rejected() -> None:
+    with pytest.raises(ValueError, match="not a JSON object"):
+        parse_stream_line("[1, 2]")
+
+
+def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
+    assert build_prompt([ChatMessage(role="user", text="selam")]) == "selam"
+    prompt = build_prompt(
+        [
+            ChatMessage(role="user", text="adım <Ada>"),
+            ChatMessage(role="assistant", text="Memnun oldum Ada."),
+            ChatMessage(role="user", text="adım ne?"),
+        ]
+    )
+    assert prompt == (
+        "<conversation_history>\n"
+        '<message role="user">adım &lt;Ada&gt;</message>\n'
+        '<message role="assistant">Memnun oldum Ada.</message>\n'
+        "</conversation_history>\n\n"
+        "adım ne?"
+    )
+    with pytest.raises(ValueError, match="end with a user message"):
+        build_prompt([ChatMessage(role="assistant", text="hi")])
+
+
+def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
+    command = build_command(Path("/opt/homebrew/bin/claude"), "You are Max.")
+    assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
+    assert command[command.index("--tools") + 1] == ""
+    assert command[command.index("--setting-sources") + 1] == ""
+    assert command[command.index("--system-prompt") + 1] == "You are Max."
+    assert "--strict-mcp-config" in command
+    assert "--no-session-persistence" in command
