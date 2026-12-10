@@ -52,8 +52,7 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case heart = "heart"
     case users = "users"
     case dollarSign = "dollar-sign"
-    /// Lucide renamed `building-2` to `building`; the design still calls it building-2.
-    case building = "building"
+    case building = "building-2"
     case palette = "palette"
     case laptop = "laptop"
     case circleDot = "circle-dot"
@@ -67,6 +66,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case maximize = "maximize-2"
     case circlePlay = "circle-play"
     case zap = "zap"
+    case check = "check"
+    case calendar = "calendar"
 
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
