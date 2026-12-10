@@ -30,4 +30,21 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(automation.pane, .automation)
         XCTAssertEqual(automation.pane.settingsURL?.query, "Privacy_Automation")
     }
+
+    func testStatusPresentationForEachGrantState() {
+        let granted = permissionStatusPresentation(for: .granted)
+        XCTAssertEqual(granted.text, "Granted")
+        XCTAssertEqual(granted.colorToken, .statusGreen)
+        XCTAssertTrue(granted.showsDot)
+
+        let denied = permissionStatusPresentation(for: .denied)
+        XCTAssertEqual(denied.text, "Not granted")
+        XCTAssertEqual(denied.colorToken, .textSecondary)
+        XCTAssertFalse(denied.showsDot)
+
+        let notAsked = permissionStatusPresentation(for: .notAsked)
+        XCTAssertEqual(notAsked.text, "Unknown")
+        XCTAssertEqual(notAsked.colorToken, .textTertiary)
+        XCTAssertFalse(notAsked.showsDot)
+    }
 }
