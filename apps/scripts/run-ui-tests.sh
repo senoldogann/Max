@@ -16,8 +16,8 @@
 # workflow uses, the simulator boots next to the iOS build, and every phase
 # runs test-without-building: a fresh maxd and data directory per phase.
 #
-# Mac: chat, approvals 120/12, ideas, pairing, offline, live, stopped.
-# iOS: chat, approvals 120/12, ideas.
+# Mac: chat, approvals 120/12, ideas, pairing, offline, live, recover, stopped.
+# iOS: chat, approvals 120/12, ideas, recover.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,6 +25,7 @@ data_dir=""
 ready_file=""
 maxd_script=""
 signal_listener=""
+phase_fixture=""
 boot_log=$(mktemp "${TMPDIR:-/tmp}/max-ui-boot.XXXXXX")
 boot_pid=""
 
@@ -36,10 +37,13 @@ with socket.socket() as probe:
 ' "$1"
 }
 
-# start_signal_listener <name>: serve one POST /signal/<name> on
-# 127.0.0.1:8772, writing <data-dir>/<name> and exiting. The sandboxed Mac
-# runner cannot write into the data directory (CI on #133), so the test
-# signals over HTTP. Refuses to start while 8772 is taken.
+# start_signal_listener <name>...: serve one POST /signal/<name> per name on
+# 127.0.0.1:8772, writing <data-dir>/<name> for each, and exit once every
+# name arrived. The sandboxed Mac runner cannot write into the data
+# directory (CI on #133), so the test signals over HTTP. A name the
+# listener was not started for answers 404, so a test signalling the wrong
+# name fails instead of moving the script on. Refuses to start while 8772
+# is taken.
 start_signal_listener() {
   if port_in_use 8772; then
     echo "refusing to start signal listener: something already listens on 127.0.0.1:8772" >&2
@@ -47,23 +51,29 @@ start_signal_listener() {
   fi
   python3 -c '
 import http.server, sys, threading
-data_dir, name = sys.argv[1], sys.argv[2]
+data_dir, names = sys.argv[1], set(sys.argv[2:])
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path == "/signal/" + name:
+        if self.path.startswith("/signal/"):
+            name = self.path[len("/signal/"):]
+        else:
+            name = ""
+        if name in names:
             with open(data_dir + "/" + name, "w") as f:
                 f.write("")
+            names.discard(name)
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"ok")
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            if not names:
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
         else:
             self.send_response(404)
             self.end_headers()
     def log_message(self, *args):
         pass
 http.server.HTTPServer(("127.0.0.1", 8772), Handler).serve_forever()
-' "$data_dir" "$1" &
+' "$data_dir" "$@" &
   signal_listener=$!
   attempt=0
   until port_in_use 8772; do
@@ -100,6 +110,7 @@ stop_maxd() {
     rm -rf "$data_dir" "$ready_file"
     data_dir=""
     ready_file=""
+    phase_fixture=""
     TEST_RUNNER_MAX_DATA_DIR=""
     export TEST_RUNNER_MAX_DATA_DIR
   fi
@@ -169,6 +180,7 @@ start_maxd_on() {
 run_phase() {
   fixture=$1
   shift
+  phase_fixture=$fixture
   start_maxd "$fixture"
   "$@"
   stop_maxd
@@ -275,40 +287,80 @@ run_pairing() {
   unset TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
 }
 
-# run_signalled_test <signal-name> <only-testing> <on-signal command...>:
-# run one Mac XCUITest in the background, wait for the signal file, run
-# the on-signal command (kill or start maxd), then wait for the test. A
-# test that exits before signalling, or never signals within 240 s, fails
-# here instead of passing without the scripted step.
-run_signalled_test() {
-  signal_name=$1
-  only_testing=$2
-  shift 2
-  signal_file="$data_dir/$signal_name"
-  start_signal_listener "$signal_name"
-  ui_test MaxMac 'platform=macOS' -only-testing:"$only_testing" &
-  signalled_test=$!
+# await_signal <name>: wait for the signal file the listener writes for
+# <name>. A test that exits before signalling, or never signals within
+# 240 s, fails the phase here instead of passing without the scripted step.
+await_signal() {
+  signal_file="$data_dir/$1"
   attempt=0
   while [ ! -e "$signal_file" ]; do
     if ! kill -0 "$signalled_test" 2>/dev/null; then
       wait "$signalled_test" || true
       stop_signal_listener
-      echo "signalled test exited before signalling $signal_name" >&2
+      echo "signalled test exited before signalling $1" >&2
       exit 1
     fi
     attempt=$((attempt + 1))
     if [ "$attempt" -gt 480 ]; then
       kill "$signalled_test" 2>/dev/null || true
       stop_signal_listener
-      echo "signalled test did not signal $signal_name after 240 s" >&2
+      echo "signalled test did not signal $1 after 240 s" >&2
       exit 1
     fi
     sleep 0.5
   done
-  "$@"
+}
+
+# start_signalled_test <scheme> <destination> <only-testing>: run one
+# XCUITest in the background for the signal helpers; sets signalled_test.
+start_signalled_test() {
+  ui_test "$1" "$2" -only-testing:"$3" &
+  signalled_test=$!
+}
+
+# Wait for the signalled test, then stop its listener. A failing test stops
+# the script with its status (set -e).
+finish_signalled_test() {
   wait "$signalled_test"
   signalled_test=""
   stop_signal_listener
+}
+
+# run_signalled_test <signal-name> <only-testing> <on-signal command...>:
+# run one Mac XCUITest in the background, wait for the signal file, run
+# the on-signal command (kill or start maxd), then wait for the test.
+run_signalled_test() {
+  signal_name=$1
+  only_testing=$2
+  shift 2
+  start_signal_listener "$signal_name"
+  start_signalled_test MaxMac 'platform=macOS' "$only_testing"
+  await_signal "$signal_name"
+  "$@"
+  finish_signalled_test
+}
+
+# run_two_signal_test <signal1> <command1> <signal2> <command2> <scheme>
+# <destination> <only-testing>: two signals in one test run. The listener
+# serves both names; each signal's command runs when it arrives, then the
+# test is waited for. The recover phases (task 116) kill maxd on the first
+# signal and restart it on the second, in one xcodebuild invocation: a
+# second invocation cannot rejoin the app (CI on #133).
+run_two_signal_test() {
+  signal1=$1
+  command1=$2
+  signal2=$3
+  command2=$4
+  scheme=$5
+  destination=$6
+  only_testing=$7
+  start_signal_listener "$signal1" "$signal2"
+  start_signalled_test "$scheme" "$destination" "$only_testing"
+  await_signal "$signal1"
+  "$command1"
+  await_signal "$signal2"
+  "$command2"
+  finish_signalled_test
 }
 
 kill_live_maxd() {
@@ -392,6 +444,44 @@ mac_offline_live() {
   unset TEST_RUNNER_MAX_E2E_OFFLINE_LIVE
 }
 
+# Restart the e2e maxd this phase started, on the same data directory and
+# ports: the restarted maxd reuses the local device token and the same
+# store, so the app sees the same chat come back live with its history. The
+# ready file is truncated first: it still holds the first start's line, and
+# start_maxd_on's own truncation happens in the background child, so the
+# wait could otherwise return before the restarted maxd is ready.
+start_live_maxd() {
+  : > "$ready_file"
+  start_maxd_on "$phase_fixture"
+}
+
+# The recover phases (task 116): one test per platform, one xcodebuild
+# invocation each, on the chat fixture. The test sends one turn, types an
+# unsent draft, signals the kill, waits for the not-reachable line, signals
+# again, and the script restarts maxd on the same data directory and port;
+# the test then asserts within 10 s that the line is gone, the composer is
+# enabled, the draft is kept, and sending it round-trips. The iOS test
+# runner is a host process, so its POST reaches the same listener.
+mac_recover() {
+  TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER=1
+  export TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER
+  run_two_signal_test "offline-recover-kill" kill_live_maxd \
+    "offline-recover-restart" start_live_maxd \
+    MaxMac 'platform=macOS' \
+    "MaxMacUITests/MaxMacRecoverUITests/testOfflineLiveRecoversWhenMaxdRestarts"
+  unset TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER
+}
+
+ios_recover() {
+  TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER=1
+  export TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER
+  run_two_signal_test "offline-recover-kill" kill_live_maxd \
+    "offline-recover-restart" start_live_maxd \
+    MaxIOS "$ios_destination" \
+    "MaxIOSUITests/MaxIOSRecoverUITests/testOfflineLiveRecoversWhenMaxdRestarts"
+  unset TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER
+}
+
 # Start the e2e maxd on the data directory the stopped phase already
 # created, so the token file lands where the running app looks.
 start_stopped_maxd() {
@@ -456,6 +546,7 @@ if [ "$run_mac" -eq 1 ]; then
   run_pairing mac_pairing
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_offline
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_offline_live
+  run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_recover
   mac_stopped
 fi
 
@@ -469,4 +560,5 @@ if [ "$run_ios" -eq 1 ]; then
   run_approvals 120 ios_approvals_act
   run_approvals 12 ios_approvals_expire
   run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
+  run_phase "$apps_dir/uitests/fixtures/chat-reply.json" ios_recover
 fi
