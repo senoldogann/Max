@@ -23,6 +23,10 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case settings = "settings"
     case close = "x"
 
+    // Chat
+    /// The send state of the composer, in place of the microphone.
+    case send = "arrow-up"
+
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
         rawValue
