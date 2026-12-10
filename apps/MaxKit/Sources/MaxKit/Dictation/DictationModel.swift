@@ -8,10 +8,12 @@ import Speech
 @MainActor
 public enum DictationModel {
     /// True when the locale's model is already installed for dictation.
+    /// `installedLocales` names locales as `tr_TR` while ours are `tr-TR`, so both sides
+    /// compare as BCP 47.
     public static func isInstalled(locale: Locale) async -> Bool {
-        let identifier = locale.identifier
+        let identifier = locale.identifier(.bcp47)
         let installed = await DictationTranscriber.installedLocales
-        return installed.contains { $0.identifier == identifier }
+        return installed.contains { $0.identifier(.bcp47) == identifier }
     }
 
     /// Downloads and installs the locale's model. Does nothing when it is already installed.
