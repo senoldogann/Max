@@ -18,8 +18,8 @@ concurrency:
 jobs:
   build:
     name: build and test the apps
-    # Needs Xcode 26 and the macOS 26 SDK. If macos-latest does not carry Xcode 26 yet,
-    # switch this to a macOS 26 runner image.
+    # macos-latest currently resolves to the macos-26-arm64 image with Xcode 26.x
+    # (Swift 6.3), which is what the apps need. Pin the image here if that changes.
     runs-on: macos-latest
     timeout-minutes: 40
 

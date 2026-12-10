@@ -59,14 +59,14 @@ targets:
       - package: MaxKit
         product: MaxKit
 
+# Schemes list app targets only. MaxKit is a Swift package product and is built
+# through the app that depends on it, so it must not appear as a scheme target.
 schemes:
   MaxIOS:
     build:
       targets:
         MaxIOS: all
-        MaxKit: all
   MaxMac:
     build:
       targets:
         MaxMac: all
-        MaxKit: all
