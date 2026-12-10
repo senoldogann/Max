@@ -41,7 +41,8 @@ struct DrawerView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// One destination: a 40 pt row, with the current one in a `surfaceMuted` capsule.
+    /// One destination: a 40 pt row in a 44 pt touch target, with the current one in a
+    /// `surfaceMuted` capsule that reaches past the icon on the left and stops short on the right.
     private func tabRow(_ tab: DrawerTab) -> some View {
         Button {
             onSelect(tab.id)
@@ -60,9 +61,13 @@ struct DrawerView: View {
             .frame(height: MaxTheme.Spacing.drawerRowHeight)
             .background {
                 if tab.id == selectedID {
-                    Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
+                    Capsule()
+                        .fill(MaxTheme.ColorToken.surfaceMuted.color)
+                        .padding(.leading, -DrawerMetrics.selectedHighlightLeadingOverhang)
+                        .padding(.trailing, DrawerMetrics.selectedHighlightTrailingInset)
                 }
             }
+            .frame(height: DrawerMetrics.rowTouchHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
