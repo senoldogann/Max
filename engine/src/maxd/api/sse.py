@@ -1,10 +1,11 @@
 """Server-sent event formatting (pure functions)."""
 
 import json
-from typing import Any
+
+from maxd.json_types import JsonObject
 
 
-def format_sse_event(event_id: int, event: dict[str, Any]) -> str:
+def format_sse_event(event_id: int, event: JsonObject) -> str:
     """Format one persisted event as an SSE frame.
 
     The frame carries the monotonic event id, the event type and the event

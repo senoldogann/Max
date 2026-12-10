@@ -12,7 +12,9 @@ SSE adapter share one mapping between events and JSON.
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol
+
+from maxd.json_types import JsonObject, JsonValue
 
 ErrorCode = Literal[
     "auth",
@@ -98,43 +100,57 @@ class Provider(Protocol):
         ...
 
 
-def event_to_dict(event: StreamEvent) -> dict[str, Any]:
+def event_to_dict(event: StreamEvent) -> JsonObject:
     """Serialise a stream event to its JSON object form."""
     match event:
         case TextDelta(text=text):
-            return {"type": "text_delta", "text": text}
+            data: JsonObject = {"type": "text_delta", "text": text}
+            return data
         case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
-            data: dict[str, Any] = {"type": "tool_call", "id": call_id, "name": name}
+            data = {"type": "tool_call", "id": call_id, "name": name}
             if arguments_json is not None:
                 data["arguments_json"] = arguments_json
             return data
         case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
-            return {
+            data = {
                 "type": "usage",
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
             }
+            return data
         case Done():
-            return {"type": "done"}
+            data = {"type": "done"}
+            return data
         case Error(code=code, message=message):
-            return {"type": "error", "code": code, "message": message}
+            data = {"type": "error", "code": code, "message": message}
+            return data
 
 
-def _require_string(data: dict[str, Any], key: str) -> str:
+def _require_string(data: JsonObject, key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str):
         raise ValueError(f"event field {key!r} must be a string")
     return value
 
 
-def _optional_tokens(data: dict[str, Any], key: str) -> int | None:
+def _optional_tokens(data: JsonObject, key: str) -> int | None:
     value = data.get(key)
     if value is None or isinstance(value, int):
         return value
     raise ValueError(f"event field {key!r} must be an integer or null")
 
 
-def event_from_dict(data: dict[str, Any]) -> StreamEvent:
+def _require_error_code(data: JsonObject) -> ErrorCode:
+    """Narrow the stored error code to its literal, rejecting unknowns."""
+    code: JsonValue = data.get("code")
+    match code:
+        case "auth" | "entitlement" | "quota" | "reset" | "transient" | "malformed" | "unavailable":
+            return code
+        case _:
+            raise ValueError(f"unknown error code {code!r}")
+
+
+def event_from_dict(data: JsonObject) -> StreamEvent:
     """Parse a stream event from its JSON object form.
 
     Raises ``ValueError`` for unknown types and malformed fields.
@@ -160,9 +176,6 @@ def event_from_dict(data: dict[str, Any]) -> StreamEvent:
         case "done":
             return Done()
         case "error":
-            code = data.get("code")
-            if code not in ERROR_CODES:
-                raise ValueError(f"unknown error code {code!r}")
-            return Error(code=code, message=_require_string(data, "message"))
+            return Error(code=_require_error_code(data), message=_require_string(data, "message"))
         case _:
             raise ValueError(f"unknown event type {event_type!r}")

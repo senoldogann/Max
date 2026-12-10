@@ -1,0 +1,110 @@
+"""Typed API response models.
+
+Every route returns one of these Pydantic models instead of a plain dict,
+so ``scripts/generate_openapi.py`` produces named schemas the Swift client
+can generate models from. The run event union is discriminated on ``type``;
+the SSE route references it in its OpenAPI description.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, TypeAdapter
+
+from maxd.json_types import JsonObject
+from maxd.providers.base import ErrorCode
+
+
+class ConversationOut(BaseModel):
+    """One conversation, as returned by the conversation routes."""
+
+    id: str
+    title: str | None
+    created_at: str
+
+
+class MessageOut(BaseModel):
+    """One message, as returned by the message routes."""
+
+    id: str
+    conversation_id: str
+    role: str
+    text: str
+    created_at: str
+
+
+class CreatedRun(BaseModel):
+    """The run started by posting a message."""
+
+    run_id: str
+
+
+class VersionOut(BaseModel):
+    """The engine and API versions."""
+
+    api_version: int
+    engine_version: str
+
+
+class HealthOut(BaseModel):
+    """The engine health check."""
+
+    status: str
+
+
+class TextDeltaEvent(BaseModel):
+    """A piece of the assistant reply text."""
+
+    type: Literal["text_delta"] = "text_delta"
+    text: str
+
+
+class ToolCallEvent(BaseModel):
+    """A request from the model to call a tool.
+
+    ``id`` is the provider's call id; the tool result must echo it back.
+    """
+
+    type: Literal["tool_call"] = "tool_call"
+    id: str
+    name: str
+    arguments_json: str | None = None
+
+
+class UsageEvent(BaseModel):
+    """Token usage for the run so far; either count may be unknown."""
+
+    type: Literal["usage"] = "usage"
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class DoneEvent(BaseModel):
+    """The run finished successfully; no more events follow."""
+
+    type: Literal["done"] = "done"
+
+
+class ErrorEvent(BaseModel):
+    """The run failed; no more events follow."""
+
+    type: Literal["error"] = "error"
+    code: ErrorCode
+    message: str
+
+
+RunEventOut = Annotated[
+    TextDeltaEvent | ToolCallEvent | UsageEvent | DoneEvent | ErrorEvent,
+    Field(discriminator="type"),
+]
+"""One run event payload, discriminated on ``type``."""
+
+_RUN_EVENT_ADAPTER: TypeAdapter[RunEventOut] = TypeAdapter(RunEventOut)
+
+
+def run_event_from_json(data: JsonObject) -> RunEventOut:
+    """Parse a persisted event payload into its typed response model.
+
+    Raises ``ValidationError`` when the stored payload does not match the
+    published event schema.
+    """
+    return _RUN_EVENT_ADAPTER.validate_python(data)

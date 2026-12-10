@@ -11,13 +11,14 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 import httpx
 import uvicorn
 from fastapi import FastAPI
 
 from maxd.api import create_app
+from maxd.json_types import JsonObject
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -72,7 +73,7 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _parse_frames(lines: Iterator[str]) -> Iterator[tuple[int, dict[str, Any]]]:
+def _parse_frames(lines: Iterator[str]) -> Iterator[tuple[int, JsonObject]]:
     event_id = 0
     data = ""
     for line in lines:
@@ -81,7 +82,7 @@ def _parse_frames(lines: Iterator[str]) -> Iterator[tuple[int, dict[str, Any]]]:
         elif line.startswith("data: "):
             data = line[6:]
         elif line == "" and data:
-            yield event_id, cast("dict[str, Any]", json.loads(data))
+            yield event_id, cast(JsonObject, json.loads(data))
             data = ""
 
 
@@ -111,12 +112,12 @@ def _stream_frames(
     run_id: str,
     last_event_id: str | None,
     limit: int | None,
-) -> list[tuple[int, dict[str, Any]]]:
+) -> list[tuple[int, JsonObject]]:
     """Collect SSE frames; ``limit`` disconnects early, ``None`` reads all."""
     request_headers = dict(headers)
     if last_event_id is not None:
         request_headers["Last-Event-ID"] = last_event_id
-    frames: list[tuple[int, dict[str, Any]]] = []
+    frames: list[tuple[int, JsonObject]] = []
     with client.stream(
         "GET", f"/v1/runs/{run_id}/events", headers=request_headers, timeout=10
     ) as response:
@@ -200,6 +201,28 @@ def test_run_without_provider_emits_unavailable_error(tmp_path: Path) -> None:
             timeout=5,
         )
         assert [(m["role"], m["text"]) for m in messages.json()] == [("user", "hi")]
+    finally:
+        _stop_server(client, server, thread)
+
+
+def test_invalid_last_event_id_returns_400(tmp_path: Path) -> None:
+    _, token, app = _create_conversation_and_token(tmp_path)
+    client, server, thread = _start_server(app)
+    try:
+        headers = _auth_headers(token)
+        created = client.post("/v1/conversations", json={}, headers=headers, timeout=5)
+        assert created.status_code == 201
+        conversation_id = str(created.json()["id"])
+
+        run_id = _post_message(client, headers, conversation_id)
+        for bad_value in ("-1", "abc", "1.5"):
+            response = client.get(
+                f"/v1/runs/{run_id}/events",
+                headers={**headers, "Last-Event-ID": bad_value},
+                timeout=5,
+            )
+            assert response.status_code == 400
+            assert response.json() == {"detail": "Last-Event-ID must be a non-negative integer"}
     finally:
         _stop_server(client, server, thread)
 
