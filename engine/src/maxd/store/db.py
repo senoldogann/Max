@@ -79,6 +79,12 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX schedules_goal_id ON schedules(goal_id);
     """,
+    """
+    ALTER TABLE runs ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'full_auto'
+        CHECK (approval_mode IN ('full_auto', 'ask_risky'));
+    ALTER TABLE runs ADD COLUMN provider TEXT;
+    ALTER TABLE runs ADD COLUMN schedule_id TEXT;
+    """,
 )
 
 

@@ -1,0 +1,58 @@
+from datetime import datetime
+
+from maxd.schedules.due import due_slots
+from maxd.schedules.models import ScheduleOut
+
+
+def _time(value: str) -> datetime:
+    return datetime.fromisoformat(value)
+
+
+def test_latest_cron_slot_only_and_no_run_before_creation() -> None:
+    schedule = ScheduleOut(
+        id="weekly",
+        prompt="Summarize",
+        kind="cron",
+        cron="0 9 * * *",
+        created_at=_time("2026-12-01T10:00:00Z"),
+        last_slot=None,
+    )
+    assert due_slots([schedule], _time("2026-12-01T10:01:00Z")) == []
+    normal = due_slots([schedule], _time("2026-12-02T09:00:00Z"))
+    assert [item.at for item in normal] == [_time("2026-12-02T09:00:00Z")]
+    missed = due_slots([schedule], _time("2026-12-05T10:00:00Z"))
+    assert [item.at for item in missed] == [_time("2026-12-05T09:00:00Z")]
+    fired = schedule.model_copy(update={"last_slot": missed[0].at})
+    assert due_slots([fired], _time("2026-12-05T12:00:00Z")) == []
+
+
+def test_once_is_never_repeated_and_disabled_is_never_due() -> None:
+    moment = _time("2026-12-10T09:00:00Z")
+    schedule = ScheduleOut(
+        id="once",
+        prompt="Tell me",
+        kind="once",
+        run_at=moment,
+        created_at=_time("2026-12-10T08:00:00Z"),
+        last_slot=None,
+    )
+    assert [item.at for item in due_slots([schedule], moment)] == [moment]
+    already = schedule.model_copy(update={"last_slot": moment})
+    disabled = schedule.model_copy(update={"enabled": False})
+    assert due_slots([already, disabled], moment) == []
+
+
+def test_dst_second_fold_can_catch_a_later_first_fold_wall_minute() -> None:
+    schedule = ScheduleOut(
+        id="fold",
+        prompt="Check",
+        kind="cron",
+        cron="45 2 * * *",
+        created_at=_time("2026-10-24T11:00:00Z"),
+        last_slot=None,
+        timezone="Europe/Berlin",
+    )
+    second_fold = _time("2026-10-25T01:10:00Z")
+    assert [item.at for item in due_slots([schedule], second_fold)] == [
+        _time("2026-10-25T00:45:00Z")
+    ]

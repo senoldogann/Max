@@ -2,10 +2,9 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import EventSourceResponse
@@ -14,10 +13,10 @@ from pydantic import BaseModel, Field
 from starlette.routing import Route
 
 from maxd import __version__
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.auth import require_device_token
 from maxd.api.goals import register_goals, register_schedules
+from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
 from maxd.api.responses import (
     ConversationOut,
@@ -28,17 +27,14 @@ from maxd.api.responses import (
     VersionOut,
     run_event_from_json,
 )
+from maxd.api.run_launch import RunLauncher
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
+from maxd.desktop.screen import require_desktop_ready
 from maxd.live import BrowserLiveHub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.providers.base import (
-    ChatMessage,
-    Done,
-    Error,
-    Provider,
-    TextDelta,
-)
+from maxd.providers.base import Provider
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.goals import GoalStore, ScheduleStore
@@ -83,66 +79,6 @@ def _parse_last_event_id(request: Request) -> int:
             detail="Last-Event-ID must be a non-negative integer",
         )
     return value
-
-
-async def _execute_run(
-    database_path: Path,
-    data_dir: Path,
-    provider: Provider | None,
-    run_id: str,
-    conversation_id: str,
-    history: list[ChatMessage],
-) -> None:
-    """Drive one run: persist every provider event, then finish the run.
-
-    Without a provider the run fails at once with an ``unavailable`` error
-    event. The assistant message is stored only after a ``done`` event, from
-    the joined text deltas.
-    """
-    run_store = RunStore(database_path)
-    conversation_store = ConversationStore(database_path)
-    if provider is None:
-        run_store.append_event(
-            run_id, Error(code="unavailable", message="no provider is configured")
-        )
-        run_store.finish_run(run_id, "error")
-        return
-    text_parts: list[str] = []
-    terminal = False
-    try:
-        # Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
-        contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-        system_prompt = build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
-        async for event in provider.stream(history, system_prompt):
-            run_store.append_event(run_id, event)
-            if isinstance(event, TextDelta):
-                text_parts.append(event.text)
-            elif isinstance(event, Done):
-                terminal = True
-                if text_parts:
-                    conversation_store.add_message(
-                        conversation_id, "assistant", "".join(text_parts)
-                    )
-                run_store.finish_run(run_id, "done")
-                break
-            elif isinstance(event, Error):
-                terminal = True
-                run_store.finish_run(run_id, "error")
-                break
-    except Exception:
-        logger.exception("run_failed", extra={"run_id": run_id})
-        run_store.append_event(run_id, Error(code="transient", message="provider failed"))
-        run_store.finish_run(run_id, "error")
-        return
-    if not terminal:
-        run_store.append_event(
-            run_id,
-            Error(
-                code="transient",
-                message="provider stream ended without a terminal event",
-            ),
-        )
-        run_store.finish_run(run_id, "error")
 
 
 async def _stream_run_events(
@@ -209,41 +145,13 @@ def _register_conversation_routes(
         ]
 
 
-def _register_message_route(
-    protected: APIRouter,
-    conversation_store: ConversationStore,
-    run_store: RunStore,
-    settings: Settings,
-) -> None:
-    """Register the route that starts a run from a user message."""
-
+def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
     @protected.post("/v1/conversations/{conversation_id}/messages", status_code=201)
-    async def create_message(
-        conversation_id: str, body: CreateMessageBody, request: Request
-    ) -> CreatedRun:
-        if conversation_store.get_conversation(conversation_id) is None:
+    async def create_message(conversation_id: str, body: CreateMessageBody) -> CreatedRun:
+        run_id = launcher.interactive(conversation_id, body.text)
+        if run_id is None:
             raise HTTPException(status_code=404, detail="conversation not found")
-        conversation_store.add_message(conversation_id, "user", body.text)
-        history = [
-            ChatMessage(role=message.role, text=message.text)
-            for message in conversation_store.list_messages(conversation_id)
-        ]
-        run = run_store.create_run(conversation_id)
-        active_provider = cast("Provider | None", request.app.state.provider)
-        task = asyncio.create_task(
-            _execute_run(
-                settings.database_path,
-                settings.data_dir,
-                active_provider,
-                run.id,
-                conversation_id,
-                history,
-            )
-        )
-        tasks = cast("set[asyncio.Task[None]]", request.app.state.run_tasks)
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
-        return CreatedRun(run_id=run.id)
+        return CreatedRun(run_id=run_id)
 
 
 def _register_run_events_route(
@@ -328,19 +236,6 @@ def _create_app(
 ) -> FastAPI:
     live_hub = BrowserLiveHub(browser.session)
 
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-        try:
-            if mcp is None:
-                yield
-            else:
-                async with mcp.sessions.run():
-                    yield
-        finally:
-            # Capture detaches from the shared session before it closes.
-            await live_hub.close()
-            await browser.close()
-
     # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
     MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
@@ -350,6 +245,8 @@ def _create_app(
     conversation_store.initialize()
     run_store = RunStore(settings.database_path)
     run_store.initialize()
+    schedules = ScheduleStore(settings.database_path)
+    launcher = RunLauncher(settings, provider, require_desktop_ready)
 
     app = FastAPI(
         title="Max engine",
@@ -357,7 +254,7 @@ def _create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
-        lifespan=lifespan,
+        lifespan=engine_lifespan(browser, live_hub, mcp, schedules, launcher, SystemClock()),
     )
     app.state.browser = browser
     if mcp is not None:
@@ -366,8 +263,7 @@ def _create_app(
     app.state.token_store = token_store
     app.state.provider = provider
     app.state.live_browser = live_hub
-    run_tasks: set[asyncio.Task[None]] = set()
-    app.state.run_tasks = run_tasks
+    app.state.run_tasks = launcher.tasks
 
     @app.get("/v1/health")
     def health() -> HealthOut:
@@ -380,11 +276,11 @@ def _create_app(
         return VersionOut(api_version=API_VERSION, engine_version=__version__)
 
     _register_conversation_routes(protected, conversation_store)
-    _register_message_route(protected, conversation_store, run_store, settings)
+    _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
     register_live_route(app, token_store, live_hub)
     register_goals(protected, GoalStore(settings.database_path))
-    register_schedules(protected, ScheduleStore(settings.database_path))
+    register_schedules(protected, schedules)
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

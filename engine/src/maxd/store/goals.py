@@ -31,7 +31,7 @@ def _goal(row: sqlite3.Row | None) -> GoalOut | None:
     return GoalOut.model_validate(dict(row)) if row is not None else None
 
 
-def _schedule(row: sqlite3.Row | None) -> ScheduleOut | None:
+def schedule_from_row(row: sqlite3.Row | None) -> ScheduleOut | None:
     if row is None:
         return None
     data = dict(row)
@@ -131,12 +131,12 @@ class ScheduleStore:
                     "SELECT * FROM schedules WHERE goal_id=? ORDER BY created_at DESC, id DESC",
                     (goal_id,),
                 )
-            return [_required(_schedule(row)) for row in rows]
+            return [_required(schedule_from_row(row)) for row in rows]
 
     def get(self, schedule_id: str) -> ScheduleOut | None:
         with _connection(self.database_path) as db:
             row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
-            return _schedule(row)
+            return schedule_from_row(row)
 
     def create(self, spec: ScheduleSpec) -> ScheduleOut:
         args = spec.model_dump(mode="json") | {"id": uuid4().hex, "created_at": _now()}
@@ -156,13 +156,13 @@ class ScheduleStore:
                 if error.sqlite_errorname != "SQLITE_CONSTRAINT_FOREIGNKEY":
                     raise
                 raise UnknownGoalError from None
-            return _required(_schedule(row))
+            return _required(schedule_from_row(row))
 
     def patch(self, schedule_id: str, patch: SchedulePatch) -> ScheduleOut | None:
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
-            prior = _schedule(row)
+            prior = schedule_from_row(row)
             if prior is None:
                 return None
             before = prior.model_dump(include=set(ScheduleSpec.model_fields))
@@ -180,7 +180,7 @@ class ScheduleStore:
                 if error.sqlite_errorname != "SQLITE_CONSTRAINT_FOREIGNKEY":
                     raise
                 raise UnknownGoalError from None
-            return _schedule(row)
+            return schedule_from_row(row)
 
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:
