@@ -39,3 +39,8 @@ class Settings:
     def database_path(self) -> Path:
         """Path of the single SQLite store file."""
         return self.data_dir / "maxd.sqlite3"
+
+    @property
+    def chrome_profile_dir(self) -> Path:
+        """User data directory of Max's own Chrome profile."""
+        return self.data_dir / "chrome-profile"
