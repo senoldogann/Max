@@ -191,26 +191,58 @@ chat_suites() {
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" chat_suites
 
-# The approvals phases (task 102): the approval class per platform on
-# the approvals fixture, where every turn asks. The 12 s approval
-# timeout (test mode only) leaves allow/deny time to act -- they assert
-# within 8 s -- and lets the expire flow finish.
-approvals_mac() {
+# The approvals phases (task 102, task 114): the approval class per
+# platform on the approvals fixture, where every turn asks. The approval
+# window is per phase (test mode only). Allow and deny act on the card,
+# so they get a long window: on a slow runner the card can appear near
+# the end of a short one and the click then lands after expiry (task 114:
+# the iOS allow click landed 13 s after the send, past the 12 s window).
+# Only the expire test runs with the short 12 s window, on a fresh maxd,
+# so a long window given to that phase fails its test instead of hiding
+# an expiry regression. start_maxd passes MAX_APPROVAL_TIMEOUT_SECONDS to
+# maxd; the runner reads the same value, which xcodebuild strips from
+# TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS.
+approvals_act_mac() {
   TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
     -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun
 }
-approvals_ios() {
+approvals_act_ios() {
   TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
     -project Max.xcodeproj -scheme MaxIOS \
     -destination "platform=iOS Simulator,id=$iphone" \
-    -only-testing:MaxIOSUITests/MaxIOSApprovalUITests
+    -only-testing:MaxIOSUITests/MaxIOSApprovalUITests/testApprovalAllowContinuesRun \
+    -only-testing:MaxIOSUITests/MaxIOSApprovalUITests/testApprovalDenyEndsRun
 }
-MAX_APPROVAL_TIMEOUT_SECONDS=12
-export MAX_APPROVAL_TIMEOUT_SECONDS
-run_phase "$apps_dir/uitests/fixtures/approvals.json" approvals_mac
-run_phase "$apps_dir/uitests/fixtures/approvals.json" approvals_ios
-unset MAX_APPROVAL_TIMEOUT_SECONDS
+approvals_expire_mac() {
+  TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalExpireEndsRunAsDenied
+}
+approvals_expire_ios() {
+  TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxIOS \
+    -destination "platform=iOS Simulator,id=$iphone" \
+    -only-testing:MaxIOSUITests/MaxIOSApprovalUITests/testApprovalExpireEndsRunAsDenied
+}
+
+# run_approvals <window> <phase-command...>: an approvals phase whose maxd
+# and test runner share that approval window, in seconds. The window is
+# unset after the phase so no later phase inherits it.
+run_approvals() {
+  approval_window=$1
+  shift
+  MAX_APPROVAL_TIMEOUT_SECONDS=$approval_window
+  TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS=$approval_window
+  export MAX_APPROVAL_TIMEOUT_SECONDS TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS
+  run_phase "$apps_dir/uitests/fixtures/approvals.json" "$@"
+  unset MAX_APPROVAL_TIMEOUT_SECONDS TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS
+}
+run_approvals 120 approvals_act_mac
+run_approvals 120 approvals_act_ios
+run_approvals 12 approvals_expire_mac
+run_approvals 12 approvals_expire_ios
 
 # The ideas phases (task 104): one fresh ideas-fixture maxd per platform,
 # because the fixture's scripted turns are consumed in order and

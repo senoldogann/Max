@@ -64,7 +64,7 @@ enum MacConnection {
                 MacUpdate(
                     side: .mac,
                     message: String(
-                        localized: "Update Max on the Mac. The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                        localized: "The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
                     )
                 )
             )
@@ -73,7 +73,7 @@ enum MacConnection {
                 MacUpdate(
                     side: .app,
                     message: String(
-                        localized: "Update this app. This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                        localized: "This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
                     )
                 )
             )

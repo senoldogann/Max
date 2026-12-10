@@ -22,8 +22,13 @@ mutate engine state:
 
 1. The chat fixture with the full Mac suite, then the full iOS suite on the
    newest available iPhone simulator.
-2. The approvals fixture with the approval class per platform
-   (`MAX_E2E_APPROVALS=1`, `MAX_APPROVAL_TIMEOUT_SECONDS=12`).
+2. The approvals fixture per platform (`MAX_E2E_APPROVALS=1`), in two
+   windows: allow and deny with a long one
+   (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), then the expire test alone with
+   the short `12`. A slow runner can show the card near the end of a short
+   window, and the click then lands after expiry (task 114); the expire
+   test keeps the short window, so a long one there fails it instead of
+   hiding an expiry regression.
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
@@ -94,7 +99,10 @@ conversation through the API and PATCHes it to `approval_mode ask_risky`
 - `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
 - `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
 - `testApprovalExpireEndsRunAsDenied` — nobody answers within the phase's
-  12 s timeout; the card's buttons go away, denied text.
+  12 s timeout; the card's buttons go away, denied text. This test runs
+  in its own phase (12 s), while allow and deny run with 120 s; the tests
+  read `MAX_APPROVAL_TIMEOUT_SECONDS` (the phase's window) and fail fast
+  when allow or deny got the short one, or expire the long one.
 - `testOfflineHistoryPrime` + `testOfflineHistoryIsReadOnly` — chat
   fixture phase of their own: prime sends one turn and terminates, the
   script kills maxd via `<data-dir>/e2e-maxd.pid`, then the read-only

@@ -6,11 +6,13 @@ import XCTest
 /// allowed or denied text. Identical turns keep the tests independent
 /// of execution order and of how many turns earlier tests consumed.
 ///
-/// Guarded by phase: approvals run only with `MAX_E2E_APPROVALS=1`
-/// (fresh maxd, `MAX_APPROVAL_TIMEOUT_SECONDS=12`); offline runs as a
-/// prime test (`MAX_E2E_OFFLINE_PRIME=1`), then run-ui-tests.sh kills
-/// maxd through its pid file and runs the read-only test
-/// (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
+/// Guarded by phase: approvals run only with `MAX_E2E_APPROVALS=1` --
+/// allow and deny on a fresh maxd with a long window
+/// (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), expire on its own maxd with the
+/// short one (`12`), so a late card cannot race the expiry (task 114).
+/// Offline runs as a prime test (`MAX_E2E_OFFLINE_PRIME=1`), then
+/// run-ui-tests.sh kills maxd through its pid file and runs the read-only
+/// test (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
 /// allowed to signal another process. The live-offline test (task 111)
 /// runs in its own phase on the chat fixture, in one xcodebuild
 /// invocation: it sends one turn, POSTs `offline-live-ready` to the
@@ -18,8 +20,8 @@ import XCTest
 /// kills maxd through the same pid file; the same test then watches
 /// the not-reachable line appear while the chat is open. A second
 /// invocation cannot attach: CI on #133 showed the XCUITest session
-/// ends the app when the first invocation ends. In the shared chat phase every test here skips. See
-/// `apps/uitests/README.md`.
+/// ends the app when the first invocation ends. In the shared chat
+/// phase every test here skips. See `apps/uitests/README.md`.
 final class MaxMacApprovalUITests: XCTestCase {
 
     /// Turkish labels, each the `tr` value of a shipped MaxKit string.
@@ -48,6 +50,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     @MainActor
     func testApprovalAllowContinuesRun() async throws {
         let app = try await launchAskRiskyChat()
+        requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
         decide(Label.allow, in: app)
@@ -62,6 +65,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     @MainActor
     func testApprovalDenyEndsRun() async throws {
         let app = try await launchAskRiskyChat()
+        requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
         decide(Label.deny, in: app)
@@ -73,10 +77,12 @@ final class MaxMacApprovalUITests: XCTestCase {
     }
 
     /// Expire: nobody answers within the phase's 12 s approval timeout;
-    /// the card's buttons go away and the run ends as denied.
+    /// the card's buttons go away and the run ends as denied. A long
+    /// window in this phase fails the test here, not 25 s later.
     @MainActor
     func testApprovalExpireEndsRunAsDenied() async throws {
         let app = try await launchAskRiskyChat()
+        requireExpireWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
         assertText(Self.deniedText, in: app, timeout: 25)
@@ -190,6 +196,40 @@ final class MaxMacApprovalUITests: XCTestCase {
     private func requireFlag(_ flag: String) throws {
         let value = ProcessInfo.processInfo.environment[flag] ?? ""
         try XCTSkipUnless(value == "1", "\(flag) is not 1; not this test's phase.")
+    }
+
+    /// The approval window the phase gave maxd, in seconds, or nil when
+    /// the runner got no value (a by-hand run: the engine default applies).
+    /// run-ui-tests.sh exports MAX_APPROVAL_TIMEOUT_SECONDS for maxd and
+    /// TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS for the test runner.
+    private func approvalWindow() -> Double? {
+        let value = ProcessInfo.processInfo.environment["MAX_APPROVAL_TIMEOUT_SECONDS"] ?? ""
+        return Double(value)
+    }
+
+    /// Allow and deny must act inside the window; 60 s leaves room for a
+    /// slow runner's late card. A shorter one is a phase wiring bug, not a
+    /// flake to wait out.
+    @MainActor
+    private func requireActingWindow() {
+        guard let window = approvalWindow() else { return }
+        XCTAssertGreaterThanOrEqual(
+            window, 60,
+            "the allow/deny phase needs a long approval window, not \(window) s; "
+                + "run-ui-tests.sh sets 120 s"
+        )
+    }
+
+    /// The expire phase must keep the short window; a long one would make
+    /// the card outlive the test and turn a real expiry regression green.
+    @MainActor
+    private func requireExpireWindow() {
+        guard let window = approvalWindow() else { return }
+        XCTAssertLessThanOrEqual(
+            window, 30,
+            "the expire phase needs the short approval window, not \(window) s; "
+                + "run-ui-tests.sh sets 12 s"
+        )
     }
 
     /// The data directory, or a skip when this phase is not the test's.
