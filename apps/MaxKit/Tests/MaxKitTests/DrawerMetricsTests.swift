@@ -28,4 +28,22 @@ final class DrawerMetricsTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.drawerSectionGap, 24)
         XCTAssertLessThan(MaxTheme.Spacing.drawerSectionGap, MaxTheme.Spacing.sectionGap)
     }
+
+    func testTheSelectedCapsuleClearsTheIconOnTheLeft() {
+        XCTAssertEqual(DrawerMetrics.selectedHighlightLeadingOverhang, 10)
+        let capsuleLeading = MaxTheme.Spacing.screenMargin - DrawerMetrics.selectedHighlightLeadingOverhang
+        XCTAssertEqual(capsuleLeading, 6)
+        XCTAssertLessThan(capsuleLeading, MaxTheme.Spacing.screenMargin)
+    }
+
+    func testTheSelectedCapsuleStopsShortOfTheRowEnd() {
+        XCTAssertEqual(DrawerMetrics.selectedHighlightTrailingInset, 12)
+        let capsuleTrailing = MaxTheme.Spacing.screenMargin + DrawerMetrics.selectedHighlightTrailingInset
+        XCTAssertGreaterThan(capsuleTrailing, MaxTheme.Spacing.screenMargin)
+    }
+
+    func testADrawerRowKeepsTheTouchTargetHeight() {
+        XCTAssertEqual(DrawerMetrics.rowTouchHeight, MaxTheme.Spacing.minTouchTarget)
+        XCTAssertGreaterThanOrEqual(DrawerMetrics.rowTouchHeight, MaxTheme.Spacing.drawerRowHeight)
+    }
 }
