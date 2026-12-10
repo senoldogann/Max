@@ -14,6 +14,7 @@ from starlette.routing import Route
 
 from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.api.activity import register_activity
 from maxd.api.auth import require_device_token
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.lifespan import engine_lifespan
@@ -38,6 +39,7 @@ from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store.activity import ActivityStore
 from maxd.store.goals import GoalStore, ScheduleStore
 
 logger = logging.getLogger(__name__)
@@ -292,6 +294,7 @@ def _create_app(
     register_live_route(app, token_store, live_hub)
     register_goals(protected, GoalStore(settings.database_path))
     register_schedules(protected, schedules, schedules_changed)
+    register_activity(protected, ActivityStore(settings.database_path))
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})
