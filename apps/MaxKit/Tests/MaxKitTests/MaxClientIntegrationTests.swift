@@ -24,7 +24,7 @@ final class MaxClientIntegrationTests: XCTestCase {
         let health = try await client.health()
         XCTAssertEqual(health.status, "ok")
 
-        let version = try await client.version()
+        let version = try await client.serverInfo()
         XCTAssertEqual(version.apiVersion, 1)
 
         let conversation = try await client.createConversation(title: "MaxKit integration")
