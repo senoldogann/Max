@@ -4,20 +4,35 @@ import SwiftUI
 
 /// The maxd the iOS app talks to, or why it cannot.
 ///
-/// Pairing over Tailscale is not built yet, so a device is always
-/// unavailable. The Simulator shares the Mac's loopback and filesystem, so
+/// A paired iPhone connects to the stored https tailnet URL with its
+/// Keychain token. An unpaired iPhone shows the pairing screen. The
+/// Simulator shares the Mac's loopback and filesystem, so without a pairing
 /// a Simulator build reads the same local device token file the Mac app
 /// reads and connects to maxd on loopback; the lead passes the data
 /// directory with `SIMCTL_CHILD_MAX_DATA_DIR`. That code is compiled only
 /// for the Simulator, so a device build has no path to the token file.
 enum IOSConnection {
     case connected(MaxClient)
+    /// No paired token: show the pairing screen.
+    case unpaired
     /// maxd did not answer, but the chat can still open on its cached history.
     case offline(ChatSession, String)
     case unavailable(String)
 
-    /// Reads the local device token in the Simulator; unavailable on a device.
+    /// The paired connection when a token is stored, else the Simulator's
+    /// local connection, else unpaired. In the Simulator a missing token
+    /// file means unpaired, so pasting a pairing link works there; any other
+    /// token file problem is shown as the reason.
     static func connect() -> IOSConnection {
+        if let credentials = PairedDeviceStore.load() {
+            return .connected(
+                MaxClient(
+                    baseURL: credentials.baseURL,
+                    deviceToken: credentials.token,
+                    session: .shared
+                )
+            )
+        }
         #if targetEnvironment(simulator)
             guard let engineURL = URL(string: "http://127.0.0.1:8770") else {
                 preconditionFailure("the engine URL literal is invalid")
@@ -29,18 +44,20 @@ enum IOSConnection {
                 return .connected(
                     MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
                 )
+            } catch LocalDeviceTokenError.missingFile {
+                return .unpaired
             } catch {
                 return .unavailable(error.localizedDescription)
             }
         #else
-            return .unavailable(String(localized: "Pair this iPhone with Max on your Mac."))
+            return .unpaired
         #endif
     }
 
     /// Why there is no connection, or nil when connected.
     var unavailableReason: String? {
         switch self {
-        case .connected:
+        case .connected, .unpaired:
             return nil
         case .offline(_, let reason), .unavailable(let reason):
             return reason

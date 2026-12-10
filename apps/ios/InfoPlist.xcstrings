@@ -16,6 +16,22 @@
           }
         }
       }
+    },
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max scans the pairing code on your Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max, Mac'teki eşleştirme kodunu tarar."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

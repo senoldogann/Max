@@ -112,6 +112,22 @@ struct ProfileSheet: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Connected")
+        case .unpaired:
+            HStack(spacing: 6) {
+                MaxIcon.plug.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 12, height: 12)
+                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                MaxTheme.text(
+                    "Pair this iPhone with Max on your Mac.",
+                    style: .caption,
+                    color: .textSecondary
+                )
+                .multilineTextAlignment(.center)
+            }
+            .accessibilityElement(children: .combine)
         case .offline(_, let reason), .unavailable(let reason):
             HStack(spacing: 6) {
                 MaxIcon.plug.image
