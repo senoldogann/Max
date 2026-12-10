@@ -9,7 +9,7 @@ from typing import cast
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from maxd.live import BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
-from maxd.store import DeviceTokenStore
+from maxd.pairing.sessions import DeviceSessions
 
 # The browser could not start (or died and could not restart): the watcher
 # gets a JSON error, then the socket closes with this code instead of 1011.
@@ -76,82 +76,98 @@ async def _send_live_frames(
         return
 
 
-async def _authenticate_live(websocket: WebSocket, token_store: DeviceTokenStore) -> bool:
+async def _authenticate_live(websocket: WebSocket, sessions: DeviceSessions) -> int | None:
     """Read the first message as ``{"token": ...}``; close with 4401 unless it is valid."""
     try:
         auth = await asyncio.wait_for(_receive_object(websocket), timeout=10)
     except TimeoutError:
         auth = None
     token = auth.get("token") if auth is not None else None
-    if isinstance(token, str) and token_store.verify(token):
-        return True
+    device = sessions.store.lookup(token) if isinstance(token, str) else None
+    if device is not None and device.pending_until is None:
+        sessions.authenticated(device, sessions.now())
+        return device.id
     await websocket.close(code=4401)
-    return False
+    return None
 
 
-def register_live_route(app: FastAPI, token_store: DeviceTokenStore, hub: BrowserLiveHub) -> None:
-    """Register ``GET /v1/live``, the binary live-view WebSocket.
+async def _watch_browser(websocket: WebSocket, hub: BrowserLiveHub) -> None:
+    send_lock = asyncio.Lock()
+    subscription: LiveSubscription | None = None
+    sender: asyncio.Task[None] | None = None
 
-    Browsers cannot set headers on a WebSocket, so the device token travels
-    as the first message instead of in a header or the query string (where
-    it would land in access logs): connect, send ``{"token": "..."}``, then
-    ``{"watch": "browser", "max_width": 1280, "max_height": 800}``. Binary
-    messages are live frames (see ``maxd.live.frames``). Send
-    ``{"stop": true}`` to stop watching; capture stops when the last
-    watcher stops or disconnects.
-    """
+    async def send_error(text: str) -> None:
+        async with send_lock:
+            await websocket.send_text(json.dumps({"error": text}))
+
+    async def stop_watching() -> None:
+        nonlocal subscription, sender
+        task, sender = sender, None
+        watched, subscription = subscription, None
+        try:
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        finally:
+            if watched is not None:
+                await hub.unsubscribe(watched)
+
+    try:
+        while True:
+            fields = await _receive_object(websocket)
+            if fields is None:
+                await send_error("expected a JSON object")
+                continue
+            if fields.get("stop") is True:
+                await stop_watching()
+                continue
+            size = _watch_size(fields)
+            if isinstance(size, str):
+                await send_error(size)
+                continue
+            await stop_watching()
+            try:
+                subscription = await hub.subscribe(*size)
+            except Exception:
+                # Chrome cannot start: a JSON error and a 4xxx close,
+                # not an unhandled 1011.
+                logger.exception("live_subscribe_failed")
+                await send_error("browser unavailable")
+                await websocket.close(code=BROWSER_UNAVAILABLE_CODE)
+                return
+            sender = asyncio.create_task(_send_live_frames(websocket, subscription, send_lock))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await stop_watching()
+
+
+def register_live_route(app: FastAPI, sessions: DeviceSessions, hub: BrowserLiveHub) -> None:
+    """Register the device-authenticated binary live-view WebSocket."""
 
     @app.websocket("/v1/live")
     async def live(websocket: WebSocket) -> None:
         await websocket.accept()
-        send_lock = asyncio.Lock()
-        subscription: LiveSubscription | None = None
-        sender: asyncio.Task[None] | None = None
-
-        async def send_error(text: str) -> None:
-            async with send_lock:
-                await websocket.send_text(json.dumps({"error": text}))
-
-        async def stop_watching() -> None:
-            nonlocal subscription, sender
-            task, sender = sender, None
-            watched, subscription = subscription, None
-            try:
-                if task is not None:
-                    task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await task
-            finally:
-                if watched is not None:
-                    await hub.unsubscribe(watched)
-
         try:
-            if not await _authenticate_live(websocket, token_store):
-                return
-            while True:
-                fields = await _receive_object(websocket)
-                if fields is None:
-                    await send_error("expected a JSON object")
-                    continue
-                if fields.get("stop") is True:
-                    await stop_watching()
-                    continue
-                size = _watch_size(fields)
-                if isinstance(size, str):
-                    await send_error(size)
-                    continue
-                await stop_watching()
-                try:
-                    subscription = await hub.subscribe(*size)
-                except Exception:
-                    # Chrome cannot start: a JSON error and a 4xxx close,
-                    # not an unhandled 1011.
-                    logger.exception("live_subscribe_failed")
-                    await send_error("browser unavailable")
-                    await websocket.close(code=BROWSER_UNAVAILABLE_CODE)
-                    return
-                sender = asyncio.create_task(_send_live_frames(websocket, subscription, send_lock))
+            device_id = await _authenticate_live(websocket, sessions)
         except WebSocketDisconnect:
-            pass
-        finally:
-            await stop_watching()
+            return
+        if device_id is None:
+            return
+        with sessions.watch(device_id) as revoked:
+            watching = asyncio.create_task(_watch_browser(websocket, hub))
+            stopping = asyncio.create_task(revoked.wait())
+            try:
+                await asyncio.wait((watching, stopping), return_when=asyncio.FIRST_COMPLETED)
+                if revoked.is_set():
+                    watching.cancel()
+                    await asyncio.gather(watching, return_exceptions=True)
+                    with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+                        await websocket.close(code=4401)
+                else:
+                    await watching
+            finally:
+                watching.cancel()
+                stopping.cancel()
+                await asyncio.gather(watching, stopping, return_exceptions=True)

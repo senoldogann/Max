@@ -17,7 +17,7 @@ from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
-from maxd.api.auth import require_device_token
+from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.conversations import register_conversations
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_schedules
@@ -26,6 +26,7 @@ from maxd.api.ideas import register_ideas
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
+from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.permissions import register_permissions
 from maxd.api.responses import (
     ActiveRunOut,
@@ -45,6 +46,8 @@ from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import PROMPT, TITLE, MemoryConsolidation
+from maxd.pairing.sessions import DeviceSessions
+from maxd.pairing.state import Pairing
 from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
@@ -92,7 +95,7 @@ def _parse_last_event_id(request: Request) -> int:
 
 
 async def _stream_run_events(
-    database_path: Path, run_id: str, last_event_id: int
+    database_path: Path, run_id: str, last_event_id: int, revoked: asyncio.Event
 ) -> AsyncIterator[tuple[int, RunEventOut]]:
     """Yield persisted events after ``last_event_id``, then new ones live.
 
@@ -102,8 +105,10 @@ async def _stream_run_events(
     """
     run_store = RunStore(database_path)
     sent_id = last_event_id
-    while True:
+    while not revoked.is_set():
         for event in run_store.list_events(run_id, sent_id):
+            if revoked.is_set():
+                return
             yield event.id, run_event_from_json(event.data)
             sent_id = event.id
             if event.type in ("done", "error"):
@@ -197,12 +202,16 @@ def _register_run_events_route(
         },
     )
     async def run_events(
-        run_id: str, last_event_id: Annotated[int, Depends(_resolve_resume)]
+        request: Request,
+        run_id: str,
+        last_event_id: Annotated[int, Depends(_resolve_resume)],
+        device_id: Annotated[int, Depends(require_device_token)],
     ) -> AsyncIterator[ServerSentEvent]:
-        async for event_id, event in _stream_run_events(
-            settings.database_path, run_id, last_event_id
-        ):
-            yield ServerSentEvent(data=event, event=event.type, id=str(event_id))
+        with device_sessions(request).watch(device_id) as revoked:
+            async for event_id, event in _stream_run_events(
+                settings.database_path, run_id, last_event_id, revoked
+            ):
+                yield ServerSentEvent(data=event, event=event.type, id=str(event_id))
 
 
 def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
@@ -294,6 +303,8 @@ def _create_app(
     schedules = ScheduleStore(settings.database_path)
     schedules_changed = asyncio.Event()
     clock = SystemClock()
+    pairing = Pairing(token_store, clock.now)
+    sessions = DeviceSessions(token_store, clock.now)
     access = (
         RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens) if mcp else None
     )
@@ -316,9 +327,13 @@ def _create_app(
         redoc_url=None,
         openapi_url=None,
         lifespan=engine_lifespan(
-            browser, live_hub, mcps, schedules, launcher, clock, schedules_changed, ideas
+            browser, live_hub, mcps, schedules, launcher, clock, schedules_changed, ideas, pairing
         ),
     )
+    tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)
+    tailnet.state.device_sessions = sessions
+    app.state.device_sessions = sessions
+    app.state.tailnet_app = tailnet
     app.state.browser = browser
     if mcp is not None:
         app.router.routes.append(Route(MCP_PATH, endpoint=mcp))
@@ -330,7 +345,9 @@ def _create_app(
     app.state.live_browser = live_hub
     app.state.run_tasks = launcher.tasks
 
-    @app.get("/v1/health")
+    public = APIRouter()
+
+    @public.get("/v1/health")
     def health() -> HealthOut:
         return HealthOut(status="ok")
 
@@ -344,7 +361,8 @@ def _create_app(
     _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
     _register_run_stop_routes(protected, launcher, run_store)
-    register_live_route(app, token_store, live_hub)
+    register_live_route(app, sessions, live_hub)
+    register_live_route(tailnet, sessions, live_hub)
     register_approvals(protected, approval_broker)
     register_goals(protected, goals)
     register_schedules(protected, schedules, schedules_changed, clock)
@@ -354,6 +372,12 @@ def _create_app(
     register_memory(protected, files)
     register_permissions(protected)
 
-    app.include_router(protected)
+    register_devices(protected, sessions, pairing)
+    for surface in (app, tailnet):
+        surface.include_router(public)
+        surface.include_router(protected)
+    register_local_pairing(app.router, pairing, settings.public_url)
+    register_exchange(app.router, pairing, False)
+    register_exchange(tailnet.router, pairing, True)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})
     return app

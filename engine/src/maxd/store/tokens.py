@@ -1,20 +1,36 @@
-"""Device tokens, stored only as SHA-256 hashes."""
+"""Device credentials and pending pairings, with hashes only at rest."""
 
 import hashlib
 import hmac
 import secrets
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from maxd.store.db import connect, initialize_database
+
+type DeviceKind = Literal["local", "paired"]
+type Revocation = Literal["revoked", "not_found", "forbidden", "local"]
+type _DeviceRow = tuple[int, str, DeviceKind, str, float | None, str | None]
+_COLUMNS = "id, name, kind, created_at, pending_until, tailscale_login"
+PAIR_APPROVAL_SECONDS = 120
 
 
 def hash_token(token: str) -> str:
     """Hash a device token for storage and comparison."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class Device:
+    id: int
+    name: str
+    kind: DeviceKind
+    created_at: str
+    pending_until: float | None
+    tailscale_login: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,37 +40,152 @@ class DeviceTokenStore:
     database_path: Path
 
     def initialize(self) -> None:
-        """Create the store and apply migrations if needed."""
         initialize_database(self.database_path)
 
     def create_device_token(self, name: str) -> str:
-        """Create a device token; the plaintext is returned only here."""
+        """Create an active fixture or benchmark device, never a local credential."""
         self.initialize()
         token = secrets.token_urlsafe(32)
-        with closing(connect(self.database_path)) as connection, connection:
-            connection.execute(
-                "INSERT INTO devices (name, token_hash, created_at) VALUES (?, ?, ?)",
+        with closing(connect(self.database_path)) as db, db:
+            db.execute(
+                "INSERT INTO devices (name, token_hash, created_at, kind)"
+                " VALUES (?, ?, ?, 'paired')",
                 (name, hash_token(token), datetime.now(UTC).isoformat()),
             )
         return token
+
+    def replace_local_token(self, name: str) -> str:
+        """Rotate the credential file's local identity; called only by ensure_local_token."""
+        token, now = secrets.token_urlsafe(32), datetime.now(UTC).isoformat()
+        with closing(connect(self.database_path)) as db, db:
+            db.execute(
+                "UPDATE devices SET revoked_at=? WHERE kind='local' AND revoked_at IS NULL", (now,)
+            )
+            db.execute(
+                "INSERT INTO devices (name, token_hash, created_at, kind)"
+                " VALUES (?, ?, ?, 'local')",
+                (name, hash_token(token), now),
+            )
+        return token
+
+    def revoke_other_locals(self, keep_device_id: int) -> None:
+        """Keep the credential-file identity and retire any pre-pairing local rows."""
+        with closing(connect(self.database_path)) as db, db:
+            db.execute(
+                "UPDATE devices SET revoked_at=?"
+                " WHERE kind='local' AND revoked_at IS NULL AND id!=?",
+                (datetime.now(UTC).isoformat(), keep_device_id),
+            )
+
+    def lookup(self, token: str) -> Device | None:
+        """Resolve a credential by comparing it against every non-revoked row."""
+        if not token:
+            return None
+        candidate = hash_token(token)
+        with closing(connect(self.database_path)) as db:
+            rows = cast(
+                "list[tuple[int, str, DeviceKind, str, float | None, str | None, str]]",
+                db.execute(
+                    f"SELECT {_COLUMNS}, token_hash FROM devices WHERE revoked_at IS NULL"
+                ).fetchall(),
+            )
+        matched: Device | None = None
+        for key, name, kind, created, pending, login, stored in rows:
+            if hmac.compare_digest(stored, candidate):
+                matched = Device(key, name, kind, created, pending, login)
+        return matched
 
     def verify(self, token: str) -> bool:
         return self.device_id(token) is not None
 
     def device_id(self, token: str) -> int | None:
-        """Resolve a credential by comparing it against every active device."""
-        if not token:
-            return None
-        candidate = hash_token(token)
-        with closing(connect(self.database_path)) as connection:
+        device = self.lookup(token)
+        return device.id if device is not None and device.pending_until is None else None
+
+    def active(self, device_id: int) -> bool:
+        with closing(connect(self.database_path)) as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL"
+                    " AND pending_until IS NULL",
+                    (device_id,),
+                ).fetchone()
+                is not None
+            )
+
+    def list_active(self) -> list[Device]:
+        with closing(connect(self.database_path)) as db:
             rows = cast(
-                "list[tuple[int, str]]",
-                connection.execute(
-                    "SELECT id, token_hash FROM devices WHERE revoked_at IS NULL"
+                "list[_DeviceRow]",
+                db.execute(
+                    f"SELECT {_COLUMNS} FROM devices WHERE revoked_at IS NULL"
+                    " AND pending_until IS NULL ORDER BY id"
                 ).fetchall(),
             )
-        matched: int | None = None
-        for device_id, stored_hash in rows:
-            if hmac.compare_digest(stored_hash, candidate):
-                matched = device_id
-        return matched
+        return [Device(*row) for row in rows]
+
+    def create_pending(self, name: str, login: str | None, now: datetime) -> tuple[int, str]:
+        token = secrets.token_urlsafe(32)
+        expires = now + timedelta(seconds=PAIR_APPROVAL_SECONDS)
+        with closing(connect(self.database_path)) as db, db:
+            cursor = db.execute(
+                "INSERT INTO devices (name, token_hash, created_at, kind, pending_until,"
+                " tailscale_login) VALUES (?, ?, ?, 'paired', ?, ?)",
+                (name, hash_token(token), now.isoformat(), expires.timestamp(), login),
+            )
+            key = cursor.lastrowid
+        if key is None:
+            raise RuntimeError("Device could not be created")
+        return key, token
+
+    def expire(self, now: datetime) -> bool:
+        with closing(connect(self.database_path)) as db, db:
+            return (
+                db.execute(
+                    "UPDATE devices SET revoked_at=? WHERE revoked_at IS NULL AND pending_until<=?",
+                    (now.isoformat(), now.timestamp()),
+                ).rowcount
+                > 0
+            )
+
+    def pending(self, now: datetime) -> list[Device]:
+        with closing(connect(self.database_path)) as db:
+            rows = cast(
+                "list[_DeviceRow]",
+                db.execute(
+                    f"SELECT {_COLUMNS} FROM devices WHERE revoked_at IS NULL"
+                    " AND pending_until>? ORDER BY id",
+                    (now.timestamp(),),
+                ).fetchall(),
+            )
+        return [Device(*row) for row in rows]
+
+    def decide(self, device_id: int, allow: bool, now: datetime) -> bool:
+        self.expire(now)
+        with closing(connect(self.database_path)) as db, db:
+            return (
+                db.execute(
+                    "UPDATE devices SET pending_until=NULL, revoked_at=? WHERE id=?"
+                    " AND kind='paired' AND revoked_at IS NULL AND pending_until>?",
+                    (None if allow else now.isoformat(), device_id, now.timestamp()),
+                ).rowcount
+                == 1
+            )
+
+    def revoke(self, caller: Device, target: int, now: datetime) -> Revocation:
+        if caller.kind != "local" and caller.id != target:
+            return "forbidden"
+        with closing(connect(self.database_path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = cast(
+                "tuple[DeviceKind] | None",
+                db.execute(
+                    "SELECT kind FROM devices WHERE id=? AND revoked_at IS NULL", (target,)
+                ).fetchone(),
+            )
+            if row is None:
+                return "not_found"
+            if row[0] == "local":
+                return "local"
+            _ = db.execute("UPDATE devices SET revoked_at=? WHERE id=?", (now.isoformat(), target))
+            return "revoked"

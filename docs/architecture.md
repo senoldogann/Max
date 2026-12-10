@@ -66,8 +66,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 ## Engine (maxd)
 
 - One process, one asyncio loop; blocking macOS calls run on one dedicated worker thread per subsystem.
-- **API:** FastAPI. Every request carries a device token; loopback is not exempt, because `tailscale serve` delivers
-  phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
+- **API:** FastAPI. Except for health and pairing exchange, requests carry a device token. Loopback is not
+  exempt, because `tailscale serve` delivers phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
   OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
@@ -78,6 +78,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
+  **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
+  `POST /v1/pairing`, list offers at `GET /v1/pairing/pending`, and approve or deny at
+  `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
+  `pairing_pending` snapshots for the prompt. `POST /v1/pairing/exchange` is available on both
+  listeners. It rate-limits attempts before parsing, caps requests at 4 KiB, and returns a pending credential. It cannot call the API
+  until approved; denial or two minutes without approval revokes it. `GET /v1/devices` lists active
+  devices. `DELETE /v1/devices/{id}` removes a paired device from the Mac, or from the device itself,
+  and closes its open run and live streams. The Mac credential cannot be removed through this route.
 - **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
@@ -198,9 +206,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   cookie import and pairing. Dictation as on iOS.
 - **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
   device token in the Keychain.
-- **Tailnet exposure:** `tailscale serve` on a port of its own (needs MagicDNS and HTTPS certificates; the Mac's
-  tailnet name appears in public certificate logs). Ports 443 and 10000 belong to another app and are never touched;
-  Funnel stays off.
+- **Tailnet exposure:** maxd binds two loopback sockets: the Mac app uses 8770; only `MAX_TAILNET_PORT`
+  (default 8771) is for `tailscale serve`. The second listener does not mount pairing administration or
+  either local MCP endpoint. It alone reads proxy identity headers, which do not grant authorization.
+  `MAX_PUBLIC_URL` supplies the advertised pairing URL when configured. MagicDNS and HTTPS certificates
+  are needed and the tailnet name appears in public certificate logs. Ports 443 and 10000 belong to
+  another app and are never touched; Funnel stays off.
 
 ## Repository layout
 

@@ -38,10 +38,13 @@ def _write_private(path: Path, text: str) -> None:
 def ensure_local_token(store: DeviceTokenStore, data_dir: Path) -> Path:
     """Make sure ``<data_dir>/local-device-token`` holds a token that verifies; return the
     file's path. Creates a new ``mac-app`` device token only when the file is missing or its
-    token no longer verifies."""
+    token no longer verifies. Other active local credentials are retired on startup."""
     path = data_dir / LOCAL_TOKEN_FILE_NAME
     existing = _read_token(path)
-    if existing is not None and store.verify(existing):
+    current = store.lookup(existing) if existing else None
+    if current is not None and current.kind == "local" and current.pending_until is None:
+        store.revoke_other_locals(current.id)
+        path.chmod(0o600)
         return path
-    _write_private(path, store.create_device_token(LOCAL_DEVICE_NAME) + "\n")
+    _write_private(path, store.replace_local_token(LOCAL_DEVICE_NAME) + "\n")
     return path
