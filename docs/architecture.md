@@ -143,7 +143,21 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   is on screen; it offers "bring to front". Capture runs only while someone watches. Takeover from the phone sends
   taps, scrolls and text, then hands back. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
-  This does not resize the browser viewport or screenshots. Benchmark
+  The browser preview does not resize the browser viewport or screenshots.
+  **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
+  optional maximum dimensions, `{"request_key_frame":true}` to resynchronize, or `{"stop":true}`.
+  One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
+  browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
+  A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
+  A delta payload is one AVCC access unit. NAL lengths are four-byte big-endian. After a drop, the viewer
+  waits for a new key frame. The first viewer's dimensions set the shared capture, capped at 1280 × 800.
+  The desktop path checks the active display, lock state and Screen Recording without prompting; desktop
+  errors send a JSON `code` and `error` before closing with 4501. Missing grants use `screen_recording_required`.
+  The encoder targets 36 fps and 1.5 Mbit/s, with no B-frames. On a granted, unlocked test Mac,
+  use `uv run python bench/live_desktop.py` from `engine/` to measure fps, bitrate and encode p50/p95
+  over the real WebSocket. The native test is opt-in: `MAX_RUN_DESKTOP_LIVE=1 uv run pytest -m mac
+  tests/integration/test_desktop_live_mac.py`. Browser JPEG and its messages are unchanged.
+  Benchmark
   the stream with `bench/live_browser.py --headless` and compare click latency with
   `bench/browser_act.py --headless --motion` with and without `--live`.
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress

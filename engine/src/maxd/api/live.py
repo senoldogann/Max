@@ -4,11 +4,16 @@ import asyncio
 import contextlib
 import json
 import logging
+from dataclasses import dataclass
 from typing import cast
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from maxd.live import BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
+from maxd.live.control import KeyFrame, Stop, Watch, parse_control
+from maxd.live.desktop import DesktopLiveHub, DesktopSubscription
+from maxd.live.desktop_capture import DesktopLiveError
+from maxd.live.frames import StreamKind
 from maxd.pairing.sessions import DeviceSessions
 
 # The browser could not start (or died and could not restart): the watcher
@@ -18,22 +23,7 @@ BROWSER_UNAVAILABLE_CODE = 4500
 logger = logging.getLogger(__name__)
 
 
-def _live_dimension(message: dict[str, object], name: str, default: int) -> int | None:
-    value = message.get(name, default)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        return None
-    return value
-
-
-def _watch_size(fields: dict[str, object]) -> tuple[int, int] | str:
-    """The ``(max_width, max_height)`` a watch message asks for, or the error to send."""
-    if fields.get("watch") != "browser":
-        return "expected watch browser or stop"
-    max_width = _live_dimension(fields, "max_width", 1280)
-    max_height = _live_dimension(fields, "max_height", 800)
-    if max_width is None or max_height is None:
-        return "max_width and max_height must be positive integers"
-    return max_width, max_height
+DESKTOP_UNAVAILABLE_CODE = 4501
 
 
 def _json_object(text: str | None) -> dict[str, object] | None:
@@ -57,7 +47,9 @@ async def _receive_object(websocket: WebSocket) -> dict[str, object] | None:
 
 
 async def _send_live_frames(
-    websocket: WebSocket, subscription: LiveSubscription, send_lock: asyncio.Lock
+    websocket: WebSocket,
+    subscription: LiveSubscription | DesktopSubscription,
+    send_lock: asyncio.Lock,
 ) -> None:
     """Forward newest frames to one watcher until cancelled or disconnected."""
     try:
@@ -65,6 +57,10 @@ async def _send_live_frames(
             frame = await subscription.get()
             async with send_lock:
                 await websocket.send_bytes(frame)
+    except DesktopLiveError as error:
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+            async with send_lock:
+                await _desktop_error(websocket, error)
     except LiveSubscriptionClosed as closed:
         if closed.error is None:
             return
@@ -91,59 +87,85 @@ async def _authenticate_live(websocket: WebSocket, sessions: DeviceSessions) -> 
     return None
 
 
-async def _watch_browser(websocket: WebSocket, hub: BrowserLiveHub) -> None:
-    send_lock = asyncio.Lock()
-    subscription: LiveSubscription | None = None
+async def _desktop_error(websocket: WebSocket, error: DesktopLiveError) -> None:
+    await websocket.send_json({"code": error.code, "error": str(error)})
+    await websocket.close(code=DESKTOP_UNAVAILABLE_CODE)
+
+
+@dataclass(slots=True)
+class _Viewer:
+    browser: BrowserLiveHub
+    desktop: DesktopLiveHub
+    subscription: LiveSubscription | DesktopSubscription | None = None
     sender: asyncio.Task[None] | None = None
 
-    async def send_error(text: str) -> None:
-        async with send_lock:
-            await websocket.send_text(json.dumps({"error": text}))
-
-    async def stop_watching() -> None:
-        nonlocal subscription, sender
-        task, sender = sender, None
-        watched, subscription = subscription, None
+    async def stop(self) -> None:
+        task, self.sender = self.sender, None
+        watched, self.subscription = self.subscription, None
         try:
             if task is not None:
                 task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
+                await asyncio.gather(task, return_exceptions=True)
         finally:
-            if watched is not None:
-                await hub.unsubscribe(watched)
+            if isinstance(watched, DesktopSubscription):
+                await self.desktop.unsubscribe(watched)
+            elif watched is not None:
+                await self.browser.unsubscribe(watched)
 
+    async def start(self, watch: Watch, websocket: WebSocket, lock: asyncio.Lock) -> None:
+        await self.stop()
+        try:
+            if watch.kind is StreamKind.DESKTOP:
+                self.subscription = await self.desktop.subscribe(watch.width, watch.height)
+            else:
+                self.subscription = await self.browser.subscribe(watch.width, watch.height)
+        except DesktopLiveError as error:
+            await _desktop_error(websocket, error)
+            return
+        except Exception:
+            logger.exception("live_subscribe_failed")
+            if watch.kind is StreamKind.DESKTOP:
+                await _desktop_error(
+                    websocket, DesktopLiveError("desktop_unavailable", "Desktop is unavailable.")
+                )
+            else:
+                await websocket.send_json({"error": "browser unavailable"})
+                await websocket.close(code=BROWSER_UNAVAILABLE_CODE)
+            return
+        self.sender = asyncio.create_task(_send_live_frames(websocket, self.subscription, lock))
+
+
+async def _watch(websocket: WebSocket, browser: BrowserLiveHub, desktop: DesktopLiveHub) -> None:
+    send_lock = asyncio.Lock()
+    viewer = _Viewer(browser, desktop)
     try:
         while True:
             fields = await _receive_object(websocket)
-            if fields is None:
-                await send_error("expected a JSON object")
-                continue
-            if fields.get("stop") is True:
-                await stop_watching()
-                continue
-            size = _watch_size(fields)
-            if isinstance(size, str):
-                await send_error(size)
-                continue
-            await stop_watching()
-            try:
-                subscription = await hub.subscribe(*size)
-            except Exception:
-                # Chrome cannot start: a JSON error and a 4xxx close,
-                # not an unhandled 1011.
-                logger.exception("live_subscribe_failed")
-                await send_error("browser unavailable")
-                await websocket.close(code=BROWSER_UNAVAILABLE_CODE)
-                return
-            sender = asyncio.create_task(_send_live_frames(websocket, subscription, send_lock))
+            command = parse_control(fields) if fields is not None else "expected a JSON object"
+            match command:
+                case Stop():
+                    await viewer.stop()
+                case KeyFrame() if isinstance(viewer.subscription, DesktopSubscription):
+                    desktop.request_key(viewer.subscription)
+                case KeyFrame():
+                    async with send_lock:
+                        await websocket.send_json({"error": "desktop is not being watched"})
+                case Watch():
+                    await viewer.start(command, websocket, send_lock)
+                    if viewer.sender is None:
+                        return
+                case str():
+                    async with send_lock:
+                        await websocket.send_json({"error": command})
     except WebSocketDisconnect:
         pass
     finally:
-        await stop_watching()
+        await viewer.stop()
 
 
-def register_live_route(app: FastAPI, sessions: DeviceSessions, hub: BrowserLiveHub) -> None:
+def register_live_route(
+    app: FastAPI, sessions: DeviceSessions, hub: BrowserLiveHub, desktop: DesktopLiveHub
+) -> None:
     """Register the device-authenticated binary live-view WebSocket."""
 
     @app.websocket("/v1/live")
@@ -156,7 +178,7 @@ def register_live_route(app: FastAPI, sessions: DeviceSessions, hub: BrowserLive
         if device_id is None:
             return
         with sessions.watch(device_id) as revoked:
-            watching = asyncio.create_task(_watch_browser(websocket, hub))
+            watching = asyncio.create_task(_watch(websocket, hub, desktop))
             stopping = asyncio.create_task(revoked.wait())
             try:
                 await asyncio.wait((watching, stopping), return_when=asyncio.FIRST_COMPLETED)
