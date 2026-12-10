@@ -6,22 +6,18 @@
 #   apps/scripts/run-ui-tests.sh mac      # the Mac suite only
 #   apps/scripts/run-ui-tests.sh ios      # the iOS suite only
 #
-# CI (task 115) runs one platform per job on its own macOS runner, so the
-# wall time is the slower half; with no argument both run, Mac first, so a
-# local run is still one command.
+# CI (task 115) runs one platform per job on its own runner, so the wall
+# time is the slower half; no argument runs both, Mac first, so a local run
+# is still one command. Needs Xcode, XcodeGen's Max.xcodeproj, uv, and
+# nothing on 127.0.0.1:8770/8771, or on 8772 for the signal listener. Mac UI
+# tests need Automation Mode (a password prompt on a personal Mac).
 #
-# Needs Xcode, XcodeGen's Max.xcodeproj, uv, and nothing on 127.0.0.1:8770/
-# 8771, or on 8772 for the signal listener below. The Mac suite needs
-# Automation Mode; on a personal Mac the first run asks for the password.
+# Each scheme is built once (build-for-testing) into the derived data the
+# workflow uses, the simulator boots next to the iOS build, and every phase
+# runs test-without-building: a fresh maxd and data directory per phase.
 #
-# Each platform's scheme is built once (build-for-testing) into the derived
-# data the workflow uses, the simulator boots in the background for iOS, and
-# every phase runs test-without-building against that build. The phase rule
-# stays: a fresh maxd and data directory per phase.
-#
-# Mac phases: chat, approvals 120, approvals 12, ideas, pairing, offline,
-# live offline, stopped. iOS phases: chat, approvals 120, approvals 12,
-# ideas.
+# Mac: chat, approvals 120/12, ideas, pairing, offline, live, stopped.
+# iOS: chat, approvals 120/12, ideas.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -85,7 +81,6 @@ http.server.HTTPServer(("127.0.0.1", 8772), Handler).serve_forever()
   done
 }
 
-# Stop the signal listener, if it is still running.
 stop_signal_listener() {
   if [ -n "$signal_listener" ]; then
     kill "$signal_listener" 2>/dev/null || true
@@ -228,11 +223,8 @@ if [ "$run_mac" -eq 1 ]; then
     -destination 'platform=macOS'
 fi
 if [ "$run_ios" -eq 1 ]; then
-  if ! wait "$boot_pid"; then
-    cat "$boot_log" >&2
-    exit 1
-  fi
-  boot_pid=""
+  # The build needs no booted device; the wait for the boot is before the
+  # first iOS test, so the cold boot overlaps the build.
   xcodebuild build-for-testing \
     -project Max.xcodeproj -scheme MaxIOS \
     -destination "$ios_destination"
@@ -263,6 +255,24 @@ run_approvals() {
   run_phase "$apps_dir/uitests/fixtures/approvals.json" "$@"
   unset MAX_APPROVAL_TIMEOUT_SECONDS TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS
   unset TEST_RUNNER_MAX_E2E_APPROVALS
+}
+
+# run_pairing <phase-command...>: maxd and the runner share the short
+# pairing windows (test mode only), so maxd must get them before it starts,
+# or the expired-code test sees the 300 s default.
+run_pairing() {
+  MAX_PAIRING_CODE_SECONDS=10
+  MAX_PAIRING_CONFIRM_SECONDS=30
+  TEST_RUNNER_MAX_E2E_PAIRING=1
+  TEST_RUNNER_MAX_PAIRING_CODE_SECONDS=$MAX_PAIRING_CODE_SECONDS
+  TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS=$MAX_PAIRING_CONFIRM_SECONDS
+  export MAX_PAIRING_CODE_SECONDS MAX_PAIRING_CONFIRM_SECONDS
+  export TEST_RUNNER_MAX_E2E_PAIRING TEST_RUNNER_MAX_PAIRING_CODE_SECONDS
+  export TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
+  run_phase "$apps_dir/uitests/fixtures/chat-reply.json" "$@"
+  unset MAX_PAIRING_CODE_SECONDS MAX_PAIRING_CONFIRM_SECONDS
+  unset TEST_RUNNER_MAX_E2E_PAIRING TEST_RUNNER_MAX_PAIRING_CODE_SECONDS
+  unset TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
 }
 
 # run_signalled_test <signal-name> <only-testing> <on-signal command...>:
@@ -342,24 +352,11 @@ mac_ideas() {
   unset TEST_RUNNER_MAX_E2E_IDEAS
 }
 
-# The pairing phase (task 103): a fresh chat-fixture maxd with short
-# pairing windows (test mode only), so the expired-code and unanswered
-# flows finish in seconds; codes are one-time and the flows change device
-# state, so it cannot share the chat phase's maxd.
+# The pairing phase (task 103): codes are one-time and the flows change
+# device state, so it cannot share the chat phase's maxd.
 mac_pairing() {
-  MAX_PAIRING_CODE_SECONDS=10
-  MAX_PAIRING_CONFIRM_SECONDS=30
-  TEST_RUNNER_MAX_E2E_PAIRING=1
-  TEST_RUNNER_MAX_PAIRING_CODE_SECONDS=$MAX_PAIRING_CODE_SECONDS
-  TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS=$MAX_PAIRING_CONFIRM_SECONDS
-  export MAX_PAIRING_CODE_SECONDS MAX_PAIRING_CONFIRM_SECONDS
-  export TEST_RUNNER_MAX_E2E_PAIRING TEST_RUNNER_MAX_PAIRING_CODE_SECONDS
-  export TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacPairingUITests
-  unset MAX_PAIRING_CODE_SECONDS MAX_PAIRING_CONFIRM_SECONDS
-  unset TEST_RUNNER_MAX_E2E_PAIRING TEST_RUNNER_MAX_PAIRING_CODE_SECONDS
-  unset TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
 }
 
 # The offline phase (task 102, Mac only): prime the cached history
@@ -456,13 +453,18 @@ if [ "$run_mac" -eq 1 ]; then
   run_approvals 120 mac_approvals_act
   run_approvals 12 mac_approvals_expire
   run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
-  run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_pairing
+  run_pairing mac_pairing
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_offline
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_offline_live
   mac_stopped
 fi
 
 if [ "$run_ios" -eq 1 ]; then
+  if ! wait "$boot_pid"; then
+    cat "$boot_log" >&2
+    exit 1
+  fi
+  boot_pid=""
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" ios_chat
   run_approvals 120 ios_approvals_act
   run_approvals 12 ios_approvals_expire
