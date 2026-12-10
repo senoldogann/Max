@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// The main chrome of every iPhone screen: menu on the left, avatar and name pill in the center,
 /// a context button on the right, and content that scrolls under a blurred top bar.
