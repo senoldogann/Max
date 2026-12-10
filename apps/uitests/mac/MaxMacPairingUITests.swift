@@ -369,23 +369,14 @@ final class MaxMacPairingUITests: XCTestCase {
     private func waitForSelected(_ element: XCUIElement, timeout: TimeInterval) {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if isChosen(element) {
+            if let value = element.value as? NSNumber, element.elementType == .radioButton {
+                if value.intValue == 1 { return }
+            } else if element.isSelected {
                 return
             }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        XCTFail(
-            "element '\(element.label)' was not selected after the tap:\n"
-                + element.debugDescription
-        )
-    }
-
-    @MainActor
-    private func isChosen(_ element: XCUIElement) -> Bool {
-        if element.elementType == .radioButton, let value = element.value as? NSNumber {
-            return value.intValue == 1
-        }
-        return element.isSelected
+        XCTFail("'\(element.label)' was not selected after the tap:\n\(element.debugDescription)")
     }
 
     /// Polls until `element` is gone, so a panel or row that lingers fails
