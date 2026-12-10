@@ -8,7 +8,8 @@ from typing import cast
 from playwright.async_api import CDPSession
 
 from maxd.browser.driver import ChromeSession
-from maxd.live import BrowserLiveHub, decode_frame
+from maxd.live import BrowserLiveHub, LiveSubscription, decode_frame
+from maxd.live.browser import next_send_time
 
 
 class FakeCdp:
@@ -81,7 +82,8 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
         cdp.emit(1)
         cdp.emit(2)
         frame = decode_frame(await subscription.get())
-        assert frame.sequence == 2
+        # The second frame arrives inside the pacing interval: acked, not sent.
+        assert frame.sequence == 1
         assert (frame.width, frame.height) == (640, 400)
         assert frame.capture_timestamp_ms == 1500
         await asyncio.sleep(0)
@@ -93,3 +95,27 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
         assert cdp.detached
 
     asyncio.run(run())
+
+
+def test_subscription_keeps_only_the_newest_frame() -> None:
+    async def run() -> bytes:
+        subscription = LiveSubscription()
+        subscription.offer(b"old")
+        subscription.offer(b"new")
+        return await subscription.get()
+
+    assert asyncio.run(run()) == b"new"
+
+
+def test_pacing_holds_a_steady_rate_from_a_faster_jittery_source() -> None:
+    interval = 1 / 30
+    next_due = 0.0
+    sent = 0
+    for index in range(600):
+        jitter = 0.002 if index % 2 else -0.002
+        now = 1.0 + index / 60 + jitter
+        due = next_send_time(next_due, now, interval)
+        if due is not None:
+            next_due = due
+            sent += 1
+    assert 298 <= sent <= 302

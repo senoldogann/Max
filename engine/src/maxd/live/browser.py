@@ -2,8 +2,10 @@
 
 Capture runs only while someone watches: the first subscriber starts
 ``Page.startScreencast`` and the last one to leave stops it. Every frame is
-acknowledged, and each subscriber keeps only the newest frame, so a slow
-socket drops frames instead of queueing them without bound.
+acknowledged, frames beyond ``MAX_FPS`` are dropped so the stream stays
+inside the live-view bitrate budget, and each subscriber keeps only the
+newest frame, so a slow socket drops frames instead of queueing them without
+bound.
 """
 
 import asyncio
@@ -24,17 +26,21 @@ from maxd.live.frames import FrameType, LiveFrame, StreamKind, encode_frame
 logger = logging.getLogger(__name__)
 
 
-async def _cdp_send(cdp: CDPSession, method: str, params: dict[str, object] | None = None) -> None:
+async def _cdp_send(cdp: CDPSession, method: str, params: dict[str, object]) -> None:
     """Send one CDP command; Playwright types the params dict as unknown."""
     send = cast(
         Callable[[str, dict[str, object]], Awaitable[object]],
         getattr(cdp, "send"),  # noqa: B009 - typed access above
     )
-    await send(method, params or {})
+    await send(method, params)
 
 
 JPEG_QUALITY = 70
 MAX_DIMENSION = 4096
+# Budget: at least 30 fps at no more than 2 Mbit/s. Chrome emits up to
+# 60 fps on an animated page, about 3.5 Mbit/s at quality 70; pacing to a
+# little over 30 keeps the floor with margin and halves the bitrate.
+MAX_FPS = 32
 
 
 class LiveSubscription:
@@ -81,6 +87,21 @@ def _jpeg_size(payload: bytes) -> tuple[int, int] | None:
     return None
 
 
+def next_send_time(next_due: float, now: float, interval: float) -> float | None:
+    """When the frame after this one may go out, or ``None`` to drop this one.
+
+    The due time advances one ``interval`` per sent frame, so a 60 fps source
+    with jitter still yields a steady ``1 / interval`` rate instead of
+    dropping to 20 fps; after a pause longer than one interval the schedule
+    restarts from ``now`` rather than bursting to catch up.
+    """
+    if now < next_due:
+        return None
+    if now - next_due >= interval:
+        return now + interval
+    return next_due + interval
+
+
 def _number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -102,6 +123,7 @@ class BrowserLiveHub:
         self._max_width = 0
         self._max_height = 0
         self._sequence = 0
+        self._next_due = 0.0
         self._ack_tasks: set[asyncio.Task[None]] = set()
 
     @property
@@ -172,7 +194,7 @@ class BrowserLiveHub:
         if cdp is None:
             await self._start_capture(width, height)
             return
-        await _cdp_send(cdp, "Page.stopScreencast")
+        await _cdp_send(cdp, "Page.stopScreencast", {})
         await self._send_start(cdp, width, height)
         self._max_width = width
         self._max_height = height
@@ -197,10 +219,14 @@ class BrowserLiveHub:
         self._max_height = 0
         if cdp is None:
             return
-        with contextlib.suppress(PlaywrightError):
-            await _cdp_send(cdp, "Page.stopScreencast")
-        with contextlib.suppress(PlaywrightError):
+        try:
+            await _cdp_send(cdp, "Page.stopScreencast", {})
+        except PlaywrightError as error:
+            logger.warning("live_browser_stop_failed", extra={"error": str(error)})
+        try:
             await cdp.detach()
+        except PlaywrightError as error:
+            logger.warning("live_browser_detach_failed", extra={"error": str(error)})
 
     def _on_screencast_frame(self, params: dict[str, object]) -> None:
         cdp = self._cdp
@@ -211,6 +237,10 @@ class BrowserLiveHub:
             task.add_done_callback(self._ack_tasks.discard)
         if not self._capturing:
             return
+        next_due = next_send_time(self._next_due, time.monotonic(), 1 / MAX_FPS)
+        if next_due is None:
+            return
+        self._next_due = next_due
         frame = self._frame_from_event(params)
         if frame is None:
             return
@@ -219,8 +249,13 @@ class BrowserLiveHub:
             watcher.offer(encoded)
 
     async def _ack(self, cdp: CDPSession, session_id: int) -> None:
-        with contextlib.suppress(PlaywrightError):
+        try:
             await _cdp_send(cdp, "Page.screencastFrameAck", {"sessionId": session_id})
+        except PlaywrightError as error:
+            # Expected once capture stops and the CDP session detaches.
+            logger.warning(
+                "live_browser_ack_failed", extra={"session_id": session_id, "error": str(error)}
+            )
 
     def _frame_from_event(self, params: dict[str, object]) -> LiveFrame | None:
         data = params.get("data")
