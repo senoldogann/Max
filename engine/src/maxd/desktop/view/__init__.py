@@ -1,0 +1,58 @@
+"""The pure accessibility view pipeline: build, render, skeleton, diff, search.
+
+No PyObjC import: the adapter hands over the tree as :class:`AxNode` values and these
+functions turn it into the view the model reads, with stable ``a12`` refs.
+"""
+
+from maxd.desktop.view.build import build_view, clean, label_of, value_of
+from maxd.desktop.view.diff import ViewDelta, delta, diff, prefers_delta, resolve_ref
+from maxd.desktop.view.nodes import (
+    INTERACTIVE_ROLES,
+    SECURE_SUBROLE,
+    AxNode,
+    DesktopView,
+    Frame,
+    ViewLimits,
+    ViewNode,
+)
+from maxd.desktop.view.render import (
+    Line,
+    fit_lines,
+    is_offscreen,
+    lines_by_ref,
+    node_line,
+    render,
+    render_lines,
+    role_name,
+    search,
+)
+from maxd.desktop.view.skeleton import skeleton
+
+__all__ = [
+    "INTERACTIVE_ROLES",
+    "SECURE_SUBROLE",
+    "AxNode",
+    "DesktopView",
+    "Frame",
+    "Line",
+    "ViewDelta",
+    "ViewLimits",
+    "ViewNode",
+    "build_view",
+    "clean",
+    "delta",
+    "diff",
+    "fit_lines",
+    "is_offscreen",
+    "label_of",
+    "lines_by_ref",
+    "node_line",
+    "prefers_delta",
+    "render",
+    "render_lines",
+    "resolve_ref",
+    "role_name",
+    "search",
+    "skeleton",
+    "value_of",
+]
