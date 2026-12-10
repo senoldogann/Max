@@ -113,7 +113,7 @@ public func exchangePairing(
     do {
         return try JSONDecoder().decode(PairingExchangeResult.self, from: data)
     } catch {
-        throw MaxClientError.decodingFailed(error.localizedDescription)
+        throw MaxClientError(decoding: error)
     }
 }
 
