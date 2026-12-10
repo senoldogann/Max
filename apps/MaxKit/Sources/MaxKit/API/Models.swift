@@ -19,20 +19,43 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     }
 }
 
+/// The error that ended the run a user message started, when it left no reply.
+public struct MessageFailureOut: Codable, Equatable, Sendable {
+    public var code: RunErrorCode
+    public var message: String
+
+    public init(code: RunErrorCode, message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
 /// One message, as returned by the message routes.
+///
+/// `failure` is set on the owner's message when its run ended in error before
+/// an assistant message was stored.
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
     public var role: String
     public var text: String
     public var createdAt: String
+    public var failure: MessageFailureOut?
 
-    public init(id: String, conversationID: String, role: String, text: String, createdAt: String) {
+    public init(
+        id: String,
+        conversationID: String,
+        role: String,
+        text: String,
+        createdAt: String,
+        failure: MessageFailureOut?
+    ) {
         self.id = id
         self.conversationID = conversationID
         self.role = role
         self.text = text
         self.createdAt = createdAt
+        self.failure = failure
     }
 
     enum CodingKeys: String, CodingKey {
@@ -41,6 +64,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case role
         case text
         case createdAt = "created_at"
+        case failure
     }
 }
 

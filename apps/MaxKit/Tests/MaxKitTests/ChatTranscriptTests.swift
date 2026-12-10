@@ -44,7 +44,8 @@ final class ChatTranscriptTests: XCTestCase {
             conversationID: "c",
             role: "user",
             text: "Merhaba",
-            createdAt: "2026-12-10T02:34:33.572808+00:00"
+            createdAt: "2026-12-10T02:34:33.572808+00:00",
+            failure: nil
         )
         let message = try chatMessage(from: stored)
         XCTAssertEqual(message.role, .owner)
@@ -54,5 +55,27 @@ final class ChatTranscriptTests: XCTestCase {
         var unknown = stored
         unknown.role = "system"
         XCTAssertThrowsError(try chatMessage(from: unknown))
+    }
+
+    func testAReplyThatNeverArrivedLeavesACaptionOnItsMessage() throws {
+        let owner = MessageOut(
+            id: "4e1e9d99f1fe4f4bb4885f195cbccf36",
+            conversationID: "c",
+            role: "user",
+            text: "Merhaba",
+            createdAt: "2026-12-10T02:34:33.572808+00:00",
+            failure: MessageFailureOut(
+                code: .interrupted,
+                message: "maxd stopped before this run finished"
+            )
+        )
+        var replied = owner
+        replied.failure = nil
+        var refused = owner
+        refused.failure = MessageFailureOut(code: .quota, message: "limit used up")
+
+        XCTAssertEqual(try chatMessage(from: owner).failure, "Max stopped before this reply finished.")
+        XCTAssertNil(try chatMessage(from: replied).failure)
+        XCTAssertEqual(try chatMessage(from: refused).failure, "limit used up")
     }
 }

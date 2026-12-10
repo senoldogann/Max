@@ -1,6 +1,9 @@
 import SwiftUI
 
 /// The chat column: the transcript, the run's failure if any, and the composer.
+///
+/// A reply that never arrived leaves its caption under the owner's message, where the
+/// reply would have been, so an old failure stays with its message as the chat goes on.
 public struct ChatScreen: View {
     @Bindable private var session: ChatSession
 
@@ -27,13 +30,16 @@ public struct ChatScreen: View {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     ForEach(session.transcript.messages) { message in
-                        MessageBubble(message)
-                            .id(message.id)
+                        VStack(spacing: 6) {
+                            MessageBubble(message)
+                            if let failure = message.failure {
+                                failureLine(failure)
+                            }
+                        }
+                        .id(message.id)
                     }
                     if let failure = session.transcript.failure {
-                        MaxTheme.text(failure, style: .caption, color: .destructive)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
+                        failureLine(failure)
                     }
                 }
                 .padding(MaxTheme.Spacing.screenMargin)
@@ -44,5 +50,11 @@ public struct ChatScreen: View {
                 proxy.scrollTo(last.id, anchor: .bottom)
             }
         }
+    }
+
+    private func failureLine(_ text: String) -> some View {
+        MaxTheme.text(text, style: .caption, color: .destructive)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
     }
 }
