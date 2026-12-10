@@ -355,7 +355,11 @@ struct MacRootView: View {
     @ViewBuilder
     private var activityColumn: some View {
         if let activitySession {
-            ActivityScreen(session: activitySession, onOpenApproval: openApprovalFromActivity)
+            ActivityScreen(
+                session: activitySession,
+                onOpenApproval: openApprovalFromActivity,
+                onOpenConversation: openSideChat
+            )
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

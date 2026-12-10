@@ -24,6 +24,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from maxd.activity.actions import ActivityActionKind, action_kinds
 from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.store.conversations import EngineTitleKind
@@ -75,11 +76,17 @@ class ActivityItem:
     carries ``None``. ``detail`` keeps the English sentence for older
     clients.
 
-    ``title_kind`` says what ``title`` is: the run's prompt, or one of the
-    engine's own fallbacks (``scheduled`` and ``chat`` when no prompt is
+    ``title_kind`` says what ``title`` is: the run's prompt, or one of
+    the engine's own fallbacks (``scheduled`` and ``chat`` when no prompt is
     left, ``restarted`` when a restart cut the run short, ``memory_tidy``
     for the memory tidy run). The apps format the fallbacks from their
     catalog and show a ``prompt`` title as it arrived.
+
+    ``actions`` says what Max did, one kind per kind of tool the run used,
+    in the order it used them. It is empty for a row that is not a finished
+    run (waiting, failed, interrupted): those rows already say what
+    happened. The apps localize the kinds; ``detail`` keeps the raw tool ids
+    for older clients.
     """
 
     id: str
@@ -95,6 +102,7 @@ class ActivityItem:
     approval_summary: str | None
     error_code: str | None
     engine_title_kind: EngineTitleKind | None
+    actions: tuple[ActivityActionKind, ...]
 
 
 def _cut(text: str, limit: int) -> str:
@@ -222,6 +230,7 @@ def _waiting_item(run: Run, prompt: str | None, approval_id: str, summary: str) 
         approval_summary=summary,
         error_code=None,
         engine_title_kind=None,
+        actions=(),
     )
 
 
@@ -242,6 +251,7 @@ def _item(
     if kind is None:
         return None
     prompt = _prompt(run, first_user_messages, schedule_prompts)
+    actions: tuple[ActivityActionKind, ...] = ()
     if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
         # Startup recovery cut this run short: say so, and show what the
         # owner had asked for. The row links through conversation_id,
@@ -254,7 +264,9 @@ def _item(
         detail = error_message or ""
     else:
         title_kind, title = _title(prompt, run.schedule_id is not None)
-        detail = ", ".join(_tool_names(events))
+        names = _tool_names(events)
+        detail = ", ".join(names)
+        actions = action_kinds(names)
     if kind == "interrupted":
         state: ActivityState = "interrupted"
     elif kind == "failed":
@@ -275,6 +287,7 @@ def _item(
         approval_summary=None,
         error_code=error_code if title_kind != "restarted" else None,
         engine_title_kind=None,
+        actions=actions,
     )
 
 

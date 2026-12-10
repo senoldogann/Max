@@ -148,7 +148,8 @@ struct IOSRootView: View {
                 avatarState: avatarState,
                 connection: connection,
                 chatSession: chatSession,
-                initialSegment: segment
+                initialSegment: segment,
+                onOpenConversation: openConversation
             )
                 .presentationDetents([.large])
         }
