@@ -1,0 +1,128 @@
+"""Validated, bounded input plans and virtual Mac key codes."""
+
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+_KEYS = {
+    "a": 0,
+    "s": 1,
+    "d": 2,
+    "f": 3,
+    "h": 4,
+    "g": 5,
+    "z": 6,
+    "x": 7,
+    "c": 8,
+    "v": 9,
+    "b": 11,
+    "q": 12,
+    "w": 13,
+    "e": 14,
+    "r": 15,
+    "t": 17,
+    "y": 16,
+    "1": 18,
+    "2": 19,
+    "3": 20,
+    "4": 21,
+    "6": 22,
+    "5": 23,
+    "=": 24,
+    "9": 25,
+    "7": 26,
+    "-": 27,
+    "8": 28,
+    "0": 29,
+    "]": 30,
+    "o": 31,
+    "u": 32,
+    "[": 33,
+    "i": 34,
+    "p": 35,
+    "l": 37,
+    "j": 38,
+    "'": 39,
+    "k": 40,
+    ";": 41,
+    "\\": 42,
+    ",": 43,
+    "/": 44,
+    "n": 45,
+    "m": 46,
+    ".": 47,
+    "return": 36,
+    "tab": 48,
+    "space": 49,
+    "backspace": 51,
+    "escape": 53,
+    "delete": 117,
+    "home": 115,
+    "end": 119,
+    "pageup": 116,
+    "pagedown": 121,
+    "left": 123,
+    "right": 124,
+    "down": 125,
+    "up": 126,
+}
+_MODIFIERS = {"cmd": 1 << 20, "shift": 1 << 17, "alt": 1 << 19, "ctrl": 1 << 18}
+
+
+def chord(value: str) -> tuple[int, int]:
+    *modifiers, key = value.lower().split("+")
+    if len(set(modifiers)) != len(modifiers) or any(m not in _MODIFIERS for m in modifiers):
+        raise ValueError("Use cmd, shift, alt or ctrl modifiers once each.")
+    if key not in _KEYS:
+        raise ValueError("Unknown desktop key.")
+    return _KEYS[key], sum(_MODIFIERS[m] for m in modifiers)
+
+
+def text_chunks(text: str, capacity: int) -> tuple[tuple[int, str], ...]:
+    if capacity < 2:
+        raise ValueError("A chunk must hold any Unicode code point.")
+    result: list[tuple[int, str]] = []
+    start = units = 0
+    for index, character in enumerate(text):
+        width = 2 if ord(character) > 0xFFFF else 1
+        if units + width > capacity:
+            result.append((units, text[start:index]))
+            start, units = index, 0
+        units += width
+    if units:
+        result.append((units, text[start:]))
+    return tuple(result)
+
+
+class Step(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    action: Literal["click", "type", "press", "scroll", "focus"]
+    ref: str | None = Field(default=None, pattern=r"^a[1-9][0-9]{0,15}$")
+    text: str | None = Field(default=None, min_length=1, max_length=4000)
+    key: str | None = Field(default=None, min_length=1, max_length=40)
+    delta: int | None = Field(default=None, ge=-1200, le=1200)
+    app: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def check_fields(self) -> Self:
+        required = {
+            "click": {"ref"},
+            "type": {"ref", "text"},
+            "press": {"ref", "key"},
+            "scroll": {"ref", "delta"},
+            "focus": {"app"},
+        }[self.action]
+        if self.model_fields_set != {"action", *required} or any(
+            getattr(self, f) is None for f in required
+        ):
+            raise ValueError("Provide only the fields for this desktop action.")
+        if self.key is not None:
+            chord(self.key)
+        if self.delta == 0:
+            raise ValueError("Scroll delta must be nonzero.")
+        if self.text is not None and any(
+            0xD800 <= ord(c) <= 0xDFFF or (ord(c) < 32 and c not in "\n\t") for c in self.text
+        ):
+            raise ValueError("Unsupported text character.")
+        return self

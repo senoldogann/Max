@@ -99,6 +99,13 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
   for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display
   fails desktop runs fast with that reason; browser-only runs continue. Runs hold a power assertion.
+
+  The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
+  running app's focused window. It only acts on refs from the latest view and requires the app to be frontmost;
+  a separate focus action brings a running app forward. Protected dialogs and secure fields are not operated.
+  The adapter does not take screenshots or request Screen Recording. To check it on an unlocked test Mac with
+  Accessibility granted, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
+  `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.
 - **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app does not re-render browser frames, since Chrome

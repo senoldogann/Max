@@ -28,6 +28,14 @@ class ToolRegistry:
         if len(self._handlers) != len(self.specs):
             raise ValueError("duplicate Max tool name")
 
+    def combined(self, other: "ToolRegistry") -> "ToolRegistry":
+        entries = [
+            (spec, registry._handlers[spec.name])
+            for registry in (self, other)
+            for spec in registry.specs
+        ]
+        return ToolRegistry(entries)
+
     async def call(self, name: str, arguments: JsonObject) -> ToolResult:
         handler = self._handlers.get(name)
         if handler is None:
