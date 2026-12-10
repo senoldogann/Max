@@ -78,6 +78,9 @@ def test_exchange_is_one_time_and_needs_local_confirmation(
             assert pending.json() == {"detail": "waiting for approval on your Mac"}
             rows = (await mac.get(f"{_PAIR}/pending", headers=auth)).json()
             assert rows[0]["name"] == "Café iPhone"
+            expires = datetime.fromisoformat(rows[0]["expires_at"])
+            assert expires.tzinfo is not None
+            assert 115 <= (expires - datetime.now(UTC)).total_seconds() <= 120
             assert rows[0]["tailscale_login"] == ("owner@example.test" if winner is first else None)
             decision = f"{_PAIR}/pending/{key}/decision"
             assert (

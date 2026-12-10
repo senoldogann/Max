@@ -34,7 +34,7 @@ final class ApprovalNotifier: NSObject {
     /// outlives the app and its Allow relaunches Max; sent on `start`.
     private var queuedDecisions: [(id: String, allow: Bool)] = []
 
-    private static let categoryID = "approval-waiting"
+    private nonisolated static let categoryID = "approval-waiting"
     private static let allowActionID = "approval-allow"
     private static let denyActionID = "approval-deny"
     private nonisolated static let approvalIDKey = "approval_id"
@@ -206,8 +206,15 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let actionID = response.actionIdentifier
-        let approvalID = response.notification.request.content
-            .userInfo[Self.approvalIDKey] as? String
+        let content = response.notification.request.content
+        guard content.categoryIdentifier == Self.categoryID else {
+            // Another notifier's banner, such as a device asking to pair:
+            // bring Max forward, where that notifier's own UI waits.
+            Task { @MainActor in NSApp.activate() }
+            completionHandler()
+            return
+        }
+        let approvalID = content.userInfo[Self.approvalIDKey] as? String
         Task { @MainActor in
             switch actionID {
             case Self.allowActionID:

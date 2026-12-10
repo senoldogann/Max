@@ -1,6 +1,7 @@
 """Pairing and device routes; privileged pairing actions are mounted only on the Mac."""
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -43,6 +44,7 @@ class PendingDeviceOut(BaseModel):
     name: str
     tailscale_login: str | None
     created_at: str
+    expires_at: AwareDatetime
 
 
 class PairingDecision(BaseModel):
@@ -60,13 +62,21 @@ class DeviceOut(BaseModel):
     current: bool
 
 
+def _pending_out(device: Device) -> PendingDeviceOut:
+    """One pending device with the moment maxd revokes it unless the owner decides."""
+    if device.pending_until is None:
+        raise ValueError(f"device {device.id} is listed as pending without a deadline")
+    return PendingDeviceOut(
+        id=device.id,
+        name=device.name,
+        tailscale_login=device.tailscale_login,
+        created_at=device.created_at,
+        expires_at=datetime.fromtimestamp(device.pending_until, UTC),
+    )
+
+
 def _pending(pairing: Pairing) -> list[PendingDeviceOut]:
-    return [
-        PendingDeviceOut(
-            id=d.id, name=d.name, tailscale_login=d.tailscale_login, created_at=d.created_at
-        )
-        for d in pairing.pending()
-    ]
+    return [_pending_out(d) for d in pairing.pending()]
 
 
 def register_local_pairing(router: APIRouter, pairing: Pairing, url: str | None) -> None:

@@ -12,7 +12,16 @@ struct MaxMacApp: App {
     @State private var approvalNotifier = ApprovalNotifier()
     /// Shared so Settings can reopen the welcome window with the same state.
     @State private var onboardingSession = OnboardingSession()
+    /// Owned by the app and started with it, so a device asking to pair is
+    /// confirmed wherever the owner is, even with no window open.
+    @State private var pairingNotifier: PairingNotifier
     @AppStorage("appearance") private var appearance: AppearanceChoice = .system
+
+    init() {
+        let pairingNotifier = PairingNotifier()
+        pairingNotifier.start()
+        _pairingNotifier = State(initialValue: pairingNotifier)
+    }
 
     var body: some Scene {
         WindowGroup(id: "main") {

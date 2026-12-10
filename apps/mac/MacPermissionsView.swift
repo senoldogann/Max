@@ -23,6 +23,9 @@ struct MacPermissionsView: View {
                 Text("System follows this Mac; Light and Dark pin Max to one appearance.")
                     .foregroundStyle(.secondary)
             }
+            Section("Devices") {
+                MacDevicesSection()
+            }
             Section("Permissions") {
                 Text("Max reads these settings without changing them.")
                     .foregroundStyle(.secondary)
