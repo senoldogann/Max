@@ -44,11 +44,11 @@ struct ProfileSheet: View {
 
     private var topBar: some View {
         HStack {
-            CircleIconButton(icon: .close, label: "Close the profile") {
+            CircleIconButton(icon: .close, label: "Close the profile", diameter: 44) {
                 dismiss()
             }
             Spacer()
-            CircleIconButton(icon: .share, label: "Share the profile") {
+            CircleIconButton(icon: .share, label: "Share the profile", diameter: 44) {
                 // Sharing lands with the profile API.
             }
         }

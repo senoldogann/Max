@@ -1,91 +1,51 @@
 import SwiftUI
 import MaxKit
 
-/// Settings: a centered title with a close circle, then grouped `surface` cards of 60 pt rows
-/// with a leading outline icon and a trailing chevron.
+/// Settings: a centered title with a close circle on the right, then grouped `surface` cards
+/// of 60 pt rows with a leading outline icon and a trailing chevron.
+///
+/// See `docs/design.md`, "Settings". A row with no screen yet pushes a placeholder page.
 struct SettingsSheet: View {
-
-    struct SettingsRow: Identifiable, Sendable {
-        let id = UUID()
-        let title: String
-        let icon: MaxIcon
-    }
 
     @Environment(\.dismiss) private var dismiss
 
-    private let groups: [[SettingsRow]] = [
-        [
-            SettingsRow(title: "Connectors", icon: .plug),
-            SettingsRow(title: "Devices", icon: .smartphone),
-            SettingsRow(title: "Usage", icon: .wallet),
-            SettingsRow(title: "Credentials", icon: .keyRound),
-        ],
-        [
-            SettingsRow(title: "Permissions", icon: .hand),
-            SettingsRow(title: "Channels", icon: .chat),
-            SettingsRow(title: "Notifications", icon: .bell),
-            SettingsRow(title: "Appearance", icon: .brush),
-        ],
-        [
-            SettingsRow(title: "Browser", icon: .globe),
-            SettingsRow(title: "App lock", icon: .scanFace),
-            SettingsRow(title: "Schedules", icon: .alarmClock),
-            SettingsRow(title: "Data controls", icon: .lock),
-        ],
-    ]
-
     var body: some View {
-        ScrollView {
-            VStack(spacing: MaxTheme.Spacing.sectionGap) {
-                header
-                ForEach(groups.indices, id: \.self) { index in
-                    card(rows: groups[index])
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: MaxTheme.Spacing.sectionGap) {
+                    header
+                    ForEach(SettingsCatalog.groups.indices, id: \.self) { index in
+                        card(rows: SettingsCatalog.groups[index])
+                    }
                 }
+                .padding(MaxTheme.Spacing.screenMargin)
             }
-            .padding(MaxTheme.Spacing.screenMargin)
+            .scrollIndicators(.hidden)
+            .background { MaxTheme.ColorToken.background.color.ignoresSafeArea() }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: SettingsItem.self) { item in
+                SettingsPlaceholderView(item: item)
+            }
         }
-        .scrollIndicators(.hidden)
-        .background(MaxTheme.ColorToken.background.color)
     }
 
     private var header: some View {
         ZStack {
             MaxTheme.text("Settings", style: .sheetTitle)
             HStack {
-                CircleIconButton(icon: .close, label: "Close settings") {
+                Spacer()
+                CircleIconButton(icon: .close, label: "Close settings", diameter: 44) {
                     dismiss()
                 }
-                Spacer()
             }
         }
     }
 
-    private func card(rows: [SettingsRow]) -> some View {
+    private func card(rows: [SettingsItem]) -> some View {
         VStack(spacing: 0) {
             ForEach(rows) { row in
-                Button {
-                    // Every settings screen lands with its own task.
-                } label: {
-                    HStack(spacing: 12) {
-                        row.icon.image
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                            .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                            .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
-                        MaxTheme.text(row.title, style: .body)
-                        Spacer(minLength: 8)
-                        MaxIcon.disclosure.image
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 16, height: 16)
-                            .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
-                    }
-                    .frame(minHeight: 60)
-                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                    .contentShape(Rectangle())
+                NavigationLink(value: row) {
+                    rowContent(row)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(row.title)
@@ -98,5 +58,53 @@ struct SettingsSheet: View {
             MaxTheme.ColorToken.surface.color,
             in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
         )
+    }
+
+    private func rowContent(_ row: SettingsItem) -> some View {
+        HStack(spacing: 12) {
+            row.icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+            MaxTheme.text(row.title, style: .body)
+            Spacer(minLength: 8)
+            MaxIcon.disclosure.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The page a settings row opens until its screen exists: the row's title and one line.
+struct SettingsPlaceholderView: View {
+
+    let item: SettingsItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MaxTheme.text(item.title, style: .screenTitle)
+            MaxTheme.text(
+                "This screen is not built yet.",
+                style: .body,
+                color: .textSecondary
+            )
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(MaxTheme.Spacing.screenMargin)
+        .background { MaxTheme.ColorToken.background.color.ignoresSafeArea() }
+        .navigationTitle(item.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityElement(children: .contain)
     }
 }

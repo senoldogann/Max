@@ -1,105 +1,81 @@
 import SwiftUI
 import MaxKit
 
-/// The main chrome of every iPhone screen: menu on the left, avatar and name pill in the center,
-/// a context button on the right, and content that scrolls under a blurred top bar.
-struct ScreenChrome<Content: View>: View {
-
-    /// Room kept above the content for the top bar, at the 80 pt avatar size.
-    private static var topInset: CGFloat { MaxTheme.Spacing.avatarSize + 32 }
+/// The main chrome of every iPhone screen: the menu circle on the left, the avatar with its
+/// name pill in the center, and the context circle on the right.
+///
+/// The chrome is toolbar items, never a band. The screen behind it keeps the plain
+/// `background`, scrolls under the items, and takes the top blur from the system.
+/// See `docs/design.md`, "Main chrome".
+struct MainScreenChrome: ViewModifier {
 
     let avatarState: AvatarState
     let contextIcon: MaxIcon
     let contextLabel: String
     let onMenu: () -> Void
     let onContext: () -> Void
-    @ViewBuilder let content: Content
 
-    var body: some View {
-        ZStack(alignment: .top) {
-            MaxTheme.ColorToken.background.color
-                .ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-                    content
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    CircleIconButton(
+                        icon: .menu,
+                        label: "Open the menu",
+                        diameter: MaxTheme.Spacing.chromeButtonSize,
+                        action: onMenu
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                .padding(.top, Self.topInset)
-                .padding(.bottom, MaxTheme.Spacing.sectionGap)
+                ToolbarItem(placement: .principal) {
+                    TopBarIdentity(avatarState: avatarState)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    CircleIconButton(
+                        icon: contextIcon,
+                        label: contextLabel,
+                        diameter: MaxTheme.Spacing.chromeButtonSize,
+                        action: onContext
+                    )
+                }
             }
-            .scrollIndicators(.hidden)
-            ScreenTopBar(
+            .toolbarBackground(.hidden, for: .navigationBar)
+    }
+}
+
+extension View {
+    /// Puts the main chrome on a screen that sits in a `NavigationStack`.
+    func mainScreenChrome(
+        avatarState: AvatarState,
+        contextIcon: MaxIcon,
+        contextLabel: String,
+        onMenu: @escaping () -> Void,
+        onContext: @escaping () -> Void
+    ) -> some View {
+        modifier(
+            MainScreenChrome(
                 avatarState: avatarState,
                 contextIcon: contextIcon,
                 contextLabel: contextLabel,
                 onMenu: onMenu,
                 onContext: onContext
             )
-        }
+        )
     }
 }
 
-/// The same chrome over content that scrolls itself, like the real chat and
-/// goals screens: the top bar stays above it instead of floating over it, so
-/// the content's own scroll view is never nested in another one.
-struct ScreenColumnChrome<Content: View>: View {
+/// The 80 pt avatar and the name pill that overlaps its bottom edge by 12 pt.
+struct TopBarIdentity: View {
 
     let avatarState: AvatarState
-    let contextIcon: MaxIcon
-    let contextLabel: String
-    let onMenu: () -> Void
-    let onContext: () -> Void
-    @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScreenTopBar(
-                avatarState: avatarState,
-                contextIcon: contextIcon,
-                contextLabel: contextLabel,
-                onMenu: onMenu,
-                onContext: onContext
-            )
-            content
-        }
-        .background(MaxTheme.ColorToken.background.color)
-    }
-}
-
-/// Menu on the left, avatar and name pill in the center, a context button on
-/// the right, over a blurred bar.
-struct ScreenTopBar: View {
-
-    let avatarState: AvatarState
-    let contextIcon: MaxIcon
-    let contextLabel: String
-    let onMenu: () -> Void
-    let onContext: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top) {
-            CircleIconButton(icon: .menu, label: "Open the menu", action: onMenu)
-            Spacer(minLength: 8)
-            identity
-            Spacer(minLength: 8)
-            CircleIconButton(
-                icon: contextIcon,
-                label: contextLabel,
-                action: onContext
-            )
-        }
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .padding(.bottom, 8)
-        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
-    }
-
-    private var identity: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
             // Reactions are dropped until the iOS app has a client that queues them.
             AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
             namePill
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Max")
     }
 
     private var namePill: some View {
@@ -117,6 +93,5 @@ struct ScreenTopBar: View {
         .overlay {
             Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
         }
-        .accessibilityHidden(true)
     }
 }

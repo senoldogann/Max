@@ -137,6 +137,12 @@ public enum MaxTheme {
         public static let namePillOverlap: CGFloat = 12
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
+        /// The glass circle in the top corners of every main screen.
+        public static let chromeButtonSize: CGFloat = 56
+        /// A destination row in the drawer.
+        public static let drawerRowHeight: CGFloat = 52
+        /// A row in the grouped cards of settings.
+        public static let settingsRowHeight: CGFloat = 60
         public static let leadingAvatarSize: CGFloat = 56
         public static let sectionDotSize: CGFloat = 10
         public static let sectionDotContainer: CGFloat = 28

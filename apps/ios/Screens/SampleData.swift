@@ -25,12 +25,6 @@ enum SampleData {
         let kind: String
     }
 
-    struct DrawerItem: Identifiable, Sendable {
-        let id = UUID()
-        let title: String
-        let icon: MaxIcon
-    }
-
     struct ApprovalItem: Identifiable, Sendable {
         let id = UUID()
         let title: String
@@ -111,18 +105,5 @@ enum SampleData {
     static let approvals: [ApprovalItem] = [
         ApprovalItem(title: "Send the invoice to Acme", asked: "Asked 4 minutes ago"),
         ApprovalItem(title: "Delete 12 old notes", asked: "Asked yesterday"),
-    ]
-
-    // MARK: - Drawer
-
-    static let channels: [DrawerItem] = [
-        DrawerItem(title: "Inbox", icon: .chat),
-        DrawerItem(title: "Desktop", icon: .monitor),
-        DrawerItem(title: "Browser", icon: .globe),
-    ]
-
-    static let sideChats: [DrawerItem] = [
-        DrawerItem(title: "Invoices", icon: .fileText),
-        DrawerItem(title: "Trip planning", icon: .palette),
     ]
 }

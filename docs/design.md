@@ -60,7 +60,8 @@ Line height: system default; chat bubbles use 1.3x.
 - Screen side margin 16; list row vertical padding 14; gap between sections 32.
 - Radius: chat bubble 22, grouped card 24, sheet 32, image card 24, capsule controls fully rounded.
 - Circular corner buttons and the avatar live in `ToolbarItem` placements (leading, principal, trailing), which gives
-  them glass and the scroll edge effect for free. Glass is for navigation only, never for bubbles or cards.
+  them glass and the scroll edge effect for free. The chrome circles are 56 pt; the sheet and drawer circles are
+  44 pt. Glass is for navigation only, never for bubbles or cards.
 - Avatar: 80 pt circle at the top center of every main screen; name pill overlaps its bottom edge by 12 pt.
 - Bottom tab bar: the system `TabView` (iOS 26 already draws it as a floating glass capsule) with 5 icon-only tabs and
   `.tabBarMinimizeBehavior(.onScrollDown)`. No custom tab bar.
@@ -81,7 +82,7 @@ Line height: system default; chat bubbles use 1.3x.
   - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running).
   - Settings: `plug` (connectors), `smartphone` (devices), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
-    `alarm-clock`, `lock` (data controls), `chevron-right`.
+    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`.
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`.
@@ -95,8 +96,11 @@ Line height: system default; chat bubbles use 1.3x.
   the left, placeholder "Message", `mic` on the right, sitting above the tab bar. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button.
-- **Drawer (menu):** title = assistant name (28 semibold); "Create space", CHANNELS, SIDE CHATS. The five tabs live
-  only in the tab bar, not repeated here. Footer: settings circle, search capsule, compose circle.
+- **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
+  (28 semibold); the five tabs as 52 pt rows under "TABS", the current one in a full-width `surfaceMuted`
+  capsule (the reference repeats the tabs here); "Create space" with a `textSecondary` paragraph; CHANNELS,
+  which shows nothing until a channel exists; SIDE CHATS with "Chats you start show up here." Footer: settings
+  circle, search capsule, compose circle.
 - **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot); rows = square checkbox (24 pt,
   radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis`; "Create a goal" lists categories with a
   trailing `plus`.

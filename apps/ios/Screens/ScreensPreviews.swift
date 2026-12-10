@@ -5,34 +5,89 @@ import MaxKit
 /// The sample iOS screens in light and dark, plus the profile without a connection.
 
 #Preview("Feed, light") {
-    FeedScreen(title: "Feed", sections: SampleData.feedSections, avatarState: .sleeping, onMenu: {}, onContext: {})
+    NavigationStack {
+        FeedScreen(title: "Feed", sections: SampleData.feedSections)
+            .mainScreenChrome(
+                avatarState: .sleeping,
+                contextIcon: .more,
+                contextLabel: "Open the profile",
+                onMenu: {},
+                onContext: {}
+            )
+    }
 }
 
 #Preview("Feed, dark") {
-    FeedScreen(title: "Feed", sections: SampleData.feedSections, avatarState: .sleeping, onMenu: {}, onContext: {})
-        .preferredColorScheme(.dark)
+    NavigationStack {
+        FeedScreen(title: "Feed", sections: SampleData.feedSections)
+            .mainScreenChrome(
+                avatarState: .sleeping,
+                contextIcon: .more,
+                contextLabel: "Open the profile",
+                onMenu: {},
+                onContext: {}
+            )
+    }
+    .preferredColorScheme(.dark)
 }
 
 #Preview("Ideas, light") {
-    FeedScreen(title: "Ideas", sections: SampleData.ideaSections, avatarState: .sleeping, onMenu: {}, onContext: {})
+    NavigationStack {
+        FeedScreen(title: "Ideas", sections: SampleData.ideaSections)
+            .mainScreenChrome(
+                avatarState: .sleeping,
+                contextIcon: .more,
+                contextLabel: "Open the profile",
+                onMenu: {},
+                onContext: {}
+            )
+    }
 }
 
 #Preview("Library, light") {
-    LibraryScreen(avatarState: .sleeping, onMenu: {}, onContext: {})
+    NavigationStack {
+        LibraryScreen()
+            .mainScreenChrome(
+                avatarState: .sleeping,
+                contextIcon: .more,
+                contextLabel: "Open the profile",
+                onMenu: {},
+                onContext: {}
+            )
+    }
 }
 
 #Preview("Library, dark") {
-    LibraryScreen(avatarState: .sleeping, onMenu: {}, onContext: {})
-        .preferredColorScheme(.dark)
+    NavigationStack {
+        LibraryScreen()
+            .mainScreenChrome(
+                avatarState: .sleeping,
+                contextIcon: .more,
+                contextLabel: "Open the profile",
+                onMenu: {},
+                onContext: {}
+            )
+    }
+    .preferredColorScheme(.dark)
 }
 
 #Preview("Drawer, light") {
-    DrawerView(onClose: {}, onSettings: {}, onNewChat: {})
+    drawerPreview
 }
 
 #Preview("Drawer, dark") {
-    DrawerView(onClose: {}, onSettings: {}, onNewChat: {})
+    drawerPreview
         .preferredColorScheme(.dark)
+}
+
+private var drawerPreview: some View {
+    DrawerView(
+        tabs: IOSRootView.Destination.allCases.map(\.drawerTab),
+        selectedID: IOSRootView.Destination.chat.rawValue,
+        onSelect: { _ in },
+        onSettings: {},
+        onNewChat: {}
+    )
 }
 
 #Preview("Profile, light") {

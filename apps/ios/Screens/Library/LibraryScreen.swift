@@ -2,6 +2,8 @@ import SwiftUI
 import MaxKit
 
 /// Library: the "Files | Media" segmented capsule and the file rows with a document glyph tile.
+///
+/// The top chrome comes from the root view, as toolbar items.
 struct LibraryScreen: View {
 
     enum Segment: String, CaseIterable, Identifiable {
@@ -13,22 +15,19 @@ struct LibraryScreen: View {
 
     @State private var segment: Segment = .files
 
-    let avatarState: AvatarState
-    let onMenu: () -> Void
-    let onContext: () -> Void
-
     var body: some View {
-        ScreenChrome(
-            avatarState: avatarState,
-            contextIcon: .more,
-            contextLabel: "Open the profile",
-            onMenu: onMenu,
-            onContext: onContext
-        ) {
-            MaxTheme.text("Library", style: .screenTitle)
-            segmentedBar
-            rows
+        ScrollView {
+            VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
+                MaxTheme.text("Library", style: .screenTitle)
+                segmentedBar
+                rows
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, MaxTheme.Spacing.sectionGap)
         }
+        .scrollIndicators(.hidden)
+        .background(MaxTheme.ColorToken.background.color)
     }
 
     private var segmentedBar: some View {

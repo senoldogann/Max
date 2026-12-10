@@ -35,7 +35,15 @@ struct IOSRootView: View {
             case .library: return .library
             }
         }
+
+        /// The drawer's row for this destination.
+        var drawerTab: DrawerTab {
+            DrawerTab(id: rawValue, title: title, icon: icon)
+        }
     }
+
+    /// The drawer's share of the screen; the chat shows at the right edge behind it.
+    private static let drawerWidthRatio: CGFloat = 0.84
 
     private let connection: IOSConnection
     @State private var chatSession: ChatSession?
@@ -66,32 +74,15 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        TabView(selection: $selection) {
-            ForEach(Destination.allCases) { destination in
-                screen(for: destination)
-                    .tag(destination)
-                    .tabItem {
-                        destination.icon.image
-                        Text(destination.title)
-                    }
+        ZStack(alignment: .leading) {
+            tabs
+            if isDrawerPresented {
+                drawerScrim
+                drawer
             }
         }
-        .tint(MaxTheme.ColorToken.textPrimary.color)
+        .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .task { await chatSession?.start() }
-        .sheet(isPresented: $isDrawerPresented) {
-            DrawerView(
-                onClose: { isDrawerPresented = false },
-                onSettings: {
-                    isDrawerPresented = false
-                    isSettingsPresented = true
-                },
-                onNewChat: {
-                    isDrawerPresented = false
-                    selection = .chat
-                }
-            )
-            .presentationDetents([.large])
-        }
         .sheet(isPresented: $isProfilePresented) {
             ProfileSheet(avatarState: avatarState, connection: connection)
                 .presentationDetents([.large])
@@ -102,60 +93,134 @@ struct IOSRootView: View {
         }
     }
 
-    @ViewBuilder
+    // MARK: - Tabs
+
+    private var tabs: some View {
+        TabView(selection: $selection) {
+            Tab(value: Destination.chat) {
+                screen(for: .chat)
+            } label: {
+                tabLabel(for: .chat)
+            }
+            Tab(value: Destination.feed) {
+                screen(for: .feed)
+            } label: {
+                tabLabel(for: .feed)
+            }
+            Tab(value: Destination.ideas) {
+                screen(for: .ideas)
+            } label: {
+                tabLabel(for: .ideas)
+            }
+            Tab(value: Destination.goals) {
+                screen(for: .goals)
+            } label: {
+                tabLabel(for: .goals)
+            }
+            Tab(value: Destination.library) {
+                screen(for: .library)
+            } label: {
+                tabLabel(for: .library)
+            }
+        }
+        .tint(MaxTheme.ColorToken.textPrimary.color)
+        .tabBarMinimizeBehavior(.onScrollDown)
+    }
+
+    /// The tab's icon, with its title kept for VoiceOver.
+    private func tabLabel(for destination: Destination) -> some View {
+        destination.icon.image
+            .accessibilityLabel(destination.title)
+    }
+
     private func screen(for destination: Destination) -> some View {
+        NavigationStack {
+            content(for: destination)
+                .mainScreenChrome(
+                    avatarState: avatarState,
+                    contextIcon: .more,
+                    contextLabel: "Open the profile",
+                    onMenu: openDrawer,
+                    onContext: openProfile
+                )
+        }
+    }
+
+    @ViewBuilder
+    private func content(for destination: Destination) -> some View {
         switch destination {
         case .chat:
-            ScreenColumnChrome(
-                avatarState: avatarState,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: openDrawer,
-                onContext: openProfile
-            ) {
-                if let chatSession {
-                    ChatScreen(session: chatSession)
-                } else {
-                    IOSUnavailableView(reason: connection.unavailableReason ?? "")
-                }
+            if let chatSession {
+                ChatScreen(session: chatSession)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .feed:
-            FeedScreen(
-                title: "Feed",
-                sections: SampleData.feedSections,
-                avatarState: avatarState,
-                onMenu: openDrawer,
-                onContext: openProfile
-            )
+            FeedScreen(title: "Feed", sections: SampleData.feedSections)
         case .ideas:
-            FeedScreen(
-                title: "Ideas",
-                sections: SampleData.ideaSections,
-                avatarState: avatarState,
-                onMenu: openDrawer,
-                onContext: openProfile
-            )
+            FeedScreen(title: "Ideas", sections: SampleData.ideaSections)
         case .goals:
-            ScreenColumnChrome(
-                avatarState: avatarState,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: openDrawer,
-                onContext: openProfile
-            ) {
-                if let goalsSession {
-                    MaxKit.GoalsScreen(session: goalsSession)
-                } else {
-                    IOSUnavailableView(reason: connection.unavailableReason ?? "")
-                }
+            if let goalsSession {
+                MaxKit.GoalsScreen(session: goalsSession)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .library:
-            LibraryScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
+            LibraryScreen()
         }
+    }
+
+    // MARK: - Drawer
+
+    /// The chat stays visible and blurred at the right edge while the drawer is open.
+    private var drawerScrim: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: closeDrawer)
+            .accessibilityLabel("Close the menu")
+            .transition(.opacity)
+    }
+
+    private var drawer: some View {
+        DrawerView(
+            tabs: Destination.allCases.map(\.drawerTab),
+            selectedID: selection.rawValue,
+            onSelect: select,
+            onSettings: { openSettingsFromDrawer() },
+            onNewChat: { openNewChatFromDrawer() }
+        )
+        .containerRelativeFrame(.horizontal) { length, _ in
+            length * Self.drawerWidthRatio
+        }
+        .background(MaxTheme.ColorToken.background.color)
+        .ignoresSafeArea(edges: .vertical)
+        .transition(.move(edge: .leading))
+    }
+
+    private func select(_ id: String) {
+        guard let destination = Destination(rawValue: id) else { return }
+        selection = destination
+        closeDrawer()
+    }
+
+    private func openNewChatFromDrawer() {
+        selection = .chat
+        closeDrawer()
+    }
+
+    private func openSettingsFromDrawer() {
+        closeDrawer()
+        isSettingsPresented = true
     }
 
     private func openDrawer() {
         isDrawerPresented = true
+    }
+
+    private func closeDrawer() {
+        isDrawerPresented = false
     }
 
     private func openProfile() {
