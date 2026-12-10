@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// A section header with its status dot, as the Goals screen needs.
 struct SectionHeader: View {
