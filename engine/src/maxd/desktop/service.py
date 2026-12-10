@@ -1,0 +1,122 @@
+"""A single desktop worker and native refs tied to the last issued view."""
+
+import asyncio
+import re
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from secrets import token_hex
+from typing import Protocol
+
+from maxd.desktop.input import Step
+from maxd.desktop.view import (
+    AxNode,
+    DesktopView,
+    RefTable,
+    ViewLimits,
+    ViewNode,
+    build_view,
+    render,
+)
+
+
+class DesktopError(RuntimeError):
+    """A safe, user-facing desktop error."""
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    app: str
+    pid: int
+    root: AxNode
+    truncated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    app: str
+    action: str
+    node: ViewNode | None
+    snapshot: Snapshot | None
+    epoch: int
+
+
+class Driver(Protocol):
+    def identify(self, app: str | None) -> str: ...
+    def read(self, app: str | None) -> Snapshot: ...
+    def perform(self, snapshot: Snapshot, key: int, step: Step) -> None: ...
+    def focus(self, app: str) -> None: ...
+
+
+class DesktopService:
+    def __init__(self, driver: Driver) -> None:
+        self._driver = driver
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop")
+        self.actions = asyncio.Lock()
+        self._snapshot: Snapshot | None = None
+        self._view: DesktopView | None = None
+        self._refs = RefTable()
+        self._issued: set[str] = set()
+        self._epoch = 0
+
+    async def close(self) -> None:
+        async with self.actions:
+            await asyncio.to_thread(self._worker.shutdown)
+
+    async def _call[T](self, call: Callable[[], T]) -> T:
+        return await asyncio.get_running_loop().run_in_executor(self._worker, call)
+
+    def invalidate(self) -> None:
+        self._epoch += 1
+        self._snapshot = None
+        self._view = None
+        self._issued.clear()
+
+    async def identify(self, app: str | None) -> str:
+        return await self._call(lambda: self._driver.identify(app))
+
+    async def look(self, app: str | None) -> str:
+        self.invalidate()
+        snapshot = await self._call(lambda: self._driver.read(app))
+        view, refs = build_view(snapshot.root, ViewLimits(max_chars=8500), self._refs)
+        # Keep the counter forever, but keep only keys visible in this snapshot.
+        self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
+        self._snapshot, self._view = snapshot, view
+        bounded = "\n(View limited; more elements may exist.)" if snapshot.truncated else ""
+        content = render(view)
+        self._issued = set(re.findall(r"^\s*\[(a[0-9]+)\]", content, re.MULTILINE))
+        content = re.sub(r"</(?=untrusted-desktop)", r"<\\/", content, flags=re.IGNORECASE)
+        marker = token_hex(8)
+        return (
+            f'App: {snapshot.app}\n<untrusted-desktop nonce="{marker}">\n'
+            f'{content}{bounded}\n</untrusted-desktop nonce="{marker}">'
+        )
+
+    def resolve(self, step: Step) -> Target:
+        if step.action == "focus" and step.app is not None:
+            return Target(step.app, step.action, None, None, self._epoch)
+        snapshot, view = self._snapshot, self._view
+        if snapshot is None or view is None:
+            raise DesktopError("Look at the app before using a desktop reference.")
+        if step.ref not in self._issued:
+            raise DesktopError("Look again and use a reference from the latest desktop view.")
+        for node in view.nodes:
+            if f"a{node.ref}" == step.ref:
+                if node.secure() or not node.enabled:
+                    raise DesktopError("This desktop control cannot be operated.")
+                return Target(snapshot.app, step.action, node, snapshot, self._epoch)
+        raise DesktopError("Look again and use a reference from the latest desktop view.")
+
+    async def apply(self, target: Target, step: Step) -> None:
+        if target.epoch != self._epoch:
+            raise DesktopError("The desktop view changed during approval. Look again.")
+        if target.snapshot is None or target.node is None:
+            self.invalidate()
+            await self._call(lambda: self._driver.focus(target.app))
+            return
+        snapshot, key = target.snapshot, target.node.key
+        try:
+            await self._call(lambda: self._driver.perform(snapshot, key, step))
+        except (Exception, asyncio.CancelledError):
+            self.invalidate()
+            raise

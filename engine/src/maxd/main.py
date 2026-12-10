@@ -13,11 +13,14 @@ from fastapi import FastAPI
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT
 from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api import create_app, create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
+from maxd.desktop.mac import MacDriver
+from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.providers.opencode_go import OpenCodeGo
@@ -82,15 +85,22 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
         return
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings))
-    mcp = LocalMcp(browser, BrowserTools(browser, FullAutoGate()).registry())
-    connection = McpConnection(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.token)
-    claude_provider = ClaudeSubscriptionProvider(
-        executable=claude,
-        system_prompt=BASE_SYSTEM_PROMPT,
-        cwd=config.cwd,
-        mcp_connection=connection,
-    )
-    await _serve(settings, create_app_with_mcp(settings, claude_provider, mcp))
+    desktop, gate = DesktopService(MacDriver()), FullAutoGate()
+    try:
+        registry = (
+            BrowserTools(browser, gate).registry().combined(DesktopTools(desktop, gate).registry())
+        )
+        mcp = LocalMcp(browser, registry)
+        connection = McpConnection(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.token)
+        claude_provider = ClaudeSubscriptionProvider(
+            executable=claude,
+            system_prompt=BASE_SYSTEM_PROMPT,
+            cwd=config.cwd,
+            mcp_connection=connection,
+        )
+        await _serve(settings, create_app_with_mcp(settings, claude_provider, mcp))
+    finally:
+        await desktop.close()
 
 
 def main() -> None:

@@ -10,6 +10,8 @@ class ToolTarget:
     action: str
     role: str | None = None
     name: str | None = None
+    app_bundle_id: str | None = None
+    key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
