@@ -12,8 +12,9 @@ SSE adapter share one mapping between events and JSON.
 """
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
+from urllib.parse import urlsplit
 
 from maxd.json_types import JsonObject, JsonValue
 
@@ -91,6 +92,23 @@ class Error:
 StreamEvent = TextDelta | ToolCall | Usage | Done | Error
 
 
+@dataclass(frozen=True, slots=True)
+class McpConnection:
+    url: str
+    token: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        parsed = urlsplit(self.url)
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname != "127.0.0.1"
+            or parsed.username is not None
+            or parsed.password is not None
+            or not self.token
+        ):
+            raise ValueError("Max MCP requires a loopback URL and a private token")
+
+
 class Provider(Protocol):
     """A model provider that streams typed run events.
 
@@ -98,12 +116,14 @@ class Provider(Protocol):
     function); callers consume it with ``async for``.
     """
 
-    def stream(self, messages: list[ChatMessage], system_prompt: str) -> AsyncIterator[StreamEvent]:
+    def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
         """Stream events for a run over the conversation history.
 
         ``system_prompt`` is built fresh for every run (base prompt plus the
         owner's SOUL.md and MEMORY.md), so it travels per call, not per
-        provider.
+        provider. A local MCP connection, when present, belongs only to that run.
         """
         ...
 

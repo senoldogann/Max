@@ -7,6 +7,8 @@ from typing import cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from maxd.agent.run_context import RunContext
+from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.schedules.models import Line, Progress
 from maxd.store.goals import GoalStore
@@ -26,8 +28,9 @@ def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
 
 
 class GoalTools:
-    def __init__(self, store: GoalStore) -> None:
+    def __init__(self, store: GoalStore, gate: Gate) -> None:
         self._store = store
+        self._gate = gate
 
     def registry(self) -> ToolRegistry:
         return ToolRegistry(
@@ -51,11 +54,19 @@ class GoalTools:
             )
         )
 
-    async def list(self, arguments: JsonObject) -> ToolResult:
+    async def _authorize(self, run: RunContext, tool: str, goal: str | None) -> ToolResult | None:
+        decision = await self._gate.check(run, tool, ToolTarget("", tool, name=goal))
+        return (
+            None if decision.allowed else ToolResult(decision.reason or "Goal access denied.", True)
+        )
+
+    async def list(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             _List.model_validate(arguments)
         except ValidationError:
             return ToolResult("Listing goals takes no arguments.", True)
+        if denied := await self._authorize(run, "goal_list", None):
+            return denied
         goals = await asyncio.to_thread(self._store.list)
         payload = json.dumps([goal.model_dump(mode="json") for goal in goals], ensure_ascii=False)
         payload = payload.replace("<", r"\u003c")
@@ -65,12 +76,14 @@ class GoalTools:
             False,
         )
 
-    async def update(self, arguments: JsonObject) -> ToolResult:
+    async def update(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             args = _Progress.model_validate(arguments)
         except ValidationError:
             return ToolResult(
                 "Give a goal ID and a one-line progress note of up to 300 characters.", True
             )
+        if denied := await self._authorize(run, "goal_update_progress", args.goal_id):
+            return denied
         updated = await asyncio.to_thread(self._store.set_progress, args.goal_id, args.note)
         return ToolResult("Progress updated." if updated else "Goal not found.", not updated)

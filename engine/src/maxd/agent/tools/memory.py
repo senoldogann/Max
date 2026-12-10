@@ -6,6 +6,7 @@ from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
@@ -70,13 +71,13 @@ class MemoryTools:
             )
         )
 
-    async def _authorize(self, tool: str, file: str) -> ToolResult | None:
-        decision = await self._gate.check(tool, ToolTarget("", tool, name=file))
+    async def _authorize(self, run: RunContext, tool: str, file: str) -> ToolResult | None:
+        decision = await self._gate.check(run, tool, ToolTarget("", tool, name=file))
         if decision.allowed:
             return None
         return ToolResult(decision.reason or "Max did not allow this action.", True)
 
-    async def memory_write(self, arguments: JsonObject) -> ToolResult:
+    async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             request = _Write.model_validate(arguments)
         except ValidationError:
@@ -86,7 +87,7 @@ class MemoryTools:
             )
         if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("memory_write content must be at most 64 KB.", True)
-        if denied := await self._authorize("memory_write", request.file):
+        if denied := await self._authorize(run, "memory_write", request.file):
             return denied
         try:
             async with self._lock:
@@ -104,14 +105,14 @@ class MemoryTools:
             )
         return _memory_result("MEMORY.md updated.", byte_count)
 
-    async def memory_append(self, arguments: JsonObject) -> ToolResult:
+    async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             request = _Append.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
-        if denied := await self._authorize("memory_append", "memory"):
+        if denied := await self._authorize(run, "memory_append", "memory"):
             return denied
         try:
             async with self._lock:

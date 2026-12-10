@@ -1,10 +1,11 @@
 """Exercise the local MCP endpoint and Max's tools through an actual MCP client."""
 
 import asyncio
+import json
 import os
 import shutil
 import socket
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,13 +17,16 @@ from fastapi.responses import HTMLResponse
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import FullAutoGate, Gate, GateDecision, ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import BrowserService
-from maxd.providers.base import ChatMessage, Done, TextDelta, ToolCall
+from maxd.providers.base import ChatMessage, Done, Provider, StreamEvent, TextDelta, ToolCall
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -37,7 +41,7 @@ class _RecordingGate:
         self.targets: list[tuple[str, ToolTarget]] = []
         self.block_changes = True
 
-    async def check(self, tool: str, target: ToolTarget) -> GateDecision:
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         self.targets.append((tool, target))
         if self.block_changes and tool == "browser_act":
             return GateDecision(False, "Fixture action stopped")
@@ -46,11 +50,11 @@ class _RecordingGate:
 
 def _make_mcp(tmp_path: Path, gate: Gate) -> LocalMcp:
     browser = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
-    return LocalMcp(browser, BrowserTools(browser, gate).registry())
+    return LocalMcp(browser, BrowserTools(browser, gate).registry(), RunTokens())
 
 
-def _app(tmp_path: Path, mcp: LocalMcp, provider: ClaudeSubscriptionProvider) -> FastAPI:
-    app = create_app_with_mcp(Settings(data_dir=tmp_path), provider, mcp)
+def _app(settings: Settings, mcp: LocalMcp, provider: Provider) -> FastAPI:
+    app = create_app_with_mcp(settings, provider, mcp)
 
     @app.get("/fixture")
     async def fixture() -> HTMLResponse:
@@ -109,12 +113,14 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
 async def _integration(tmp_path: Path) -> None:
     gate = _RecordingGate()
     mcp = _make_mcp(tmp_path, gate)
-    provider = ClaudeSubscriptionProvider(Path("never-started"), tmp_path, None)
+    provider = ClaudeSubscriptionProvider(Path("never-started"), tmp_path)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         endpoint = site + MCP_PATH
-        async with _serve(listener, _app(tmp_path, mcp, provider)):
+        token = mcp.tokens.mint(RunContext("fixture", "full_auto", None))
+        settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
+        async with _serve(listener, _app(settings, mcp, provider)):
             async with httpx.AsyncClient(trust_env=False) as client:
                 phone = DeviceTokenStore(Settings(data_dir=tmp_path).database_path)
                 device_token = phone.create_device_token("fixture phone")
@@ -126,18 +132,22 @@ async def _integration(tmp_path: Path) -> None:
                 wrong_host = await client.post(
                     endpoint,
                     json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-                    headers={"Authorization": f"Bearer {mcp.token}", "Host": "not-max.invalid"},
+                    headers={"Authorization": f"Bearer {token}", "Host": "not-max.invalid"},
                 )
                 assert wrong_host.status_code == 421
             async with (
                 httpx.AsyncClient(
-                    headers={"Authorization": f"Bearer {mcp.token}"}, trust_env=False
+                    headers={"Authorization": f"Bearer {token}"}, trust_env=False
                 ) as authorized,
                 streamable_http_client(endpoint, http_client=authorized) as (read, write, _),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
                 await _browser_calls(session, site + "/fixture", gate)
+            mcp.tokens.revoke(token)
+            async with httpx.AsyncClient(trust_env=False) as client:
+                rejected = await client.post(endpoint, headers={"Authorization": f"Bearer {token}"})
+                assert rejected.status_code == 401
 
 
 def test_local_mcp_browser_tools_reject_device_tokens_and_gate_actions(tmp_path: Path) -> None:
@@ -158,14 +168,16 @@ async def _live(tmp_path: Path, executable: Path) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        connection = McpConnection(site + MCP_PATH, mcp.token)
-        provider = ClaudeSubscriptionProvider(executable, tmp_path, connection)
-        async with _serve(listener, _app(tmp_path, mcp, provider)), asyncio.timeout(90):
+        token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None))
+        connection = McpConnection(site + MCP_PATH, token)
+        provider = ClaudeSubscriptionProvider(executable, tmp_path)
+        settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
+        async with _serve(listener, _app(settings, mcp, provider)), asyncio.timeout(90):
             prompt = f"Use browser_navigate to open {site}/fixture and reply with the page heading."
             events = [
                 event
                 async for event in provider.stream(
-                    [ChatMessage("user", prompt)], "Use only Max's MCP browser tools."
+                    [ChatMessage("user", prompt)], "Use only Max's MCP browser tools.", connection
                 )
             ]
     assert isinstance(events[-1], Done)
@@ -173,3 +185,116 @@ async def _live(tmp_path: Path, executable: Path) -> None:
     assert "Max fixture heading" in "".join(
         event.text for event in events if isinstance(event, TextDelta)
     )
+
+
+class _Overlap:
+    def __init__(self) -> None:
+        self.entered: set[str] = set()
+        self.simultaneous = asyncio.Event()
+
+    async def echo_context(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        self.entered.add(run.run_id)
+        if len(self.entered) == 2:
+            self.simultaneous.set()
+        async with asyncio.timeout(5):
+            await self.simultaneous.wait()
+        return ToolResult(json.dumps([run.run_id, run.approval_mode, run.schedule_id]), False)
+
+
+class _McpProvider:
+    def __init__(self) -> None:
+        self.results: asyncio.Queue[tuple[str, McpConnection, str]] = asyncio.Queue()
+        self.finish = asyncio.Event()
+
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        assert mcp is not None
+        async with (
+            httpx.AsyncClient(
+                headers={"Authorization": f"Bearer {mcp.token}"}, trust_env=False
+            ) as authorized,
+            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            result = await session.call_tool("echo_context", {"run_id": "untrusted"})
+        assert not result.isError
+        await self.results.put((messages[-1].text, mcp, _text(result)))
+        await self.finish.wait()
+        yield Done()
+
+
+async def _start_chat(client: httpx.AsyncClient, prompt: str) -> str:
+    created = await client.post("/v1/conversations", json={})
+    created.raise_for_status()
+    response = await client.post(
+        f"/v1/conversations/{created.json()['id']}/messages", json={"text": prompt}
+    )
+    response.raise_for_status()
+    return str(response.json()["run_id"])
+
+
+async def _assert_terminal_revocation(
+    client: httpx.AsyncClient, provider: _McpProvider, runs: dict[str, str], mcp: LocalMcp
+) -> None:
+    credentials: list[McpConnection] = []
+    for _ in runs:
+        prompt, credential, observed = await provider.results.get()
+        assert json.loads(observed) == [runs[prompt], "full_auto", None]
+        assert mcp.tokens.resolve(credential.token) == RunContext(runs[prompt], "full_auto", None)
+        credentials.append(credential)
+    assert len({credential.token for credential in credentials}) == 2
+
+    provider.finish.set()
+    for run_id in runs.values():
+        finished = await client.get(f"/v1/runs/{run_id}/events")
+        assert "event: done" in finished.text
+    for credential in credentials:
+        refused = await client.post(
+            credential.url, headers={"Authorization": f"Bearer {credential.token}"}
+        )
+        assert refused.status_code == 401
+
+
+async def _concurrent_runs(tmp_path: Path) -> None:
+    overlap = _Overlap()
+    provider = _McpProvider()
+    registry = ToolRegistry(
+        (
+            (
+                ToolSpec(
+                    "echo_context",
+                    "Echo resolved fixture context.",
+                    {
+                        "type": "object",
+                    },
+                ),
+                overlap.echo_context,
+            ),
+        )
+    )
+    mcp = LocalMcp(BrowserService(BrowserConfig(tmp_path / "profile")), registry, RunTokens())
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
+        app = _app(settings, mcp, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+        async with (
+            _serve(listener, app),
+            asyncio.timeout(10),
+            httpx.AsyncClient(
+                base_url=f"http://127.0.0.1:{settings.port}",
+                headers={"Authorization": f"Bearer {token}"},
+                trust_env=False,
+            ) as client,
+        ):
+            prompts = ("first", "second")
+            ids = await asyncio.gather(*(_start_chat(client, prompt) for prompt in prompts))
+            await _assert_terminal_revocation(
+                client, provider, dict(zip(prompts, ids, strict=True)), mcp
+            )
+
+
+def test_two_live_http_runs_keep_separate_context_and_revoke_at_completion(tmp_path: Path) -> None:
+    asyncio.run(_concurrent_runs(tmp_path))

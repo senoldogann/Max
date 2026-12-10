@@ -3,9 +3,11 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from maxd.agent.run_context import RunContext
+
 type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
 type JsonObject = dict[str, JsonValue]
-type Handler = Callable[[JsonObject], Awaitable[ToolResult]]
+type Handler = Callable[[RunContext, JsonObject], Awaitable[ToolResult]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,8 +38,8 @@ class ToolRegistry:
         ]
         return ToolRegistry(entries)
 
-    async def call(self, name: str, arguments: JsonObject) -> ToolResult:
+    async def call(self, run: RunContext, name: str, arguments: JsonObject) -> ToolResult:
         handler = self._handlers.get(name)
         if handler is None:
             return ToolResult("Unknown Max tool.", True)
-        return await handler(arguments)
+        return await handler(run, arguments)

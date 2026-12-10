@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from maxd.agent.run_context import RunContext
+
 
 @dataclass(frozen=True, slots=True)
 class ToolTarget:
@@ -21,9 +23,9 @@ class GateDecision:
 
 
 class Gate(Protocol):
-    async def check(self, tool: str, target: ToolTarget) -> GateDecision: ...
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision: ...
 
 
 class FullAutoGate:
-    async def check(self, tool: str, target: ToolTarget) -> GateDecision:
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         return GateDecision(True)

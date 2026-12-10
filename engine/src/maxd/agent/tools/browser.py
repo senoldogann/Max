@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import Step
@@ -92,13 +93,13 @@ class BrowserTools:
             )
         )
 
-    async def _authorize(self, tool: str, target: ToolTarget) -> ToolResult | None:
-        decision = await self._gate.check(tool, target)
+    async def _authorize(self, run: RunContext, tool: str, target: ToolTarget) -> ToolResult | None:
+        decision = await self._gate.check(run, tool, target)
         if decision.allowed:
             return None
         return ToolResult(decision.reason or "Max did not allow this action.", True)
 
-    async def navigate(self, arguments: JsonObject) -> ToolResult:
+    async def navigate(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             url = _Navigate.model_validate(arguments).url
         except ValidationError:
@@ -108,7 +109,9 @@ class BrowserTools:
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
         async with self._browser.actions:
-            if denied := await self._authorize("browser_navigate", ToolTarget(url, "navigate")):
+            if denied := await self._authorize(
+                run, "browser_navigate", ToolTarget(url, "navigate")
+            ):
                 return denied
             try:
                 await self._browser.session()
@@ -117,7 +120,7 @@ class BrowserTools:
                 _log_browser_failure("browser_navigate", error)
                 return ToolResult("The browser could not open this page.", True)
 
-    async def look(self, arguments: JsonObject) -> ToolResult:
+    async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             _NoArguments.model_validate(arguments)
         except ValidationError:
@@ -125,7 +128,7 @@ class BrowserTools:
         async with self._browser.actions:
             view = self._browser.view()
             if denied := await self._authorize(
-                "browser_look", ToolTarget(view.issued_url(), "look")
+                run, "browser_look", ToolTarget(view.issued_url(), "look")
             ):
                 return denied
             try:
@@ -135,7 +138,7 @@ class BrowserTools:
                 _log_browser_failure("browser_look", error)
                 return ToolResult("The browser could not read this page.", True)
 
-    async def act(self, arguments: JsonObject) -> ToolResult:
+    async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             steps = _Act.model_validate(arguments).steps
         except ValidationError:
@@ -154,7 +157,7 @@ class BrowserTools:
                 target = ToolTarget(
                     url, step.action, ref.role if ref else None, ref.name if ref else None
                 )
-                if denied := await self._authorize("browser_act", target):
+                if denied := await self._authorize(run, "browser_act", target):
                     return denied
             try:
                 return _result(await view.act(steps))

@@ -72,7 +72,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
   those MCP handlers, so it applies either way. Tool schemas are defined once in Python.
-  The loopback `/mcp` endpoint requires its own random per-process bearer token, not a paired device token.
+  The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
 - **Providers:**
   - `claude-subscription`: the unmodified Claude Code CLI signed in with the owner's own plan, personal use on the
     owner's Mac only. A used-up 5-hour or weekly window fails the run with that reason and a push; nothing silently
@@ -87,6 +87,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text, OCR
   text and file contents enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
+  Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
+  its own temporary MCP token in its environment; Max keeps only the token's hash and revokes it before
+  recording the terminal event, including when a run fails or is cancelled. Tool handlers receive the verified
+  context from the HTTP request. This is the context plumbing only; it does not turn on per-run approvals.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
   "Allow" dialog and schedules run unattended. Onboarding seeds that profile once by importing the owner's cookies
   (Chrome must be quit for the copy; the profile uses the real Keychain key). The owner can re-import any time, and

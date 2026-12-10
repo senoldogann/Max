@@ -5,6 +5,7 @@ from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.desktop.input import Step
@@ -55,13 +56,13 @@ class DesktopTools:
             )
         )
 
-    async def look(self, arguments: JsonObject) -> ToolResult:
+    async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             request = _Look.model_validate(arguments)
             async with self._desktop.actions:
                 bundle = await self._desktop.identify(request.app)
             decision = await self._gate.check(
-                "desktop_look", ToolTarget("", "look", app_bundle_id=bundle)
+                run, "desktop_look", ToolTarget("", "look", app_bundle_id=bundle)
             )
             if not decision.allowed:
                 return ToolResult(decision.reason or "Desktop access was not approved.", True)
@@ -77,9 +78,10 @@ class DesktopTools:
             )
             return ToolResult("The desktop could not be read.", True)
 
-    async def _check(self, target: Target, step: Step) -> None:
+    async def _check(self, run: RunContext, target: Target, step: Step) -> None:
         node = target.node
         decision = await self._gate.check(
+            run,
             "desktop_act",
             ToolTarget(
                 "",
@@ -93,7 +95,7 @@ class DesktopTools:
         if not decision.allowed:
             raise DesktopError(decision.reason or "Desktop action was not approved.")
 
-    async def act(self, arguments: JsonObject) -> ToolResult:
+    async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         completed = 0
         try:
             steps = _Act.model_validate(arguments).steps
@@ -102,7 +104,7 @@ class DesktopTools:
             if len(steps) > 1 and any(step.action == "focus" for step in steps):
                 raise DesktopError("Focus an app on its own before using its references.")
             for target, step in zip(targets, steps, strict=True):
-                await self._check(target, step)
+                await self._check(run, target, step)
             async with self._desktop.actions:
                 for target, step in zip(targets, steps, strict=True):
                     await self._desktop.apply(target, step)

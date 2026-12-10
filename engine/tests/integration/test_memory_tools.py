@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.memory import MemoryTools
 from maxd.memory import MemoryFiles
@@ -25,12 +26,18 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         assert [spec.name for spec in registry.specs] == ["memory_write", "memory_append"]
 
         written = await registry.call(
-            "memory_write", {"file": "soul", "content": "Answer in verse."}
+            RunContext("fixture", "full_auto", None),
+            "memory_write",
+            {"file": "soul", "content": "Answer in verse."},
         )
         assert not written.is_error
         assert "Tell the owner what changed in one sentence" in written.text
 
-        appended = await registry.call("memory_append", {"text": "The owner likes tea."})
+        appended = await registry.call(
+            RunContext("fixture", "full_auto", None),
+            "memory_append",
+            {"text": "The owner likes tea."},
+        )
         assert not appended.is_error
 
         contents = files.read()

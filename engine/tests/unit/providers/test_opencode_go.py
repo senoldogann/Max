@@ -32,7 +32,9 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
             )
             events = [
                 event
-                async for event in provider.stream([ChatMessage("user", "weather")], "be brief")
+                async for event in provider.stream(
+                    [ChatMessage("user", "weather")], "be brief", None
+                )
             ]
         self.assertEqual(
             events,
@@ -61,7 +63,9 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
             provider = OpenCodeGo(
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
-            events = [event async for event in provider.stream([ChatMessage("user", "hi")], "")]
+            events = [
+                event async for event in provider.stream([ChatMessage("user", "hi")], "", None)
+            ]
         self.assertEqual(
             events,
             [Error("entitlement", "The key does not have access to OpenCode Go or this model.")],

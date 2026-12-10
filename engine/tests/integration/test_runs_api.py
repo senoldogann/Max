@@ -22,6 +22,7 @@ from maxd.json_types import JsonObject
 from maxd.providers.base import (
     ChatMessage,
     Done,
+    McpConnection,
     StreamEvent,
     TextDelta,
     Usage,
@@ -34,7 +35,7 @@ class FakeProvider:
     """Streams two text deltas, usage, then done."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
         assert messages[-1].role == "user"
         yield TextDelta(text="Hello")

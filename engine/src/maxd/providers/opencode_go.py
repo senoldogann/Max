@@ -10,7 +10,7 @@ import httpx
 
 from ._opencode_http import GoFailure, stream_go
 from ._opencode_stream import GoDone, GoText, GoTool
-from .base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
+from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, ToolCall, Usage
 from .secrets import SecretReadError, Secrets
 
 _ENV_KEY = "MAX_OPENCODE_GO_KEY"
@@ -30,7 +30,7 @@ class OpenCodeGo:
         self._tools = [dict(tool) for tool in tools]
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
         try:
             key = await self._secrets.get("opencode-go", _ENV_KEY)
