@@ -4,9 +4,10 @@ import MaxKit
 /// The main chrome of every iPhone screen: the menu circle on the left, the avatar with its
 /// name pill in the center, and the context circle on the right.
 ///
-/// The chrome is toolbar items, never a band. The screen behind it keeps the plain
-/// `background`, scrolls under the items, and takes the top blur from the system.
-/// See `docs/design.md`, "Main chrome".
+/// The chrome is a tight top safe-area inset, never a toolbar band. The system toolbar clips
+/// the 80 pt avatar to its own bar height and draws its glass capsule behind the circles, which
+/// gives them a second ring. The inset keeps the whole avatar below the status bar, above the
+/// scrolling content. See `docs/design.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
     let avatarState: AvatarState
@@ -17,28 +18,36 @@ struct MainScreenChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    CircleIconButton(
-                        icon: .menu,
-                        label: "Open the menu",
-                        diameter: MaxTheme.Spacing.chromeButtonSize,
-                        action: onMenu
-                    )
-                }
-                ToolbarItem(placement: .principal) {
-                    TopBarIdentity(avatarState: avatarState)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    CircleIconButton(
-                        icon: contextIcon,
-                        label: contextLabel,
-                        diameter: MaxTheme.Spacing.chromeButtonSize,
-                        action: onContext
-                    )
-                }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                chrome
             }
-            .toolbarBackground(.hidden, for: .navigationBar)
+            // The empty navigation bar would add a band above the chrome.
+            .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var chrome: some View {
+        ZStack(alignment: .top) {
+            HStack(spacing: 0) {
+                CircleIconButton(
+                    icon: .menu,
+                    label: "Open the menu",
+                    diameter: MaxTheme.Spacing.chromeButtonSize,
+                    action: onMenu
+                )
+                Spacer(minLength: MaxTheme.Spacing.screenMargin)
+                CircleIconButton(
+                    icon: contextIcon,
+                    label: contextLabel,
+                    diameter: MaxTheme.Spacing.chromeButtonSize,
+                    action: onContext
+                )
+            }
+            TopBarIdentity(avatarState: avatarState)
+        }
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.top, MaxTheme.Spacing.chromeTopPadding)
+        .padding(.bottom, MaxTheme.Spacing.chromeBottomPadding)
+        .background(MaxTheme.ColorToken.background.color.ignoresSafeArea(edges: .top))
     }
 }
 
@@ -64,6 +73,8 @@ extension View {
 }
 
 /// The 80 pt avatar and the name pill that overlaps its bottom edge by 12 pt.
+///
+/// The stack is fixed to its ideal size, so the pill never shrinks and the name never cuts.
 struct TopBarIdentity: View {
 
     let avatarState: AvatarState
@@ -74,6 +85,7 @@ struct TopBarIdentity: View {
             AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
             namePill
         }
+        .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Max")
     }
@@ -81,6 +93,7 @@ struct TopBarIdentity: View {
     private var namePill: some View {
         HStack(spacing: 6) {
             MaxTheme.text("Max", style: .namePill)
+                .lineLimit(1)
             // The avatar state's accent, so the dot never claims a connection the app does not have.
             Circle()
                 .fill(avatarState.accent.color)

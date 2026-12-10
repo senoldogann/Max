@@ -4,7 +4,8 @@ import MaxKit
 /// Settings: a centered title with a close circle on the right, then grouped `surface` cards
 /// of 60 pt rows with a leading outline icon and a trailing chevron.
 ///
-/// See `docs/design.md`, "Settings". A row with no screen yet pushes a placeholder page.
+/// The sheet is `surfaceMuted`, so the white cards stand out. See `docs/design.md`, "Settings".
+/// A row with no screen yet pushes a placeholder page.
 struct SettingsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
@@ -21,7 +22,7 @@ struct SettingsSheet: View {
                 .padding(MaxTheme.Spacing.screenMargin)
             }
             .scrollIndicators(.hidden)
-            .background { MaxTheme.ColorToken.background.color.ignoresSafeArea() }
+            .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsItem.self) { item in
                 SettingsPlaceholderView(item: item)
@@ -102,7 +103,7 @@ struct SettingsPlaceholderView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(MaxTheme.Spacing.screenMargin)
-        .background { MaxTheme.ColorToken.background.color.ignoresSafeArea() }
+        .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
         .navigationTitle(item.title)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityElement(children: .contain)
