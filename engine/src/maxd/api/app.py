@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import cast
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import EventSourceResponse
@@ -273,7 +273,7 @@ def _register_run_events_route(
         },
     )
     async def run_events(
-        run_id: str, last_event_id: int = Depends(_resolve_resume)
+        run_id: str, last_event_id: Annotated[int, Depends(_resolve_resume)]
     ) -> AsyncIterator[ServerSentEvent]:
         async for event_id, event in _stream_run_events(
             settings.database_path, run_id, last_event_id

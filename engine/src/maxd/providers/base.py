@@ -104,26 +104,22 @@ def event_to_dict(event: StreamEvent) -> JsonObject:
     """Serialise a stream event to its JSON object form."""
     match event:
         case TextDelta(text=text):
-            data: JsonObject = {"type": "text_delta", "text": text}
-            return data
+            return {"type": "text_delta", "text": text}
         case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
-            data = {"type": "tool_call", "id": call_id, "name": name}
+            data: JsonObject = {"type": "tool_call", "id": call_id, "name": name}
             if arguments_json is not None:
                 data["arguments_json"] = arguments_json
             return data
         case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
-            data = {
+            return {
                 "type": "usage",
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
             }
-            return data
         case Done():
-            data = {"type": "done"}
-            return data
+            return {"type": "done"}
         case Error(code=code, message=message):
-            data = {"type": "error", "code": code, "message": message}
-            return data
+            return {"type": "error", "code": code, "message": message}
 
 
 def _require_string(data: JsonObject, key: str) -> str:
