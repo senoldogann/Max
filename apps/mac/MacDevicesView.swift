@@ -137,7 +137,7 @@ struct MacDevicesSection: View {
     /// the list.
     private func connect() async {
         issue = nil
-        if case .ready(_, _, _, let client) = await MacConnection.connect() {
+        if case .ready(_, _, _, _, let client) = await MacConnection.connect() {
             let session = DevicesSession(client: client)
             self.session = session
             await session.load()

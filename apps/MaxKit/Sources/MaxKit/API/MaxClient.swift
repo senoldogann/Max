@@ -67,6 +67,17 @@ public actor MaxClient {
         )
     }
 
+    /// The desktop stream on its own connection, so switching between
+    /// Browser and Desktop stops one stream without touching the other.
+    /// Nothing is captured until the model's view appears and starts it.
+    public func makeDesktopLiveView() async -> DesktopLiveViewModel? {
+        guard let webSocketURL = liveWebSocketBaseURL(from: baseURL) else { return nil }
+        return await DesktopLiveViewModel(
+            client: LiveClient(session: session), baseURL: webSocketURL, token: deviceToken,
+            maxWidth: 1280, maxHeight: 800
+        )
+    }
+
     // MARK: - REST
 
     public func health() async throws -> HealthOut {

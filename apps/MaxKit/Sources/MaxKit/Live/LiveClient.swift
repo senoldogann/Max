@@ -6,6 +6,9 @@ public enum LiveClientError: Error, Equatable {
     case unauthorized
     /// The server sent a `{"error": ...}` message.
     case serverError(String)
+    /// The server sent a coded `{"code": ..., "error": ...}` message and
+    /// closed with 4501, for example `screen_recording_required`.
+    case codedError(code: String, message: String)
     /// The server closed the connection without a frame error.
     case closed(code: Int)
     /// A text message arrived that is not a JSON error object.
@@ -17,7 +20,7 @@ extension LiveClientError: LocalizedError {
         switch self {
         case .unauthorized:
             return String(localized: "maxd rejected the device token", bundle: .module)
-        case .serverError(let message):
+        case .serverError(let message), .codedError(_, let message):
             return String(localized: "maxd live view failed: \(message)", bundle: .module)
         case .closed(let code):
             return String(localized: "the live view connection closed with code \(code)", bundle: .module)
@@ -42,23 +45,8 @@ private struct TokenMessage: Encodable {
     var token: String
 }
 
-private struct WatchMessage: Encodable {
-    var watch = "browser"
-    var maxWidth: Int
-    var maxHeight: Int
-
-    enum CodingKeys: String, CodingKey {
-        case watch
-        case maxWidth = "max_width"
-        case maxHeight = "max_height"
-    }
-}
-
-private struct StopMessage: Encodable {
-    var stop = true
-}
-
 private struct ErrorMessage: Decodable {
+    var code: String?
     var error: String
 }
 
@@ -83,6 +71,7 @@ public actor LiveClient {
     public nonisolated func connect(
         baseURL: URL,
         token: String,
+        stream: LiveStreamKind,
         maxWidth: Int,
         maxHeight: Int
     ) -> AsyncThrowingStream<LiveFrame, Error> {
@@ -92,6 +81,7 @@ public actor LiveClient {
                     try await self.run(
                         baseURL: baseURL,
                         token: token,
+                        stream: stream,
                         maxWidth: maxWidth,
                         maxHeight: maxHeight,
                         continuation: continuation
@@ -112,7 +102,21 @@ public actor LiveClient {
         guard let task else { return }
         self.task = nil
         defer { task.cancel(with: .normalClosure, reason: nil) }
-        try await send(StopMessage(), on: task)
+        try await send(.stop, on: task)
+    }
+
+    /// Asks the engine for a fresh desktop key frame after a gap or a
+    /// decode error. A no-op when not connected.
+    public func requestKeyFrame() async throws {
+        guard let task else { return }
+        try await send(.requestKeyFrame, on: task)
+    }
+
+    /// Acknowledges desktop frames up to `sequence` (cumulative), which is
+    /// what lets the host send more. A no-op when not connected.
+    public func acknowledgeDesktopFrame(sequence: UInt64) async throws {
+        guard let task else { return }
+        try await send(.desktopAck(sequence: sequence), on: task)
     }
 
     // MARK: - Private
@@ -120,6 +124,7 @@ public actor LiveClient {
     private func run(
         baseURL: URL,
         token: String,
+        stream: LiveStreamKind,
         maxWidth: Int,
         maxHeight: Int,
         continuation: AsyncThrowingStream<LiveFrame, Error>.Continuation
@@ -128,13 +133,20 @@ public actor LiveClient {
         let socket = session.webSocketTask(with: url)
         task = socket
         socket.resume()
-        defer { task = nil }
+        defer {
+            // However the stream ends (stop, cancellation, server close),
+            // the socket closes with it: on the engine that disconnect is
+            // what ends capture when the last viewer leaves, so a dropped
+            // stream must never leave a viewer behind.
+            socket.cancel(with: .normalClosure, reason: nil)
+            if task === socket { task = nil }
+        }
         do {
             try await send(TokenMessage(token: token), on: socket)
-            try await send(
-                WatchMessage(maxWidth: maxWidth, maxHeight: maxHeight),
-                on: socket
-            )
+            let watch: LiveControlMessage = stream == .desktop
+                ? .watchDesktop(maxWidth: maxWidth, maxHeight: maxHeight)
+                : .watchBrowser(maxWidth: maxWidth, maxHeight: maxHeight)
+            try await send(watch, on: socket)
         } catch {
             if socket.closeCode.rawValue == 4401 {
                 throw LiveClientError.unauthorized
@@ -173,7 +185,16 @@ public actor LiveClient {
         else {
             throw LiveClientError.invalidMessage(text)
         }
+        if let code = error.code {
+            throw LiveClientError.codedError(code: code, message: error.error)
+        }
         throw LiveClientError.serverError(error.error)
+    }
+
+    private func send(
+        _ message: LiveControlMessage, on socket: URLSessionWebSocketTask
+    ) async throws {
+        try await socket.send(.string(try message.encoded()))
     }
 
     private func send<T: Encodable>(_ value: T, on socket: URLSessionWebSocketTask) async throws {
