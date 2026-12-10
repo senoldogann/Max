@@ -29,7 +29,8 @@ targets:
     platform: iOS
     sources:
       - path: ios
-      # The avatar ships with the repo; the iOS target copies it into the bundle.
+      # The avatar ships with the repo; the iOS target copies it into the bundle so
+      # `MaxAvatar` can load it by name next to the app icon asset.
       - path: ../assets/brand/avatar/max-avatar-1024.png
         buildPhase: resources
     settings:
@@ -41,6 +42,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
     dependencies:
       - package: MaxKit
@@ -58,6 +60,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Max
         ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: MaxKit
         product: MaxKit
