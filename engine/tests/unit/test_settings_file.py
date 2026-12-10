@@ -1,0 +1,166 @@
+"""Settings precedence: environment, then the settings file, then the defaults."""
+
+import json
+import logging
+from collections.abc import Mapping
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from maxd.main import report_settings
+from maxd.settings import FILE_KEYS, Settings, masked, write_settings_file
+
+FILE = "settings.json"
+FULL: dict[str, object] = {
+    "version": 1,
+    "provider": "opencode-go",
+    "opencode_go_model": "glm-file",
+    "public_url": "https://max.example.test:8443",
+    "tailnet_port": 9000,
+    "apns_key_id": "KEY1234567",
+    "apns_team_id": "TEAM123456",
+    "apns_topic": "test.max.engine",
+}
+
+
+def _write(tmp_path: Path, data: Mapping[str, object]) -> Path:
+    path = tmp_path / FILE
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _load(tmp_path: Path, env: Mapping[str, str] | None = None) -> Settings:
+    return Settings.load({"MAX_DATA_DIR": str(tmp_path), **({} if env is None else env)})
+
+
+def test_the_file_fills_every_setting_and_its_source(tmp_path: Path) -> None:
+    _write(tmp_path, FULL)
+    settings = _load(tmp_path)
+    assert settings.provider == "opencode-go"
+    assert settings.opencode_go_model == "glm-file"
+    assert settings.public_url == "https://max.example.test:8443"
+    assert settings.tailnet_port == 9000
+    assert settings.apns_configured
+    assert settings.sources == dict.fromkeys(FILE_KEYS, "file")
+    assert settings.file_problems == ()
+
+
+def test_the_environment_wins_key_by_key(tmp_path: Path) -> None:
+    _write(tmp_path, FULL)
+    settings = _load(
+        tmp_path,
+        {"MAX_PROVIDER": "claude-subscription", "MAX_TAILNET_PORT": "9010"},
+    )
+    assert settings.provider == "claude-subscription"
+    assert settings.tailnet_port == 9010
+    assert settings.opencode_go_model == "glm-file"
+    assert settings.sources["provider"] == "env"
+    assert settings.sources["tailnet_port"] == "env"
+    assert settings.sources["apns_topic"] == "file"
+
+
+def test_an_empty_environment_variable_counts_as_unset(tmp_path: Path) -> None:
+    _write(tmp_path, FULL)
+    settings = _load(tmp_path, {"MAX_PROVIDER": "  ", "MAX_APNS_TOPIC": ""})
+    assert settings.provider == "opencode-go"
+    assert settings.apns_topic == "test.max.engine"
+    assert settings.sources["provider"] == "file"
+
+
+def test_a_missing_file_means_defaults(tmp_path: Path) -> None:
+    settings = _load(tmp_path)
+    assert settings.provider == "claude-subscription"
+    assert settings.public_url is None
+    assert settings.sources == dict.fromkeys(FILE_KEYS, "default")
+    assert settings.file_problems == ()
+
+
+def test_a_broken_file_is_reported_and_ignored(tmp_path: Path) -> None:
+    (tmp_path / FILE).write_text("{", encoding="utf-8")
+    settings = _load(tmp_path)
+    assert settings.provider == "claude-subscription"
+    assert settings.sources == dict.fromkeys(FILE_KEYS, "default")
+    assert [problem.key for problem in settings.file_problems] == [None]
+    assert "JSON" in settings.file_problems[0].reason
+
+
+def test_an_unknown_key_is_reported_and_ignored(tmp_path: Path) -> None:
+    _write(tmp_path, {**FULL, "host": "0.0.0.0", "data_dir": "/tmp/elsewhere"})
+    settings = _load(tmp_path)
+    assert settings.data_dir == tmp_path
+    assert settings.apns_topic == "test.max.engine"
+    assert sorted(problem.key or "" for problem in settings.file_problems) == [
+        "data_dir",
+        "host",
+    ]
+
+
+def test_a_newer_version_is_refused(tmp_path: Path) -> None:
+    _write(tmp_path, {**FULL, "version": 2})
+    settings = _load(tmp_path)
+    assert settings.provider == "claude-subscription"
+    assert [problem.key for problem in settings.file_problems] == ["version"]
+
+
+def test_the_file_refuses_scripted(tmp_path: Path) -> None:
+    _write(tmp_path, {**FULL, "provider": "scripted"})
+    settings = _load(tmp_path)
+    assert settings.provider == "claude-subscription"
+    assert settings.sources["provider"] == "default"
+    assert settings.apns_topic == "test.max.engine"
+    assert [problem.key for problem in settings.file_problems] == ["provider"]
+    assert "scripted" in settings.file_problems[0].reason
+
+
+def test_scripted_stays_available_from_the_environment(tmp_path: Path) -> None:
+    _write(tmp_path, FULL)
+    settings = _load(
+        tmp_path,
+        {
+            "MAX_PROVIDER": "scripted",
+            "MAX_TEST_MODE": "1",
+            "MAX_SCRIPTED_PROVIDER_FILE": str(tmp_path / "reply.json"),
+        },
+    )
+    assert settings.provider == "scripted"
+    assert settings.sources["provider"] == "env"
+    assert settings.sources["apns_topic"] == "file"
+
+
+def test_masked_shows_only_the_tail() -> None:
+    assert masked("KEY1234567") == "***4567"
+    assert masked("") == ""
+    assert masked("abc") == "***"
+
+
+def test_the_writer_is_atomic_and_private(tmp_path: Path) -> None:
+    path = tmp_path / FILE
+    write_settings_file(path, {"apns_topic": "prod.max.engine"})
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "apns_topic": "prod.max.engine",
+    }
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert [entry.name for entry in tmp_path.iterdir()] == [FILE]
+
+
+def test_the_writer_keeps_the_old_file_on_failure(tmp_path: Path) -> None:
+    path = _write(tmp_path, FULL)
+    before = path.read_bytes()
+    with pytest.raises(TypeError):
+        write_settings_file(path, cast("dict[str, str | int]", {"apns_topic": object()}))
+    assert path.read_bytes() == before
+    assert [entry.name for entry in tmp_path.iterdir()] == [FILE]
+
+
+def test_the_source_report_carries_no_value(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write(tmp_path, FULL)
+    settings = _load(tmp_path)
+    with caplog.at_level(logging.INFO, logger="maxd.main"):
+        report_settings(settings)
+    assert caplog.records[0].__dict__["sources"] == dict.fromkeys(FILE_KEYS, "file")
+    assert "KEY1234567" not in caplog.text
+    assert "TEAM123456" not in caplog.text

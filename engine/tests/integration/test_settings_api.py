@@ -1,0 +1,209 @@
+"""Settings HTTP routes: masking, atomic save, restart, listener and run rules."""
+
+import asyncio
+import json
+import socket
+import threading
+import time
+from pathlib import Path
+from typing import cast
+
+import httpx
+from fastapi import FastAPI
+
+from maxd.api import create_app
+from maxd.api.listeners import serve_listeners
+from maxd.api.settings import RestartSignal
+from maxd.settings import FILE_KEYS, Settings
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store.local_token import ensure_local_token
+
+FILE = "settings.json"
+FULL: dict[str, object] = {
+    "version": 1,
+    "provider": "opencode-go",
+    "opencode_go_model": "glm-file",
+    "public_url": "https://max.example.test:8443",
+    "tailnet_port": 9000,
+    "apns_key_id": "KEY1234567",
+    "apns_team_id": "TEAM123456",
+    "apns_topic": "test.max.engine",
+}
+
+
+def _app(tmp_path: Path) -> tuple[FastAPI, dict[str, str]]:
+    settings = Settings.load({"MAX_DATA_DIR": str(tmp_path)})
+    application = create_app(settings, None)
+    token = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
+    return application, {"Authorization": f"Bearer {token.read_text().strip()}"}
+
+
+def _client(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local.test")
+
+
+def _restarts(app: FastAPI) -> list[bool]:
+    calls: list[bool] = []
+    cast(RestartSignal, app.state.restart_signal).attach(lambda: calls.append(True))
+    return calls
+
+
+def _free_port() -> int:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = cast(tuple[str, int], sock.getsockname())[1]
+    sock.close()
+    return port
+
+
+def test_put_stops_the_server_so_launchd_starts_it_again(tmp_path: Path) -> None:
+    local_port, phone_port = _free_port(), _free_port()
+    while phone_port == local_port:
+        phone_port = _free_port()
+    settings = Settings(data_dir=tmp_path, port=local_port, tailnet_port=phone_port)
+    app = create_app(settings, None)
+    tail = cast(FastAPI, app.state.tailnet_app)
+    token = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
+    server = threading.Thread(
+        target=lambda: asyncio.run(serve_listeners(settings, app, tail)), daemon=True
+    )
+    server.start()
+    client = httpx.Client(base_url=f"http://127.0.0.1:{local_port}", trust_env=False)
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                if client.get("/v1/health", timeout=1).status_code == 200:
+                    break
+            except httpx.TransportError:
+                pass
+            assert time.monotonic() < deadline, "server did not start"
+            time.sleep(0.05)
+        response = client.put(
+            "/v1/settings",
+            headers={"Authorization": f"Bearer {token.read_text().strip()}"},
+            json={"apns_topic": "prod.max.engine"},
+            timeout=5,
+        )
+        assert response.status_code == 200
+        assert response.json()["restart_follows"] is True
+    finally:
+        client.close()
+    server.join(timeout=10)
+    assert not server.is_alive()
+
+
+def test_get_reports_values_and_masks_the_apns_ids(tmp_path: Path) -> None:
+    (tmp_path / FILE).write_text(json.dumps(FULL), encoding="utf-8")
+    app, auth = _app(tmp_path)
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            response = await mac.get("/v1/settings", headers=auth)
+            assert response.status_code == 200
+            body = response.json()
+            assert body["values"] == {
+                "provider": "opencode-go",
+                "opencode_go_model": "glm-file",
+                "public_url": "https://max.example.test:8443",
+                "tailnet_port": 9000,
+                "apns_key_id": "***4567",
+                "apns_team_id": "***3456",
+                "apns_topic": "test.max.engine",
+            }
+            assert body["sources"] == dict.fromkeys(FILE_KEYS, "file")
+            assert "KEY1234567" not in response.text
+            assert "TEAM123456" not in response.text
+
+    asyncio.run(check())
+
+
+def test_only_the_mac_listener_and_the_local_device_reach_settings(tmp_path: Path) -> None:
+    app, auth = _app(tmp_path)
+    tail = cast(FastAPI, app.state.tailnet_app)
+    paired = DeviceTokenStore(cast(Settings, app.state.settings).database_path)
+    paired_auth = {"Authorization": f"Bearer {paired.create_device_token('phone')}"}
+
+    async def check() -> None:
+        async with _client(app) as mac, _client(tail) as phone:
+            assert (await mac.get("/v1/settings")).status_code == 401
+            body = {"apns_topic": "test.max.engine"}
+            assert (await phone.get("/v1/settings", headers=auth)).status_code == 404
+            assert (await phone.put("/v1/settings", headers=auth, json=body)).status_code == 404
+            assert (await mac.get("/v1/settings", headers=paired_auth)).status_code == 403
+            assert (
+                await mac.put("/v1/settings", headers=paired_auth, json=body)
+            ).status_code == 403
+
+    asyncio.run(check())
+
+
+def test_put_merges_the_file_and_asks_for_a_restart(tmp_path: Path) -> None:
+    (tmp_path / FILE).write_text(json.dumps(FULL), encoding="utf-8")
+    app, auth = _app(tmp_path)
+    calls = _restarts(app)
+    body = {"apns_topic": "prod.max.engine", "tailnet_port": 9020}
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            response = await mac.put("/v1/settings", headers=auth, json=body)
+            assert response.status_code == 200
+            assert response.json() == {
+                "restart_follows": True,
+                "path": str(tmp_path / FILE),
+            }
+            assert calls == [True]
+
+    asyncio.run(check())
+    path = tmp_path / FILE
+    assert json.loads(path.read_text(encoding="utf-8")) == {**FULL, **body}
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert not [entry for entry in tmp_path.iterdir() if entry.name.startswith(".settings-")]
+
+
+def test_invalid_values_change_nothing(tmp_path: Path) -> None:
+    path = tmp_path / FILE
+    path.write_text(json.dumps(FULL), encoding="utf-8")
+    before = path.read_bytes()
+    app, auth = _app(tmp_path)
+    calls = _restarts(app)
+    bodies = (
+        {"provider": "scripted"},
+        {"apns_key_id": "***4567"},
+        {"tailnet_port": 443},
+        {"host": "0.0.0.0"},
+        {"version": 2},
+    )
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            for body in bodies:
+                response = await mac.put("/v1/settings", headers=auth, json=body)
+                assert response.status_code == 422, body
+                assert path.read_bytes() == before
+            assert calls == []
+
+    asyncio.run(check())
+
+
+def test_put_refuses_while_a_run_is_active(tmp_path: Path) -> None:
+    app, auth = _app(tmp_path)
+    settings = cast(Settings, app.state.settings)
+    conversation = ConversationStore(settings.database_path).create_conversation(None)
+    RunStore(settings.database_path).create_run(conversation.id)
+    calls = _restarts(app)
+    path = tmp_path / FILE
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            refused = await mac.put("/v1/settings", headers=auth, json={"apns_topic": "x"})
+            assert refused.status_code == 409
+            assert not path.exists()
+            forced = await mac.put(
+                "/v1/settings", headers=auth, json={"apns_topic": "x", "restart_now": True}
+            )
+            assert forced.status_code == 200
+            assert calls == [True]
+
+    asyncio.run(check())
+    assert json.loads(path.read_text(encoding="utf-8")) == {"version": 1, "apns_topic": "x"}
