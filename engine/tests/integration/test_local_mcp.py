@@ -17,7 +17,7 @@ from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
 from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.gate import FullAutoGate, Gate, GateDecision, GateTarget
+from maxd.agent.tools.gate import FullAutoGate, Gate, GateDecision, ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
@@ -34,10 +34,10 @@ _CLAUDE = shutil.which("claude")
 
 class _RecordingGate:
     def __init__(self) -> None:
-        self.targets: list[tuple[str, GateTarget]] = []
+        self.targets: list[tuple[str, ToolTarget]] = []
         self.block_changes = True
 
-    async def check(self, tool: str, target: GateTarget) -> GateDecision:
+    async def check(self, tool: str, target: ToolTarget) -> GateDecision:
         self.targets.append((tool, target))
         if self.block_changes and tool == "browser_act":
             return GateDecision(False, "Fixture action stopped")
@@ -98,7 +98,7 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
     action = {"steps": [{"action": "click", "ref": button}]}
     denied = await client.call_tool("browser_act", action)
     assert denied.isError and _text(denied) == "Fixture action stopped"
-    assert gate.targets[-1] == ("browser_act", GateTarget(url, "click", "button", "Change"))
+    assert gate.targets[-1] == ("browser_act", ToolTarget(url, "click", "button", "Change"))
     assert "Max fixture heading" in _text(await client.call_tool("browser_look", {}))
     gate.block_changes = False
     clicked = await client.call_tool("browser_act", action)
@@ -166,10 +166,7 @@ async def _live(tmp_path: Path, executable: Path) -> None:
             prompt = f"Use browser_navigate to open {site}/fixture and reply with the page heading."
             events = [event async for event in provider.stream([ChatMessage("user", prompt)])]
     assert isinstance(events[-1], Done)
-    assert any(
-        isinstance(event, ToolCall) and event.name == "mcp__max__browser_navigate"
-        for event in events
-    )
+    assert any(isinstance(event, ToolCall) and event.name == "browser_navigate" for event in events)
     assert "Max fixture heading" in "".join(
         event.text for event in events if isinstance(event, TextDelta)
     )

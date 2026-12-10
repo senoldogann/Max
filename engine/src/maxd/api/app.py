@@ -5,17 +5,26 @@ import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import cast
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import EventSourceResponse
+from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
 from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.auth import require_device_token
-from maxd.api.sse import format_sse_event
+from maxd.api.responses import (
+    ConversationOut,
+    CreatedRun,
+    HealthOut,
+    MessageOut,
+    RunEventOut,
+    VersionOut,
+    run_event_from_json,
+)
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.providers.base import (
@@ -47,14 +56,27 @@ class CreateMessageBody(BaseModel):
 
 
 def _parse_last_event_id(request: Request) -> int:
-    """Read the resume offset from ``Last-Event-ID``; 0 when absent."""
+    """Read the resume offset from ``Last-Event-ID``; 0 when absent.
+
+    A present header that is not a non-negative integer is a client error:
+    silently resuming from 0 would replay events the client already saw.
+    """
     raw = request.headers.get("last-event-id", "")
     if not raw:
         return 0
     try:
-        return max(int(raw), 0)
+        value = int(raw)
     except ValueError:
-        return 0
+        raise HTTPException(
+            status_code=400,
+            detail="Last-Event-ID must be a non-negative integer",
+        ) from None
+    if value < 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Last-Event-ID must be a non-negative integer",
+        )
+    return value
 
 
 async def _execute_run(
@@ -115,7 +137,7 @@ async def _execute_run(
 
 async def _stream_run_events(
     database_path: Path, run_id: str, last_event_id: int
-) -> AsyncIterator[str]:
+) -> AsyncIterator[tuple[int, RunEventOut]]:
     """Yield persisted events after ``last_event_id``, then new ones live.
 
     The stream ends after the run's ``done`` or ``error`` event. Because
@@ -126,7 +148,7 @@ async def _stream_run_events(
     sent_id = last_event_id
     while True:
         for event in run_store.list_events(run_id, sent_id):
-            yield format_sse_event(event.id, event.data)
+            yield event.id, run_event_from_json(event.data)
             sent_id = event.id
             if event.type in ("done", "error"):
                 return
@@ -142,37 +164,37 @@ def _register_conversation_routes(
     """Register conversation and message-listing routes."""
 
     @protected.post("/v1/conversations", status_code=201)
-    def create_conversation(body: CreateConversationBody) -> dict[str, str | None]:
+    def create_conversation(body: CreateConversationBody) -> ConversationOut:
         conversation = conversation_store.create_conversation(body.title)
-        return {
-            "id": conversation.id,
-            "title": conversation.title,
-            "created_at": conversation.created_at,
-        }
+        return ConversationOut(
+            id=conversation.id,
+            title=conversation.title,
+            created_at=conversation.created_at,
+        )
 
     @protected.get("/v1/conversations")
-    def list_conversations() -> list[dict[str, str | None]]:
+    def list_conversations() -> list[ConversationOut]:
         return [
-            {
-                "id": conversation.id,
-                "title": conversation.title,
-                "created_at": conversation.created_at,
-            }
+            ConversationOut(
+                id=conversation.id,
+                title=conversation.title,
+                created_at=conversation.created_at,
+            )
             for conversation in conversation_store.list_conversations()
         ]
 
     @protected.get("/v1/conversations/{conversation_id}/messages")
-    def list_messages(conversation_id: str) -> list[dict[str, str]]:
+    def list_messages(conversation_id: str) -> list[MessageOut]:
         if conversation_store.get_conversation(conversation_id) is None:
             raise HTTPException(status_code=404, detail="conversation not found")
         return [
-            {
-                "id": message.id,
-                "conversation_id": message.conversation_id,
-                "role": message.role,
-                "text": message.text,
-                "created_at": message.created_at,
-            }
+            MessageOut(
+                id=message.id,
+                conversation_id=message.conversation_id,
+                role=message.role,
+                text=message.text,
+                created_at=message.created_at,
+            )
             for message in conversation_store.list_messages(conversation_id)
         ]
 
@@ -188,7 +210,7 @@ def _register_message_route(
     @protected.post("/v1/conversations/{conversation_id}/messages", status_code=201)
     async def create_message(
         conversation_id: str, body: CreateMessageBody, request: Request
-    ) -> dict[str, str]:
+    ) -> CreatedRun:
         if conversation_store.get_conversation(conversation_id) is None:
             raise HTTPException(status_code=404, detail="conversation not found")
         conversation_store.add_message(conversation_id, "user", body.text)
@@ -210,7 +232,7 @@ def _register_message_route(
         tasks = cast("set[asyncio.Task[None]]", request.app.state.run_tasks)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
-        return {"run_id": run.id}
+        return CreatedRun(run_id=run.id)
 
 
 def _register_run_events_route(
@@ -218,15 +240,50 @@ def _register_run_events_route(
 ) -> None:
     """Register the resumable SSE route for run events."""
 
-    @protected.get("/v1/runs/{run_id}/events")
-    async def run_events(run_id: str, request: Request) -> StreamingResponse:
+    def _resolve_resume(request: Request, run_id: str) -> int:
+        """Resolve the run and resume offset before streaming starts.
+
+        A dependency, so a missing run or an invalid ``Last-Event-ID``
+        fails with a plain error response instead of a broken stream: the
+        generator endpoint below only starts iterating once this returns.
+        """
         if run_store.get_run(run_id) is None:
             raise HTTPException(status_code=404, detail="run not found")
-        return StreamingResponse(
-            _stream_run_events(settings.database_path, run_id, _parse_last_event_id(request)),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
-        )
+        return _parse_last_event_id(request)
+
+    @protected.get(
+        "/v1/runs/{run_id}/events",
+        response_class=EventSourceResponse,
+        responses={
+            200: {
+                "model": RunEventOut,
+                "description": (
+                    "Run events as server-sent events. Each frame's data is "
+                    "one RunEventOut, discriminated on ``type``; the frame "
+                    "id is the event's monotonic id, so a dropped connection "
+                    "resumes from ``Last-Event-ID``."
+                ),
+            },
+            400: {
+                "description": "Last-Event-ID is not a non-negative integer.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"detail": {"type": "string"}},
+                        }
+                    }
+                },
+            },
+        },
+    )
+    async def run_events(
+        run_id: str, last_event_id: Annotated[int, Depends(_resolve_resume)]
+    ) -> AsyncIterator[ServerSentEvent]:
+        async for event_id, event in _stream_run_events(
+            settings.database_path, run_id, last_event_id
+        ):
+            yield ServerSentEvent(data=event, event=event.type, id=str(event_id))
 
 
 def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
@@ -287,14 +344,14 @@ def _create_app(
     app.state.run_tasks = run_tasks
 
     @app.get("/v1/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    def health() -> HealthOut:
+        return HealthOut(status="ok")
 
     protected = APIRouter(dependencies=[Depends(require_device_token)])
 
     @protected.get("/v1/version")
-    def version() -> dict[str, int | str]:
-        return {"api_version": API_VERSION, "engine_version": __version__}
+    def version() -> VersionOut:
+        return VersionOut(api_version=API_VERSION, engine_version=__version__)
 
     _register_conversation_routes(protected, conversation_store)
     _register_message_route(protected, conversation_store, run_store, settings)

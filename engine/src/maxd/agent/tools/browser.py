@@ -1,15 +1,18 @@
 """Browser tools with one shared view and a gate before browser actions."""
 
+import logging
 from typing import cast
 from urllib.parse import urlsplit
 
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from maxd.agent.tools.gate import Gate, GateTarget
+from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import Step
 from maxd.browser.service import BrowserService
+
+_LOG = logging.getLogger(__name__)
 
 
 class _NoArguments(BaseModel):
@@ -49,6 +52,26 @@ def _result(text: str) -> ToolResult:
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
 
 
+def _log_browser_failure(tool: str, error: PlaywrightError) -> None:
+    # Playwright's raw exception can include a typed value or a URL query. Preserve
+    # the traceback frames and a safe cause without copying those values into logs.
+    raw = str(error).casefold()
+    if "executable doesn't exist" in raw or "executable not found" in raw:
+        reason = "Chromium executable unavailable"
+    elif "timeout" in raw or "timed out" in raw:
+        reason = "browser operation timed out"
+    elif "has been closed" in raw or "browser closed" in raw:
+        reason = "browser closed before the operation finished"
+    else:
+        reason = type(error).__name__
+    safe_error = PlaywrightError(reason)
+    _LOG.warning(
+        "browser_tool_failed",
+        extra={"tool": tool, "error": reason},
+        exc_info=(PlaywrightError, safe_error, error.__traceback__),
+    )
+
+
 class BrowserTools:
     def __init__(self, browser: BrowserService, gate: Gate) -> None:
         self._browser = browser
@@ -69,7 +92,7 @@ class BrowserTools:
             )
         )
 
-    async def _authorize(self, tool: str, target: GateTarget) -> ToolResult | None:
+    async def _authorize(self, tool: str, target: ToolTarget) -> ToolResult | None:
         decision = await self._gate.check(tool, target)
         if decision.allowed:
             return None
@@ -85,12 +108,13 @@ class BrowserTools:
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
         async with self._browser.actions:
-            if denied := await self._authorize("browser_navigate", GateTarget(url, "navigate")):
+            if denied := await self._authorize("browser_navigate", ToolTarget(url, "navigate")):
                 return denied
             try:
                 await self._browser.session()
                 return _result(await self._browser.view().navigate(url))
-            except PlaywrightError:
+            except PlaywrightError as error:
+                _log_browser_failure("browser_navigate", error)
                 return ToolResult("The browser could not open this page.", True)
 
     async def look(self, arguments: JsonObject) -> ToolResult:
@@ -101,13 +125,14 @@ class BrowserTools:
         async with self._browser.actions:
             view = self._browser.view()
             if denied := await self._authorize(
-                "browser_look", GateTarget(view.issued_url(), "look")
+                "browser_look", ToolTarget(view.issued_url(), "look")
             ):
                 return denied
             try:
                 await self._browser.session()
                 return _result(await view.look())
-            except PlaywrightError:
+            except PlaywrightError as error:
+                _log_browser_failure("browser_look", error)
                 return ToolResult("The browser could not read this page.", True)
 
     async def act(self, arguments: JsonObject) -> ToolResult:
@@ -126,12 +151,13 @@ class BrowserTools:
                     return ToolResult(
                         "Look again and use an element from the latest browser view.", True
                     )
-                target = GateTarget(
+                target = ToolTarget(
                     url, step.action, ref.role if ref else None, ref.name if ref else None
                 )
                 if denied := await self._authorize("browser_act", target):
                     return denied
             try:
                 return _result(await view.act(steps))
-            except PlaywrightError:
+            except PlaywrightError as error:
+                _log_browser_failure("browser_act", error)
                 return ToolResult("The browser could not complete these steps.", True)

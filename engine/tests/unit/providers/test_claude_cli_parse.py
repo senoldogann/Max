@@ -158,7 +158,7 @@ def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
         },
     }
     assert parse_stream_line(json.dumps(message)) == [
-        ToolCall("tool-1", "mcp__max__browser_navigate", '{"url": "http://127.0.0.1:8123/"}')
+        ToolCall("tool-1", "browser_navigate", '{"url": "http://127.0.0.1:8123/"}')
     ]
     nested = {**message, "parent_tool_use_id": "outer"}
     assert parse_stream_line(json.dumps(nested)) == []

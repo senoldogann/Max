@@ -5,7 +5,7 @@ from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
-class GateTarget:
+class ToolTarget:
     url: str
     action: str
     role: str | None = None
@@ -19,9 +19,9 @@ class GateDecision:
 
 
 class Gate(Protocol):
-    async def check(self, tool: str, target: GateTarget) -> GateDecision: ...
+    async def check(self, tool: str, target: ToolTarget) -> GateDecision: ...
 
 
 class FullAutoGate:
-    async def check(self, tool: str, target: GateTarget) -> GateDecision:
+    async def check(self, tool: str, target: ToolTarget) -> GateDecision:
         return GateDecision(True)

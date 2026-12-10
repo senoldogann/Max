@@ -72,6 +72,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
   those MCP handlers, so it applies either way. Tool schemas are defined once in Python.
+  The loopback `/mcp` endpoint requires its own random per-process bearer token, not a paired device token.
 - **Providers:**
   - `claude-subscription`: the unmodified Claude Code CLI signed in with the owner's own plan, personal use on the
     owner's Mac only. A used-up 5-hour or weekly window fails the run with that reason and a push; nothing silently

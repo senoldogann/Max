@@ -132,9 +132,10 @@ def _tool_calls(line: JsonObject) -> list[StreamEvent]:
         if block is None or block.get("type") != "tool_use":
             continue
         call_id = block.get("id")
-        name = block.get("name")
+        raw_name = block.get("name")
+        name = raw_name.removeprefix("mcp__max__") if isinstance(raw_name, str) else ""
         arguments = _object(block.get("input"))
-        if isinstance(call_id, str) and call_id and isinstance(name, str) and name:
+        if isinstance(call_id, str) and call_id and name:
             events.append(
                 ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
             )
@@ -195,7 +196,7 @@ def parse_stream_line(raw: str) -> list[StreamEvent]:
         return []
     line: JsonObject | None = _object(json.loads(stripped))
     if line is None:
-        raise ValueError("claude stream line is not a JSON object")
+        raise ValueError(f"claude stream line is not a JSON object: {stripped[:200]}")
     match line.get("type"):
         case "stream_event":
             return _text_delta(line)

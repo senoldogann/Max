@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The five icon-only tabs from `docs/design.md`.
 ///
-/// Every tab is an empty placeholder until the screens and the API client land.
+/// Every tab is a placeholder until the screens and the API client land; chat shows the avatar.
 struct IOSRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
@@ -36,11 +36,13 @@ struct IOSRootView: View {
     }
 
     @State private var selection: Destination = .chat
+    /// Sleeping until the API client feeds `resolveAvatarState(_:)` a live snapshot.
+    @State private var avatarState: AvatarState = .sleeping
 
     var body: some View {
         TabView(selection: $selection) {
             ForEach(Destination.allCases) { destination in
-                Color.clear
+                content(for: destination)
                     .tag(destination)
                     .tabItem {
                         destination.icon.image
@@ -49,6 +51,21 @@ struct IOSRootView: View {
             }
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
+    }
+
+    @ViewBuilder
+    private func content(for destination: Destination) -> some View {
+        if destination == .chat {
+            VStack {
+                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
+                    .padding(.top, 8)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+            .background(MaxTheme.ColorToken.background.color)
+        } else {
+            Color.clear
+        }
     }
 }
 
