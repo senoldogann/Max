@@ -18,7 +18,7 @@ def test_conversation_and_message_round_trip(tmp_path: Path) -> None:
     assert [message.role for message in messages] == ["user", "assistant"]
     assert [message.text for message in messages] == ["hello", "hi"]
 
-    listed = store.list_conversations()
+    listed = store.list_conversations(None)
     assert [item.id for item in listed] == [conversation.id]
 
 
