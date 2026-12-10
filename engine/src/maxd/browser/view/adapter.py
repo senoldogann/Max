@@ -10,7 +10,15 @@ never swallowed and never a stack of Playwright text.
 import secrets
 from collections.abc import Sequence
 
-from maxd.browser.driver import BrowserDriverError, ChromeSession, Step, StepResult
+from maxd.browser.driver import (
+    BrowserDriverError,
+    ChromeSession,
+    ElementRef,
+    Step,
+    StepResult,
+    parse_snapshot_refs,
+)
+from maxd.browser.snapshot import parse_snapshot
 from maxd.browser.view.render import PreviousView, RenderedView, render_view
 
 _HINTS: dict[str, str] = {
@@ -46,9 +54,28 @@ class BrowserView:
     def __init__(self, session: ChromeSession) -> None:
         self._session = session
         self._previous: PreviousView | None = None
+        self._visible_refs: dict[str, ElementRef] = {}
+
+    def issued_url(self) -> str:
+        """URL attached to the latest issued view, without reading the browser again."""
+        return self._previous.url if self._previous is not None else "about:blank"
+
+    def issued_ref(self, ref: str) -> ElementRef | None:
+        """The driver role and name for a ref present in that issued view."""
+        return self._visible_refs.get(ref)
+
+    def _remember(self, rendered: RenderedView) -> None:
+        self._previous = rendered.previous
+        body = rendered.previous.body
+        refs = {line.ref for line in parse_snapshot(body) if line.role and line.ref is not None}
+        self._visible_refs = {
+            ref: target for ref, target in parse_snapshot_refs(body).items() if ref in refs
+        }
 
     async def navigate(self, url: str) -> str:
         """Go to ``url`` and return the full budgeted view of the page there."""
+        self._previous = None
+        self._visible_refs = {}
         try:
             await self._session.navigate(url)
             return await self._full_view()
@@ -78,15 +105,17 @@ class BrowserView:
         try:
             snapshot = await self._session.snapshot()
         except BrowserDriverError as error:
+            self._previous = None
+            self._visible_refs = {}
             lines.append(_error_line(error.code, str(error)))
             return "\n".join(lines)
         rendered: RenderedView = render_view(snapshot, self._previous, secrets.token_hex(8))
-        self._previous = rendered.previous
+        self._remember(rendered)
         lines.append(rendered.text)
         return "\n".join(lines)
 
     async def _full_view(self) -> str:
         snapshot = await self._session.snapshot()
         rendered: RenderedView = render_view(snapshot, None, secrets.token_hex(8))
-        self._previous = rendered.previous
+        self._remember(rendered)
         return rendered.text

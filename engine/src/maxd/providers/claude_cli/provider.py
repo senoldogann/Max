@@ -10,20 +10,55 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from maxd.providers.base import ChatMessage, Done, Error, StreamEvent
-from maxd.providers.claude_cli.parse import build_command, build_prompt, parse_stream_line
+from maxd.providers.claude_cli.parse import (
+    MCP_TOKEN_ENV,
+    build_command,
+    build_prompt,
+    parse_stream_line,
+)
 
 logger = logging.getLogger(__name__)
 
 _LINE_LIMIT_BYTES = 16 * 1024 * 1024
-_STDERR_TAIL_CHARS = 500
 _HIDDEN_ENV = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"})
 
 
-def _child_env() -> dict[str, str]:
-    return {key: value for key, value in os.environ.items() if key not in _HIDDEN_ENV}
+@dataclass(frozen=True, slots=True)
+class McpConnection:
+    url: str
+    token: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        parsed = urlsplit(self.url)
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname != "127.0.0.1"
+            or parsed.username is not None
+            or parsed.password is not None
+            or not self.token
+        ):
+            raise ValueError("Max MCP requires a loopback URL and a private token")
+
+
+def _child_env(connection: McpConnection | None) -> dict[str, str]:
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in _HIDDEN_ENV and key != MCP_TOKEN_ENV
+    }
+    env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+    if connection is not None:
+        env[MCP_TOKEN_ENV] = connection.token
+        no_proxy = [env[key] for key in ("NO_PROXY", "no_proxy") if env.get(key)]
+        bypass = ",".join(["127.0.0.1", *no_proxy])
+        env["NO_PROXY"] = bypass
+        env["no_proxy"] = bypass
+    return env
 
 
 async def _stop(process: asyncio.subprocess.Process) -> None:
@@ -35,8 +70,13 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt and no built-in tools."""
 
-    def __init__(self, executable: Path, system_prompt: str, cwd: Path) -> None:
-        self._command: list[str] = build_command(executable, system_prompt)
+    def __init__(
+        self, executable: Path, system_prompt: str, cwd: Path, mcp_connection: McpConnection | None
+    ) -> None:
+        self._mcp = mcp_connection
+        self._command = build_command(
+            executable, system_prompt, mcp_connection.url if mcp_connection else None
+        )
         self._cwd = cwd
 
     async def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
@@ -48,7 +88,7 @@ class ClaudeSubscriptionProvider:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=self._cwd,
-            env=_child_env(),
+            env=_child_env(self._mcp),
             limit=_LINE_LIMIT_BYTES,
         )
         logger.info("claude_run_started", extra={"pid": process.pid, "turns": len(messages)})
@@ -71,6 +111,8 @@ class ClaudeSubscriptionProvider:
         async for raw in stdout:
             events: Sequence[StreamEvent] = parse_stream_line(raw.decode())
             for event in events:
+                if isinstance(event, Error) and self._mcp is not None:
+                    event = Error(event.code, event.message.replace(self._mcp.token, "[redacted]"))
                 yield event
                 if isinstance(event, Done | Error):
                     logger.info(
@@ -79,9 +121,9 @@ class ClaudeSubscriptionProvider:
                     )
                     return
         code: int = await process.wait()
-        tail: str = (await stderr_task).decode(errors="replace").strip()[-_STDERR_TAIL_CHARS:]
+        await stderr_task
         logger.warning("claude_run_ended_early", extra={"pid": process.pid, "exit_code": code})
         yield Error(
             code="transient",
-            message=f"claude exited with code {code} before finishing: {tail or 'no output'}",
+            message=f"claude exited with code {code} before finishing",
         )

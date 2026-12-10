@@ -2,17 +2,22 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.routing import Route
 
 from maxd import __version__
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.auth import require_device_token
 from maxd.api.sse import format_sse_event
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -231,6 +236,32 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     device-token dependency always applies. ``provider`` is the model
     provider for runs, or ``None`` when none is configured yet.
     """
+    browser = BrowserService(BrowserConfig.from_settings(settings))
+    return _create_app(settings, provider, browser, None)
+
+
+def create_app_with_mcp(settings: Settings, provider: Provider, mcp: LocalMcp) -> FastAPI:
+    """Create the engine API and its process-local tools endpoint."""
+    return _create_app(settings, provider, mcp.browser, mcp)
+
+
+def _create_app(
+    settings: Settings,
+    provider: Provider | None,
+    browser: BrowserService,
+    mcp: LocalMcp | None,
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        try:
+            if mcp is None:
+                yield
+            else:
+                async with mcp.sessions.run():
+                    yield
+        finally:
+            await browser.close()
+
     token_store = DeviceTokenStore(settings.database_path)
     token_store.initialize()
     conversation_store = ConversationStore(settings.database_path)
@@ -244,7 +275,11 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
+    app.state.browser = browser
+    if mcp is not None:
+        app.router.routes.append(Route(MCP_PATH, endpoint=mcp))
     app.state.settings = settings
     app.state.token_store = token_store
     app.state.provider = provider

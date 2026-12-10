@@ -21,7 +21,10 @@ _CLAUDE = shutil.which("claude")
 def test_a_short_run_streams_text_usage_and_done(tmp_path: Path) -> None:
     assert _CLAUDE is not None
     provider = ClaudeSubscriptionProvider(
-        executable=Path(_CLAUDE), system_prompt=BASE_SYSTEM_PROMPT, cwd=tmp_path
+        executable=Path(_CLAUDE),
+        system_prompt=BASE_SYSTEM_PROMPT,
+        cwd=tmp_path,
+        mcp_connection=None,
     )
     history = [
         ChatMessage(role="user", text="My favourite colour is teal. Just say ok."),
