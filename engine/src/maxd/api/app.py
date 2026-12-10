@@ -282,6 +282,7 @@ def _create_app(
     recover_interrupted_runs(run_store, logger)
     schedules = ScheduleStore(settings.database_path)
     schedules_changed = asyncio.Event()
+    clock = SystemClock()
     launcher = RunLauncher(settings, provider, require_desktop_ready)
 
     app = FastAPI(
@@ -291,7 +292,7 @@ def _create_app(
         redoc_url=None,
         openapi_url=None,
         lifespan=engine_lifespan(
-            browser, live_hub, mcp, schedules, launcher, SystemClock(), schedules_changed
+            browser, live_hub, mcp, schedules, launcher, clock, schedules_changed
         ),
     )
     app.state.browser = browser
@@ -319,7 +320,7 @@ def _create_app(
     _register_run_stop_routes(protected, launcher, run_store)
     register_live_route(app, token_store, live_hub)
     register_goals(protected, GoalStore(settings.database_path))
-    register_schedules(protected, schedules, schedules_changed)
+    register_schedules(protected, schedules, schedules_changed, clock)
     register_activity(protected, ActivityStore(settings.database_path))
     register_memory(protected, files)
     register_permissions(protected)

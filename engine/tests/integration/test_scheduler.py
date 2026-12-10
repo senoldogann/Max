@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -62,7 +62,9 @@ class RecordingProvider:
 
 
 def _seed(settings: Settings, spec: ScheduleSpec) -> str:
-    row = ScheduleStore(settings.database_path).create(spec)
+    row = ScheduleStore(settings.database_path).create(
+        spec, datetime(2026, 12, 10, 8, 0, tzinfo=UTC)
+    )
     with closing(connect(settings.database_path)) as db, db:
         db.execute("UPDATE schedules SET created_at=? WHERE id=?", ("2026-12-10T08:00:00Z", row.id))
     return row.id

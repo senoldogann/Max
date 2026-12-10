@@ -156,6 +156,27 @@ public func scheduleSubtitle(
     return "\(when) · \(goal.title)"
 }
 
+/// The create sheet's starting one-off time: one hour from `now`, rounded
+/// up to the next five minutes in `calendar`.
+public func defaultOnceRunAt(now: Date, calendar: Calendar) -> Date {
+    let hourLater = calendar.date(byAdding: .hour, value: 1, to: now) ?? now
+    let parts = calendar.dateComponents(
+        [.year, .month, .day, .hour, .minute, .second, .nanosecond],
+        from: hourLater
+    )
+    var truncated = parts
+    truncated.second = 0
+    truncated.nanosecond = 0
+    let minuteStart = calendar.date(from: truncated) ?? hourLater
+    let minute = parts.minute ?? 0
+    var delta = (5 - minute % 5) % 5
+    if delta == 0, (parts.second ?? 0) != 0 || (parts.nanosecond ?? 0) != 0 {
+        delta = 5
+    }
+    return calendar.date(byAdding: .minute, value: delta, to: minuteStart)
+        ?? minuteStart
+}
+
 /// One-off dates for the wire: ISO 8601 with the timezone's UTC offset.
 public func scheduleRunAtString(_ date: Date, timeZone: TimeZone) -> String {
     let formatter = ISO8601DateFormatter()

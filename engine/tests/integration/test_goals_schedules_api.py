@@ -1,4 +1,5 @@
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -6,8 +7,10 @@ import httpx
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, DeviceTokenStore, connect
+from maxd.store.goals import ScheduleStore
 
 
 def _client(tmp_path: Path) -> httpx.Client:
@@ -114,6 +117,45 @@ def test_patch_once_schedule_run_at_stores_utc_and_rejects_invalid(tmp_path: Pat
             assert response.status_code == 422, response.text
             assert response.json()["detail"][0]["loc"] == ["body", "run_at"]
         assert client.get(url).json()["run_at"] == "2027-01-15T10:30:00Z"
+
+
+def test_once_run_at_must_be_in_the_future_but_pausing_an_old_one_works(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path) as client:
+        past = client.post(
+            "/v1/schedules",
+            json={"prompt": "Call", "kind": "once", "run_at": "2020-01-01T09:00:00Z"},
+        )
+        assert past.status_code == 422, past.text
+        assert past.json()["detail"][0]["loc"] == ["body", "run_at"]
+        assert past.json()["detail"][0]["msg"] == "Pick a time in the future."
+        future = client.post(
+            "/v1/schedules",
+            json={"prompt": "Call", "kind": "once", "run_at": "2027-01-15T09:00:00Z"},
+        )
+        assert future.status_code == 201, future.text
+        url = f"/v1/schedules/{future.json()['id']}"
+        refused = client.patch(url, json={"run_at": "2020-01-01T09:00:00Z"})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"][0]["msg"] == "Pick a time in the future."
+
+        # An old one-off, seeded before its time, can still be paused; only
+        # a patch that sets run_at or kind=once revalidates the time.
+        old = ScheduleStore(Settings(data_dir=tmp_path).database_path).create(
+            ScheduleSpec(
+                prompt="Old",
+                kind="once",
+                run_at=datetime(2020, 1, 1, 9, 0, tzinfo=UTC),
+                enabled=False,
+            ),
+            datetime(2019, 1, 1, tzinfo=UTC),
+        )
+        old_url = f"/v1/schedules/{old.id}"
+        assert client.patch(old_url, json={"kind": "once"}).status_code == 422
+        paused = client.patch(old_url, json={"enabled": False})
+        assert paused.status_code == 200, paused.text
+        assert paused.json()["enabled"] is False
 
 
 def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:

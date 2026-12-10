@@ -1,7 +1,7 @@
 """Validated, named wire models shared by REST and the store."""
 
 from datetime import UTC, datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, LiteralString, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -15,6 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from maxd.schedules.slots import valid_cron
 
@@ -66,15 +67,14 @@ class GoalOut(GoalSpec):
     created_at: AwareDatetime
 
 
-def _invalid(model: str, field: str, message: str, value: object) -> ValidationError:
+def _invalid(model: str, field: str, message: LiteralString, value: object) -> ValidationError:
     return ValidationError.from_exception_data(
         model,
         [
             {
-                "type": "value_error",
+                "type": PydanticCustomError("value_error", message),
                 "loc": (field,),
                 "input": value,
-                "ctx": {"error": ValueError(message)},
             }
         ],
     )
@@ -125,6 +125,11 @@ class ScheduleSpec(_Model):
         except (ValueError, ZoneInfoNotFoundError):
             raise ValueError("Use an IANA timezone such as Europe/Istanbul.") from None
         return value
+
+    def require_future_run_at(self, now: datetime) -> None:
+        """Refuse a one-off time that is not after ``now`` (the injected clock)."""
+        if self.kind == "once" and self.run_at is not None and self.run_at <= now:
+            raise _invalid("ScheduleSpec", "run_at", "Pick a time in the future.", self.run_at)
 
     @model_validator(mode="after")
     def match_kind(self) -> Self:
