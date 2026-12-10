@@ -1,0 +1,126 @@
+import AVFoundation
+import SwiftUI
+
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// Which live stream a panel shows.
+public enum LiveStreamChoice: String, CaseIterable, Identifiable, Sendable {
+    case browser
+    case desktop
+
+    public var id: String { rawValue }
+}
+
+/// The Browser / Desktop picker over the two live streams. Switching away
+/// from a stream stops it: the hidden view disappears, and disappearing is
+/// what sends stop to the engine.
+public struct LivePanelView: View {
+    private let browser: LiveViewModel
+    private let desktop: DesktopLiveViewModel
+    @State private var choice: LiveStreamChoice
+
+    public init(
+        browser: LiveViewModel,
+        desktop: DesktopLiveViewModel,
+        choice: LiveStreamChoice
+    ) {
+        self.browser = browser
+        self.desktop = desktop
+        self._choice = State(initialValue: choice)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker(localized("Live view"), selection: $choice) {
+                MaxTheme.text(localized("Browser"), style: .body)
+                    .tag(LiveStreamChoice.browser)
+                MaxTheme.text(localized("Desktop"), style: .body)
+                    .tag(LiveStreamChoice.desktop)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            switch choice {
+            case .browser:
+                LiveBrowserView(model: browser)
+            case .desktop:
+                LiveDesktopView(model: desktop)
+            }
+        }
+    }
+}
+
+/// Hosts the model's `AVSampleBufferDisplayLayer` on either platform.
+struct DesktopDisplayLayerView {
+    let layer: AVSampleBufferDisplayLayer
+}
+
+#if os(macOS)
+extension DesktopDisplayLayerView: NSViewRepresentable {
+    func makeNSView(context: Context) -> DesktopHostView {
+        let view = DesktopHostView()
+        view.displayLayer = layer
+        return view
+    }
+
+    func updateNSView(_ view: DesktopHostView, context: Context) {
+        view.displayLayer = layer
+    }
+}
+
+/// Keeps the display layer filling the view as the inspector resizes.
+final class DesktopHostView: NSView {
+    var displayLayer: AVSampleBufferDisplayLayer? {
+        didSet {
+            wantsLayer = true
+            layer = displayLayer
+            needsLayout = true
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        displayLayer?.frame = bounds
+    }
+}
+#else
+extension DesktopDisplayLayerView: UIViewRepresentable {
+    func makeUIView(context: Context) -> DesktopHostView {
+        let view = DesktopHostView()
+        view.displayLayer = layer
+        return view
+    }
+
+    func updateUIView(_ view: DesktopHostView, context: Context) {
+        view.displayLayer = layer
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize, uiView: DesktopHostView, context: Context
+    ) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return CGSize(width: width, height: width * 10 / 16)
+    }
+}
+
+/// Keeps the display layer filling the view as the sheet resizes.
+final class DesktopHostView: UIView {
+    var displayLayer: AVSampleBufferDisplayLayer? {
+        didSet {
+            oldValue?.removeFromSuperlayer()
+            if let displayLayer {
+                layer.addSublayer(displayLayer)
+            }
+            setNeedsLayout()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        displayLayer?.frame = bounds
+    }
+}
+#endif

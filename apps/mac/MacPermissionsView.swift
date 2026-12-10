@@ -93,7 +93,7 @@ struct MacPermissionsView: View {
         defer { loading = false }
         do {
             if client == nil {
-                if case .ready(_, _, _, let connected) = await MacConnection.connect() {
+                if case .ready(_, _, _, _, let connected) = await MacConnection.connect() {
                     client = connected
                 }
             }

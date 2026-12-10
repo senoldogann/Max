@@ -3,7 +3,7 @@ import MaxKit
 
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
-    case ready(ChatSession, LiveViewModel, GoalsSession, MaxClient)
+    case ready(ChatSession, LiveViewModel, DesktopLiveViewModel, GoalsSession, MaxClient)
     /// maxd did not answer, but the chat can still open on its cached history.
     case offline(ChatSession, String)
     /// The engine's API version does not match this app; the message says which side to update.
@@ -61,9 +61,20 @@ enum MacConnection {
                 maxWidth: 1280,
                 maxHeight: 800
             )
+            // Its own connection, started only when the inspector's
+            // Desktop segment is shown: showing another Space's desktop
+            // is useful even though the Mac does not re-render the browser.
+            let desktop = DesktopLiveViewModel(
+                client: LiveClient(session: .shared),
+                baseURL: liveBaseURL,
+                token: token,
+                maxWidth: 1280,
+                maxHeight: 800
+            )
             return .ready(
                 chatSession(client: client),
                 live,
+                desktop,
                 GoalsSession(client: client),
                 client
             )
@@ -91,7 +102,7 @@ enum MacConnection {
 
     var session: ChatSession? {
         switch self {
-        case .ready(let session, _, _, _), .offline(let session, _):
+        case .ready(let session, _, _, _, _), .offline(let session, _):
             return session
         case .needsUpdate, .unavailable:
             return nil
@@ -99,7 +110,7 @@ enum MacConnection {
     }
 
     var goals: GoalsSession? {
-        if case .ready(_, _, let goals, _) = self { return goals }
+        if case .ready(_, _, _, let goals, _) = self { return goals }
         return nil
     }
 }
