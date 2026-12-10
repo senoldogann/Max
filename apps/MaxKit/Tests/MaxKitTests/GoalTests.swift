@@ -109,7 +109,7 @@ final class GoalTests: XCTestCase {
         )
     }
 
-    func testSectionsSplitTrackingFromGoalsAndPutDoneLast() {
+    func testSectionsSplitTrackingActiveAndDone() {
         let sections = goalSections([
             goal("active-a", .active),
             goal("done-a", .done),
@@ -118,14 +118,14 @@ final class GoalTests: XCTestCase {
             goal("done-b", .done),
             goal("tracking-b", .tracking),
         ])
-        XCTAssertEqual(sections.map(\.title), ["Tracking", "Goals"])
+        XCTAssertEqual(sections.map(\.title), ["Tracking", "Goals", "Done"])
+        XCTAssertEqual(sections.map(\.kind), [.tracking, .goals, .done])
         XCTAssertEqual(sections[0].dot, .statusGreen)
         XCTAssertEqual(sections[0].goals.map(\.title), ["tracking-a", "tracking-b"])
         XCTAssertEqual(sections[1].dot, .statusBlue)
-        XCTAssertEqual(
-            sections[1].goals.map(\.title),
-            ["active-a", "active-b", "done-a", "done-b"]
-        )
+        XCTAssertEqual(sections[1].goals.map(\.title), ["active-a", "active-b"])
+        XCTAssertNil(sections[2].dot)
+        XCTAssertEqual(sections[2].goals.map(\.title), ["done-a", "done-b"])
     }
 
     // MARK: - Editing
@@ -140,15 +140,22 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(editedGoalStatus(current: .done, tracking: false), .done)
     }
 
-    func testSectionsOmitEmptyGroups() {
-        XCTAssertEqual(goalSections([]), [])
+    func testSectionsKeepEmptyTrackingAndOmitEmptyGoalsAndDone() {
+        // Tracking stays, empty, so the screen shows "Nothing is tracked yet".
+        let empty = goalSections([])
+        XCTAssertEqual(empty.map(\.title), ["Tracking"])
+        XCTAssertEqual(empty[0].goals, [])
         XCTAssertEqual(
             goalSections([goal("only-tracking", .tracking)]).map(\.title),
             ["Tracking"]
         )
         XCTAssertEqual(
+            goalSections([goal("only-active", .active)]).map(\.title),
+            ["Tracking", "Goals"]
+        )
+        XCTAssertEqual(
             goalSections([goal("only-done", .done)]).map(\.title),
-            ["Goals"]
+            ["Tracking", "Done"]
         )
     }
 }

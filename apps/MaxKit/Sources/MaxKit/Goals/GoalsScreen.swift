@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// The Goals screen: the "Tracking" and "Goals" sections from maxd, the
-/// checkbox rows, and "Create a goal". See `docs/design.md`, "Screens and
-/// components → Goals".
+/// checkbox rows, the collapsed "Done" disclosure, and "Create a goal" with
+/// its category rows. See `docs/design.md`, "Screens and components → Goals".
 public struct GoalsScreen: View {
     @Bindable private var session: GoalsSession
-    @State private var showCreate = false
+    @State private var creatingCategory: GoalCategory?
     @State private var editingGoal: Goal?
     @State private var deletingGoal: Goal?
+    @State private var showDone = false
 
     public init(session: GoalsSession) {
         self.session = session
@@ -23,8 +24,8 @@ public struct GoalsScreen: View {
         }
         .background(MaxTheme.ColorToken.background.color)
         .task { await session.load() }
-        .sheet(isPresented: $showCreate) {
-            CreateGoalSheet(session: session)
+        .sheet(item: $creatingCategory) { category in
+            CreateGoalSheet(session: session, category: category)
         }
         .sheet(item: $editingGoal) { goal in
             EditGoalSheet(session: session, goal: goal)
@@ -69,21 +70,13 @@ public struct GoalsScreen: View {
             }
         } else {
             ForEach(session.sections) { section in
-                VStack(alignment: .leading, spacing: 4) {
-                    GoalSectionHeader(section: section)
-                    VStack(spacing: 0) {
-                        ForEach(section.goals) { goal in
-                            GoalRow(
-                                goal: goal,
-                                onToggle: { Task { await session.toggle(goal) } },
-                                onEdit: { editingGoal = goal },
-                                onDelete: { deletingGoal = goal }
-                            )
-                        }
-                    }
-                }
+                sectionView(section)
             }
-            createRow
+            Rectangle()
+                .fill(MaxTheme.ColorToken.separator.color)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+            createSection
             if let failure = session.failure {
                 MaxTheme.text(failure, style: .caption, color: .destructive)
                     .textSelection(.enabled)
@@ -91,11 +84,77 @@ public struct GoalsScreen: View {
         }
     }
 
-    private var createRow: some View {
+    @ViewBuilder
+    private func sectionView(_ section: GoalSection) -> some View {
+        if section.kind == .done {
+            DisclosureGroup(isExpanded: $showDone) {
+                VStack(spacing: 0) {
+                    ForEach(section.goals) { goal in
+                        goalRow(goal)
+                    }
+                }
+            } label: {
+                MaxTheme.text(section.title, style: .rowTitle)
+            }
+            .tint(MaxTheme.ColorToken.textPrimary.color)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                GoalSectionHeader(section: section)
+                if section.goals.isEmpty {
+                    MaxTheme.text("Nothing is tracked yet", style: .rowSubtitle)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(section.goals) { goal in
+                            goalRow(goal)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func goalRow(_ goal: Goal) -> GoalRow {
+        GoalRow(
+            goal: goal,
+            onToggle: { Task { await session.toggle(goal) } },
+            onEdit: { editingGoal = goal },
+            onDelete: { deletingGoal = goal }
+        )
+    }
+
+    private var createSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MaxTheme.text("Create a goal", style: .rowTitle)
+            MaxTheme.text(
+                "Pick a category and tell me a little about what you want. "
+                    + "I'll make a plan that grows with you.",
+                style: .rowSubtitle
+            )
+            VStack(spacing: 0) {
+                ForEach(GoalCategory.allCases) { category in
+                    categoryRow(category)
+                }
+            }
+        }
+    }
+
+    private func categoryRow(_ category: GoalCategory) -> some View {
         Button {
-            showCreate = true
+            creatingCategory = category
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 0) {
+                category.icon.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(
+                        width: MaxTheme.Spacing.rowIconSize,
+                        height: MaxTheme.Spacing.rowIconSize
+                    )
+                    .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                MaxTheme.text(category.rawValue, style: .body)
+                Spacer(minLength: 8)
                 MaxIcon.plus.image
                     .renderingMode(.template)
                     .resizable()
@@ -104,20 +163,17 @@ public struct GoalsScreen: View {
                         width: MaxTheme.Spacing.rowIconSize,
                         height: MaxTheme.Spacing.rowIconSize
                     )
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                // The plus sits in the checkbox column, so the label lines up with the goal titles.
-                MaxTheme.text("Create a goal", style: .body)
-                Spacer(minLength: 8)
+                    .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
             }
-            .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+            .frame(minHeight: 64)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Create a goal")
+        .accessibilityLabel("Create a goal: \(category.rawValue)")
     }
 }
 
-/// One section header: the colored dot and the uppercase title.
+/// One section header: the colored dot, when the section has rows, and the title.
 struct GoalSectionHeader: View {
     let section: GoalSection
 
@@ -127,21 +183,24 @@ struct GoalSectionHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(section.dot.color.opacity(MaxTheme.Spacing.sectionDotOpacity))
-                    .frame(
-                        width: MaxTheme.Spacing.sectionDotContainer,
-                        height: MaxTheme.Spacing.sectionDotContainer
-                    )
-                Circle()
-                    .fill(section.dot.color)
-                    .frame(
-                        width: MaxTheme.Spacing.sectionDotSize,
-                        height: MaxTheme.Spacing.sectionDotSize
-                    )
+            if let dot = section.dot, !section.goals.isEmpty {
+                ZStack {
+                    Circle()
+                        .fill(dot.color.opacity(MaxTheme.Spacing.sectionDotOpacity))
+                        .frame(
+                            width: MaxTheme.Spacing.sectionDotContainer,
+                            height: MaxTheme.Spacing.sectionDotContainer
+                        )
+                    Circle()
+                        .fill(dot.color)
+                        .frame(
+                            width: MaxTheme.Spacing.sectionDotSize,
+                            height: MaxTheme.Spacing.sectionDotSize
+                        )
+                }
+                .accessibilityHidden(true)
             }
-            MaxTheme.text(section.title, style: .sectionHeader)
+            MaxTheme.text(section.title, style: .rowTitle)
         }
     }
 }
@@ -164,6 +223,7 @@ struct GoalRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.text(goal.title, style: .rowTitle)
                 MaxTheme.text(subtitle, style: .rowSubtitle)
+                    .lineLimit(2)
             }
             Spacer(minLength: 8)
             Menu {
@@ -223,158 +283,28 @@ struct GoalCheckbox: View {
     }
 }
 
-/// The goal categories from `docs/design.md`, for the create and edit sheets.
-private enum GoalCategory: String, CaseIterable, Identifiable {
+/// The goal categories from `docs/design.md`, for the create rows and the
+/// create and edit sheets.
+enum GoalCategory: String, CaseIterable, Identifiable {
     case health = "Health"
-    case people = "People"
+    case relationships = "Relationships"
     case money = "Money"
-    case work = "Work"
-    case creative = "Creative"
-    case learning = "Learning"
-    case habits = "Habits"
+    case career = "Career"
+    case interests = "Interests"
+    case productivity = "Productivity"
+    case somethingElse = "Something else"
 
     var id: String { rawValue }
 
     var icon: MaxIcon {
         switch self {
         case .health: return .heart
-        case .people: return .users
+        case .relationships: return .users
         case .money: return .dollarSign
-        case .work: return .building
-        case .creative: return .palette
-        case .learning: return .laptop
-        case .habits: return .circleDot
+        case .career: return .building
+        case .interests: return .palette
+        case .productivity: return .laptop
+        case .somethingElse: return .circleDot
         }
-    }
-}
-
-/// The small sheet for creating a goal: title, category and the tracking toggle.
-private struct CreateGoalSheet: View {
-    let session: GoalsSession
-
-    var body: some View {
-        GoalEditorSheet(
-            session: session,
-            heading: "Create a goal",
-            saveTitle: "Create goal",
-            title: "",
-            category: GoalCategory.health.rawValue,
-            tracking: true
-        ) { title, category, tracking in
-            await session.create(title: title, category: category, tracking: tracking)
-        }
-    }
-}
-
-/// The small sheet for editing a goal: title, category and the tracking toggle.
-private struct EditGoalSheet: View {
-    let session: GoalsSession
-    let goal: Goal
-
-    var body: some View {
-        GoalEditorSheet(
-            session: session,
-            heading: "Edit goal",
-            saveTitle: "Save",
-            title: goal.title,
-            category: goal.category,
-            tracking: goal.status == .tracking
-        ) { title, category, tracking in
-            await session.edit(goal, title: title, category: category, tracking: tracking)
-        }
-    }
-}
-
-/// The shared goal form. Saving returns true when the sheet can close.
-private struct GoalEditorSheet: View {
-    let session: GoalsSession
-    let heading: String
-    let saveTitle: String
-    let onSave: (String, String, Bool) async -> Bool
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var title: String
-    @State private var category: String
-    @State private var tracking: Bool
-
-    init(
-        session: GoalsSession,
-        heading: String,
-        saveTitle: String,
-        title: String,
-        category: String,
-        tracking: Bool,
-        onSave: @escaping (String, String, Bool) async -> Bool
-    ) {
-        self.session = session
-        self.heading = heading
-        self.saveTitle = saveTitle
-        self.onSave = onSave
-        _title = State(initialValue: title)
-        _category = State(initialValue: category)
-        _tracking = State(initialValue: tracking)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            MaxTheme.text(heading, style: .sheetTitle)
-                .frame(maxWidth: .infinity, alignment: .center)
-            VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text("Title", style: .caption)
-                TextField("Goal title", text: $title)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text("Category", style: .caption)
-                Picker("Category", selection: $category) {
-                    ForEach(categoryOptions, id: \.self) { item in
-                        Label {
-                            Text(item)
-                        } icon: {
-                            (GoalCategory(rawValue: item)?.icon ?? .circleDot).image
-                                .renderingMode(.template)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 16, height: 16)
-                        }
-                        .tag(item)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-            }
-            Toggle("Track this goal", isOn: $tracking)
-            if let failure = session.failure {
-                MaxTheme.text(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
-            }
-            HStack(spacing: 12) {
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
-                Button(saveTitle) {
-                    Task {
-                        let saved = await onSave(
-                            title.trimmingCharacters(in: .whitespacesAndNewlines),
-                            category,
-                            tracking
-                        )
-                        if saved { dismiss() }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(MaxTheme.Spacing.screenMargin)
-    }
-
-    /// The design's categories, plus the goal's own when the agent used another one.
-    private var categoryOptions: [String] {
-        var options = GoalCategory.allCases.map(\.rawValue)
-        if !options.contains(category) {
-            options.append(category)
-        }
-        return options
     }
 }
