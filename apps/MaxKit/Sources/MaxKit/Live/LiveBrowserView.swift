@@ -1,0 +1,141 @@
+import Foundation
+import ImageIO
+import SwiftUI
+
+/// The age of a frame as a short caption, for example "3s ago".
+public func liveFrameAgeText(captureDate: Date, now: Date) -> String {
+    let seconds = max(0, Int(now.timeIntervalSince(captureDate)))
+    if seconds == 0 { return "just now" }
+    return "\(seconds)s ago"
+}
+
+/// Decodes a JPEG payload into a `CGImage` off the main actor. Returns nil
+/// when the payload is not a decodable image.
+private func decodeJPEG(_ data: Data) -> CGImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+        return nil
+    }
+    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+}
+
+/// The live browser view: subscribes to maxd's live stream and shows the
+/// newest JPEG frame, scaled to fit.
+///
+/// Frames that arrive while one is decoding are dropped, so a slow decode
+/// never queues up behind the stream. Capture runs only while this view is
+/// on screen: appearing starts the stream, disappearing stops it.
+@MainActor
+@Observable
+public final class LiveViewModel {
+    public private(set) var latestFrameImage: CGImage?
+    public private(set) var latestFrame: LiveFrame?
+    public private(set) var errorMessage: String?
+
+    private let client: LiveClient
+    private let baseURL: URL
+    private let token: String
+    private let maxWidth: Int
+    private let maxHeight: Int
+    private var streamTask: Task<Void, Never>?
+    private var decoding = false
+
+    public init(
+        client: LiveClient,
+        baseURL: URL,
+        token: String,
+        maxWidth: Int = 1280,
+        maxHeight: Int = 800
+    ) {
+        self.client = client
+        self.baseURL = baseURL
+        self.token = token
+        self.maxWidth = maxWidth
+        self.maxHeight = maxHeight
+    }
+
+    /// Starts the live stream. A no-op when already running.
+    public func start() async {
+        guard streamTask == nil else { return }
+        errorMessage = nil
+        streamTask = Task {
+            do {
+                for try await frame in client.connect(
+                    baseURL: baseURL,
+                    token: token,
+                    maxWidth: maxWidth,
+                    maxHeight: maxHeight
+                ) {
+                    handle(frame)
+                }
+            } catch is CancellationError {
+                // Stopped: not an error.
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            streamTask = nil
+        }
+    }
+
+    /// Stops the stream and tells maxd to stop watching.
+    public func stop() async {
+        streamTask?.cancel()
+        streamTask = nil
+        await client.stop()
+    }
+
+    private func handle(_ frame: LiveFrame) {
+        guard frame.frameType == .jpeg, !decoding else { return }
+        decoding = true
+        let payload = frame.payload
+        Task {
+            let image = await Task.detached { decodeJPEG(payload) }.value
+            self.latestFrameImage = image
+            self.latestFrame = frame
+            self.decoding = false
+        }
+    }
+}
+
+/// Shows the newest live browser frame, or why there is none.
+public struct LiveBrowserView: View {
+    @Bindable private var model: LiveViewModel
+
+    public init(model: LiveViewModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        Group {
+            if let image = model.latestFrameImage, let frame = model.latestFrame {
+                VStack(alignment: .leading, spacing: 8) {
+                    Image(image, scale: 1, label: Text("Browser"))
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
+                    caption(frame: frame)
+                }
+            } else if let error = model.errorMessage {
+                MaxTheme.text(error, style: .caption)
+                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                MaxTheme.text("Max is not using the browser", style: .caption)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task { await model.start() }
+        .onDisappear { Task { await model.stop() } }
+    }
+
+    private func caption(frame: LiveFrame) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(MaxTheme.ColorToken.statusGreen.color)
+                    .frame(width: 8, height: 8)
+                MaxTheme.text("Live", style: .caption)
+                MaxTheme.text(liveFrameAgeText(captureDate: frame.captureDate, now: context.date), style: .caption)
+            }
+        }
+    }
+}
