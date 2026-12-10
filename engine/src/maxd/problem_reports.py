@@ -62,6 +62,7 @@ class HttpEvent(_Event):
     status: int
     ms: Annotated[float, Field(ge=0)]
     error_code: Annotated[str, Field(max_length=64)] | None = None
+    request_id: UUID4 | None = None
 
 
 class StreamEvent(_Event):

@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -17,6 +17,7 @@ from maxd.api import create_app
 from maxd.api.listeners import Listeners
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from maxd.store.reports import ReportStore
 
 
 def report() -> dict[str, object]:
@@ -292,3 +293,27 @@ def test_replay_equates_missing_and_null_optional_fields(tmp_path: Path) -> None
         body["events"] = [event | {"error_code": None}]
         response = client.put(url, headers=paired, json=body)
         assert response.status_code == 200 and response.json() == {"id": body["id"]}
+
+
+def test_http_event_keeps_request_id_for_log_correlation(tmp_path: Path) -> None:
+    app, settings, _, paired = service(tmp_path)
+    body = report()
+    key = UUID(str(body["id"]))
+    request = str(uuid4())
+    event: dict[str, object] = {
+        "kind": "http",
+        "at": body["created_at"],
+        "method": "GET",
+        "route": "/v1/version",
+        "status": 200,
+        "ms": 4.0,
+        "error_code": None,
+        "request_id": request,
+    }
+    body["events"] = [event]
+    with cast(httpx.Client, TestClient(app)) as client:
+        response = client.put(f"/v1/reports/{key}", headers=paired, json=body)
+    assert response.status_code == 201
+    stored = ReportStore(settings.database_path, settings.data_dir / "reports").show(key)
+    assert stored is not None
+    assert stored.as_json()["events"] == [event]

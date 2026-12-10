@@ -109,7 +109,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `stale_token`, `unavailable`, `offline`, `needs_update`), `screen` (a short lowercase identifier),
   nullable `conversation_id` (up to 64 characters when present), `events`, `previous_session_events` and nullable base64 `screenshot_jpeg`.
   Each event list holds at most 200 items; together they serialize to at most 64 KiB. Every event has a UTC
-  `at` and a `kind`: `http` (standard method, route ≤200, status, ms, optional error_code ≤64), `stream` (event:
+  `at` and a `kind`: `http` (standard method, route ≤200, status, ms, optional error_code ≤64 and request_id UUID v4),
+  `stream` (event:
   connect/disconnect/reconnect/decode_failure, detail ≤200 characters), `connection` (from, to, reason
   ≤200), `decode` (type ≤100, coding_path ≤300), `screen` (screen), or `poll` (route ≤200, status, count).
   Store assigns `device_id`, `engine_version`, `received_at`, canonical `body_sha256`, `status`
