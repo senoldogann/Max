@@ -179,9 +179,15 @@ class DeviceTokenStore:
                 (token,),
             )
 
-    def create_pending(self, name: str, login: str | None, now: datetime) -> tuple[int, str]:
+    def create_pending(
+        self,
+        name: str,
+        login: str | None,
+        now: datetime,
+        approval_seconds: float,
+    ) -> tuple[int, str]:
         token = secrets.token_urlsafe(32)
-        expires = now + timedelta(seconds=PAIR_APPROVAL_SECONDS)
+        expires = now + timedelta(seconds=approval_seconds)
         with closing(connect(self.database_path)) as db, db:
             cursor = db.execute(
                 "INSERT INTO devices (name, token_hash, created_at, kind, pending_until,"

@@ -6,42 +6,10 @@ import SwiftUI
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
 /// connection they show why. Library still shows sample content.
 struct IOSRootView: View {
-    enum Destination: String, CaseIterable, Identifiable {
-        case chat
-        case feed
-        case ideas
-        case goals
-        case library
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .chat: return String(localized: "Chat")
-            case .feed: return String(localized: "Feed")
-            case .ideas: return String(localized: "Ideas")
-            case .goals: return String(localized: "Goals")
-            case .library: return String(localized: "Library")
-            }
-        }
-
-        var icon: MaxIcon {
-            switch self {
-            case .chat: return .chat
-            case .feed: return .feed
-            case .ideas: return .ideas
-            case .goals: return .goals
-            case .library: return .library
-            }
-        }
-
-        /// The drawer's row for this destination.
-        var drawerTab: DrawerTab {
-            DrawerTab(id: rawValue, title: title, icon: icon)
-        }
-    }
-
-    private let connection: IOSConnection
+    @State private var connection: IOSConnection
+    @Environment(\.scenePhase) private var scenePhase
+    /// Guards `reconnect()` against a second run while one is in flight.
+    @State private var isConnecting = false
     @State private var chatSession: ChatSession?
     @State private var sideChatList: SideChatList?
     @State private var goalsSession: GoalsSession?
@@ -64,8 +32,9 @@ struct IOSRootView: View {
     }
 
     init(connection: IOSConnection) {
-        self.connection = connection
-        if case .connected(let client) = connection {
+        _connection = State(initialValue: connection)
+        switch connection {
+        case .connected(let client):
             _chatSession = State(initialValue: ChatSession(
                 client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
             ))
@@ -73,7 +42,13 @@ struct IOSRootView: View {
             _goalsSession = State(initialValue: GoalsSession(client: client))
             _feedSession = State(initialValue: FeedSession(client: client, limit: 50))
             _ideasSession = State(initialValue: IdeasSession(client: client))
-        } else {
+        case .offline(let session, _):
+            _chatSession = State(initialValue: session)
+            _sideChatList = State(initialValue: nil)
+            _goalsSession = State(initialValue: nil)
+            _feedSession = State(initialValue: nil)
+            _ideasSession = State(initialValue: nil)
+        case .unavailable:
             _chatSession = State(initialValue: nil)
             _sideChatList = State(initialValue: nil)
             _goalsSession = State(initialValue: nil)
@@ -87,6 +62,72 @@ struct IOSRootView: View {
         chatSession?.avatarState ?? .sleeping
     }
 
+    /// Probes the engine before the chat opens, so a phone that cannot reach
+    /// maxd shows its cached chat read-only like the Mac, instead of the
+    /// sessions' own failures on every tab.
+    private func connectAndStart() async {
+        chatSession?.setForegroundActive(scenePhase == .active)
+        if case .connected(let client) = connection, let session = chatSession {
+            do {
+                _ = try await client.serverInfo()
+            } catch {
+                if isConnectionError(error) {
+                    switchToOffline(session: session, reason: error.localizedDescription)
+                }
+            }
+        }
+        await chatSession?.start()
+    }
+
+    /// Reconnects after the engine came back or the token was rejected: a
+    /// fresh client from the token maxd last wrote, fresh sessions, and the
+    /// draft the chat it replaced was holding.
+    private func reconnect() async {
+        guard !isConnecting else { return }
+        isConnecting = true
+        defer { isConnecting = false }
+        let draft = chatSession?.draft
+        let dictated = chatSession?.draftIsDictated == true
+        chatSession?.stopWatching()
+        switch IOSConnection.connect() {
+        case .connected(let client):
+            chatSession = ChatSession(
+                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
+            )
+            sideChatList = SideChatList(client: client)
+            goalsSession = GoalsSession(client: client)
+            feedSession = FeedSession(client: client, limit: 50)
+            ideasSession = IdeasSession(client: client)
+            connection = .connected(client)
+        case .offline:
+            // connect() never returns offline; the chat keeps its session.
+            break
+        case .unavailable(let reason):
+            chatSession = nil
+            sideChatList = nil
+            goalsSession = nil
+            feedSession = nil
+            ideasSession = nil
+            connection = .unavailable(reason)
+        }
+        chatSession?.setForegroundActive(scenePhase == .active)
+        await chatSession?.start()
+        if let draft, !draft.isEmpty {
+            chatSession?.restoreDraft(draft, dictated: dictated)
+        }
+    }
+
+    /// Moves a live chat that lost maxd to the offline state: the other tabs
+    /// show why they have nothing, and the chat keeps its session, so the
+    /// draft and the transcript survive the move.
+    private func switchToOffline(session: ChatSession, reason: String) {
+        sideChatList = nil
+        goalsSession = nil
+        feedSession = nil
+        ideasSession = nil
+        connection = .offline(session, reason)
+    }
+
     var body: some View {
         ZStack(alignment: .leading) {
             mainScreen
@@ -96,7 +137,10 @@ struct IOSRootView: View {
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
-        .task { await chatSession?.start() }
+        .task { await connectAndStart() }
+        .onChange(of: scenePhase) { _, phase in
+            chatSession?.setForegroundActive(phase == .active)
+        }
         .sheet(item: $profileSheetSegment) { segment in
             ProfileSheet(
                 avatarState: avatarState,
@@ -188,6 +232,24 @@ struct IOSRootView: View {
         case .chat:
             if let chatSession {
                 ChatScreen(session: chatSession)
+                    .onChange(of: chatSession.connectionState) { _, state in
+                        switch state {
+                        case .lost:
+                            switchToOffline(
+                                session: chatSession,
+                                reason: chatSession.lastConnectionError ?? ""
+                            )
+                        case .staleToken:
+                            Task { await reconnect() }
+                        case .live:
+                            break
+                        }
+                    }
+                    .onChange(of: chatSession.isConnected) { _, connected in
+                        if connected, case .offline = connection {
+                            Task { await reconnect() }
+                        }
+                    }
             } else {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
@@ -326,24 +388,4 @@ struct IOSRootView: View {
 
 #Preview {
     IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."))
-}
-
-/// Rounds the live screen while the drawer is open. Closed, the screen is left alone:
-/// a clip at its own bounds would slice the tab bar at the bottom.
-private struct MainScreenClip: ViewModifier {
-
-    let isOpen: Bool
-
-    func body(content: Content) -> some View {
-        if isOpen {
-            content.clipShape(
-                RoundedRectangle(
-                    cornerRadius: DrawerLayout.mainScreenCornerRadius(isDrawerOpen: isOpen),
-                    style: .continuous
-                )
-            )
-        } else {
-            content
-        }
-    }
 }

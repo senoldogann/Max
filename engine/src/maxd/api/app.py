@@ -39,12 +39,14 @@ from maxd.api.responses import (
     run_event_from_json,
 )
 from maxd.api.run_launch import RunLauncher, RunToolAccess
+from maxd.api.settings import RestartSignal, register_settings
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
+from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import PROMPT, TITLE, MemoryConsolidation
 from maxd.pairing.sessions import DeviceSessions
@@ -286,6 +288,7 @@ def _create_app(
     memory: MemoryMaintenance | None,
 ) -> FastAPI:
     live_hub = BrowserLiveHub(browser.session)
+    desktop = desktop_hub()
 
     # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
@@ -304,7 +307,12 @@ def _create_app(
     schedules = ScheduleStore(settings.database_path)
     schedules_changed = asyncio.Event()
     clock = SystemClock()
-    pairing = Pairing(token_store, clock.now)
+    pairing = Pairing(
+        token_store,
+        clock.now,
+        code_seconds=settings.pairing_code_seconds,
+        confirm_seconds=settings.pairing_confirm_seconds,
+    )
     sessions = DeviceSessions(token_store, clock.now)
     access = (
         RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens) if mcp else None
@@ -328,7 +336,16 @@ def _create_app(
         redoc_url=None,
         openapi_url=None,
         lifespan=engine_lifespan(
-            browser, live_hub, mcps, schedules, launcher, clock, schedules_changed, ideas, pairing
+            browser,
+            live_hub,
+            mcps,
+            schedules,
+            launcher,
+            clock,
+            schedules_changed,
+            ideas,
+            pairing,
+            desktop,
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -341,9 +358,12 @@ def _create_app(
     if memory is not None:
         app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
+    restart = RestartSignal()
+    app.state.restart_signal = restart
     app.state.token_store = token_store
     app.state.provider = provider
     app.state.live_browser = live_hub
+    app.state.desktop_live = desktop
     app.state.run_tasks = launcher.tasks
 
     public = APIRouter()
@@ -362,8 +382,8 @@ def _create_app(
     _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
     _register_run_stop_routes(protected, launcher, run_store)
-    register_live_route(app, sessions, live_hub)
-    register_live_route(tailnet, sessions, live_hub)
+    register_live_route(app, sessions, live_hub, desktop)
+    register_live_route(tailnet, sessions, live_hub, desktop)
     register_approvals(protected, approval_broker)
     register_goals(protected, goals)
     register_schedules(protected, schedules, schedules_changed, clock)
@@ -379,6 +399,7 @@ def _create_app(
         surface.include_router(public)
         surface.include_router(protected)
     register_local_pairing(app.router, pairing, settings.public_url)
+    register_settings(app.router, settings, run_store, restart)
     register_exchange(app.router, pairing, False)
     register_exchange(tailnet.router, pairing, True)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

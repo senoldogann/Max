@@ -10,14 +10,17 @@ from fastapi.testclient import TestClient
 from maxd.api import create_app
 from maxd.providers.base import Done, Error, TextDelta
 from maxd.schedules.due import DueSlot
-from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.settings import Settings
-from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, connect
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
 
 
-def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Path) -> None:
+def _seed(
+    tmp_path: Path,
+) -> tuple[Settings, httpx.Client, dict[str, str], ScheduleStore, ScheduleOut, Run, RunStore]:
+    """One finished scheduled run, with a later chat message and an unrelated run."""
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
@@ -27,9 +30,9 @@ def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Pat
     now = datetime.now(UTC)
     spec = ScheduleSpec(prompt="Review weekly notes", kind="cron", cron="0 10 * * 1")
     schedule = schedules.create(spec, now)
-    due = DueSlot(schedule, now)
     scheduled = enqueue(
-        settings.database_path, MessageRun(None, spec.prompt, spec.provider, "full_auto", due)
+        settings.database_path,
+        MessageRun(None, spec.prompt, spec.provider, "full_auto", DueSlot(schedule, now)),
     )
     assert scheduled is not None
     runs.append_event(scheduled.id, TextDelta("The original "))
@@ -39,18 +42,27 @@ def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Pat
     conversations.add_message(scheduled.conversation_id, "assistant", "A later reply")
     unrelated = runs.create_run(scheduled.conversation_id)
     runs.finish_run(unrelated.id, "done")
+    client = cast(httpx.Client, TestClient(app))
+    auth = {"Authorization": f"Bearer {token}"}
+    return settings, client, auth, schedules, schedule, scheduled, runs
 
+
+def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Path) -> None:
+    settings, client, auth, schedules, schedule, scheduled, runs = _seed(tmp_path)
+    now = datetime.now(UTC)
     updated = schedules.get(schedule.id)
     assert updated is not None
     pending = enqueue(
         settings.database_path,
         MessageRun(
-            None, spec.prompt, spec.provider, "full_auto", DueSlot(updated, now + timedelta(days=7))
+            None,
+            "Review weekly notes",
+            "claude-subscription",
+            "full_auto",
+            DueSlot(updated, now + timedelta(days=7)),
         ),
     )
     assert pending is not None
-    client = cast(httpx.Client, TestClient(app))
-    auth = {"Authorization": f"Bearer {token}"}
     assert client.get("/v1/feed?limit=1").status_code == 401
     first = client.get("/v1/feed?limit=1", headers=auth)
     assert first.status_code == 200
@@ -60,7 +72,8 @@ def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Pat
         {
             "id": scheduled.id,
             "schedule_id": schedule.id,
-            "title": spec.prompt,
+            "title": "Review weekly notes",
+            "title_kind": "prompt",
             "summary": "The original reply. Next line.",
             "status": "done",
             "finished_at": finished.finished_at,
@@ -73,3 +86,16 @@ def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Pat
     assert [item["id"] for item in newest] == [pending.id]
     assert newest[0]["status"] == "interrupted"
     assert newest[0]["summary"] == "Stopped by the owner."
+    assert newest[0]["title_kind"] == "prompt"
+
+
+def test_feed_names_the_fallback_when_the_prompt_is_gone(tmp_path: Path) -> None:
+    settings, client, auth, schedules, schedule, scheduled, _runs = _seed(tmp_path)
+    # fallback for older clients and names it for the apps.
+    schedules.delete(schedule.id)
+    with connect(settings.database_path) as db:
+        db.execute("DELETE FROM messages WHERE conversation_id = ?", (scheduled.conversation_id,))
+    orphaned = client.get("/v1/feed?limit=1", headers=auth).json()
+    assert [item["id"] for item in orphaned] == [scheduled.id]
+    assert orphaned[0]["title"] == "Scheduled work"
+    assert orphaned[0]["title_kind"] == "scheduled"

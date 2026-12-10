@@ -1,18 +1,108 @@
-"""Engine settings."""
+"""Engine settings: ``MAX_*`` env, then ``<data_dir>/settings.json``, then defaults.
 
+The file exists because launchd starts maxd with a minimal environment, so
+``MAX_APNS_*``, ``MAX_PUBLIC_URL`` and ``MAX_PROVIDER`` never reach it in
+production. Only maxd writes the file, and secrets stay in the Keychain.
+"""
+
+import json
 import os
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Self
+from typing import Literal, Self, cast
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8770
 DEFAULT_TAILNET_PORT = 8771
 DEFAULT_OPENCODE_GO_MODEL = "glm-5.3-flash"
 DEFAULT_PROVIDER = "claude-subscription"
+SETTINGS_FILE_NAME = "settings.json"
+SETTINGS_FILE_VERSION = 1
+MASKED_PREFIX = "***"
+MASKED_TAIL = 4
+DEFAULT_PAIRING_CODE_SECONDS = 300.0
+DEFAULT_PAIRING_CONFIRM_SECONDS = 120.0
 type ProviderName = Literal["claude-subscription", "opencode-go", "scripted"]
 type PushEnvironment = Literal["sandbox", "production"]
+type Source = Literal["env", "file", "default"]
+
+SOURCE_ENV: Source = "env"
+SOURCE_FILE: Source = "file"
+SOURCE_DEFAULT: Source = "default"
+
+
+@dataclass(frozen=True, slots=True)
+class SettingSpec:
+    """One setting that comes from the environment or the settings file."""
+
+    key: str
+    env: str
+    #: Masked in ``GET /v1/settings``: an identifier the client never edits in place.
+    masked: bool
+
+
+SETTINGS: tuple[SettingSpec, ...] = (
+    SettingSpec("provider", "MAX_PROVIDER", False),
+    SettingSpec("opencode_go_model", "MAX_OPENCODE_GO_MODEL", False),
+    SettingSpec("public_url", "MAX_PUBLIC_URL", False),
+    SettingSpec("tailnet_port", "MAX_TAILNET_PORT", False),
+    SettingSpec("apns_key_id", "MAX_APNS_KEY_ID", True),
+    SettingSpec("apns_team_id", "MAX_APNS_TEAM_ID", True),
+    SettingSpec("apns_topic", "MAX_APNS_TOPIC", False),
+)
+SPECS: dict[str, SettingSpec] = {spec.key: spec for spec in SETTINGS}
+FILE_KEYS: tuple[str, ...] = tuple(spec.key for spec in SETTINGS)
+DEFAULTS: dict[str, str | int] = {
+    "provider": DEFAULT_PROVIDER,
+    "opencode_go_model": DEFAULT_OPENCODE_GO_MODEL,
+    "public_url": "",
+    "tailnet_port": DEFAULT_TAILNET_PORT,
+    "apns_key_id": "",
+    "apns_team_id": "",
+    "apns_topic": "",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class SettingsProblem:
+    """One reason a settings file or a ``PUT`` body did not pass validation."""
+
+    path: Path
+    #: The setting name; ``key`` would be redacted by the log formatter.
+    setting: str | None
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class FileSettings:
+    """The values a settings file holds, and what was wrong with it."""
+
+    values: Mapping[str, str | int]
+    problems: tuple[SettingsProblem, ...]
+
+
+class BadValue(ValueError):
+    """A settings value violates the schema; the message says why."""
+
+
+def _default_data_dir() -> Path:
+    return Path.home() / "Library" / "Application Support" / "Max"
+
+
+def _default_log_dir() -> Path:
+    return Path.home() / "Library" / "Logs" / "Max"
+
+
+def _data_dir(env: Mapping[str, str]) -> Path:
+    raw = env.get("MAX_DATA_DIR", "").strip()
+    return Path(raw).expanduser() if raw else _default_data_dir()
+
+
+def _log_dir(env: Mapping[str, str]) -> Path:
+    raw = env.get("MAX_LOG_DIR", "").strip()
+    return Path(raw).expanduser() if raw else _default_log_dir()
 
 
 def _provider_name(name: str, test_mode: bool) -> ProviderName:
@@ -26,17 +116,114 @@ def _provider_name(name: str, test_mode: bool) -> ProviderName:
     )
 
 
-def _default_data_dir() -> Path:
-    return Path.home() / "Library" / "Application Support" / "Max"
+def masked(value: str) -> str:
+    """Show only the last four characters of a value ``GET`` must not publish."""
+    if not value:
+        return ""
+    if len(value) <= MASKED_TAIL:
+        return MASKED_PREFIX
+    return f"{MASKED_PREFIX}{value[-MASKED_TAIL:]}"
 
 
-def _default_log_dir() -> Path:
-    return Path.home() / "Library" / "Logs" / "Max"
+def _default_sources() -> dict[str, Source]:
+    return {key: SOURCE_DEFAULT for key in FILE_KEYS}
+
+
+def _port(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise BadValue("must be a whole number")
+    if not 1 <= value <= 65535 or value in {443, 10000, DEFAULT_PORT}:
+        raise BadValue(f"must be a port other than 443, 10000 and {DEFAULT_PORT}")
+    return value
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise BadValue("must be a string")
+    if MASKED_PREFIX in value:
+        raise BadValue("a masked value cannot be saved; send the full value")
+    return value.strip()
+
+
+def check_value(key: str, value: object) -> str | int:
+    """Return the normalized value of one setting, or raise ``BadValue``.
+
+    ``provider`` takes only the real providers: ``scripted`` needs
+    ``MAX_TEST_MODE=1`` and therefore stays in the environment.
+    """
+    if key == "provider":
+        if value not in ("claude-subscription", "opencode-go"):
+            raise BadValue(
+                "must be claude-subscription or opencode-go; scripted stays in the environment"
+            )
+        return cast(str, value)
+    if key == "tailnet_port":
+        return _port(value)
+    return _text(value)
+
+
+def _parse_object(path: Path, data: Mapping[str, object]) -> FileSettings:
+    if data.get("version") != SETTINGS_FILE_VERSION:
+        return FileSettings(
+            {}, (SettingsProblem(path, "version", f"must be {SETTINGS_FILE_VERSION}"),)
+        )
+    values: dict[str, str | int] = {}
+    problems: list[SettingsProblem] = []
+    for key in data:
+        if key != "version" and key not in SPECS:
+            problems.append(SettingsProblem(path, key, "is not a setting"))
+    for spec in SETTINGS:
+        if spec.key not in data:
+            continue
+        try:
+            values[spec.key] = check_value(spec.key, data[spec.key])
+        except BadValue as error:
+            problems.append(SettingsProblem(path, spec.key, str(error)))
+    return FileSettings(values, tuple(problems))
+
+
+def read_settings_file(path: Path) -> FileSettings:
+    """Read the file without raising; a broken file reports why and holds no values."""
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return FileSettings({}, ())
+    except OSError as error:
+        return FileSettings({}, (SettingsProblem(path, None, f"cannot be read: {error}"),))
+    try:
+        data: object = json.loads(raw)
+    except json.JSONDecodeError as error:
+        return FileSettings({}, (SettingsProblem(path, None, f"is not valid JSON: {error}"),))
+    if not isinstance(data, dict):
+        return FileSettings({}, (SettingsProblem(path, None, "must hold a JSON object"),))
+    return _parse_object(path, cast(dict[str, object], data))
+
+
+def write_settings_file(path: Path, values: Mapping[str, str | int]) -> None:
+    """Write the file atomically: a temp file beside it, fsync, rename, mode 0600.
+
+    A failure leaves the previous file in place, so a rejected or interrupted
+    save can never leave maxd without its settings.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temp = tempfile.mkstemp(dir=path.parent, prefix=".settings-", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            payload = {"version": SETTINGS_FILE_VERSION, **values}
+            json.dump(payload, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temp, 0o600)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """Runtime settings for maxd."""
+    """Runtime settings for maxd, with the source of each one."""
 
     data_dir: Path = field(default_factory=_default_data_dir)
     log_dir: Path = field(default_factory=_default_log_dir)
@@ -52,6 +239,12 @@ class Settings:
     test_mode: bool = False
     scripted_provider_file: Path | None = None
     approval_timeout_seconds: float = 600.0
+    #: Where each conversation setting came from: ``env``, ``file`` or ``default``.
+    sources: Mapping[str, Source] = field(default_factory=_default_sources)
+    #: What was wrong with the settings file when this instance was built.
+    file_problems: tuple[SettingsProblem, ...] = ()
+    pairing_code_seconds: float = DEFAULT_PAIRING_CODE_SECONDS
+    pairing_confirm_seconds: float = DEFAULT_PAIRING_CONFIRM_SECONDS
 
     def __post_init__(self) -> None:
         if not 1 <= self.tailnet_port <= 65535 or self.tailnet_port in {443, 10000, self.port}:
@@ -64,40 +257,88 @@ class Settings:
             raise ValueError("MAX_APPROVAL_TIMEOUT_SECONDS needs MAX_TEST_MODE=1")
         if not 0 < self.approval_timeout_seconds <= 600.0:
             raise ValueError("MAX_APPROVAL_TIMEOUT_SECONDS must be in (0, 600]")
+        if not self.test_mode and self.pairing_code_seconds != DEFAULT_PAIRING_CODE_SECONDS:
+            raise ValueError("MAX_PAIRING_CODE_SECONDS needs MAX_TEST_MODE=1")
+        if not 0 < self.pairing_code_seconds <= 600.0:
+            raise ValueError("MAX_PAIRING_CODE_SECONDS must be in (0, 600]")
+        if not self.test_mode and self.pairing_confirm_seconds != DEFAULT_PAIRING_CONFIRM_SECONDS:
+            raise ValueError("MAX_PAIRING_CONFIRM_SECONDS needs MAX_TEST_MODE=1")
+        if not 0 < self.pairing_confirm_seconds <= 600.0:
+            raise ValueError("MAX_PAIRING_CONFIRM_SECONDS must be in (0, 600]")
+
+    @classmethod
+    def load(cls, environ: Mapping[str, str] | None = None) -> Self:
+        """Build settings from ``MAX_*``, then the settings file, then the defaults.
+
+        An empty environment variable or an empty file value counts as unset.
+        A missing file means defaults. A file that cannot be read, parsed or
+        validated is reported in ``file_problems`` and ignored, so the engine
+        still starts with the values it can trust.
+        """
+        env = os.environ if environ is None else environ
+        found = read_settings_file(_data_dir(env) / SETTINGS_FILE_NAME)
+        return cls._build(env, found.values, found.problems)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Self:
-        """Build settings from the environment.
-
-        ``MAX_DATA_DIR`` overrides the data directory and ``MAX_LOG_DIR``
-        overrides the log directory; host and port stay at the loopback
-        defaults from the architecture.
-        """
+        """Build settings from ``MAX_*`` only, ignoring any settings file."""
         env = os.environ if environ is None else environ
-        raw_data_dir = env.get("MAX_DATA_DIR")
-        raw_log_dir = env.get("MAX_LOG_DIR")
-        model = env.get("MAX_OPENCODE_GO_MODEL", "").strip() or DEFAULT_OPENCODE_GO_MODEL
+        return cls._build(env, {}, ())
+
+    @classmethod
+    def _build(
+        cls,
+        env: Mapping[str, str],
+        file_values: Mapping[str, str | int],
+        problems: tuple[SettingsProblem, ...],
+    ) -> Self:
         test_mode = env.get("MAX_TEST_MODE", "").strip() == "1"
-        script_file = env.get("MAX_SCRIPTED_PROVIDER_FILE", "").strip()
+        scripted = env.get("MAX_SCRIPTED_PROVIDER_FILE", "").strip()
+        sources: dict[str, Source] = {}
+
+        def pick(key: str) -> str | int:
+            given = env.get(SPECS[key].env, "").strip()
+            if given:
+                sources[key] = SOURCE_ENV
+                return given
+            if key in file_values:
+                sources[key] = SOURCE_FILE
+                return file_values[key]
+            sources[key] = SOURCE_DEFAULT
+            return DEFAULTS[key]
+
         return cls(
-            data_dir=Path(raw_data_dir).expanduser() if raw_data_dir else _default_data_dir(),
-            log_dir=Path(raw_log_dir).expanduser() if raw_log_dir else _default_log_dir(),
-            provider=_provider_name(env.get("MAX_PROVIDER", DEFAULT_PROVIDER).strip(), test_mode),
-            opencode_go_model=model,
-            tailnet_port=int(env.get("MAX_TAILNET_PORT", str(DEFAULT_TAILNET_PORT))),
-            public_url=env.get("MAX_PUBLIC_URL", "").strip() or None,
-            apns_key_id=env.get("MAX_APNS_KEY_ID", "").strip(),
-            apns_team_id=env.get("MAX_APNS_TEAM_ID", "").strip(),
-            apns_topic=env.get("MAX_APNS_TOPIC", "").strip(),
+            data_dir=_data_dir(env),
+            log_dir=_log_dir(env),
+            provider=_provider_name(str(pick("provider")), test_mode),
+            opencode_go_model=str(pick("opencode_go_model")) or DEFAULT_OPENCODE_GO_MODEL,
+            tailnet_port=int(pick("tailnet_port")),
+            public_url=str(pick("public_url")) or None,
+            apns_key_id=str(pick("apns_key_id")),
+            apns_team_id=str(pick("apns_team_id")),
+            apns_topic=str(pick("apns_topic")),
             test_mode=test_mode,
-            scripted_provider_file=Path(script_file).expanduser() if script_file else None,
+            scripted_provider_file=Path(scripted).expanduser() if scripted else None,
             approval_timeout_seconds=float(env.get("MAX_APPROVAL_TIMEOUT_SECONDS", "600")),
+            sources=sources,
+            file_problems=problems,
+            pairing_code_seconds=float(
+                env.get("MAX_PAIRING_CODE_SECONDS", str(DEFAULT_PAIRING_CODE_SECONDS))
+            ),
+            pairing_confirm_seconds=float(
+                env.get("MAX_PAIRING_CONFIRM_SECONDS", str(DEFAULT_PAIRING_CONFIRM_SECONDS))
+            ),
         )
 
     @property
     def apns_configured(self) -> bool:
         """True when the key id, the team id and the topic are all set."""
         return bool(self.apns_key_id and self.apns_team_id and self.apns_topic)
+
+    @property
+    def settings_path(self) -> Path:
+        """Path of the file that holds the settings only maxd writes."""
+        return self.data_dir / SETTINGS_FILE_NAME
 
     @property
     def database_path(self) -> Path:

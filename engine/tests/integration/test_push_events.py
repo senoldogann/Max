@@ -265,6 +265,20 @@ def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -
     asyncio.run(scenario())
 
 
+def test_a_finished_run_without_a_schedule_pushes_the_localized_title(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        record = Run("run-1", "conv-1", "done", _NOW.isoformat(), None, schedule_id="gone")
+        await fixture.notifier.run_ended(record, Done(), "", True)
+        await fixture.notifier.wait_idle()
+        assert len(fixture.sender.sent) == 1
+        [_, _, _, payload] = fixture.sender.sent[0]
+        assert _alert(payload) == {"title-loc-key": "Scheduled work", "body-loc-key": "Finished."}
+        assert payload["run_id"] == "run-1"
+
+    asyncio.run(scenario())
+
+
 def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: Path) -> None:
     async def scenario() -> None:
         error = Error("quota", "The five-hour limit is used up.")

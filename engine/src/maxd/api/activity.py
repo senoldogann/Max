@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from maxd.activity import ActivityIcon, ActivityKind, ActivityState
+from maxd.activity import ActivityIcon, ActivityKind, ActivityState, ActivityTitleKind
 from maxd.store.activity import ActivityStore
 
 
@@ -21,12 +21,20 @@ class ActivityItemOut(BaseModel):
     the English prefix in ``detail``, so the apps can format their own
     localized prefix around it; every other row carries ``None``.
     ``detail`` keeps the English sentence for older clients.
+
+    ``title_kind`` says what ``title`` is: the run's prompt, or one of
+    the engine's own fallbacks (``scheduled`` and ``chat`` when no prompt
+    is left, ``restarted`` when a restart cut the run short,
+    ``memory_tidy`` for the memory tidy run). The apps format the
+    fallbacks from their catalog; ``title`` keeps the English text for
+    older clients.
     """
 
     id: str
     conversation_id: str
     kind: ActivityKind
     title: str
+    title_kind: ActivityTitleKind
     detail: str
     icon: ActivityIcon
     time: str
@@ -48,6 +56,7 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 conversation_id=item.conversation_id,
                 kind=item.kind,
                 title=item.title,
+                title_kind=item.title_kind,
                 detail=item.detail,
                 icon=item.icon,
                 time=item.time,

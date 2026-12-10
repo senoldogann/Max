@@ -16,6 +16,10 @@ APPROVAL_CATEGORY = "APPROVAL"
 #: string catalog, so the engine never ships an English title to the screen.
 APPROVAL_TITLE_KEY = "Max is waiting for you"
 BLOCKED_TITLE_KEY = "Max is blocked"
+#: The fallback title of a finished run with no prompt left, and the body
+#: of a finished run with no reply left. Both resolve on the phone.
+SCHEDULED_TITLE_KEY = "Scheduled work"
+FINISHED_BODY_KEY = "Finished."
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
@@ -61,9 +65,24 @@ def approval_payload(approval_id: str, summary: str) -> JsonObject:
     }
 
 
-def finished_payload(run_id: str, conversation_id: str, title: str, summary: str) -> JsonObject:
-    """A scheduled run finished; the row opens its chat."""
-    alert: JsonObject = {"title": cut_on_word(title, TITLE_LIMIT), "body": _body(summary)}
+def finished_payload(
+    run_id: str, conversation_id: str, title: str | None, summary: str | None
+) -> JsonObject:
+    """A scheduled run finished; the row opens its chat.
+
+    A missing title means the run had no prompt left, so the phone looks
+    the fallback up in its own catalog; a missing summary means the run
+    left no reply, so the phone looks ``FINISHED_BODY_KEY`` up the same
+    way. A title or summary that is present shows as it arrived.
+    """
+    if title is None:
+        alert: JsonObject = {"title-loc-key": SCHEDULED_TITLE_KEY}
+    else:
+        alert = {"title": cut_on_word(title, TITLE_LIMIT)}
+    if summary is None:
+        alert["body-loc-key"] = FINISHED_BODY_KEY
+    else:
+        alert["body"] = _body(summary)
     return {
         "aps": _aps(alert, None),
         "kind": KIND_RUN_FINISHED,
