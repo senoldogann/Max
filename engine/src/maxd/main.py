@@ -164,10 +164,32 @@ async def _run(
         await desktop.close()
 
 
+def report_settings(settings: Settings) -> None:
+    """Say where each setting comes from, and why a file was ignored, never a value.
+
+    A broken settings file never stops maxd: its values are ignored, so the
+    engine starts with the ones it can trust.
+    """
+    for problem in settings.file_problems:
+        logger.error(
+            "settings_file_problem",
+            extra={
+                "path": str(problem.path),
+                "key": problem.key,
+                "reason": problem.reason,
+            },
+        )
+    logger.info(
+        "settings_sources",
+        extra={"file": str(settings.settings_path), "sources": dict(settings.sources)},
+    )
+
+
 def main() -> None:
     """Run the engine daemon."""
-    settings = Settings.from_env()
+    settings = Settings.load()
     configure_logging(logging.INFO, settings.log_dir)
+    report_settings(settings)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     token_store = DeviceTokenStore(settings.database_path)
     token_store.initialize()
@@ -178,6 +200,7 @@ def main() -> None:
             "host": settings.host,
             "port": settings.port,
             "provider": settings.provider,
+            "apns_configured": settings.apns_configured,
             "local_token_file": str(token_file),
         },
     )
