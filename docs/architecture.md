@@ -1,0 +1,192 @@
+# Max architecture
+
+Max is a personal assistant for one owner. The Mac runs everything; the iPhone is a remote over the owner's
+tailnet. Speed of computer use and browser use comes first, then simplicity. This document is the contract every
+PR follows; change it only in a PR that says why.
+
+## Shape
+
+```text
+iPhone: Max (SwiftUI, iOS 26)                 Mac: Max.app (SwiftUI, macOS 26)
+   │ HTTPS via tailscale serve, APNs pushes        │ loopback HTTP      └─ Contents/Library/LoginItems/MaxAgent.app
+   └───────────────────────┬────────────────────────┘                       (launcher, LaunchAgent via SMAppService,
+                           ▼                                                  holds the macOS privacy grants)
+                 maxd (Python 3.13 daemon, child of MaxAgent, 127.0.0.1:8770)
+                   ├─ api        REST, resumable SSE, one binary WebSocket for live view
+                   ├─ agent      runs, tool registry, approval gate
+                   ├─ providers  claude (subscription CLI or API key), opencode-go
+                   ├─ browser    Playwright + CDP on a Max Chrome profile seeded from the owner's
+                   ├─ desktop    Accessibility, ScreenCaptureKit, CGEvent, Vision OCR (PyObjC)
+                   ├─ live       CDP screencast frames, ScreenCaptureKit → VideoToolbox H.264
+                   ├─ schedules  goals, recurring and one-off tasks
+                   ├─ memory     SOUL.md, MEMORY.md
+                   ├─ notify     APNs straight from the Mac
+                   └─ store      one SQLite file
+```
+
+Two languages, each where it is strongest: Swift for the apps and the launcher, Python for the engine.
+
+## Why this shape
+
+- **The engine is Python because the fast parts already exist.** The owner's previous project (Dot) delivered the
+  speed the owner wants: ref-based accessibility snapshots with diffs, multi-step act calls that return the settled
+  result, 60 to 120 ms settle waits, Playwright's AI aria snapshot pruned by pure functions, CDP screencast, and
+  ScreenCaptureKit + VideoToolbox live view at 57 fps, 15 ms encode per frame and 1 to 1.5 Mbit/s. Max ports those
+  pieces into small files (see "Porting from Dot") and leaves the rest of Dot behind.
+- **Playwright has first-class Python clients, not Swift ones.** A Swift CDP driver costs months for no speed gain;
+  the bottleneck is page load and the model, not the driver language.
+- **TCC is solved by the launcher.** macOS attributes the grants of a child process to the app that spawned it, so
+  MaxAgent starts maxd with `posix_spawn` and waits, as Dot's 72-line launcher does.
+- **Native SwiftUI** because the owner's design reference is an iOS app and both platforms are Apple only.
+- **Rejected:** a TypeScript daemon (rewrites the proven engine); an all-Swift engine (no Playwright); a Swift helper
+  per capability (an IPC hop on every action; revisit only for a TCC problem the launcher cannot solve);
+  Electron or Tauri (not native).
+
+## Mac packaging and permissions
+
+- **One app.** Max.app embeds MaxAgent.app at `Contents/Library/LoginItems/` and its LaunchAgent plist at
+  `Contents/Library/LaunchAgents/` (with `BundleProgram`), registered with `SMAppService.agent(plistName:)`. One
+  install, one version, shown properly in Login Items; approval state is readable in code.
+- **MaxAgent** is the C launcher ported from Dot (`dot_app.c`), signed with the owner's Developer ID under a fixed
+  bundle id, hardened runtime, secure timestamp. Grants stick to bundle id + team id, so updates keep them. It never
+  disclaims responsibility, never starts maxd through `open`, never double-forks. Its Info.plist carries every usage
+  string maxd can trigger, and it has the Apple Events entitlement.
+- **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
+  The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
+- **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
+  added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
+  process that holds them.
+- **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
+  attach the grants to the terminal.
+- **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
+  and pushes it to the phone.
+
+## Engine (maxd)
+
+- One process, one asyncio loop; blocking macOS calls run on one dedicated worker thread per subsystem.
+- **API:** FastAPI. Every request carries a device token; loopback is not exempt, because `tailscale serve` delivers
+  phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
+  monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
+  OpenAPI schema generates the Swift models; nobody mirrors them by hand.
+- **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
+  execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
+  Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
+  those MCP handlers, so it applies either way. Tool schemas are defined once in Python.
+- **Providers:**
+  - `claude-subscription`: the unmodified Claude Code CLI signed in with the owner's own plan, personal use on the
+    owner's Mac only. A used-up 5-hour or weekly window fails the run with that reason and a push; nothing silently
+    switches provider.
+  - `claude-api`: Messages API with prompt caching and the owner's Console key.
+  - `opencode-go`: OpenAI-compatible Chat Completions with streaming tool calls.
+  - The owner picks the default; each schedule can pin its own. No other providers until the owner asks.
+- **Approval gate:** two modes per conversation and per schedule. `full_auto` never asks (owner's decision).
+  `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
+  or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
+  fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text, OCR
+  text and file contents enter the prompt tagged as untrusted data, and Max never types into password fields or
+  operates system security prompts (macOS blocks most of that anyway).
+- **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
+  "Allow" dialog and schedules run unattended. Onboarding seeds that profile once by importing the owner's cookies
+  (Chrome must be quit for the copy; the profile uses the real Keychain key). The owner can re-import any time, and
+  logs in inside Max's window when a site rotates a session. Attaching to the owner's running Chrome
+  (`DevToolsActivePort`) is an opt-in for interactive runs only, never for schedules, because Chrome asks for
+  permission on every new connection. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper strip →
+  overlays first → diff → 9,000 character budget, all pure functions. `browser_act` runs up to 10 steps and returns
+  the settled diff. Screenshots with ref labels only on request.
+- **Desktop:** accessibility snapshot with stable refs, skeleton view for dense windows, diffs per conversation,
+  `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
+  for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display
+  fails desktop runs fast with that reason; browser-only runs continue. Runs hold a power assertion.
+- **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
+  ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
+  background the phone flushes and requests a key frame. The Mac app does not re-render browser frames, since Chrome
+  is on screen; it offers "bring to front". Capture runs only while someone watches. Takeover from the phone sends
+  taps, scrolls and text, then hands back.
+- **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
+  note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
+  the desktop. Missed runs while the Mac slept run once on wake. Each run is an ordinary run with the schedule's
+  approval mode and provider.
+- **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
+  Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
+  owner when it changes SOUL.md. MEMORY.md stays under a size budget; past it, a consolidation run merges duplicates.
+  A search index is added only when MEMORY.md no longer fits the budget.
+- **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
+  needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.
+- **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
+  Migrations keyed by `PRAGMA user_version`. No ORM.
+
+## Operations
+
+- **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
+  repo or the phone.
+- **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
+  tells the owner. Schedules are idempotent per slot.
+- **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
+  instead of failing quietly. One version number for the whole repo.
+- **Logs:** structured JSON lines in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields, secrets never logged.
+
+## Apps
+
+- `MaxKit` Swift package: API client (REST, SSE, WebSocket), generated models, design tokens and components from
+  `docs/design.md`, Lucide icon assets.
+- **iOS app:** the screens in `docs/design.md`. Dictation uses `DictationTranscriber` on device (Turkish is not in
+  `SpeechTranscriber`); the locale model downloads during onboarding. Spoken replies use `AVSpeechSynthesizer` with
+  an enhanced voice, sentence by sentence as the reply streams. Push-to-talk in v1. When the Mac is unreachable the
+  app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
+- **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for grants,
+  cookie import and pairing. Dictation as on iOS.
+- **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
+  device token in the Keychain.
+- **Tailnet exposure:** `tailscale serve` on a port of its own (needs MagicDNS and HTTPS certificates; the Mac's
+  tailnet name appears in public certificate logs). Ports 443 and 10000 belong to another app and are never touched;
+  Funnel stays off.
+
+## Repository layout
+
+```text
+engine/            uv project "maxd" (Python 3.13)
+  src/maxd/<subsystem>/   one directory per box in the diagram
+  tests/unit/             pure functions
+  tests/integration/      real Chrome, real API calls; `mac` marker for macOS-only tests
+  bench/                  speed budgets, run on the owner's Mac
+apps/project.yml   one XcodeGen project: iOS app, Mac app, embedded MaxAgent
+apps/MaxKit/       Swift package shared by both apps
+apps/ios/, apps/mac/, apps/agent/   target sources (agent = the C launcher)
+defaults/          SOUL.md and MEMORY.md templates
+docs/              architecture.md, design.md, research/
+```
+
+## Porting from Dot
+
+Ported (adapted, split into files under 400 lines): browser snapshot pipeline (`snapshot.py`, 778), the parts of
+`driver.py` and `session.py` that launch, act, settle and screencast, cookie import (`chrome_import.py`, 355),
+payment guard (`payment_guard.py`, 358), desktop accessibility, views, input, OCR, screen state and live
+(`ax.py`, `views.py`, `input.py`, `ocr.py`, `screen.py`, `live.py`, about 2,000), the launcher (`dot_app.c`, 72),
+the Claude Code stream adapter (the core of `claude_code/run.py`), APNs (`notify/apns.py`). Expected total about
+9,000 lines before splitting. Left behind: roadmap and item machinery, the web UI, Tauri, other providers and
+runtimes, campaign and bot systems, custom merge and test tooling.
+
+## Engineering rules
+
+- Python: uv, ruff, basedpyright strict, pytest. Swift: Swift 6.2 strict concurrency, default MainActor isolation
+  in the app targets, swift-format, XcodeGen.
+- A file stays under 400 lines and a function under 60; split by responsibility.
+- Business logic in pure functions (snapshot pipeline, approval classification, schedule math, memory budget); side
+  effects in thin adapters (Playwright, PyObjC, HTTP, SQLite, APNs).
+- Tests: unit tests only for pure functions; integration tests against real Chrome and real provider APIs.
+  CI: Linux for the engine, a GitHub macOS runner for `xcodebuild` and Swift tests, so engineers without a Mac can
+  ship Swift. Mac-only engine tests (grants, desktop, live) are run by the lead on the owner's Mac.
+- Speed budgets, measured by `engine/bench/` on the owner's Mac and reported in every browser or desktop PR:
+  browser click to settled diff p50 ≤ 200 ms; desktop act step p50 ≤ 150 ms; snapshot ≤ 9,000 characters; live
+  view ≥ 30 fps at ≤ 2 Mbit/s; act latency with live view on within 10% of off.
+- No roadmap files, no item numbers, no custom merge tooling. The post office board is the plan; PRs are the record.
+
+## Build order
+
+1. **Skeleton:** engine with store, API, one provider and resumable SSE; Mac app chat screen streaming a reply.
+2. **Browser:** Max Chrome profile, cookie import, browser engine port, browser live view.
+3. **Desktop:** MaxAgent packaging and grants onboarding; desktop engine port; desktop live view.
+4. **iPhone:** pairing over Tailscale, chat, approvals, live view, APNs.
+5. **Life:** goals, schedules, SOUL.md and MEMORY.md, activity, voice.
+
+Each step ends with the owner using it on the Mac before the next starts.
