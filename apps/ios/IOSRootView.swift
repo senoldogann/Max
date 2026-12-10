@@ -34,6 +34,8 @@ struct IOSRootView: View {
     }
 
     @State private var selection: Destination = .chat
+    /// Sleeping until the API client feeds `resolveAvatarState(_:)` a live snapshot.
+    @State private var avatarState: AvatarState = .sleeping
     @State private var isDrawerPresented = false
     @State private var isProfilePresented = false
     @State private var isSettingsPresented = false
@@ -74,14 +76,18 @@ struct IOSRootView: View {
     private func screen(for destination: Destination) -> some View {
         switch destination {
         case .chat:
-            // The chat screen lands with the API client; the components are in MaxKit.
+            // MaxKit's ChatScreen needs a live ChatSession, which lands with the API client.
+            // Until then the tab keeps main's animated avatar, inside the same chrome.
             ScreenChrome(
                 contextLabel: "Open the profile",
                 onMenu: { isDrawerPresented = true },
                 onContext: { isProfilePresented = true }
             ) {
+                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
                 MaxTheme.text("Chat", style: .screenTitle)
-                MaxTheme.text("The chat screen lands with the API client.", style: .rowSubtitle)
+                MaxTheme.text("The conversation lands with the API client.", style: .rowSubtitle)
             }
         case .feed:
             FeedScreen(
