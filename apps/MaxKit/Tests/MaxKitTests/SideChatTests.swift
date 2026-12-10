@@ -3,19 +3,17 @@ import XCTest
 @testable import MaxKit
 
 /// The pure rules behind the drawer's side chat list: the row model, its order, the
-/// title and preview fallbacks, and the search key.
+/// title and preview fallbacks, and the query the search field sends.
 final class SideChatTests: XCTestCase {
 
     // MARK: - Row model
 
     func testAnEmptyListHasNoRows() {
-        XCTAssertEqual(sideChatRows(from: [], excluding: nil, query: ""), [])
+        XCTAssertEqual(sideChatRows(from: [], excluding: nil), [])
     }
 
     func testTheOpenChatIsNotARow() {
-        let rows = sideChatRows(
-            from: [conversation("open"), conversation("other")], excluding: "open", query: ""
-        )
+        let rows = sideChatRows(from: [conversation("open"), conversation("other")], excluding: "open")
         XCTAssertEqual(rows.map(\.id), ["other"])
     }
 
@@ -25,10 +23,22 @@ final class SideChatTests: XCTestCase {
                 conversation("open", displayTitle: "Same title"),
                 conversation("other", displayTitle: "Same title"),
             ],
-            excluding: "open",
-            query: ""
+            excluding: "open"
         )
         XCTAssertEqual(rows.map(\.id), ["other"])
+    }
+
+    func testTheEngineAnswerIsKeptWholeApartFromTheOpenChat() {
+        // The engine matches the title and the message text, so its rows are not
+        // filtered again on what the row shows.
+        let rows = sideChatRows(
+            from: [
+                conversation("a", displayTitle: "Invoices"),
+                conversation("b", displayTitle: "Rota", preview: "Send the report to Ada"),
+            ],
+            excluding: nil
+        )
+        XCTAssertEqual(Set(rows.map(\.id)), ["a", "b"])
     }
 
     func testRowsRunNewestActivityFirst() {
@@ -38,8 +48,7 @@ final class SideChatTests: XCTestCase {
                 conversation("new", createdAt: "2026-12-10T09:00:00Z"),
                 conversation("middle", createdAt: "2026-12-10T08:00:00Z"),
             ],
-            excluding: nil,
-            query: ""
+            excluding: nil
         )
         XCTAssertEqual(rows.map(\.id), ["new", "middle", "old"])
     }
@@ -54,8 +63,7 @@ final class SideChatTests: XCTestCase {
                     lastMessageAt: "2026-12-10T10:00:00Z"
                 ),
             ],
-            excluding: nil,
-            query: ""
+            excluding: nil
         )
         XCTAssertEqual(rows.map(\.id), ["talked-late", "created-late"])
     }
@@ -63,8 +71,7 @@ final class SideChatTests: XCTestCase {
     func testARowWithoutADateComesLast() {
         let rows = sideChatRows(
             from: [conversation("undated", createdAt: "not a date"), conversation("dated")],
-            excluding: nil,
-            query: ""
+            excluding: nil
         )
         XCTAssertEqual(rows.map(\.id), ["dated", "undated"])
         XCTAssertNil(rows.last?.activityAt)
@@ -81,9 +88,7 @@ final class SideChatTests: XCTestCase {
     }
 
     func testThePreviewIsOneLine() {
-        let row = drawerSideChat(
-            from: conversation("a", preview: "  First line\nsecond\tline  ")
-        )
+        let row = drawerSideChat(from: conversation("a", preview: "  First line\nsecond\tline  "))
         XCTAssertEqual(row.preview, "First line second line")
     }
 
@@ -92,69 +97,15 @@ final class SideChatTests: XCTestCase {
         XCTAssertNil(drawerSideChat(from: conversation("b", preview: nil)).preview)
     }
 
-    // MARK: - Search
+    // MARK: - Search field
 
-    func testABlankQueryListsEveryRow() {
-        let conversations = [conversation("a"), conversation("b")]
-        XCTAssertEqual(sideChatRows(from: conversations, excluding: nil, query: "").count, 2)
-        XCTAssertEqual(sideChatRows(from: conversations, excluding: nil, query: "   ").count, 2)
-    }
-
-    func testNoMatchGivesNoRows() {
-        let rows = sideChatRows(
-            from: [conversation("a", displayTitle: "Invoices")], excluding: nil, query: "photos"
-        )
-        XCTAssertEqual(rows, [])
-    }
-
-    func testSearchLooksAtTheTitleAndThePreview() {
-        let conversations = [
-            conversation("a", displayTitle: "Invoices", preview: "nothing here"),
-            conversation("b", displayTitle: "Rota", preview: "Send the report to Ada"),
-        ]
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "invoice").map(\.id), ["a"]
-        )
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "REPORT").map(\.id), ["b"]
-        )
-    }
-
-    func testSearchIgnoresCaseAndTurkishAccents() {
-        let conversations = [
-            conversation("a", displayTitle: "İstanbul gezisi"),
-            conversation("b", displayTitle: "Fıstık alımı"),
-            conversation("c", displayTitle: "Güneş paneli"),
-        ]
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "istanbul").map(\.id), ["a"]
-        )
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "İSTANBUL").map(\.id), ["a"]
-        )
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "fistik").map(\.id), ["b"]
-        )
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "FISTIK").map(\.id), ["b"]
-        )
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "gunes").map(\.id), ["c"]
-        )
-        XCTAssertEqual(
-            sideChatRows(from: conversations, excluding: nil, query: "GÜNEŞ").map(\.id), ["c"]
-        )
-    }
-
-    func testTheSearchKeyFoldsTurkishIDotlessAndDotted() {
-        XCTAssertEqual(sideChatSearchKey("I"), "i")
-        XCTAssertEqual(sideChatSearchKey("ı"), "i")
-        XCTAssertEqual(sideChatSearchKey("İ"), "i")
-        XCTAssertEqual(sideChatSearchKey("ŞİMDİ"), "simdi")
-    }
-
-    func testTheQueryIsTrimmedAndBlankBecomesNil() {
+    func testTheQueryIsTrimmedAndKeepsTheTurkishText() {
         XCTAssertEqual(sideChatSearchQuery("  ada  "), "ada")
+        XCTAssertEqual(sideChatSearchQuery("  İstanbul  "), "İstanbul")
+        XCTAssertEqual(sideChatSearchQuery("FISTIK"), "FISTIK")
+    }
+
+    func testABlankQueryGoesOutAsNoQuery() {
         XCTAssertNil(sideChatSearchQuery(""))
         XCTAssertNil(sideChatSearchQuery(" \n "))
     }
@@ -172,6 +123,7 @@ final class SideChatTests: XCTestCase {
         XCTAssertNil(conversation.displayTitle)
         XCTAssertNil(conversation.lastMessageAt)
         XCTAssertNil(conversation.preview)
+        XCTAssertNil(conversation.approvalMode)
         XCTAssertEqual(drawerSideChat(from: conversation).title, "New chat")
     }
 
@@ -179,11 +131,12 @@ final class SideChatTests: XCTestCase {
         let json = #"""
             {"id": "c1", "title": "Plan", "created_at": "2026-12-10T09:00:00Z",
              "display_title": "Trip plan", "last_message_at": "2026-12-10T10:00:00Z",
-             "preview": "Booked the train."}
+             "preview": "Booked the train.", "approval_mode": "ask_risky"}
             """#
         let conversation = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
         XCTAssertEqual(conversation.displayTitle, "Trip plan")
         XCTAssertEqual(conversation.preview, "Booked the train.")
+        XCTAssertEqual(conversation.approvalMode, "ask_risky")
         XCTAssertEqual(
             drawerSideChat(from: conversation).activityAt,
             ISO8601DateFormatter().date(from: "2026-12-10T10:00:00Z")
@@ -198,7 +151,8 @@ final class SideChatTests: XCTestCase {
         createdAt: String = "2026-12-10T09:00:00Z",
         displayTitle: String? = nil,
         lastMessageAt: String? = nil,
-        preview: String? = nil
+        preview: String? = nil,
+        approvalMode: String? = nil
     ) -> ConversationOut {
         ConversationOut(
             id: id,
@@ -206,7 +160,8 @@ final class SideChatTests: XCTestCase {
             createdAt: createdAt,
             displayTitle: displayTitle,
             lastMessageAt: lastMessageAt,
-            preview: preview
+            preview: preview,
+            approvalMode: approvalMode
         )
     }
 }
