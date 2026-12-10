@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import EventSourceResponse
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, Field
@@ -19,14 +19,17 @@ from maxd.api.auth import require_device_token
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
+from maxd.api.memory import register_memory
 from maxd.api.messages import message_responses
 from maxd.api.permissions import register_permissions
 from maxd.api.responses import (
+    ActiveRunOut,
     ConversationOut,
     CreatedRun,
     HealthOut,
     MessageOut,
     RunEventOut,
+    StoppedRunsOut,
     VersionOut,
     run_event_from_json,
 )
@@ -150,6 +153,37 @@ def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None
         return CreatedRun(run_id=run_id)
 
 
+def _register_run_stop_routes(
+    protected: APIRouter, launcher: RunLauncher, run_store: RunStore
+) -> None:
+    """Register the active-runs list and the stop and kill-switch routes."""
+
+    @protected.get("/v1/runs/active")
+    def list_active_runs() -> list[ActiveRunOut]:
+        return [
+            ActiveRunOut(
+                id=run.id,
+                conversation_id=run.conversation_id,
+                schedule_id=run.schedule_id,
+                created_at=run.created_at,
+            )
+            for run in run_store.list_in_flight()
+        ]
+
+    @protected.post("/v1/runs/stop")
+    async def stop_all_runs() -> StoppedRunsOut:
+        return StoppedRunsOut(stopped=await launcher.stop_all())
+
+    @protected.post("/v1/runs/{run_id}/stop", status_code=204)
+    async def stop_run(run_id: str) -> Response:
+        outcome = await launcher.stop(run_id)
+        if outcome == "unknown":
+            raise HTTPException(status_code=404, detail="run not found")
+        if outcome == "finished":
+            raise HTTPException(status_code=409, detail="This run has already finished.")
+        return Response(status_code=204)
+
+
 def _register_run_events_route(
     protected: APIRouter, run_store: RunStore, settings: Settings
 ) -> None:
@@ -234,7 +268,8 @@ def _create_app(
 
     # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
-    MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+    files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
     token_store = DeviceTokenStore(settings.database_path)
     token_store.initialize()
     conversation_store = ConversationStore(settings.database_path)
@@ -281,10 +316,12 @@ def _create_app(
     _register_conversation_routes(protected, conversation_store, run_store)
     _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
+    _register_run_stop_routes(protected, launcher, run_store)
     register_live_route(app, token_store, live_hub)
     register_goals(protected, GoalStore(settings.database_path))
     register_schedules(protected, schedules, schedules_changed)
     register_activity(protected, ActivityStore(settings.database_path))
+    register_memory(protected, files)
     register_permissions(protected)
 
     app.include_router(protected)

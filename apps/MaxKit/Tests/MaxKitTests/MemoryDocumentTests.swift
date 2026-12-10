@@ -1,0 +1,38 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+final class MemoryDocumentTests: XCTestCase {
+    func testDecodesMemoryDocument() throws {
+        let wire = """
+        {"file":"memory","content":"# Notes\\n","sha256":"abc","bytes":8,
+         "budget_bytes":16384,"updated_at":"2026-12-10T04:30:55Z"}
+        """
+        let memory = try JSONDecoder().decode(MemoryDocument.self, from: Data(wire.utf8))
+        XCTAssertEqual(memory.file, .memory)
+        XCTAssertEqual(memory.content, "# Notes\n")
+        XCTAssertEqual(memory.sha256, "abc")
+        XCTAssertEqual(memory.bytes, 8)
+        XCTAssertEqual(memory.budgetBytes, 16_384)
+        XCTAssertEqual(memory.updatedAt, "2026-12-10T04:30:55Z")
+    }
+
+    func testSoulHasNoBudget() throws {
+        let wire = """
+        {"file":"soul","content":"Plain words.","sha256":"abc","bytes":12,
+         "budget_bytes":null,"updated_at":"2026-12-10T04:30:55Z"}
+        """
+        let soul = try JSONDecoder().decode(MemoryDocument.self, from: Data(wire.utf8))
+        XCTAssertEqual(soul.file, .soul)
+        XCTAssertNil(soul.budgetBytes)
+    }
+
+    func testSizeLabelAndBudget() {
+        let locale = Locale(identifier: "en_US_POSIX")
+        XCTAssertEqual(
+            memorySizeLine(bytes: 12_698, budgetBytes: 16_384, locale: locale), "12.4 KB of 16 KB"
+        )
+        XCTAssertEqual(memorySizeLine(bytes: 0, budgetBytes: 16_384, locale: locale), "0 bytes of 16 KB")
+        XCTAssertEqual(memorySizeLine(bytes: 2048, budgetBytes: nil, locale: locale), "2 KB")
+    }
+}

@@ -39,7 +39,12 @@ struct MacRootView: View {
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable("Starting Max…")
     @State private var activitySession: ActivitySession?
-    @State private var showLive = false
+    private enum InspectorPanel: Equatable {
+        case live, memory
+    }
+
+    @State private var showInspector = false
+    @State private var inspectorPanel: InspectorPanel = .live
 
     var body: some View {
         NavigationSplitView {
@@ -86,7 +91,7 @@ struct MacRootView: View {
         switch (selection, connection) {
         case (.activity, .ready(_, _, _, _)):
             activityColumn
-        case (.chat, .ready(let session, let live, _, _)):
+        case (.chat, .ready(let session, let live, _, let client)):
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
@@ -94,13 +99,23 @@ struct MacRootView: View {
                     }
                     .disabled(session.transcript.isRunning)
                     Button("Live view", systemImage: "sidebar.trailing") {
-                        showLive.toggle()
+                        toggleInspector(.live)
+                    }
+                    Button("Soul and Memory", systemImage: "doc.text") {
+                        toggleInspector(.memory)
                     }
                 }
-                .inspector(isPresented: $showLive) {
-                    LiveBrowserView(model: live)
-                        .padding(MaxTheme.Spacing.screenMargin)
-                        .inspectorColumnWidth(min: 280, ideal: 360)
+                .inspector(isPresented: $showInspector) {
+                    Group {
+                        switch inspectorPanel {
+                        case .live:
+                            LiveBrowserView(model: live)
+                                .padding(MaxTheme.Spacing.screenMargin)
+                        case .memory:
+                            MemoryInspector(client: client)
+                        }
+                    }
+                    .inspectorColumnWidth(min: 280, ideal: 360)
                 }
         case (.goals, .ready(_, _, let goals, _)):
             GoalsScreen(session: goals)
@@ -122,6 +137,15 @@ struct MacRootView: View {
                 systemImage: "hammer",
                 description: Text("This section lands after the chat.")
             )
+        }
+    }
+
+    private func toggleInspector(_ panel: InspectorPanel) {
+        if showInspector && inspectorPanel == panel {
+            showInspector = false
+        } else {
+            inspectorPanel = panel
+            showInspector = true
         }
     }
 

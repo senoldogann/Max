@@ -207,18 +207,33 @@ class RunStore:
         Both writes share one transaction, so a crash between them cannot
         leave a terminal event on a run that still looks in flight.
         """
+        self.try_interrupt_run(run_id, message)
+
+    def try_interrupt_run(self, run_id: str, message: str) -> bool:
+        """End an in-flight run with one ``interrupted`` error event.
+
+        Returns ``False`` when the run is already terminal, so a stop
+        racing a natural finish never writes a second terminal event. The
+        status update guards the event insert in one transaction, so
+        exactly one writer can win. This is the single place a stopped run
+        ends; a later approvals hook belongs here.
+        """
         self.initialize()
         data = event_to_dict(Error(code="interrupted", message=message))
         now = _utc_now()
         with closing(connect(self.database_path)) as connection, connection:
+            cursor = connection.execute(
+                "UPDATE runs SET status = ?, finished_at = ?"
+                " WHERE id = ? AND status IN ('queued', 'running')",
+                ("error", now, run_id),
+            )
+            if cursor.rowcount == 0:
+                return False
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
             )
-            connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ? WHERE id = ?",
-                ("error", now, run_id),
-            )
+        return True
 
     def finish_run(self, run_id: str, status: str) -> None:
         """Mark a run ``done`` or ``error`` with its finish time."""
