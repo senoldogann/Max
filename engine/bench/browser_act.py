@@ -1,4 +1,8 @@
-"""Benchmark: p50/p95 click-to-settle over 50 clicks on a fixture page.
+"""Benchmark: p50/p95 click-to-settle and click-to-settled-diff-text over 50 clicks.
+
+The second number is the real budget (p50 at most 200 ms): one BrowserView act
+from the click until the settled diff text is ready for the model, snapshot and
+rendering included.
 
 Run from engine/: ``uv run python bench/browser_act.py --headless``
 Without --headless it opens the bundled Chromium headed; --channel chrome
@@ -7,14 +11,17 @@ uses branded Chrome.
 
 import argparse
 import asyncio
+import re
 import tempfile
 import threading
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
+from maxd.browser.view import BrowserView
 
 CLICKS = 50
 
@@ -79,6 +86,26 @@ async def bench(url: str, channel: str | None, headless: bool) -> list[int]:
             return elapsed
 
 
+async def bench_view(url: str, channel: str | None, headless: bool) -> list[int]:
+    with tempfile.TemporaryDirectory() as profile:
+        config = BrowserConfig(profile_dir=Path(profile), channel=channel, headless=headless)
+        async with ChromeSession(config) as session:
+            view = BrowserView(session)
+            full = await view.navigate(url)
+            match = re.search(r'- button "Count" \[ref=((?:f\d+)?e\d+)\]', full)
+            if match is None:
+                raise RuntimeError(f"no Count button in view:\n{full}")
+            button_ref = match.group(1)
+            elapsed: list[int] = []
+            for _ in range(CLICKS):
+                started = time.monotonic()
+                acted = await view.act([Step(action="click", ref=button_ref)])
+                elapsed.append(round((time.monotonic() - started) * 1000))
+                if "step 1 click: ok" not in acted:
+                    raise RuntimeError(f"click failed:\n{acted}")
+            return elapsed
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", default=None, help="browser channel, e.g. chrome")
@@ -86,9 +113,14 @@ def main() -> None:
     args = parser.parse_args()
     with serve_page() as url:
         elapsed = asyncio.run(bench(url, args.channel, args.headless))
+        view_elapsed = asyncio.run(bench_view(url, args.channel, args.headless))
     print(
         f"click-to-settle over {CLICKS} clicks: "
         f"p50={percentile(elapsed, 0.50)} ms p95={percentile(elapsed, 0.95)} ms"
+    )
+    print(
+        f"click-to-settled-diff-text over {CLICKS} clicks: "
+        f"p50={percentile(view_elapsed, 0.50)} ms p95={percentile(view_elapsed, 0.95)} ms"
     )
 
 

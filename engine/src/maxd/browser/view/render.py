@@ -1,0 +1,139 @@
+"""The pure view: one raw driver snapshot plus the previous view, as the model reads it.
+
+The pipeline is the snapshot package's, composed in the architecture's order:
+fold a collapsed dropdown's options onto its line, keep the viewport (plus its
+margin), strip the wrappers, put overlays first, diff against the previous view
+when that is clearly smaller, and fit the whole fenced result to the character
+budget. Page text only ever leaves inside ``fence_untrusted``.
+"""
+
+from dataclasses import dataclass
+
+from maxd.browser.driver.types import RawSnapshot
+from maxd.browser.snapshot import (
+    VIEW_BUDGET_CHARS,
+    VIEWPORT_MARGIN_PX,
+    SnapshotLine,
+    ViewDiff,
+    diff_views,
+    fence_untrusted,
+    fit_to_budget,
+    fold_options,
+    overlay_lines,
+    parse_snapshot,
+    prefer_diff,
+    render_diff,
+    render_lines,
+    viewport_filter,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousView:
+    """The diff base a caller keeps between observations: the full budgeted body
+    (before fencing) and the URL it was read at."""
+
+    url: str
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedView:
+    """What the model reads, the diff base to keep for next time, and whether
+    ``text`` is a diff of the previous view rather than the full view."""
+
+    text: str
+    previous: PreviousView
+    is_diff: bool
+
+
+def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
+    """The rendered lines with any overlay (dialog, consent banner) first: what
+    stands in front of the page takes the clicks until it is answered."""
+    overlay, count = overlay_lines(lines, width, height)
+    if count == 0:
+        return render_lines(lines)
+    overlay_ids: set[int] = {id(line) for line in overlay}
+    rest: tuple[SnapshotLine, ...] = tuple(line for line in lines if id(line) not in overlay_ids)
+    parts: list[str] = [f"# overlay first ({count} open):", render_lines(overlay), "# page:"]
+    page: str = render_lines(rest)
+    if page:
+        parts.append(page)
+    return "\n".join(part for part in parts if part)
+
+
+def _fit(body: str, available: int) -> str:
+    """``body`` cut at a line boundary to ``available`` characters, saying how
+    many lines the budget dropped instead of dropping them silently."""
+    fitted, dropped = fit_to_budget(body, max(available, 0))
+    if dropped == 0:
+        return fitted
+    for _ in range(3):
+        note: str = (
+            f"# truncated: {dropped} more lines beyond the "
+            f"{VIEW_BUDGET_CHARS}-character budget; scroll, then look again"
+        )
+        fitted, dropped = fit_to_budget(body, max(available - len(note) - 1, 0))
+        if len(fitted) + 1 + len(note) <= available:
+            return f"{fitted}\n{note}" if fitted else note
+    return fitted
+
+
+def _fenced(url: str, body: str, nonce: str) -> str:
+    """``body`` fenced as untrusted, fitted so the fenced result as a whole
+    stays within the budget (the fence itself counts)."""
+    available: int = VIEW_BUDGET_CHARS - len(fence_untrusted(url, "", nonce))
+    text: str = fence_untrusted(url, _fit(body, available), nonce)
+    while len(text) > VIEW_BUDGET_CHARS and available > 0:
+        # Fencing can grow the body (a closing tag written by the page is
+        # broken), so refit by the overflow until the result fits.
+        available -= len(text) - VIEW_BUDGET_CHARS
+        text = fence_untrusted(url, _fit(body, available), nonce)
+    return text
+
+
+def _full_body(snapshot: RawSnapshot) -> str:
+    lines: tuple[SnapshotLine, ...] = viewport_filter(
+        fold_options(parse_snapshot(snapshot.text)),
+        snapshot.viewport_width,
+        snapshot.viewport_height,
+        VIEWPORT_MARGIN_PX,
+    )
+    header: str = (
+        f"# viewport {snapshot.viewport_width}x{snapshot.viewport_height}, "
+        f"scroll {snapshot.scroll_x},{snapshot.scroll_y}"
+    )
+    composed: str = _compose(lines, snapshot.viewport_width, snapshot.viewport_height)
+    return f"{header}\n{composed}" if composed else header
+
+
+def render_view(snapshot: RawSnapshot, previous: PreviousView | None, nonce: str) -> RenderedView:
+    """One raw snapshot as the model reads it.
+
+    The full budgeted view when there is no previous view or the page changed
+    URL; otherwise the settled diff when ``prefer_diff`` says it is clearly
+    smaller than the full view, and the full view when it is not. The returned
+    ``previous`` is always the current full view, so the next diff is against
+    what the page is now, not against an older diff.
+    """
+    body: str = _full_body(snapshot)
+    current: PreviousView = PreviousView(
+        url=snapshot.url, body=_fit(body, _body_budget(snapshot, nonce))
+    )
+    if previous is None or previous.url != snapshot.url:
+        return RenderedView(
+            text=_fenced(snapshot.url, current.body, nonce), previous=current, is_diff=False
+        )
+    diff: ViewDiff = diff_views(previous.body, current.body)
+    if not prefer_diff(diff, current.body):
+        return RenderedView(
+            text=_fenced(snapshot.url, current.body, nonce), previous=current, is_diff=False
+        )
+    return RenderedView(
+        text=_fenced(snapshot.url, render_diff(diff), nonce), previous=current, is_diff=True
+    )
+
+
+def _body_budget(snapshot: RawSnapshot, nonce: str) -> int:
+    """Characters the unfenced body may use so the fenced result fits the budget."""
+    return VIEW_BUDGET_CHARS - len(fence_untrusted(snapshot.url, "", nonce))
