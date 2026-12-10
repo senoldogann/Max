@@ -8,6 +8,16 @@ public enum ChatMappingError: Error, Equatable {
     case invalidDate(String)
 }
 
+extension ChatMappingError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .unknownRole(let role): return "Unknown message role: \(role)."
+        case .invalidID(let id): return "Invalid message id: \(id)."
+        case .invalidDate(let text): return "Invalid message date: \(text)."
+        }
+    }
+}
+
 /// A stored message as the chat shows it. Engine ids are 32 hex digits; dates are ISO 8601,
 /// with or without fractional seconds (Python's `isoformat` drops them when they are zero).
 public func chatMessage(from message: MessageOut) throws -> ChatMessage {
@@ -56,6 +66,11 @@ func isoDate(_ text: String) throws -> Date {
 public final class ChatSession {
     public private(set) var transcript = ChatTranscript.idle(messages: [])
     public private(set) var isConnected = false
+    /// The transcript is cached history because maxd is unreachable: the composer
+    /// is disabled and the screen says so.
+    public private(set) var isReadOnly = false
+    /// When the cached transcript was saved, for the line under the composer.
+    public private(set) var cacheSavedAt: Date?
     /// The draft. The screen writes through `setDraft(_:)` so an edit clears the dictated flag.
     public private(set) var draft = ""
     /// Whether the draft came from dictation and was not edited since. Task 56 reads this
@@ -67,6 +82,8 @@ public final class ChatSession {
     public let dictation = Dictation()
 
     private let client: MaxClient
+    /// The chat cache on disk, or nil when the Caches directory is unavailable.
+    private let cacheStore: ChatCacheStore?
     private var conversationID: String?
     /// The typed text dictation started from, so partials join onto it.
     private var draftBeforeDictation = ""
@@ -75,6 +92,7 @@ public final class ChatSession {
 
     public init(client: MaxClient) {
         self.client = client
+        self.cacheStore = ChatCacheStore.inCachesDirectory()
     }
 
     public var avatarState: AvatarState {
@@ -82,18 +100,64 @@ public final class ChatSession {
     }
 
     /// Connects and opens the most recent conversation, or a new one.
+    ///
+    /// When maxd is unreachable and a cache exists, the cached transcript shows
+    /// read-only instead, with the connection error still shown. With no cache,
+    /// the failure shows on the transcript as before.
     public func start() async {
+        let connection: Result<[ChatMessage], String>
         do {
             _ = try await client.health()
             let conversation = try await latestConversation()
             let stored = try await client.messages(conversationID: conversation.id)
             conversationID = conversation.id
-            transcript = .idle(messages: try stored.map(chatMessage(from:)))
-            isConnected = true
+            connection = .success(try stored.map(chatMessage(from:)))
         } catch {
-            isConnected = false
-            transcript = failingRun(with: error.localizedDescription, in: transcript)
+            connection = .failure(error.localizedDescription)
         }
+        switch resolveChatStart(connection: connection, cache: loadCache()) {
+        case .live(let messages):
+            transcript = .idle(messages: messages)
+            isConnected = true
+            isReadOnly = false
+            cacheSavedAt = nil
+            writeCache()
+        case .readOnly(let messages, let savedAt, let error):
+            transcript = failingRun(with: error, in: .idle(messages: messages))
+            isConnected = false
+            isReadOnly = true
+            cacheSavedAt = savedAt
+        case .failed(let error):
+            transcript = failingRun(with: error, in: transcript)
+            isConnected = false
+            isReadOnly = false
+            cacheSavedAt = nil
+        }
+    }
+
+    /// The cache on disk, as the start resolution reads it: none, a cache, or why
+    /// it could not be read.
+    private func loadCache() -> ChatCacheLoad {
+        guard let cacheStore else { return .none }
+        do {
+            guard let cache = try cacheStore.load() else { return .none }
+            return .cache(cache)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    /// Saves the transcript for the next unreachable start. A cache that cannot be
+    /// written does not break the chat: the next start simply has no cache.
+    private func writeCache() {
+        guard let cacheStore, let conversationID else { return }
+        let cache = ChatCache(
+            version: ChatCache.currentVersion,
+            conversationID: conversationID,
+            messages: transcript.messages.map { messageOut(from: $0, conversationID: conversationID) },
+            savedAt: .now
+        )
+        try? cacheStore.save(cache)
     }
 
     /// The text field's write: a change away from the dictated text clears the dictated flag.
@@ -148,9 +212,12 @@ public final class ChatSession {
     }
 
     /// Sends the draft and streams the reply into the transcript.
+    ///
+    /// Read-only while maxd is unreachable: the composer is disabled, and a send
+    /// from anywhere else is refused rather than failing onto cached history.
     public func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !transcript.isRunning, let conversationID else { return }
+        guard !text.isEmpty, !transcript.isRunning, !isReadOnly, let conversationID else { return }
         draft = ""
         draftIsDictated = false
         lastDictatedDraft = ""
@@ -163,6 +230,7 @@ public final class ChatSession {
         } catch {
             transcript = failingRun(with: error.localizedDescription, in: transcript)
         }
+        writeCache()
     }
 
     /// Sends the owner's decision for one pending approval. The card shows
@@ -194,6 +262,56 @@ public final class ChatSession {
             return latest
         }
         return try await client.createConversation(title: nil)
+    }
+}
+
+/// What the chat shows after `start()`, as a pure function of the connection
+/// attempt and the cache on disk.
+public enum ChatStartState: Equatable, Sendable {
+    /// maxd answered: the live transcript, not read-only.
+    case live(messages: [ChatMessage])
+    /// maxd did not answer but a cache exists: the cached transcript, read-only,
+    /// with the connection error still shown.
+    case readOnly(messages: [ChatMessage], savedAt: Date, error: String)
+    /// maxd did not answer and there is no usable cache: the error, on the
+    /// transcript as it was.
+    case failed(error: String)
+}
+
+/// The cache on disk, as the start resolution reads it.
+public enum ChatCacheLoad: Equatable, Sendable {
+    /// No cache file exists.
+    case none
+    /// The cached chat.
+    case cache(ChatCache)
+    /// The cache could not be read or decoded; the message is shown.
+    case failed(String)
+}
+
+/// The state `start()` leaves the session in, from the connection attempt and the
+/// cache on disk. A live connection wins over any cache; without one, the cache
+/// shows read-only, and without a cache the error stands alone.
+public func resolveChatStart(
+    connection: Result<[ChatMessage], String>,
+    cache: ChatCacheLoad
+) -> ChatStartState {
+    switch connection {
+    case .success(let messages):
+        return .live(messages: messages)
+    case .failure(let error):
+        switch cache {
+        case .none:
+            return .failed(error: error)
+        case .failed(let cacheError):
+            return .failed(error: cacheError)
+        case .cache(let cached):
+            do {
+                let messages = try cached.messages.map(chatMessage(from:))
+                return .readOnly(messages: messages, savedAt: cached.savedAt, error: error)
+            } catch {
+                return .failed(error: error.localizedDescription)
+            }
+        }
     }
 }
 

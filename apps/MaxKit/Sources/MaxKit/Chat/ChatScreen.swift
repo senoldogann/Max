@@ -22,7 +22,9 @@ public struct ChatScreen: View {
                 isRecording: session.dictation.state == .recording
             )
             .padding(MaxTheme.Spacing.screenMargin)
+            .disabled(session.isReadOnly)
             dictationStatus
+            readOnlyStatus
         }
         .background(MaxTheme.ColorToken.background.color)
     }
@@ -34,6 +36,26 @@ public struct ChatScreen: View {
             get: { session.draft },
             set: { session.setDraft($0) }
         )
+    }
+
+    /// The cached-history line under the composer, with a way back to the live chat.
+    @ViewBuilder
+    private var readOnlyStatus: some View {
+        if session.isReadOnly, let savedAt = session.cacheSavedAt {
+            let saved = relativeTimeText(savedAt, now: .now, calendar: .current)
+            VStack(alignment: .leading, spacing: 4) {
+                MaxTheme.text(
+                    "Max is not reachable. Showing history from \(saved).",
+                    style: .caption, color: .textSecondary
+                )
+                Button("Try again") {
+                    Task { await session.start() }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, 8)
+        }
     }
 
     /// The dictation download or failure, if any, under the composer.
