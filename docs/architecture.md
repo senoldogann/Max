@@ -114,7 +114,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
   note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
   the desktop. Missed runs while the Mac slept run once on wake. Each run is an ordinary run with the schedule's
-  approval mode and provider.
+  approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
+  records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
+  numeric fields in the schedule's IANA timezone: nonexistent local minutes are skipped, and repeated minutes
+  run once at their earlier occurrence. Storing a schedule does not start a run; a separate scheduler consumes
+  these records and tracks the last slot.
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. MEMORY.md stays under a size budget; past it, a consolidation run merges duplicates.

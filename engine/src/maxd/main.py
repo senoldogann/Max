@@ -14,18 +14,22 @@ from fastapi import FastAPI
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import FullAutoGate
+from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.memory import MemoryTools
 from maxd.api import create_app, create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from maxd.store.goals import GoalStore
 from maxd.store.local_token import ensure_local_token
 
 logger = logging.getLogger(__name__)
@@ -86,8 +90,13 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
     browser = BrowserService(BrowserConfig.from_settings(settings))
     desktop, gate = DesktopService(MacDriver()), FullAutoGate()
     try:
+        memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
         registry = (
-            BrowserTools(browser, gate).registry().combined(DesktopTools(desktop, gate).registry())
+            BrowserTools(browser, gate)
+            .registry()
+            .combined(DesktopTools(desktop, gate).registry())
+            .combined(GoalTools(GoalStore(settings.database_path)).registry())
+            .combined(MemoryTools(memory_files, gate).registry())
         )
         mcp = LocalMcp(browser, registry)
         connection = McpConnection(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.token)

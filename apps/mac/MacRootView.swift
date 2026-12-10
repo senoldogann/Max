@@ -35,6 +35,7 @@ struct MacRootView: View {
 
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable("Starting Max…")
+    @State private var showLive = false
 
     var body: some View {
         NavigationSplitView {
@@ -73,13 +74,21 @@ struct MacRootView: View {
     @ViewBuilder
     private var detail: some View {
         switch (selection, connection) {
-        case (.chat, .ready(let session)):
+        case (.chat, .ready(let session, let live)):
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
                         Task { await connect() }
                     }
                     .disabled(session.transcript.isRunning)
+                    Button("Live view", systemImage: "sidebar.trailing") {
+                        showLive.toggle()
+                    }
+                }
+                .inspector(isPresented: $showLive) {
+                    LiveBrowserView(model: live)
+                        .padding(MaxTheme.Spacing.screenMargin)
+                        .inspectorColumnWidth(min: 280, ideal: 360)
                 }
         case (.chat, .needsUpdate(let message)):
             ContentUnavailableView(
@@ -105,7 +114,7 @@ struct MacRootView: View {
 
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
-    case ready(ChatSession)
+    case ready(ChatSession, LiveViewModel)
     /// The engine's API version does not match this app; the message says which side to update.
     case needsUpdate(String)
     case unavailable(String)
@@ -117,13 +126,23 @@ enum MacConnection {
     @MainActor
     static func connect() async -> MacConnection {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
+        guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
+            preconditionFailure("the engine URL literal is invalid")
+        }
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
             let server = try await client.serverInfo()
             switch compatibility(server: server, client: .current) {
             case .ok:
-                return .ready(ChatSession(client: client))
+                let live = LiveViewModel(
+                    client: LiveClient(session: .shared),
+                    baseURL: liveBaseURL,
+                    token: token,
+                    maxWidth: 1280,
+                    maxHeight: 800
+                )
+                return .ready(ChatSession(client: client), live)
             case .updateMac:
                 return .needsUpdate(
                     "Update Max on the Mac. The engine speaks API version "
@@ -141,7 +160,7 @@ enum MacConnection {
     }
 
     var session: ChatSession? {
-        if case .ready(let session) = self { return session }
+        if case .ready(let session, _) = self { return session }
         return nil
     }
 }

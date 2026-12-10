@@ -4,7 +4,18 @@ from maxd.memory.files import (
     DEFAULT_TEMPLATES_DIR,
     MEMORY_BUDGET_BYTES,
     MemoryContents,
+    MemoryFile,
     MemoryFiles,
+    append_bullet_line,
+    normalize_trailing_newline,
 )
 
-__all__ = ["DEFAULT_TEMPLATES_DIR", "MEMORY_BUDGET_BYTES", "MemoryContents", "MemoryFiles"]
+__all__ = [
+    "DEFAULT_TEMPLATES_DIR",
+    "MEMORY_BUDGET_BYTES",
+    "MemoryContents",
+    "MemoryFile",
+    "MemoryFiles",
+    "append_bullet_line",
+    "normalize_trailing_newline",
+]

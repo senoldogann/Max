@@ -1,0 +1,187 @@
+"""Transactional goal and schedule persistence in the existing SQLite store."""
+
+import sqlite3
+from collections.abc import Generator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from maxd.schedules.models import (
+    GoalOut,
+    GoalPatch,
+    GoalSpec,
+    ScheduleOut,
+    SchedulePatch,
+    ScheduleSpec,
+)
+from maxd.store.db import connect
+
+
+class GoalInUseError(Exception):
+    """The owner must unlink or remove schedules before deleting this goal."""
+
+
+class UnknownGoalError(Exception):
+    """A schedule referenced a goal that does not exist."""
+
+
+def _goal(row: sqlite3.Row | None) -> GoalOut | None:
+    return GoalOut.model_validate(dict(row)) if row is not None else None
+
+
+def _schedule(row: sqlite3.Row | None) -> ScheduleOut | None:
+    if row is None:
+        return None
+    data = dict(row)
+    data["needs_desktop"] = bool(data["needs_desktop"])
+    data["enabled"] = bool(data["enabled"])
+    return ScheduleOut.model_validate(data)
+
+
+def _required[T](value: T | None) -> T:
+    assert value is not None  # successful INSERT or UPDATE RETURNING
+    return value
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+@contextmanager
+def _connection(path: Path) -> Generator[sqlite3.Connection]:
+    with closing(connect(path)) as db, db:
+        db.row_factory = sqlite3.Row
+        yield db
+
+
+@dataclass(frozen=True, slots=True)
+class GoalStore:
+    database_path: Path
+
+    def list(self) -> list[GoalOut]:
+        with _connection(self.database_path) as db:
+            rows = db.execute("SELECT * FROM goals ORDER BY created_at DESC, id DESC")
+            return [_required(_goal(row)) for row in rows]
+
+    def get(self, goal_id: str) -> GoalOut | None:
+        with _connection(self.database_path) as db:
+            return _goal(db.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone())
+
+    def create(self, spec: GoalSpec) -> GoalOut:
+        args = spec.model_dump(mode="json") | {"id": uuid4().hex, "created_at": _now()}
+        with _connection(self.database_path) as db:
+            row = db.execute(
+                """INSERT INTO goals(id, title, category, status, progress_note, created_at)
+                   VALUES (:id, :title, :category, :status, :progress_note, :created_at)
+                   RETURNING *""",
+                args,
+            ).fetchone()
+            return _required(_goal(row))
+
+    def patch(self, goal_id: str, patch: GoalPatch) -> GoalOut | None:
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = _goal(db.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone())
+            if prior is None:
+                return None
+            before = prior.model_dump(include=set(GoalSpec.model_fields))
+            spec = GoalSpec.model_validate(before | patch.model_dump(exclude_unset=True))
+            args = spec.model_dump(mode="json") | {"id": goal_id}
+            return _goal(
+                db.execute(
+                    """UPDATE goals SET title=:title, category=:category,
+                   status=:status, progress_note=:progress_note WHERE id=:id RETURNING *""",
+                    args,
+                ).fetchone()
+            )
+
+    def set_progress(self, goal_id: str, note: str) -> bool:
+        with _connection(self.database_path) as db:
+            return (
+                db.execute("UPDATE goals SET progress_note=? WHERE id=?", (note, goal_id)).rowcount
+                == 1
+            )
+
+    def delete(self, goal_id: str) -> bool:
+        with _connection(self.database_path) as db:
+            try:
+                return db.execute("DELETE FROM goals WHERE id=?", (goal_id,)).rowcount == 1
+            except sqlite3.IntegrityError as error:
+                # A RESTRICT foreign key is implemented as a trigger in SQLite.
+                if error.sqlite_errorname not in {
+                    "SQLITE_CONSTRAINT_FOREIGNKEY",
+                    "SQLITE_CONSTRAINT_TRIGGER",
+                }:
+                    raise
+                raise GoalInUseError from None
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduleStore:
+    database_path: Path
+
+    def list(self, goal_id: str | None) -> list[ScheduleOut]:
+        with _connection(self.database_path) as db:
+            if goal_id is None:
+                rows = db.execute("SELECT * FROM schedules ORDER BY created_at DESC, id DESC")
+            else:
+                rows = db.execute(
+                    "SELECT * FROM schedules WHERE goal_id=? ORDER BY created_at DESC, id DESC",
+                    (goal_id,),
+                )
+            return [_required(_schedule(row)) for row in rows]
+
+    def get(self, schedule_id: str) -> ScheduleOut | None:
+        with _connection(self.database_path) as db:
+            row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
+            return _schedule(row)
+
+    def create(self, spec: ScheduleSpec) -> ScheduleOut:
+        args = spec.model_dump(mode="json") | {"id": uuid4().hex, "created_at": _now()}
+        with _connection(self.database_path) as db:
+            try:
+                row = db.execute(
+                    """INSERT INTO schedules (
+                        id, goal_id, prompt, kind, cron, run_at, timezone, needs_desktop,
+                        approval_mode, provider, enabled, created_at
+                    ) VALUES (
+                        :id, :goal_id, :prompt, :kind, :cron, :run_at, :timezone, :needs_desktop,
+                        :approval_mode, :provider, :enabled, :created_at
+                    ) RETURNING *""",
+                    args,
+                ).fetchone()
+            except sqlite3.IntegrityError as error:
+                if error.sqlite_errorname != "SQLITE_CONSTRAINT_FOREIGNKEY":
+                    raise
+                raise UnknownGoalError from None
+            return _required(_schedule(row))
+
+    def patch(self, schedule_id: str, patch: SchedulePatch) -> ScheduleOut | None:
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
+            prior = _schedule(row)
+            if prior is None:
+                return None
+            before = prior.model_dump(include=set(ScheduleSpec.model_fields))
+            spec = ScheduleSpec.model_validate(before | patch.model_dump(exclude_unset=True))
+            args = spec.model_dump(mode="json") | {"id": schedule_id}
+            try:
+                row = db.execute(
+                    """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
+                       cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
+                       approval_mode=:approval_mode, provider=:provider, enabled=:enabled
+                       WHERE id=:id RETURNING *""",
+                    args,
+                ).fetchone()
+            except sqlite3.IntegrityError as error:
+                if error.sqlite_errorname != "SQLITE_CONSTRAINT_FOREIGNKEY":
+                    raise
+                raise UnknownGoalError from None
+            return _schedule(row)
+
+    def delete(self, schedule_id: str) -> bool:
+        with _connection(self.database_path) as db:
+            return db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount == 1

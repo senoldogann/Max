@@ -17,6 +17,7 @@ from maxd import __version__
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.auth import require_device_token
+from maxd.api.goals import register_goals, register_schedules
 from maxd.api.live import register_live_route
 from maxd.api.responses import (
     ConversationOut,
@@ -41,6 +42,7 @@ from maxd.providers.base import (
 from maxd.recovery import recover_interrupted_runs
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store.goals import GoalStore, ScheduleStore
 
 logger = logging.getLogger(__name__)
 
@@ -385,6 +387,8 @@ def _create_app(
     _register_message_route(protected, conversation_store, run_store, settings)
     _register_run_events_route(protected, run_store, settings)
     register_live_route(app, token_store, live_hub)
+    register_goals(protected, GoalStore(settings.database_path))
+    register_schedules(protected, ScheduleStore(settings.database_path))
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})
