@@ -16,7 +16,6 @@ from maxd.desktop.permissions import permission_report
 from maxd.pairing.state import Pairing
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
-from maxd.store import tokens as token_module
 from maxd.store.local_token import ensure_local_token
 
 _PAIR = "/v1/pairing"
@@ -185,15 +184,12 @@ def test_rate_limit_is_per_caller_not_per_code(tmp_path: Path) -> None:
     asyncio.run(check())
 
 
-def test_silence_reaps_a_pending_device_without_a_request(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(token_module, "PAIR_APPROVAL_SECONDS", 0.03)
+def test_silence_reaps_a_pending_device_without_a_request(tmp_path: Path) -> None:
     store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
     store.initialize()
 
     async def check() -> None:
-        pairing = Pairing(store, lambda: datetime.now(UTC))
+        pairing = Pairing(store, lambda: datetime.now(UTC), confirm_seconds=0.03)
         try:
             code, _ = await pairing.issue()
             _, token = await pairing.exchange(code, "Phone", None)
@@ -241,5 +237,50 @@ def test_exchange_counts_invalid_names_and_caps_streamed_bodies(
             assert (await phone.post(exchange, headers=a, json=body)).status_code == 429
             b = {"Tailscale-User-Login": "second@example.test"}
             assert (await phone.post(exchange, headers=b, json=body)).status_code == 200
+
+    asyncio.run(check())
+
+
+def test_short_pairing_timeouts_flow_through_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The test-mode overrides reach the live routes: a code and a pending
+    device both expire on the configured seconds."""
+    monkeypatch.setattr(
+        "maxd.api.permissions.read_permissions", lambda: permission_report(True, False)
+    )
+    settings = Settings(
+        data_dir=tmp_path,
+        test_mode=True,
+        pairing_code_seconds=1.0,
+        pairing_confirm_seconds=2.0,
+        public_url="https://max.example.test:8443",
+    )
+    local = create_app(settings, None)
+    file = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
+    auth = _auth(file.read_text().strip())
+    tail = cast(FastAPI, local.state.tailnet_app)
+
+    async def check() -> None:
+        async with _client(local) as mac, _client(tail) as phone:
+            headers = {"Tailscale-User-Login": "owner@example.test"}
+            stale = (await mac.post(_PAIR, headers=auth)).json()["code"]
+            await asyncio.sleep(1.2)
+            body = {"code": stale, "device_name": "Phone"}
+            expired = await phone.post(f"{_PAIR}/exchange", json=body, headers=headers)
+            assert expired.status_code == 400
+            fresh = (await mac.post(_PAIR, headers=auth)).json()["code"]
+            body = {"code": fresh, "device_name": "Phone"}
+            exchanged = await phone.post(f"{_PAIR}/exchange", json=body, headers=headers)
+            assert exchanged.status_code == 200
+            device_id = exchanged.json()["device_id"]
+            rows = (await mac.get(f"{_PAIR}/pending", headers=auth)).json()
+            assert [row["id"] for row in rows] == [device_id]
+            await asyncio.sleep(2.2)
+            assert (await mac.get(f"{_PAIR}/pending", headers=auth)).json() == []
+            decision = await mac.post(
+                f"{_PAIR}/pending/{device_id}/decision", json={"allow": True}, headers=auth
+            )
+            assert decision.status_code == 404
 
     asyncio.run(check())

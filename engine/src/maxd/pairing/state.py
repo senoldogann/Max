@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from hmac import compare_digest
 
-from maxd.store.tokens import Device, DeviceTokenStore, hash_token
+from maxd.store.tokens import PAIR_APPROVAL_SECONDS, Device, DeviceTokenStore, hash_token
 
 _LOG = logging.getLogger(__name__)
 _CODE_SECONDS = 300
@@ -34,6 +34,8 @@ class _Code:
 class Pairing:
     store: DeviceTokenStore
     now: Callable[[], datetime]
+    code_seconds: float = _CODE_SECONDS
+    confirm_seconds: float = PAIR_APPROVAL_SECONDS
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
     _code: _Code | None = field(default=None, init=False, repr=False)
     _minute: int = field(default=-1, init=False)
@@ -44,7 +46,7 @@ class Pairing:
     async def issue(self) -> tuple[str, datetime]:
         async with self._lock:
             code = secrets.token_urlsafe(16)
-            expires = self.now() + timedelta(seconds=_CODE_SECONDS)
+            expires = self.now() + timedelta(seconds=self.code_seconds)
             self._code = _Code(hash_token(code), expires)
             return code, expires
 
@@ -70,7 +72,7 @@ class Pairing:
                 raise InvalidCode
             if not compare_digest(active.digest, hash_token(code)):
                 raise InvalidCode
-            device = self.store.create_pending(name, login, now)
+            device = self.store.create_pending(name, login, now, self.confirm_seconds)
             self._code = None
             self.notify()
             self.resume()
