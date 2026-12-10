@@ -11,6 +11,7 @@ import SwiftUI
 struct MaxMenuBar: View {
     @Bindable var session: MenuBarSession
     @Bindable var agent: AgentRegistration
+    let engineInstall: EngineInstallSession
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
 
@@ -24,6 +25,7 @@ struct MaxMenuBar: View {
         VStack(alignment: .leading, spacing: 10) {
             statusLine
             agentLine
+            EngineInstallStatusView(session: engineInstall) { engineInstall.start(agent: agent) }
             if let errorText = session.errorText {
                 MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
@@ -126,6 +128,7 @@ struct MaxMenuBar: View {
     private func poll() async {
         while !Task.isCancelled {
             agent.refresh()
+            engineInstall.startIfNeeded(agent: agent)
             await session.refresh()
             try? await Task.sleep(for: .seconds(3))
         }

@@ -1,6 +1,198 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allow Max to run in the background to finish setup." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to run in the background to finish setup."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulumu tamamlamak için Max’in arka planda çalışmasına izin ver."
+          }
+        }
+      }
+    },
+    "Free up some disk space, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free up some disk space, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diskte biraz yer açıp tekrar dene."
+          }
+        }
+      }
+    },
+    "Installing the Max engine…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installing the Max engine…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motoru kuruluyor…"
+          }
+        }
+      }
+    },
+    "Max could not install its engine. Check your internet connection and free disk space, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not install its engine. Check your internet connection and free disk space, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motorunu kuramadı. İnternet bağlantını ve boş disk alanını kontrol edip tekrar dene."
+          }
+        }
+      }
+    },
+    "Max could not restart the engine safely. Open the logs before trying again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not restart the engine safely. Open the logs before trying again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motoru güvenli biçimde yeniden başlatamadı. Tekrar denemeden önce günlüklere bak."
+          }
+        }
+      }
+    },
+    "Max could not write its engine. Check access to Application Support, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not write its engine. Check access to Application Support, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motorunu diske yazamadı. Application Support klasörünün izinlerini kontrol edip tekrar dene."
+          }
+        }
+      }
+    },
+    "Max is still closing or updating. Try again in a moment." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max is still closing or updating. Try again in a moment."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max hâlâ kapanıyor veya güncelleniyor. Biraz sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Open engine logs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open engine logs"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Motor günlüklerini aç"
+          }
+        }
+      }
+    },
+    "Starting the Max engine…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting the Max engine…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motoru başlatılıyor…"
+          }
+        }
+      }
+    },
+    "The new engine did not start. Open the logs before trying again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new engine did not start. Open the logs before trying again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni motor başlamadı. Tekrar denemeden önce günlüklere bak."
+          }
+        }
+      }
+    },
+    "The update did not start. Max restored the previous engine." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The update did not start. Max restored the previous engine."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme başlatılamadı. Max önceki motor sürümünü geri yükledi."
+          }
+        }
+      }
+    },
+    "This copy of Max is incomplete. Download Max again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This copy of Max is incomplete. Download Max again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Max kopyası eksik. Max’i yeniden indir."
+          }
+        }
+      }
+    },
     "%@ will be deleted." : {
       "localizations" : {
         "en" : {

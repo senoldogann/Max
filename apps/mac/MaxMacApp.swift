@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import MaxKit
 import SwiftUI
 
@@ -16,6 +18,7 @@ struct MaxMacApp: App {
     /// confirmed wherever the owner is, even with no window open.
     @State private var pairingNotifier: PairingNotifier
     /// The background agent's registration; onboarding and the menu bar read it.
+    @State private var engineInstall = EngineInstallSession()
     @State private var agentRegistration = AgentRegistration(defaults: .standard)
     @AppStorage("appearance") private var appearance: AppearanceChoice = .system
 
@@ -32,17 +35,22 @@ struct MaxMacApp: App {
         WindowGroup(id: "main") {
             MacRootView(
                 approvalNotifier: approvalNotifier,
+                engineReady: engineInstall.isReady,
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )
                 .modifier(OnboardingLauncher(session: onboardingSession))
-                .task { agentRegistration.registerOnFirstLaunch() }
+                .task { engineInstall.startIfNeeded(agent: agentRegistration) }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    agentRegistration.refresh()
+                    engineInstall.startIfNeeded(agent: agentRegistration)
+                }
                 .preferredColorScheme(colorScheme(for: appearance))
         }
         .defaultSize(width: 1100, height: 720)
 
         Window("Welcome to Max", id: "onboarding") {
-            MacOnboardingView(session: onboardingSession, agent: agentRegistration)
+            MacOnboardingView(session: onboardingSession, agent: agentRegistration, engineInstall: engineInstall)
         }
         .defaultSize(width: 560, height: 480)
         .windowResizability(.contentMinSize)
@@ -56,6 +64,7 @@ struct MaxMacApp: App {
             MaxMenuBar(
                 session: menuSession,
                 agent: agentRegistration,
+                engineInstall: engineInstall,
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )

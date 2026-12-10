@@ -40,8 +40,9 @@ From `engine/`:
   checkout and sync the venv there:
   `ln -s <repo>/engine "$HOME/Library/Application Support/Max/engine"`, then `uv sync` in the repo.
   The checkout must sit outside `~/Desktop`, `~/Documents` and `~/Downloads`: MaxAgent has no grant for
-  those folders, so maxd's Python blocks on its first file read there. maxd also reads `defaults/` next
-  to `engine/`, so the symlink must point into a full checkout.
+  those folders, so maxd's Python blocks on its first file read there. A development checkout reads
+  `defaults/` next to `engine/`, so the symlink must point into a full checkout. The installed wheel
+  includes those templates and does not depend on the checkout.
   The agent's stdout and stderr go to `~/Library/Logs/Max/agent.log` (rotated to `agent.log.1` at
   launcher start when over 10 MB). The plist has no `StandardOutPath`/`StandardErrorPath` — launchd does
   not expand `~` in them, and a bundled plist cannot carry a per-user absolute path — so MaxAgent opens
@@ -65,6 +66,10 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   `Contents/Library/LaunchAgents/`):
   `xcodebuild -project Max.xcodeproj -scheme MaxMac -destination 'generic/platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
 - Signed builds pass the team as a build setting, never in the repo: `MAX_DEVELOPMENT_TEAM=<team id>`
+- The first Mac app build downloads checksum-pinned uv for the target architectures. A new install
+  needs Internet access for the pinned Python and locked runtime dependencies. The Mac app reports
+  installation and startup progress in onboarding and in the menu bar. Installer output is at
+  `~/Library/Logs/Max/engine-install.log`; daemon output remains in `agent.log`.
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.
 
 To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.

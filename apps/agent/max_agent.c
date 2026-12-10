@@ -48,6 +48,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -120,6 +121,31 @@ static bool setting(char *buffer, size_t size, const char *name, const char *val
   return snprintf(buffer, size, "%s=%s", name, value) < (int)size;
 }
 
+/* Keep the engine tree stable until maxd exits. The child inherits the open
+ * descriptor, so even a forced launcher exit cannot release a live engine's
+ * lock. During an install, KeepAlive can retry but cannot spawn maxd. */
+static int hold_engine_lock(const char *home) {
+  char directory[PATH_MAX];
+  char lock_path[PATH_MAX];
+  if (snprintf(directory, sizeof directory, "%s/Library/Application Support", home) >=
+          (int)sizeof directory || !make_directory(directory) ||
+      snprintf(directory, sizeof directory, "%s/Library/Application Support/Max", home) >=
+          (int)sizeof directory || !make_directory(directory) ||
+      snprintf(lock_path, sizeof lock_path, "%s/.engine-running.lock", directory) >=
+          (int)sizeof lock_path) {
+    return -1;
+  }
+  int fd = open(lock_path, O_NOFOLLOW | O_CREAT | O_RDWR, 0600);
+  if (fd < 0 || flock(fd, LOCK_SH | LOCK_NB) != 0) {
+    if (fd >= 0) {
+      close(fd);
+    }
+    fprintf(stderr, "MaxAgent: cannot lock the engine: %s\n", strerror(errno));
+    return -1;
+  }
+  return fd;
+}
+
 int main(void) {
   struct passwd *account = getpwuid(getuid());
   if (account == NULL || account->pw_dir == NULL || account->pw_dir[0] == '\0' ||
@@ -136,6 +162,10 @@ int main(void) {
                account->pw_dir) >= (int)sizeof program) {
     fprintf(stderr, "MaxAgent: engine path under %s is too long\n", account->pw_dir);
     return 78;
+  }
+  int engine_lock = hold_engine_lock(account->pw_dir);
+  if (engine_lock < 0) {
+    return 75;
   }
   if (access(program, X_OK) != 0) {
     fprintf(stderr, "MaxAgent: cannot execute %s: %s\n", program, strerror(errno));
@@ -197,6 +227,7 @@ int main(void) {
       return 71;
     }
   }
+  close(engine_lock);
   if (WIFSIGNALED(status)) {
     signal(WTERMSIG(status), SIG_DFL);
     sigprocmask(SIG_SETMASK, &before, NULL);

@@ -59,6 +59,7 @@ struct MacRootView: View {
     /// Owned by the app; polls for pending approvals and posts the waiting
     /// notification. The root only hears its clicks and decisions.
     let approvalNotifier: ApprovalNotifier
+    let engineReady: Bool
     /// The sidebar's side chats; nil while offline, which hides the section.
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
@@ -119,7 +120,7 @@ struct MacRootView: View {
                 .accessibilityLabel("New chat")
             }
         }
-        .task { await connect() }
+        .task(id: engineReady) { await connect() }
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
@@ -179,10 +180,10 @@ struct MacRootView: View {
     private var avatarState: AvatarState {
         connection.session?.avatarState ?? .sleeping
     }
-
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
     private func connect() async {
         let next = await MacConnection.connect()
+        guard !Task.isCancelled else { return }
         if case .ready(_, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
@@ -391,6 +392,7 @@ struct MacRootView: View {
 #Preview {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
+        engineReady: true,
         showInspector: .constant(false),
         inspectorPanel: .constant(.live)
     )

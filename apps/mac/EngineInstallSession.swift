@@ -1,0 +1,108 @@
+import Foundation
+import MaxKit
+import Observation
+import SwiftUI
+
+@MainActor
+@Observable
+final class EngineInstallSession {
+    private(set) var stage: EngineInstallStage = .idle
+
+    private let worker = EngineInstaller(
+        home: FileManager.default.homeDirectoryForCurrentUser,
+        resources: Bundle.main.resourceURL,
+        bundle: Bundle.main.bundleURL,
+        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    )
+
+    @ObservationIgnored private var currentTask: Task<Void, Never>?
+
+    var isReady: Bool { stage == .ready || stage == .development }
+    var isBusy: Bool { stage == .preparing || stage == .starting }
+
+    func startIfNeeded(agent: AgentRegistration) {
+        guard stage == .idle || (stage == .awaitingApproval && agent.status == .enabled) else { return }
+        start(agent: agent)
+    }
+
+    func start(agent: AgentRegistration) {
+        guard currentTask == nil else { return }
+        currentTask = Task {
+            defer { currentTask = nil }
+            do {
+                stage = try await worker.install { [weak self] stage in
+                    await self?.receive(stage)
+                } register: {
+                    await Self.register(agent)
+                }
+            } catch {
+                stage = .failed(message(for: error))
+            }
+        }
+    }
+
+    private func receive(_ stage: EngineInstallStage) {
+        self.stage = stage
+    }
+
+    private static func register(_ agent: AgentRegistration) -> AgentStatus {
+        agent.registerOnFirstLaunch()
+        return agent.status
+    }
+
+    private func message(for error: Error) -> String {
+        switch error as? EngineInstallFailure {
+        case .unavailableBundle:
+            String(localized: "This copy of Max is incomplete. Download Max again.")
+        case .busy:
+            String(localized: "Max is still closing or updating. Try again in a moment.")
+        case .timedOut, .prepare:
+            String(localized: "Max could not install its engine. Check your internet connection and free disk space, then try again.")
+        case .rolledBack:
+            String(localized: "The update did not start. Max restored the previous engine.")
+        case .firstInstallFailed:
+            String(localized: "The new engine did not start. Open the logs before trying again.")
+        case .rollbackFailed:
+            String(localized: "Max could not restart the engine safely. Open the logs before trying again.")
+        case nil:
+            if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC {
+                String(localized: "Free up some disk space, then try again.")
+            } else {
+                String(localized: "Max could not write its engine. Check access to Application Support, then try again.")
+            }
+        }
+    }
+}
+
+struct EngineInstallStatusView: View {
+    let session: EngineInstallSession
+    let retry: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        switch session.stage {
+        case .idle, .ready, .development:
+            EmptyView()
+        case .preparing:
+            ProgressView("Installing the Max engine…")
+        case .starting:
+            ProgressView("Starting the Max engine…")
+        case .awaitingApproval:
+            MaxTheme.text("Allow Max to run in the background to finish setup.", style: .caption)
+        case .failed(let reason):
+            VStack(alignment: .leading, spacing: 6) {
+                MaxTheme.verbatim(reason, style: .caption, color: .destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Try again", action: retry)
+                    Button("Open engine logs") {
+                        openURL(
+                            FileManager.default.homeDirectoryForCurrentUser
+                                .appendingPathComponent("Library/Logs/Max")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

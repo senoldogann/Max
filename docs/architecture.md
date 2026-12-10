@@ -53,6 +53,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   string maxd can trigger, and it has the Apple Events entitlement.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
+  Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
+  build time. On first launch or a version change it prepares a relocatable environment with pinned Python
+  before stopping the old engine. It atomically switches trees, keeps the previous engine until loopback
+  health and the authenticated version match, and restores it if startup fails. Restarting Max resumes
+  verification after an interrupted switch. The installer does not rewrite user data or roll back database
+  migrations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
