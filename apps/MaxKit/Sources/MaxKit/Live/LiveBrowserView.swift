@@ -5,8 +5,10 @@ import SwiftUI
 /// The age of a frame as a short caption, for example "3s ago", in the given locale.
 public func liveFrameAgeText(captureDate: Date, now: Date, locale: Locale) -> String {
     let seconds = max(0, Int(now.timeIntervalSince(captureDate)))
-    if seconds == 0 { return String(localized: "just now", bundle: .module, locale: locale) }
-    return String(localized: "\(seconds)s ago", bundle: .module, locale: locale)
+    if seconds == 0 {
+        return String(localized: LocalizedStringResource("just now", locale: locale, bundle: .module))
+    }
+    return String(localized: LocalizedStringResource("\(seconds)s ago", locale: locale, bundle: .module))
 }
 
 /// Decodes a JPEG payload into a `CGImage` off the main actor. Returns nil

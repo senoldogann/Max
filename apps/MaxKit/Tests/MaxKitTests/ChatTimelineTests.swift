@@ -17,7 +17,17 @@ final class ChatTimelineTests: XCTestCase {
         XCTAssertEqual(chatTimelineRows(running).map(\.id), [messageIDs[0], .liveActivity, messageIDs[1]])
         let rows = chatTimelineRows(finished)
         XCTAssertEqual(rows.map(\.id), [messageIDs[0], .activitySummary, messageIDs[1]])
-        XCTAssertEqual(rows[1], .activity(.summary("Used the browser · 1 step")))
+        let expectedSummary =
+            "\(String(localized: "Used the browser", bundle: .module)) · \(String(localized: "\(1) steps", bundle: .module))"
+        XCTAssertEqual(rows[1], .activity(.summary(expectedSummary)))
+    }
+
+    /// The activity summary's English copy, resolved from the catalog in
+    /// en_US: the summary above compares against the catalog in the
+    /// machine's locale, so this test pins the keys' English values.
+    func testActivitySummaryIsEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Used the browser"), "Used the browser")
+        XCTAssertEqual(englishString("\(1) steps"), "1 step")
     }
 
     func testApprovalStaysByItsMessageAndNoReplyIsNeededToSummarize() {
@@ -33,4 +43,10 @@ final class ChatTimelineTests: XCTestCase {
         XCTAssertEqual(chatTimelineRows(waiting).map(\.id), [owner, .approval("one"), .liveActivity])
         XCTAssertEqual(chatTimelineRows(stopped).map(\.id), [owner, .approval("one"), .activitySummary])
     }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

@@ -121,10 +121,14 @@ public func dictationModelStatusText(_ state: DictationModelState) -> String {
 }
 
 /// The language name for a stored dictation setting, in that language's own name.
+///
+/// Verbatim, never looked up in a catalog: "Türkçe" must stay "Türkçe" and
+/// "English" must stay "English" in every UI locale, so the owner always
+/// recognises their own language.
 public func dictationLanguageName(stored: String) -> String {
     switch stored {
-    case "tr-TR": return String(localized: "Turkish", bundle: .module)
-    case "en-US": return String(localized: "English", bundle: .module)
+    case "tr-TR": return "Türkçe"
+    case "en-US": return "English"
     default: return stored
     }
 }

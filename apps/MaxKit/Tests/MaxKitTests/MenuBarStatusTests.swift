@@ -53,7 +53,7 @@ final class MenuBarStatusTests: XCTestCase {
     func testConnectedWithNoRunsIsIdle() {
         let status = menuBarStatus(hasPolled: true, isConnected: true, activeRuns: [])
         XCTAssertEqual(status, .idle)
-        XCTAssertEqual(status.title, "Max is idle")
+        XCTAssertEqual(status.title, String(localized: "Max is idle", bundle: .module))
         XCTAssertEqual(status.icon, .circleDot)
         XCTAssertEqual(status.tint, .textSecondary)
         XCTAssertEqual(status.runCount, 0)
@@ -63,7 +63,7 @@ final class MenuBarStatusTests: XCTestCase {
     func testConnectedWithOneRunIsWorkingAndSaysRun() {
         let status = menuBarStatus(hasPolled: true, isConnected: true, activeRuns: [run("run-1")])
         XCTAssertEqual(status, .working(count: 1))
-        XCTAssertEqual(status.title, "Max is working (1 run)")
+        XCTAssertEqual(status.title, String(localized: "Max is working (\(1) runs)", bundle: .module))
         XCTAssertEqual(status.icon, .zap)
         XCTAssertEqual(status.tint, .statusBlue)
         XCTAssertEqual(status.runCount, 1)
@@ -77,14 +77,14 @@ final class MenuBarStatusTests: XCTestCase {
             activeRuns: [run("run-1"), run("run-2", scheduleID: "schedule-1")]
         )
         XCTAssertEqual(status, .working(count: 2))
-        XCTAssertEqual(status.title, "Max is working (2 runs)")
+        XCTAssertEqual(status.title, String(localized: "Max is working (\(2) runs)", bundle: .module))
         XCTAssertEqual(status.runCount, 2)
     }
 
     func testDisconnectedWinsOverAnyRuns() {
         let status = menuBarStatus(hasPolled: true, isConnected: false, activeRuns: [run("run-1")])
         XCTAssertEqual(status, .notRunning)
-        XCTAssertEqual(status.title, "Max is not running")
+        XCTAssertEqual(status.title, String(localized: "Max is not running", bundle: .module))
         XCTAssertEqual(status.icon, .alert)
         XCTAssertEqual(status.tint, .destructive)
         XCTAssertEqual(status.runCount, 0)
@@ -92,8 +92,20 @@ final class MenuBarStatusTests: XCTestCase {
     }
 
     func testTheStopQuestionNamesTheRunCount() {
-        XCTAssertEqual(stopEverythingQuestion(count: 1), "Stop 1 run?")
-        XCTAssertEqual(stopEverythingQuestion(count: 3), "Stop 3 runs?")
+        XCTAssertEqual(stopEverythingQuestion(count: 1), String(localized: "Stop \(1) runs?", bundle: .module))
+        XCTAssertEqual(stopEverythingQuestion(count: 3), String(localized: "Stop \(3) runs?", bundle: .module))
+    }
+
+    /// The status titles' English copy, resolved from the catalog in
+    /// en_US: the titles above compare against the catalog in the
+    /// machine's locale, so this test pins the keys' English values.
+    func testStatusTitlesAreEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Max is idle"), "Max is idle")
+        XCTAssertEqual(englishString("Max is working (\(1) runs)"), "Max is working (1 run)")
+        XCTAssertEqual(englishString("Max is working (\(2) runs)"), "Max is working (2 runs)")
+        XCTAssertEqual(englishString("Max is not running"), "Max is not running")
+        XCTAssertEqual(englishString("Stop \(1) runs?"), "Stop 1 run?")
+        XCTAssertEqual(englishString("Stop \(3) runs?"), "Stop 3 runs?")
     }
 
     /// After a stop the poll comes back empty, so the status falls back to idle.
@@ -102,4 +114,10 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(status, .idle)
         XCTAssertFalse(status.hasRuns)
     }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

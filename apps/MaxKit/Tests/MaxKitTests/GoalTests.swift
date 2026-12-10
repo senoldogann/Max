@@ -118,7 +118,14 @@ final class GoalTests: XCTestCase {
             goal("done-b", .done),
             goal("tracking-b", .tracking),
         ])
-        XCTAssertEqual(sections.map(\.title), ["Tracking", "Goals", "Done"])
+        XCTAssertEqual(
+            sections.map(\.title),
+            [
+                String(localized: "Tracking", bundle: .module),
+                String(localized: "Goals", bundle: .module),
+                String(localized: "Done", bundle: .module),
+            ]
+        )
         XCTAssertEqual(sections.map(\.kind), [.tracking, .goals, .done])
         XCTAssertEqual(sections[0].dot, .statusGreen)
         XCTAssertEqual(sections[0].goals.map(\.title), ["tracking-a", "tracking-b"])
@@ -143,19 +150,34 @@ final class GoalTests: XCTestCase {
     func testSectionsKeepEmptyTrackingAndOmitEmptyGoalsAndDone() {
         // Tracking stays, empty, so the screen shows "Nothing is tracked yet".
         let empty = goalSections([])
-        XCTAssertEqual(empty.map(\.title), ["Tracking"])
+        XCTAssertEqual(empty.map(\.title), [String(localized: "Tracking", bundle: .module)])
         XCTAssertEqual(empty[0].goals, [])
         XCTAssertEqual(
             goalSections([goal("only-tracking", .tracking)]).map(\.title),
-            ["Tracking"]
+            [String(localized: "Tracking", bundle: .module)]
         )
         XCTAssertEqual(
             goalSections([goal("only-active", .active)]).map(\.title),
-            ["Tracking", "Goals"]
+            [String(localized: "Tracking", bundle: .module), String(localized: "Goals", bundle: .module)]
         )
         XCTAssertEqual(
             goalSections([goal("only-done", .done)]).map(\.title),
-            ["Tracking", "Done"]
+            [String(localized: "Tracking", bundle: .module), String(localized: "Done", bundle: .module)]
         )
     }
+
+    /// The section titles' English copy, resolved from the catalog in
+    /// en_US: the titles above compare against the catalog in the
+    /// machine's locale, so this test pins the keys' English values.
+    func testSectionTitlesAreEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Tracking"), "Tracking")
+        XCTAssertEqual(englishString("Goals"), "Goals")
+        XCTAssertEqual(englishString("Done"), "Done")
+    }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

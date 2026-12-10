@@ -30,11 +30,11 @@ public struct ChatDateSeparator: View {
         now: Date = .now
     ) -> String {
         if calendar.isDate(date, inSameDayAs: now) {
-            return String(localized: "Today", bundle: .module, locale: locale)
+            return String(localized: LocalizedStringResource("Today", locale: locale, bundle: .module))
         }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(date, inSameDayAs: yesterday) {
-            return String(localized: "Yesterday", bundle: .module, locale: locale)
+            return String(localized: LocalizedStringResource("Yesterday", locale: locale, bundle: .module))
         }
         let formatter = DateFormatter()
         formatter.calendar = calendar

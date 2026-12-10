@@ -82,9 +82,18 @@ final class ChatComponentsTests: XCTestCase {
         let start = startingRun(with: "Look", at: now, in: .idle(messages: []))
         let browser = applying(.toolCall(id: "one", name: "browser_look", argumentsJSON: nil), at: now, to: start)
         let desktop = applying(.toolCall(id: "two", name: "desktop_look", argumentsJSON: nil), at: now, to: browser)
-        XCTAssertEqual(chatBrowserCaption(browser), "Reading the page")
+        XCTAssertEqual(chatBrowserCaption(browser), String(localized: "Reading the page", bundle: .module))
         XCTAssertNil(chatBrowserCaption(desktop))
         XCTAssertNil(chatBrowserCaption(applying(.done, at: now, to: browser)))
+    }
+
+    /// The browser caption's English copy, resolved from the catalog in
+    /// en_US: the caption above compares against the catalog in the
+    /// machine's locale, so this test pins the key's English value.
+    /// (The date separator's own English copy is pinned by
+    /// `testDateSeparatorTitles`, which passes en_US to production.)
+    func testBrowserCaptionIsEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Reading the page"), "Reading the page")
     }
 
     // MARK: - Date separator
@@ -121,4 +130,10 @@ final class ChatComponentsTests: XCTestCase {
             ChatDateSeparator.title(for: lastWeek, calendar: calendar, locale: english, now: now).isEmpty
         )
     }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

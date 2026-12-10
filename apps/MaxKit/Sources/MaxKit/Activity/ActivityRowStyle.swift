@@ -31,23 +31,31 @@ public func activityRowStyle(for kind: ActivityKind) -> ActivityRowStyle {
 public func relativeTimeText(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
     let seconds = now.timeIntervalSince(date)
     if seconds < 60 {
-        return String(localized: "just now", bundle: .module, locale: locale)
+        return String(localized: LocalizedStringResource("just now", locale: locale, bundle: .module))
     }
     if seconds < 3600 {
-        return String(localized: "\(Int(seconds / 60)) min ago", bundle: .module, locale: locale)
+        return String(
+            localized: LocalizedStringResource(
+                "\(Int(seconds / 60)) min ago", locale: locale, bundle: .module
+            )
+        )
     }
     if calendar.isDate(date, inSameDayAs: now) {
         return String(
-            localized: "Today \(clockText(date, calendar: calendar, locale: locale))",
-            bundle: .module, locale: locale
+            localized: LocalizedStringResource(
+                "Today \(clockText(date, calendar: calendar, locale: locale))",
+                locale: locale, bundle: .module
+            )
         )
     }
     if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
         calendar.isDate(date, inSameDayAs: yesterday)
     {
         return String(
-            localized: "Yesterday \(clockText(date, calendar: calendar, locale: locale))",
-            bundle: .module, locale: locale
+            localized: LocalizedStringResource(
+                "Yesterday \(clockText(date, calendar: calendar, locale: locale))",
+                locale: locale, bundle: .module
+            )
         )
     }
     return dayText(date, calendar: calendar, locale: locale)

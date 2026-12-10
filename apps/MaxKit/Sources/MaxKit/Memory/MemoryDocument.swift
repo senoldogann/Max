@@ -56,7 +56,7 @@ public struct MemoryDocument: Decodable, Equatable, Sendable {
 public func memorySizeLine(bytes: Int, budgetBytes: Int?, locale: Locale) -> String {
     func format(_ count: Int) -> String {
         if count < 1024 {
-            return String(localized: "\(count) bytes", bundle: .module, locale: locale)
+            return String(localized: LocalizedStringResource("\(count) bytes", locale: locale, bundle: .module))
         }
         let number = (Double(count) / 1024).formatted(
             .number.precision(.fractionLength(0...1)).locale(locale)
@@ -65,7 +65,9 @@ public func memorySizeLine(bytes: Int, budgetBytes: Int?, locale: Locale) -> Str
     }
     guard let budgetBytes else { return format(bytes) }
     return String(
-        localized: "\(format(bytes)) of \(format(budgetBytes))", bundle: .module, locale: locale
+        localized: LocalizedStringResource(
+            "\(format(bytes)) of \(format(budgetBytes))", locale: locale, bundle: .module
+        )
     )
 }
 
@@ -97,8 +99,10 @@ public func memoryUpdatedText(
         return nil
     }
     return String(
-        localized: "Updated \(relativeTimeText(date, now: now, calendar: calendar, locale: locale))",
-        bundle: .module, locale: locale
+        localized: LocalizedStringResource(
+            "Updated \(relativeTimeText(date, now: now, calendar: calendar, locale: locale))",
+            locale: locale, bundle: .module
+        )
     )
 }
 

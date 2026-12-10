@@ -200,12 +200,31 @@ final class ApprovalTests: XCTestCase {
     }
 
     func testCategoryLabels() {
-        XCTAssertEqual(ApprovalCategory.payment.label, "Payment")
-        XCTAssertEqual(ApprovalCategory.send.label, "Send")
-        XCTAssertEqual(ApprovalCategory.delete.label, "Delete")
-        XCTAssertEqual(ApprovalCategory.systemSettings.label, "System settings")
+        XCTAssertEqual(ApprovalCategory.payment.label, String(localized: "Payment", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.send.label, String(localized: "Send", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.delete.label, String(localized: "Delete", bundle: .module))
+        XCTAssertEqual(
+            ApprovalCategory.systemSettings.label,
+            String(localized: "System settings", bundle: .module)
+        )
+    }
+
+    /// The category labels' English copy, resolved from the catalog in
+    /// en_US: the labels above compare against the catalog in the
+    /// machine's locale, so this test pins the keys' English values.
+    func testCategoryLabelsAreEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Payment"), "Payment")
+        XCTAssertEqual(englishString("Send"), "Send")
+        XCTAssertEqual(englishString("Delete"), "Delete")
+        XCTAssertEqual(englishString("System settings"), "System settings")
     }
 
     private static let decidedJSON =
         #"{"id":"a1","run_id":"r1","tool":"send_message","category":"send","summary":"Send the reply to Acme","status":"allowed","created_at":"2026-12-10T04:30:00+00:00","decided_at":"2026-12-10T04:30:05+00:00","decided_by_device":3}"#
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }
