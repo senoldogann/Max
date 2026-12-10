@@ -142,6 +142,21 @@ public actor MaxClient {
         try await perform(.get, path: "v1/schedules")
     }
 
+    public func createSchedule(_ spec: ScheduleSpec) async throws -> Schedule {
+        try await perform(.post, path: "v1/schedules", body: spec)
+    }
+
+    public func updateSchedule(id: String, _ patch: SchedulePatch) async throws -> Schedule {
+        try await perform(.patch, path: "v1/schedules/\(id)", body: patch)
+    }
+
+    /// Deletes a schedule. maxd answers 204 with no body.
+    public func deleteSchedule(id: String) async throws {
+        let request = try authorizedRequest(method: .delete, path: "v1/schedules/\(id)", query: [])
+        let (data, response) = try await session.data(for: request)
+        try check(response: response, body: data)
+    }
+
     // MARK: - Activity
 
     /// The newest activity rows, newest first. The engine caps `limit` at 200.
