@@ -43,7 +43,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         let app = try await launchAskRiskyChat()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        E2EHarness.activate(app.buttons[Label.allow])
+        decide(Label.allow, in: app)
         assertText(Self.allowedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.element(containingLabel: Self.deniedText, in: app).exists,
@@ -57,7 +57,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         let app = try await launchAskRiskyChat()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        E2EHarness.activate(app.buttons[Label.deny])
+        decide(Label.deny, in: app)
         assertText(Self.deniedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.element(containingLabel: Self.allowedText, in: app).exists,
@@ -73,8 +73,13 @@ final class MaxMacApprovalUITests: XCTestCase {
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
         assertText(Self.deniedText, in: app, timeout: 25)
-        XCTAssertFalse(app.buttons[Label.allow].exists, "card still offers Allow after expiry")
-        XCTAssertFalse(app.buttons[Label.deny].exists, "card still offers Deny after expiry")
+        // The card may still be leaving when the denied text lands.
+        for label in [Label.allow, Label.deny] {
+            XCTAssertTrue(
+                app.buttons[label].waitForNonExistence(timeout: 5),
+                "card still offers '\(label)' after expiry. Accessibility tree:\n\(app.debugDescription)"
+            )
+        }
     }
 
     /// Offline prime: one chat turn against the live maxd, so the app
@@ -199,6 +204,25 @@ final class MaxMacApprovalUITests: XCTestCase {
     @MainActor
     private func assertText(_ text: String, in app: XCUIApplication, timeout: TimeInterval) {
         let element = E2EHarness.element(containingLabel: text, in: app)
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "'\(text)' did not appear")
+        XCTAssertTrue(
+            element.waitForExistence(timeout: timeout),
+            "'\(text)' did not appear. Accessibility tree:\n\(app.debugDescription)"
+        )
+    }
+
+    /// Clicks the card's `label` button once it can take the click; the
+    /// card may still be animating in when its buttons first exist.
+    @MainActor
+    private func decide(_ label: String, in app: XCUIApplication) {
+        let button = app.buttons[label]
+        let hittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"),
+            object: button
+        )
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [hittable], timeout: 5), .completed,
+            "'\(label)' never became clickable. Accessibility tree:\n\(app.debugDescription)"
+        )
+        E2EHarness.activate(button)
     }
 }
