@@ -92,8 +92,10 @@ struct ProfileSheet: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 12, height: 12)
-                    .foregroundStyle(MaxTheme.ColorToken.statusGreen.color)
-                MaxTheme.text("Connected", style: .caption, color: .statusGreen)
+                    .foregroundStyle(MaxTheme.ColorToken.cardText.color)
+                    .frame(width: 20, height: 20)
+                    .background(MaxTheme.ColorToken.statusGreen.color, in: Circle())
+                MaxTheme.text("Connected", style: .body, color: .textPrimary)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Connected")

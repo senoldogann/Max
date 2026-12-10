@@ -57,7 +57,7 @@ struct ProfileSegmentedBar: View {
                         .padding(.vertical, 10)
                         .background {
                             if selection == segment {
-                                Capsule().fill(MaxTheme.ColorToken.surface.color)
+                                Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
                             }
                         }
                 }
@@ -67,6 +67,9 @@ struct ProfileSegmentedBar: View {
             }
         }
         .padding(4)
-        .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
     }
 }

@@ -30,6 +30,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `statusBlue` | `#2F6FDE` | same | "Goals" section dot |
 | `badgeYellow` | `#E3B341` | same | scheduled-once badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
+| `cardText` | `#FFFFFF` | same | text and glyphs on the Soul and Memory image cards |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 

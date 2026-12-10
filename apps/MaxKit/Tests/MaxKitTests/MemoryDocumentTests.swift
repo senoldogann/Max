@@ -65,4 +65,25 @@ final class MemoryDocumentTests: XCTestCase {
             memoryUpdatedText(updatedAt: "not a date", now: now, calendar: calendar)
         )
     }
+
+    func testCardDateText() {
+        var helsinki = Calendar(identifier: .gregorian)
+        helsinki.timeZone = TimeZone(identifier: "Europe/Helsinki")!
+        XCTAssertEqual(
+            memoryCardDateText(updatedAt: "2026-12-10T04:30:55Z", calendar: helsinki),
+            "10.12.26"
+        )
+        // 23:30 UTC is already the next day in Helsinki.
+        XCTAssertEqual(
+            memoryCardDateText(updatedAt: "2026-12-09T23:30:00.500Z", calendar: helsinki),
+            "10.12.26"
+        )
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(
+            memoryCardDateText(updatedAt: "2026-01-05T00:00:00Z", calendar: utc),
+            "05.01.26"
+        )
+        XCTAssertNil(memoryCardDateText(updatedAt: "not a date", calendar: utc))
+    }
 }
