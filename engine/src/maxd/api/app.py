@@ -39,6 +39,7 @@ from maxd.api.responses import (
     run_event_from_json,
 )
 from maxd.api.run_launch import RunLauncher, RunToolAccess
+from maxd.api.settings import RestartSignal, register_settings
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
@@ -341,6 +342,8 @@ def _create_app(
     if memory is not None:
         app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
+    restart = RestartSignal()
+    app.state.restart_signal = restart
     app.state.token_store = token_store
     app.state.provider = provider
     app.state.live_browser = live_hub
@@ -379,6 +382,7 @@ def _create_app(
         surface.include_router(public)
         surface.include_router(protected)
     register_local_pairing(app.router, pairing, settings.public_url)
+    register_settings(app.router, settings, run_store, restart)
     register_exchange(app.router, pairing, False)
     register_exchange(tailnet.router, pairing, True)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})
