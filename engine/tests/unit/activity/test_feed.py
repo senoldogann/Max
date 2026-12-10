@@ -1,7 +1,8 @@
 """Unit tests for the pure activity feed derivation."""
 
-from maxd.activity import activity_items
+from maxd.activity import RESTARTED_TITLE, activity_items, prompt_excerpt
 from maxd.json_types import JsonObject
+from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.store.runs import Run, RunEvent
 
 
@@ -111,3 +112,77 @@ def test_long_titles_are_trimmed_to_sixty_characters() -> None:
     items = activity_items(runs, [], {"conv-a": "x" * 80}, {})
     assert items[0].title == "x" * 59 + "…"
     assert len(items[0].title) == 60
+
+
+def _interrupted(event_id: int, run_id: str, message: str) -> RunEvent:
+    return _event(
+        event_id,
+        run_id,
+        "error",
+        {"type": "error", "code": "interrupted", "message": message},
+    )
+
+
+def test_prompt_excerpt_keeps_a_prompt_that_fits() -> None:
+    assert prompt_excerpt(None) == ""
+    assert prompt_excerpt("   ") == ""
+    assert prompt_excerpt("  Book   the\nflight ") == "Book the flight"
+    assert prompt_excerpt("x" * 80) == "x" * 80
+
+
+def test_prompt_excerpt_cuts_on_a_word_boundary() -> None:
+    excerpt = prompt_excerpt("kelime " * 20)
+    assert excerpt == " ".join(["kelime"] * 11) + "…"
+    assert len(excerpt) <= 80
+
+
+def test_prompt_excerpt_cuts_turkish_text_on_a_word_boundary() -> None:
+    prompt = (
+        "İstanbul İzmir Ankara Bursa Antalya Eskişehir Gaziantep Konya "
+        "Mersin Adana Samsun Trabzon Erzurum"
+    )
+    excerpt = prompt_excerpt(prompt)
+    assert excerpt == "İstanbul İzmir Ankara Bursa Antalya Eskişehir Gaziantep Konya Mersin Adana…"
+    assert len(excerpt) <= 80
+
+
+def test_prompt_excerpt_cuts_a_single_long_word_at_the_limit() -> None:
+    excerpt = prompt_excerpt("x" * 81)
+    assert excerpt == "x" * 79 + "…"
+    assert len(excerpt) == 80
+
+
+def test_restarted_chat_run_tells_the_owner_with_the_prompt_as_detail() -> None:
+    runs = [_run("r", "error", "2026-12-10T02:00:00+00:00", None)]
+    events = [_interrupted(1, "r", INTERRUPTED_MESSAGE)]
+    items = activity_items(runs, events, {"conv-r": "Yarınki toplantıyı hazırla"}, {})
+    assert len(items) == 1
+    assert items[0].kind == "interrupted"
+    assert items[0].icon == "alert"
+    assert items[0].title == RESTARTED_TITLE
+    assert items[0].title == "Max restarted before this finished"
+    assert items[0].detail == "Yarınki toplantıyı hazırla"
+    assert items[0].conversation_id == "conv-r"
+
+
+def test_restarted_scheduled_run_uses_the_schedule_prompt_as_detail() -> None:
+    runs = [_run("r", "error", "2026-12-10T02:00:00+00:00", "sched-1")]
+    events = [_interrupted(1, "r", INTERRUPTED_MESSAGE)]
+    items = activity_items(
+        runs,
+        events,
+        {"conv-r": "stale copy"},
+        {"sched-1": "Her sabah gelen kutusunu kontrol et"},
+    )
+    assert items[0].title == RESTARTED_TITLE
+    assert items[0].detail == "Her sabah gelen kutusunu kontrol et"
+    assert items[0].conversation_id == "conv-r"
+
+
+def test_owner_stopped_run_does_not_read_as_a_restart() -> None:
+    runs = [_run("s", "error", "2026-12-10T02:00:00+00:00", None)]
+    events = [_interrupted(1, "s", "Stopped by the owner.")]
+    items = activity_items(runs, events, {"conv-s": "Book the flight"}, {})
+    assert items[0].kind == "interrupted"
+    assert items[0].title == "Book the flight"
+    assert items[0].detail == "Stopped by the owner."
