@@ -42,6 +42,20 @@ public struct EngineInstallLayout: Sendable {
         try Data().write(to: pending(in: source), options: .atomic)
     }
 
+    public var failedVersion: String? {
+        try? String(contentsOf: failedReceipt, encoding: .utf8)
+    }
+
+    public func recordFailedVersion(_ version: String) throws {
+        try version.write(to: failedReceipt, atomically: true, encoding: .utf8)
+    }
+
+    public func clearFailedVersion() throws {
+        try removeIfPresent(failedReceipt)
+    }
+
+    private var failedReceipt: URL { root.appendingPathComponent(".engine-failed-version") }
+
     public func activate(_ source: URL) throws {
         guard !isDevelopment, !isPending else { throw EngineLayoutError.inUse }
         try removeIfPresent(backup)

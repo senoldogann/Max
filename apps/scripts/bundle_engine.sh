@@ -2,11 +2,22 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
+# Check before downloads so a partial version bump cannot build a broken app.
+engine_version="$(/usr/bin/awk -F '"' '/^version = "/ { print $2; exit }' "$root/engine/pyproject.toml")"
+runtime_version="$(/usr/bin/awk -F '"' '/^__version__ = "/ { print $2; exit }' "$root/engine/src/maxd/__init__.py")"
+if [[ -z "$engine_version" || "$engine_version" != "${MARKETING_VERSION:?}" || "$engine_version" != "$runtime_version" ]]; then
+    echo "error: app version $MARKETING_VERSION, engine version $engine_version and runtime version $runtime_version must match" >&2
+    exit 1
+fi
+python_version="$(cat "$root/engine/.python-version")"
+if [[ ! "$python_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "error: engine/.python-version must pin a full Python patch version" >&2
+    exit 1
+fi
 resources="${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}"
 helpers="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH:?}/Helpers"
 cache="${DERIVED_FILE_DIR:?}/max-engine-tools"
 uv_version=0.11.17
-python_version=3.13.11
 mkdir -p "$resources" "$helpers" "$cache"
 
 fetch_uv() {
@@ -61,8 +72,7 @@ source="$resources/engine"
 rm -rf "$source"
 mkdir -p "$source/src"
 # A whitelist keeps .venv, tests, local credentials, and build outputs out of the app.
-cp "$root/engine/pyproject.toml" "$root/engine/uv.lock" "$source/"
-printf '%s\n' "$python_version" > "$source/.python-version"
+cp "$root/engine/pyproject.toml" "$root/engine/uv.lock" "$root/engine/.python-version" "$source/"
 # Use tracked source only: local Python and environment files are never bundled.
 git -C "$root" ls-files -z -- engine/src/maxd | while IFS= read -r -d '' path; do
     from="$root/$path"

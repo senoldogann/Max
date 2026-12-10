@@ -121,29 +121,46 @@ static bool setting(char *buffer, size_t size, const char *name, const char *val
   return snprintf(buffer, size, "%s=%s", name, value) < (int)size;
 }
 
-/* Keep the engine tree stable until maxd exits. The child inherits the open
- * descriptor, so even a forced launcher exit cannot release a live engine's
- * lock. During an install, KeepAlive can retry but cannot spawn maxd. */
-static int hold_engine_lock(const char *home) {
-  char directory[PATH_MAX];
+/* KeepAlive replacements cannot take the running lock while an update holds
+ * the gate. The child inherits the running lock, not the short-lived gate. */
+static int shared_lock(const char *directory, const char *name) {
   char lock_path[PATH_MAX];
-  if (snprintf(directory, sizeof directory, "%s/Library/Application Support", home) >=
-          (int)sizeof directory || !make_directory(directory) ||
-      snprintf(directory, sizeof directory, "%s/Library/Application Support/Max", home) >=
-          (int)sizeof directory || !make_directory(directory) ||
-      snprintf(lock_path, sizeof lock_path, "%s/.engine-running.lock", directory) >=
+  if (snprintf(lock_path, sizeof lock_path, "%s/%s", directory, name) >=
           (int)sizeof lock_path) {
     return -1;
   }
   int fd = open(lock_path, O_NOFOLLOW | O_CREAT | O_RDWR, 0600);
-  if (fd < 0 || flock(fd, LOCK_SH | LOCK_NB) != 0) {
-    if (fd >= 0) {
-      close(fd);
-    }
-    fprintf(stderr, "MaxAgent: cannot lock the engine: %s\n", strerror(errno));
+  if (fd < 0) {
+    return -1;
+  }
+  if (flock(fd, LOCK_SH | LOCK_NB) != 0) {
+    int reason = errno;
+    close(fd);
+    errno = reason;
     return -1;
   }
   return fd;
+}
+
+static int hold_engine_lock(const char *home) {
+  char directory[PATH_MAX];
+  if (snprintf(directory, sizeof directory, "%s/Library/Application Support", home) >=
+          (int)sizeof directory || !make_directory(directory) ||
+      snprintf(directory, sizeof directory, "%s/Library/Application Support/Max", home) >=
+          (int)sizeof directory || !make_directory(directory)) {
+    return -1;
+  }
+  int gate = shared_lock(directory, ".engine-gate.lock");
+  if (gate < 0) {
+    fprintf(stderr, "MaxAgent: cannot enter engine gate: %s\n", strerror(errno));
+    return -1;
+  }
+  int running = shared_lock(directory, ".engine-running.lock");
+  if (running < 0) {
+    fprintf(stderr, "MaxAgent: cannot lock the engine: %s\n", strerror(errno));
+  }
+  close(gate);
+  return running;
 }
 
 int main(void) {

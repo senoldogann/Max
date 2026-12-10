@@ -25,7 +25,7 @@ struct MaxMenuBar: View {
         VStack(alignment: .leading, spacing: 10) {
             statusLine
             agentLine
-            EngineInstallStatusView(session: engineInstall) { engineInstall.start(agent: agent) }
+            EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
             if let errorText = session.errorText {
                 MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)

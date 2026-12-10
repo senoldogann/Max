@@ -22,15 +22,19 @@ final class EngineInstallSession {
 
     func startIfNeeded(agent: AgentRegistration) {
         guard stage == .idle || (stage == .awaitingApproval && agent.status == .enabled) else { return }
-        start(agent: agent)
+        launch(agent: agent, retry: false)
     }
 
-    func start(agent: AgentRegistration) {
+    func retry(agent: AgentRegistration) {
+        launch(agent: agent, retry: true)
+    }
+
+    private func launch(agent: AgentRegistration, retry: Bool) {
         guard currentTask == nil else { return }
         currentTask = Task {
             defer { currentTask = nil }
             do {
-                stage = try await worker.install { [weak self] stage in
+                stage = try await worker.install(retry: retry) { [weak self] stage in
                     await self?.receive(stage)
                 } register: {
                     await Self.register(agent)
@@ -58,6 +62,8 @@ final class EngineInstallSession {
             String(localized: "Max is still closing or updating. Try again in a moment.")
         case .timedOut, .prepare:
             String(localized: "Max could not install its engine. Check your internet connection and free disk space, then try again.")
+        case .previousFailure:
+            String(localized: "The last engine update failed. Select Try again when you are ready.")
         case .rolledBack(let backup):
             withBackup(String(localized: "The update did not start. Max restored the previous engine."), backup)
         case .firstInstallFailed(let backup):

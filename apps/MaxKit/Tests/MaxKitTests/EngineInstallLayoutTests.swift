@@ -84,6 +84,16 @@ final class EngineInstallLayoutTests: XCTestCase {
         XCTAssertEqual(EngineInstallLayout(root: layout.root).databaseBackup, backup)
     }
 
+    func testFailedVersionSurvivesRelaunchAndCanBeClearedForExplicitRetry() throws {
+        let layout = try makeLayout()
+        try layout.recordFailedVersion("2")
+        let reopened = EngineInstallLayout(root: layout.root)
+        XCTAssertEqual(reopened.failedVersion, "2")
+
+        try reopened.clearFailedVersion()
+        XCTAssertNil(layout.failedVersion)
+    }
+
     private func makeLayout() throws -> EngineInstallLayout {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

@@ -70,6 +70,10 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   needs Internet access for the pinned Python and locked runtime dependencies. The Mac app reports
   installation and startup progress in onboarding and in the menu bar. Installer output is at
   `~/Library/Logs/Max/engine-install.log`; daemon output remains in `agent.log`.
+  The private uv cache under Application Support is kept to speed up future updates. After an unsuccessful
+  update, Max will not retry that version on every launch; use Try again to retry it.
+  After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
+  engine without starting the owner's daemon or using a real provider.
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.
 
 To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.

@@ -34,6 +34,7 @@ actor EngineInstaller {
     /// The app's sole updater runs under its own lock. The launcher lock also
     /// spans maxd's lifetime, so KeepAlive cannot race a tree exchange.
     func install(
+        retry: Bool,
         report: @Sendable (EngineInstallStage) async -> Void,
         register: @Sendable () async -> AgentStatus
     ) async throws -> EngineInstallStage {
@@ -55,24 +56,33 @@ actor EngineInstaller {
             _ = await register()
             return .ready
         }
+        if !layout.isPending && !retry && layout.failedVersion == version {
+            throw EngineInstallFailure.previousFailure
+        }
         let log = try installLog()
         defer { try? log.close() }
         if layout.isPending {
             guard await register() == .enabled else { return .awaitingApproval }
             await report(.starting)
-            try await verifyOrRollBack(log: log)
+            try await verifyOrRollBack(gate: nil, log: log)
             if layout.version == version { return .ready }
+            if !retry && layout.failedVersion == version {
+                throw EngineInstallFailure.previousFailure
+            }
         }
 
         await report(.preparing)
-        try await prepareAndActivate(version: version, log: log)
-        guard await register() == .enabled else { return .awaitingApproval }
+        let gate = try await prepareAndActivate(version: version, log: log)
+        guard await register() == .enabled else {
+            close(gate)
+            return .awaitingApproval
+        }
         await report(.starting)
-        try await verifyOrRollBack(log: log)
+        try await verifyOrRollBack(gate: gate, log: log)
         return .ready
     }
 
-    private func prepareAndActivate(version: String, log: FileHandle) async throws {
+    private func prepareAndActivate(version: String, log: FileHandle) async throws -> Int32 {
         guard let source = resources?.appendingPathComponent("engine"),
               FileManager.default.isExecutableFile(atPath: uv.path)
         else { throw EngineInstallFailure.unavailableBundle }
@@ -85,54 +95,106 @@ actor EngineInstaller {
         try FileManager.default.copyItem(at: source, to: stage)
         let python = try String(contentsOf: stage.appendingPathComponent(".python-version"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let environment = processEnvironment()
+        let environment = EngineInstallCommand.environment(home: home, root: layout.root)
         let venv = try await process.run(
-            uv, ["venv", "--relocatable", "--managed-python", "--python", python, "--no-config"],
+            uv, EngineInstallCommand.venv(python: python),
             directory: stage, environment: environment, log: log, timeout: .seconds(300)
         )
         guard venv == 0 else { throw EngineInstallFailure.prepare }
         let sync = try await process.run(
-            uv, ["sync", "--frozen", "--no-editable", "--no-dev", "--managed-python", "--python", python, "--no-config"],
+            uv, EngineInstallCommand.sync(python: python),
             directory: stage, environment: environment, log: log, timeout: .seconds(300)
         )
         guard sync == 0 else { throw EngineInstallFailure.prepare }
         try layout.prepare(stage, version: version)
-        let lock = try await stopAndLockEngine(log: log)
-        defer { close(lock) }
-        let backups = EngineDatabaseBackup(root: layout.root)
-        if let backup = try backups.save(oldVersion: layout.version, now: Date()) {
-            try layout.recordDatabaseBackup(backup, in: stage)
+        let gate = try await holdGate()
+        do {
+            let lock = try await stopAndLockEngine(log: log)
+            defer { close(lock) }
+            let backups = EngineDatabaseBackup(root: layout.root)
+            if let backup = try backups.save(oldVersion: layout.version, now: Date()) {
+                try layout.recordDatabaseBackup(backup, in: stage)
+            }
+            if layout.failedVersion == version { try layout.clearFailedVersion() }
+            try layout.activate(stage)
+            return gate
+        } catch {
+            close(gate)
+            throw error
         }
-        try layout.activate(stage)
     }
 
-    private func verifyOrRollBack(log: FileHandle) async throws {
+    private func verifyOrRollBack(gate: Int32?, log: FileHandle) async throws {
+        var heldGate = gate
+        defer { if let heldGate { close(heldGate) } }
         try layout.recoverBackup()
         guard let installed = layout.version else { throw EngineInstallFailure.unavailableBundle }
-        if (try? await launchctl(["kickstart", "-k", job], log: log)) == 0,
-           await engineIsHealthy(version: installed, currentAPI: true)
+        if let gate = heldGate {
+            close(gate)     // Release just before our restart, after the tree is stable.
+            heldGate = nil
+        }
+        if layout.failedVersion != installed,
+           await kickstartAndVerify(version: installed, currentAPI: true, log: log)
         {
             try layout.finish()
             return
         }
         let databaseBackup = layout.databaseBackup
+        do {
+            try layout.recordFailedVersion(installed)
+        } catch {
+            writeInstallLog("Could not save failed-version receipt (\((error as NSError).code)).", to: log)
+        }
         let restored: Bool
         do {
-            let lock = try await stopAndLockEngine(log: log)
-            defer { close(lock) }
-            restored = try layout.rollback()
+            restored = try await stopAndRestore(log: log)
         } catch {
             throw EngineInstallFailure.rollbackFailed(databaseBackup)
         }
         if restored {
-            guard (try? await launchctl(["kickstart", "-k", job], log: log)) == 0,
-                  await engineIsHealthy(version: layout.version, currentAPI: false)
-            else {
-                throw EngineInstallFailure.rollbackFailed(databaseBackup)
-            }
+            guard await kickstartAndVerify(version: layout.version, currentAPI: false, log: log)
+            else { throw EngineInstallFailure.rollbackFailed(databaseBackup) }
             throw EngineInstallFailure.rolledBack(databaseBackup)
         }
         throw EngineInstallFailure.firstInstallFailed(databaseBackup)
+    }
+
+    private func kickstartAndVerify(version: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
+        do {
+            let status = try await launchctl(["kickstart", "-k", job], log: log)
+            guard status == 0 else {
+                writeInstallLog("Health not checked: launchctl kickstart returned \(status).", to: log)
+                return false
+            }
+        } catch {
+            writeInstallLog("Health not checked: could not kickstart (\((error as NSError).code)).", to: log)
+            return false
+        }
+        return await engineIsHealthy(version: version, currentAPI: currentAPI, log: log)
+    }
+
+    private func stopAndRestore(log: FileHandle) async throws -> Bool {
+        let gate = try await holdGate()
+        defer { close(gate) }
+        let lock = try await stopAndLockEngine(log: log)
+        defer { close(lock) }
+        return try layout.rollback()
+    }
+
+    private func holdGate() async throws -> Int32 {
+        let gate = try openLock(".engine-gate.lock")
+        do {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while ContinuousClock.now < deadline {
+                if flock(gate, LOCK_EX | LOCK_NB) == 0 { return gate }
+                guard errno == EWOULDBLOCK else { throw posixFailure() }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw EngineInstallFailure.busy
+        } catch {
+            close(gate)
+            throw error
+        }
     }
 
     private func stopAndLockEngine(log: FileHandle) async throws -> Int32 {
@@ -154,24 +216,55 @@ actor EngineInstaller {
         }
     }
 
-    private func engineIsHealthy(version: String?, currentAPI: Bool) async -> Bool {
+    private func engineIsHealthy(version: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 1
         config.timeoutIntervalForResource = 1
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        var lastError = "no health response"
+        var observed = "version not reported"
         while ContinuousClock.now.advanced(by: .seconds(2)) <= deadline, !Task.isCancelled {
-            if let client = try? localClient(session: session),
-               let health = try? await client.health(), health.status == "ok",
-               let info = try? await client.serverInfo(), version == nil || info.engineVersion == version,
-               !currentAPI || info.apiVersion == ClientVersion.current.apiVersion
-            {
-                return true
+            var route = "/v1/health"
+            do {
+                let client = try localClient(session: session)
+                let health = try await client.health()
+                guard health.status == "ok" else {
+                    lastError = "health did not report ok"
+                    try await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
+                route = "/v1/version"
+                let info = try await client.serverInfo()
+                // Log bounded single-line diagnostics without tokens, response bodies or URLs.
+                let actual = String(decoding: info.engineVersion.utf8.prefix(80), as: UTF8.self).debugDescription
+                observed = "observed version=\(actual) api_version=\(info.apiVersion)"
+                if (version == nil || info.engineVersion == version)
+                    && (!currentAPI || info.apiVersion == ClientVersion.current.apiVersion)
+                {
+                    writeInstallLog("Health ok; \(observed).", to: log)
+                    return true
+                }
+                lastError = "engine or API version did not match"
+            } catch MaxClientError.http(let statusCode, _) {
+                lastError = "\(route) returned HTTP \(statusCode)"
+            } catch {
+                lastError = "\(route) failed (\(type(of: error)), code \((error as NSError).code))"
             }
             try? await Task.sleep(for: .milliseconds(250))
         }
+        writeInstallLog("Health failed: \(lastError); \(observed).", to: log)
         return false
+    }
+
+    private func writeInstallLog(_ message: String, to log: FileHandle) {
+        do {
+            try log.write(contentsOf: Data((message + "\n").utf8))
+        } catch {
+            Logger(subsystem: "dev.senoldogan.max", category: "engine")
+                .error("Could not write engine install verdict: \(error.localizedDescription, privacy: .private)")
+        }
     }
 
     private func localClient(session: URLSession) throws -> MaxClient {
@@ -185,7 +278,8 @@ actor EngineInstaller {
     private func launchctl(_ arguments: [String], log: FileHandle) async throws -> Int32 {
         try await process.run(
             URL(fileURLWithPath: "/bin/launchctl"), arguments, directory: layout.root,
-            environment: processEnvironment(), log: log, timeout: .seconds(10)
+            environment: EngineInstallCommand.environment(home: home, root: layout.root),
+            log: log, timeout: .seconds(10)
         )
     }
 
@@ -201,19 +295,17 @@ actor EngineInstaller {
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
         let path = directory.appendingPathComponent("engine-install.log").path
-        let descriptor = open(path, O_NOFOLLOW | O_CLOEXEC | O_CREAT | O_WRONLY | O_TRUNC, 0o600)
+        let descriptor = open(path, O_NOFOLLOW | O_CLOEXEC | O_CREAT | O_WRONLY | O_APPEND, 0o600)
         guard descriptor >= 0 else { throw posixFailure() }
+        var metadata = stat()
+        if fstat(descriptor, &metadata) != 0
+            || (metadata.st_size > 1_048_576 && ftruncate(descriptor, 0) != 0)
+        {
+            let error = posixFailure()
+            close(descriptor)
+            throw error
+        }
         return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-    }
-
-    private func processEnvironment() -> [String: String] {
-        [
-            "HOME": home.path,
-            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-            "UV_CACHE_DIR": layout.root.appendingPathComponent("uv-cache").path,
-            "UV_PYTHON_INSTALL_DIR": layout.root.appendingPathComponent("python").path,
-            "UV_PYTHON_PREFERENCE": "only-managed",
-        ]
     }
 
     private func removeAbandonedStages() throws {

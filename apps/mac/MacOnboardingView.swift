@@ -20,7 +20,7 @@ struct MacOnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MaxTheme.Spacing.screenMargin) {
             header
-            EngineInstallStatusView(session: engineInstall) { engineInstall.start(agent: agent) }
+            EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
             backgroundAgent
             grants
             dictation
