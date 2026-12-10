@@ -67,7 +67,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **API:** FastAPI. Every request carries a device token; loopback is not exempt, because `tailscale serve` delivers
   phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
-  OpenAPI schema generates the Swift models; nobody mirrors them by hand.
+  OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
+  `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
+  ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
 - **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
