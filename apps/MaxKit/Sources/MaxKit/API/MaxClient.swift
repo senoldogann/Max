@@ -206,6 +206,47 @@ public actor MaxClient {
         )
     }
 
+    // MARK: - Feed and ideas
+
+    /// The finished scheduled runs, newest first. The engine caps `limit`
+    /// at 200.
+    public func feed(limit: Int) async throws -> [FeedItem] {
+        try await perform(
+            .get,
+            path: "v1/feed",
+            query: [URLQueryItem(name: "limit", value: String(limit))]
+        )
+    }
+
+    /// Max's open suggestions.
+    public func ideas() async throws -> [Idea] {
+        try await perform(.get, path: "v1/ideas")
+    }
+
+    /// Starts or joins an idea generation run and returns its id. The new
+    /// batch is published only once the run ends; follow it over `events`.
+    public func refreshIdeas() async throws -> String {
+        let created: CreatedRun = try await perform(.post, path: "v1/ideas/refresh", query: [])
+        return created.runID
+    }
+
+    /// Accepts one idea: a chat idea starts its conversation, a schedule
+    /// idea is saved disabled with `ask_risky`. maxd answers 404 for an
+    /// unknown id.
+    public func acceptIdea(id: String) async throws -> AcceptedIdea {
+        try await perform(.post, path: "v1/ideas/\(id)/accept", query: [])
+    }
+
+    /// Dismisses one idea. maxd answers 204 with no body, and 404 for an
+    /// unknown id.
+    public func dismissIdea(id: String) async throws {
+        let request = try authorizedRequest(
+            method: .post, path: "v1/ideas/\(id)/dismiss", query: []
+        )
+        let (data, response) = try await session.data(for: request)
+        try check(response: response, body: data)
+    }
+
     // MARK: - Soul and Memory
 
     public func readMemory(file: MemoryDocumentFile) async throws -> MemoryDocument {

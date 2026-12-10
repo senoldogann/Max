@@ -3651,6 +3651,46 @@
         }
       }
     },
+    "the feed returned an invalid time: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "akış geçersiz bir zaman döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the feed returned an unknown status: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "akış bilinmeyen bir durum döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the ideas list returned an invalid time: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fikir listesi geçersiz bir zaman döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the ideas list returned an unknown kind: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fikir listesi bilinmeyen bir tür döndürdü: %@"
+          }
+        }
+      }
+    },
     "the live view connection closed with code %lld" : {
       "localizations" : {
         "en" : {

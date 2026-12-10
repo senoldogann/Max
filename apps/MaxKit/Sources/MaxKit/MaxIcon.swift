@@ -77,6 +77,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case zap = "zap"
     case check = "check"
     case calendar = "calendar"
+    /// A finished scheduled run, in the feed; tinted by its status.
+    case clock = "clock"
     /// A run that ended badly, in the activity feed.
     case alert = "circle-alert"
 

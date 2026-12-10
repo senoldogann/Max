@@ -305,6 +305,46 @@
         }
       }
     },
+    "Dismiss" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
+          }
+        }
+      }
+    },
+    "Dismiss: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat: %@"
+          }
+        }
+      }
+    },
+    "Do it" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yap"
+          }
+        }
+      }
+    },
+    "Do it: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yap: %@"
+          }
+        }
+      }
+    },
     "Edit" : {
       "localizations" : {
         "en" : {
@@ -365,6 +405,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dosyalar"
+          }
+        }
+      }
+    },
+    "Finished scheduled work shows up here." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biten zamanlanmış işler burada görünür."
           }
         }
       }
@@ -479,12 +529,32 @@
         }
       }
     },
+    "Loading ideas" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fikirler yükleniyor"
+          }
+        }
+      }
+    },
     "Loading permissions" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzinler yükleniyor"
+          }
+        }
+      }
+    },
+    "Loading the feed" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akış yükleniyor"
           }
         }
       }
@@ -515,6 +585,16 @@
         }
       }
     },
+    "Max suggests work here from your goals." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max hedeflerine göre burada iş önerir."
+          }
+        }
+      }
+    },
     "Media" : {
       "localizations" : {
         "en" : {
@@ -527,6 +607,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Medya"
+          }
+        }
+      }
+    },
+    "New ideas" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni fikirler"
           }
         }
       }
