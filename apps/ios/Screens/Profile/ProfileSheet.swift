@@ -2,26 +2,43 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet: close and share circles, the avatar with its edit badge, the name and the
-/// connection status, the five-segment bar, and one static sample per segment.
+/// connection status, and the five-segment bar. Activity and Schedules run the shared MaxKit
+/// screens on the connection's client, or show why there is no connection; the other segments
+/// still show static samples. The header stays fixed so those screens scroll themselves
+/// instead of nesting inside the sheet's scroll view.
 struct ProfileSheet: View {
 
     let avatarState: AvatarState
+    let connection: IOSConnection
 
     @Environment(\.dismiss) private var dismiss
     @State private var segment: ProfileSegmentedBar.Segment = .activity
+    @State private var activitySession: ActivitySession?
+    @State private var schedulesSession: SchedulesSession?
+
+    init(avatarState: AvatarState, connection: IOSConnection) {
+        self.avatarState = avatarState
+        self.connection = connection
+        if case .connected(let client) = connection {
+            _activitySession = State(initialValue: ActivitySession(client: client, limit: 50))
+            _schedulesSession = State(initialValue: SchedulesSession(client: client))
+        } else {
+            _activitySession = State(initialValue: nil)
+            _schedulesSession = State(initialValue: nil)
+        }
+    }
 
     var body: some View {
-        ScrollView {
+        VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 topBar
                 identity
                 ProfileSegmentedBar(selection: $segment)
-                sample
             }
-            .padding(MaxTheme.Spacing.screenMargin)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.top, MaxTheme.Spacing.screenMargin)
+            segmentContent
         }
-        .scrollIndicators(.hidden)
         .background(MaxTheme.ColorToken.background.color)
     }
 
@@ -65,33 +82,73 @@ struct ProfileSheet: View {
             }
     }
 
+    @ViewBuilder
     private var connectionStatus: some View {
-        HStack(spacing: 6) {
-            MaxIcon.zap.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 12, height: 12)
-                .foregroundStyle(MaxTheme.ColorToken.statusGreen.color)
-            MaxTheme.text("Connected", style: .caption, color: .statusGreen)
+        switch connection {
+        case .connected:
+            HStack(spacing: 6) {
+                MaxIcon.zap.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 12, height: 12)
+                    .foregroundStyle(MaxTheme.ColorToken.statusGreen.color)
+                MaxTheme.text("Connected", style: .caption, color: .statusGreen)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Connected")
+        case .unavailable(let reason):
+            HStack(spacing: 6) {
+                MaxIcon.plug.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 12, height: 12)
+                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                MaxTheme.text(reason, style: .caption, color: .textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(reason)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Connected")
     }
 
     @ViewBuilder
-    private var sample: some View {
+    private var segmentContent: some View {
         switch segment {
         case .activity:
-            ActivitySample()
-        case .approvals:
-            ApprovalsSample()
-        case .liveView:
-            LiveViewSample()
+            if let activitySession {
+                // The screen loads only until it has loaded once, so ask
+                // again each time the segment appears to keep the rows fresh.
+                ActivityScreen(session: activitySession)
+                    .task { await activitySession.load() }
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+            }
         case .schedules:
-            SchedulesSample()
+            if let schedulesSession {
+                SchedulesScreen(session: schedulesSession)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+            }
+        case .approvals:
+            sampleScroll { ApprovalsSample() }
+        case .liveView:
+            sampleScroll { LiveViewSample() }
         case .soulAndMemory:
-            SoulAndMemorySample()
+            sampleScroll { SoulAndMemorySample() }
         }
+    }
+
+    private func sampleScroll<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView {
+            content()
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.bottom, MaxTheme.Spacing.screenMargin)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.hidden)
     }
 }

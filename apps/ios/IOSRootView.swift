@@ -2,6 +2,10 @@ import MaxKit
 import SwiftUI
 
 /// The five icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+///
+/// Chat and Goals run the shared MaxKit screens on the connection's client;
+/// without a connection they show why. Feed, Ideas and Library still show
+/// sample content until the owner decides what they hold.
 struct IOSRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
@@ -33,12 +37,33 @@ struct IOSRootView: View {
         }
     }
 
+    private let connection: IOSConnection
+    @State private var chatSession: ChatSession?
+    @State private var goalsSession: GoalsSession?
     @State private var selection: Destination = .chat
-    /// Sleeping until the iOS app has a client that feeds `resolveAvatarState(_:)` a live snapshot.
-    @State private var avatarState: AvatarState = .sleeping
     @State private var isDrawerPresented = false
     @State private var isProfilePresented = false
     @State private var isSettingsPresented = false
+
+    init() {
+        self.init(connection: IOSConnection.connect())
+    }
+
+    init(connection: IOSConnection) {
+        self.connection = connection
+        if case .connected(let client) = connection {
+            _chatSession = State(initialValue: ChatSession(client: client))
+            _goalsSession = State(initialValue: GoalsSession(client: client))
+        } else {
+            _chatSession = State(initialValue: nil)
+            _goalsSession = State(initialValue: nil)
+        }
+    }
+
+    /// The chat session's live state, sleeping without a connection.
+    private var avatarState: AvatarState {
+        chatSession?.avatarState ?? .sleeping
+    }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -52,6 +77,7 @@ struct IOSRootView: View {
             }
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
+        .task { await chatSession?.start() }
         .sheet(isPresented: $isDrawerPresented) {
             DrawerView(
                 onClose: { isDrawerPresented = false },
@@ -67,7 +93,7 @@ struct IOSRootView: View {
             .presentationDetents([.large])
         }
         .sheet(isPresented: $isProfilePresented) {
-            ProfileSheet(avatarState: avatarState)
+            ProfileSheet(avatarState: avatarState, connection: connection)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isSettingsPresented) {
@@ -80,15 +106,18 @@ struct IOSRootView: View {
     private func screen(for destination: Destination) -> some View {
         switch destination {
         case .chat:
-            // The chat transcript and composer come with the iOS API client; MaxKit has the components.
-            ScreenChrome(
+            ScreenColumnChrome(
                 avatarState: avatarState,
                 contextIcon: .more,
                 contextLabel: "Open the profile",
                 onMenu: openDrawer,
                 onContext: openProfile
             ) {
-                EmptyView()
+                if let chatSession {
+                    ChatScreen(session: chatSession)
+                } else {
+                    IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                }
             }
         case .feed:
             FeedScreen(
@@ -107,7 +136,19 @@ struct IOSRootView: View {
                 onContext: openProfile
             )
         case .goals:
-            GoalsScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
+            ScreenColumnChrome(
+                avatarState: avatarState,
+                contextIcon: .more,
+                contextLabel: "Open the profile",
+                onMenu: openDrawer,
+                onContext: openProfile
+            ) {
+                if let goalsSession {
+                    MaxKit.GoalsScreen(session: goalsSession)
+                } else {
+                    IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                }
+            }
         case .library:
             LibraryScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
         }
@@ -123,5 +164,5 @@ struct IOSRootView: View {
 }
 
 #Preview {
-    IOSRootView()
+    IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."))
 }

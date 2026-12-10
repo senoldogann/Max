@@ -1,4 +1,4 @@
-#if os(macOS)
+#if os(macOS) || targetEnvironment(simulator)
 import Foundation
 
 /// Errors reading the Mac app's own device token file.
@@ -25,7 +25,9 @@ extension LocalDeviceTokenError: LocalizedError {
 ///
 /// maxd writes its plaintext to `<data dir>/local-device-token` at startup.
 /// The data directory defaults to `~/Library/Application Support/Max` and
-/// `MAX_DATA_DIR` overrides it, matching the engine's settings.
+/// `MAX_DATA_DIR` overrides it, matching the engine's settings. Compiled
+/// for macOS and for the iOS Simulator only, which shares the Mac's
+/// filesystem; a device build never sees this type.
 public enum LocalDeviceToken {
     public static let fileName = "local-device-token"
 
@@ -57,8 +59,16 @@ public enum LocalDeviceToken {
         {
             return URL(fileURLWithPath: (override as NSString).expandingTildeInPath)
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Max")
+        #if os(macOS)
+            return FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/Max")
+        #else
+            // The Simulator only: without the override this is the app
+            // container, where no token file exists, so the read fails and
+            // the app reports why. The lead passes MAX_DATA_DIR instead.
+            return URL(fileURLWithPath: NSHomeDirectory())
+                .appendingPathComponent("Library/Application Support/Max")
+        #endif
     }
 }
 #endif

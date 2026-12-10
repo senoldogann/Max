@@ -29,11 +29,55 @@ struct ScreenChrome<Content: View>: View {
                 .padding(.bottom, MaxTheme.Spacing.sectionGap)
             }
             .scrollIndicators(.hidden)
-            topBar
+            ScreenTopBar(
+                avatarState: avatarState,
+                contextIcon: contextIcon,
+                contextLabel: contextLabel,
+                onMenu: onMenu,
+                onContext: onContext
+            )
         }
     }
+}
 
-    private var topBar: some View {
+/// The same chrome over content that scrolls itself, like the real chat and
+/// goals screens: the top bar stays above it instead of floating over it, so
+/// the content's own scroll view is never nested in another one.
+struct ScreenColumnChrome<Content: View>: View {
+
+    let avatarState: AvatarState
+    let contextIcon: MaxIcon
+    let contextLabel: String
+    let onMenu: () -> Void
+    let onContext: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScreenTopBar(
+                avatarState: avatarState,
+                contextIcon: contextIcon,
+                contextLabel: contextLabel,
+                onMenu: onMenu,
+                onContext: onContext
+            )
+            content
+        }
+        .background(MaxTheme.ColorToken.background.color)
+    }
+}
+
+/// Menu on the left, avatar and name pill in the center, a context button on
+/// the right, over a blurred bar.
+struct ScreenTopBar: View {
+
+    let avatarState: AvatarState
+    let contextIcon: MaxIcon
+    let contextLabel: String
+    let onMenu: () -> Void
+    let onContext: () -> Void
+
+    var body: some View {
         HStack(alignment: .top) {
             CircleIconButton(icon: .menu, label: "Open the menu", action: onMenu)
             Spacer(minLength: 8)

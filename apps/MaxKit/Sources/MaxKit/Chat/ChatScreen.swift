@@ -67,6 +67,8 @@ public struct ChatScreen: View {
                 .padding(MaxTheme.Spacing.screenMargin)
             }
             .defaultScrollAnchor(.bottom)
+            // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
+            .scrollDismissesKeyboard(.immediately)
             .onChange(of: session.transcript.messages.last) { _, last in
                 guard let last else { return }
                 proxy.scrollTo(ChatTimelineRow.ID.message(last.id), anchor: .bottom)
