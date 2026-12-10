@@ -25,8 +25,11 @@ final class GoalIntegrationTests: XCTestCase {
         let created = try await client.createGoal(
             GoalSpec(title: title, category: "Learning", status: .tracking, progressNote: "")
         )
+        // Removes the goal when an assertion stops the test before its own delete.
         addTeardownBlock { [client] in
-            Task { try? await client.deleteGoal(id: created.id) }
+            if try await client.listGoals().contains(where: { $0.id == created.id }) {
+                try await client.deleteGoal(id: created.id)
+            }
         }
         XCTAssertEqual(created.title, title)
         XCTAssertEqual(created.category, "Learning")
