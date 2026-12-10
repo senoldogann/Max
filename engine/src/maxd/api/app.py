@@ -19,6 +19,7 @@ from maxd.api.auth import require_device_token
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
+from maxd.api.memory import register_memory
 from maxd.api.messages import message_responses
 from maxd.api.responses import (
     ConversationOut,
@@ -233,7 +234,8 @@ def _create_app(
 
     # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
-    MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+    files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
     token_store = DeviceTokenStore(settings.database_path)
     token_store.initialize()
     conversation_store = ConversationStore(settings.database_path)
@@ -284,6 +286,7 @@ def _create_app(
     register_goals(protected, GoalStore(settings.database_path))
     register_schedules(protected, schedules, schedules_changed)
     register_activity(protected, ActivityStore(settings.database_path))
+    register_memory(protected, files)
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

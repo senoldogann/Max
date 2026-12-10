@@ -128,6 +128,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. MEMORY.md stays under a size budget; past it, a consolidation run merges duplicates.
+  The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
+  device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
+  not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.
