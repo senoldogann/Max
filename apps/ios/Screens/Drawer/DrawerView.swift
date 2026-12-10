@@ -57,7 +57,6 @@ struct DrawerView: View {
                 MaxTheme.text(tab.title, style: .body)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
             .frame(height: MaxTheme.Spacing.drawerRowHeight)
             .background {
                 if tab.id == selectedID {

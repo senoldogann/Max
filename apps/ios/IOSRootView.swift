@@ -42,9 +42,6 @@ struct IOSRootView: View {
         }
     }
 
-    /// The drawer's share of the screen; the chat shows at the right edge behind it.
-    private static let drawerWidthRatio: CGFloat = 0.84
-
     private let connection: IOSConnection
     @State private var chatSession: ChatSession?
     @State private var goalsSession: GoalsSession?
@@ -74,14 +71,30 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            tabs
-            if isDrawerPresented {
-                drawerScrim
-                drawer
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                tabs
+                    .ignoresSafeArea()
+                    .offset(
+                        x: isDrawerPresented
+                            ? DrawerLayout.mainScreenOffset(containerWidth: proxy.size.width)
+                            : 0
+                    )
+                    .clipShape(
+                        RoundedRectangle(
+                            cornerRadius: DrawerLayout.mainScreenCornerRadius(isDrawerOpen: isDrawerPresented),
+                            style: .continuous
+                        )
+                    )
+                    .allowsHitTesting(!isDrawerPresented)
+                    .accessibilityHidden(isDrawerPresented)
+                if isDrawerPresented {
+                    drawerScrim
+                    drawer(width: DrawerLayout.drawerWidth(containerWidth: proxy.size.width))
+                }
             }
+            .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         }
-        .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .task { await chatSession?.start() }
         .sheet(isPresented: $isProfilePresented) {
             ProfileSheet(avatarState: avatarState, connection: connection)
@@ -172,10 +185,11 @@ struct IOSRootView: View {
 
     // MARK: - Drawer
 
-    /// The chat stays visible and blurred at the right edge while the drawer is open.
+    /// A light dim over the live screen. The drawer slides over the screen, so the screen
+    /// stays visible at the right edge and never turns into a grey blur.
     private var drawerScrim: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
+        Color.black
+            .opacity(MaxTheme.Shadow.scrimOpacity)
             .ignoresSafeArea()
             .contentShape(Rectangle())
             .onTapGesture(perform: closeDrawer)
@@ -183,7 +197,7 @@ struct IOSRootView: View {
             .transition(.opacity)
     }
 
-    private var drawer: some View {
+    private func drawer(width: CGFloat) -> some View {
         DrawerView(
             tabs: Destination.allCases.map(\.drawerTab),
             selectedID: selection.rawValue,
@@ -191,11 +205,14 @@ struct IOSRootView: View {
             onSettings: { openSettingsFromDrawer() },
             onNewChat: { openNewChatFromDrawer() }
         )
-        .containerRelativeFrame(.horizontal) { length, _ in
-            length * Self.drawerWidthRatio
-        }
-        .background(MaxTheme.ColorToken.background.color)
-        .ignoresSafeArea(edges: .vertical)
+        .frame(width: width, alignment: .leading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background { MaxTheme.ColorToken.background.color.ignoresSafeArea() }
+        .shadow(
+            color: .black.opacity(MaxTheme.Shadow.drawerOpacity),
+            radius: MaxTheme.Shadow.drawerRadius,
+            x: MaxTheme.Shadow.drawerX
+        )
         .transition(.move(edge: .leading))
     }
 
