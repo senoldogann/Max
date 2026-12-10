@@ -5,6 +5,7 @@ description = "Max engine daemon"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115",
+    "httpx>=0.28",
     "playwright>=1.49",
     "uvicorn>=0.32",
 ]
@@ -22,7 +23,6 @@ packages = ["src/maxd"]
 [dependency-groups]
 dev = [
     "basedpyright>=1.21",
-    "httpx>=0.28",
     "pytest>=8.3",
     "ruff>=0.8",
 ]
@@ -41,4 +41,4 @@ include = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["mac: macOS-only tests"]
+markers = ["mac: macOS-only tests", "live: makes a real provider request when configured"]

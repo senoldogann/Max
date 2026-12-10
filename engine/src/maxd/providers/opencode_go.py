@@ -1,0 +1,101 @@
+"""OpenCode Go adapter for Max's shared provider stream."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import aclosing
+
+import httpx
+
+from ._opencode_http import GoFailure, stream_go
+from ._opencode_stream import GoDone, GoText, GoTool
+from .base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
+from .secrets import Secrets
+
+_ENV_KEY = "MAX_OPENCODE_GO_KEY"
+
+
+class OpenCodeGo:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        secrets: Secrets,
+        model: str,
+        tools: Sequence[Mapping[str, object]],
+    ) -> None:
+        self._client = client
+        self._secrets = secrets
+        self._model = model
+        self._tools = [dict(tool) for tool in tools]
+
+    async def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
+        key = await self._secrets.get("opencode-go", _ENV_KEY)
+        if key is None:
+            yield Error("auth", "OpenCode Go API key is not configured.")
+            return
+        payload: dict[str, object] = {
+            "model": self._model,
+            "messages": [{"role": message.role, "content": message.text} for message in messages],
+        }
+        if self._tools:
+            payload["tools"] = self._tools
+        try:
+            async with aclosing(stream_go(self._client, key, payload)) as stream:
+                async for event in stream:
+                    if isinstance(event, GoText):
+                        yield TextDelta(event.text)
+                    elif isinstance(event, GoTool):
+                        yield ToolCall(
+                            event.id, event.name, json.dumps(event.arguments, separators=(",", ":"))
+                        )
+                    else:
+                        for final_event in _finish(event):
+                            yield final_event
+        except GoFailure as failure:
+            yield _error(failure)
+
+
+def _count(usage: Mapping[str, object], key: str) -> int | None:
+    value = usage.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _finish(event: GoDone) -> tuple[StreamEvent, ...]:
+    usage: tuple[StreamEvent, ...] = ()
+    if event.usage is not None:
+        usage = (
+            Usage(_count(event.usage, "prompt_tokens"), _count(event.usage, "completion_tokens")),
+        )
+    if event.finish_reason in {"stop", "tool_calls"}:
+        return (*usage, Done())
+    if event.finish_reason == "length":
+        return (*usage, Error("malformed", "OpenCode Go reached its output limit."))
+    if event.finish_reason == "content_filter":
+        return (*usage, Error("malformed", "OpenCode Go stopped without a usable answer."))
+    return (*usage, Error("malformed", "OpenCode Go returned an unknown finish reason."))
+
+
+def _error(failure: GoFailure) -> Error:
+    match failure.kind:
+        case "auth":
+            return Error("auth", "OpenCode Go rejected the API key.")
+        case "entitlement":
+            return Error(
+                "entitlement", "The key does not have access to OpenCode Go or this model."
+            )
+        case "quota":
+            message = "OpenCode Go usage is limited."
+            if failure.windows:
+                limits = [
+                    f"{window.window} resets at {window.resets_at}"
+                    if window.resets_at
+                    else window.window
+                    for window in failure.windows
+                ]
+                message = f"{message} {', '.join(limits)}."
+            return Error("quota", message)
+        case "transient":
+            return Error("transient", "OpenCode Go did not complete the request. Try again.")
+        case "protocol":
+            return Error("malformed", "OpenCode Go returned an incomplete or invalid reply.")
