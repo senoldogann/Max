@@ -5,6 +5,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from maxd.schedules.due import DueSlot
@@ -34,6 +35,7 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     conversation_id = message.conversation_id
     due = message.due
     schedule_id = due.schedule.id if due else None
+    mode = message.approval_mode
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if due is not None:
@@ -58,11 +60,16 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
                 "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
                 (conversation_id, "Scheduled work", stamp),
             )
-        elif (
-            db.execute("SELECT 1 FROM conversations WHERE id=?", (conversation_id,)).fetchone()
-            is None
-        ):
-            return None
+        else:
+            row = cast(
+                tuple[ApprovalMode] | None,
+                db.execute(
+                    "SELECT approval_mode FROM conversations WHERE id=?", (conversation_id,)
+                ).fetchone(),
+            )
+            if row is None:
+                return None
+            mode = row[0]
         assert conversation_id is not None
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at)"
@@ -75,7 +82,7 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             "running",
             stamp,
             None,
-            message.approval_mode,
+            mode,
             message.provider,
             schedule_id,
         )

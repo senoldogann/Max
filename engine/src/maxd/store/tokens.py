@@ -39,18 +39,22 @@ class DeviceTokenStore:
         return token
 
     def verify(self, token: str) -> bool:
-        """Check a presented token against every active device, in constant time."""
+        return self.device_id(token) is not None
+
+    def device_id(self, token: str) -> int | None:
+        """Resolve a credential by comparing it against every active device."""
         if not token:
-            return False
+            return None
         candidate = hash_token(token)
         with closing(connect(self.database_path)) as connection:
             rows = cast(
-                "list[tuple[str]]",
+                "list[tuple[int, str]]",
                 connection.execute(
-                    "SELECT token_hash FROM devices WHERE revoked_at IS NULL"
+                    "SELECT id, token_hash FROM devices WHERE revoked_at IS NULL"
                 ).fetchall(),
             )
-        matched = False
-        for (stored_hash,) in rows:
-            matched = hmac.compare_digest(stored_hash, candidate) or matched
+        matched: int | None = None
+        for device_id, stored_hash in rows:
+            if hmac.compare_digest(stored_hash, candidate):
+                matched = device_id
         return matched

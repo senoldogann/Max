@@ -85,6 +85,25 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE runs ADD COLUMN provider TEXT;
     ALTER TABLE runs ADD COLUMN schedule_id TEXT;
     """,
+    """
+    ALTER TABLE conversations ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'full_auto'
+        CHECK (approval_mode IN ('full_auto', 'ask_risky'));
+    CREATE TABLE approvals (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        tool TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN ('payment', 'send', 'delete', 'system_settings')),
+        summary TEXT NOT NULL,
+        target_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied', 'expired')),
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id)
+    );
+    CREATE INDEX approvals_status_created ON approvals(status, created_at);
+    CREATE INDEX approvals_run_status ON approvals(run_id, status);
+    CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
+    """,
 )
 
 

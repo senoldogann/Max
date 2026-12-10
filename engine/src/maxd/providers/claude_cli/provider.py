@@ -17,6 +17,7 @@ from pathlib import Path
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
     build_command,
     build_prompt,
     parse_stream_line,
@@ -39,6 +40,7 @@ def _child_env(connection: McpConnection | None) -> dict[str, str]:
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
     if connection is not None:
         env[MCP_TOKEN_ENV] = connection.token
+        env["MCP_TOOL_TIMEOUT"] = str(MCP_WAIT_MS)
         no_proxy = [env[key] for key in ("NO_PROXY", "no_proxy") if env.get(key)]
         bypass = ",".join(["127.0.0.1", *no_proxy])
         env["NO_PROXY"] = bypass

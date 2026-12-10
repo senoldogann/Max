@@ -1,0 +1,63 @@
+"""One event-loop broker for pending interactive approvals."""
+
+import asyncio
+from dataclasses import dataclass
+
+from maxd.approvals.types import Approval, ApprovalRequest, ApprovalResolution
+from maxd.store.approvals import ApprovalStore
+
+APPROVAL_TIMEOUT_SECONDS = 600.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Pending:
+    run_id: str
+    deadline: float
+    waiter: asyncio.Future[ApprovalResolution]
+
+
+class ApprovalBroker:
+    def __init__(self, store: ApprovalStore, timeout: float) -> None:
+        self.store = store
+        self._timeout = timeout
+        self._pending: dict[str, _Pending] = {}
+
+    async def request(self, request: ApprovalRequest) -> ApprovalResolution | None:
+        approval = self.store.open(request)
+        if approval is None:
+            return None
+        loop = asyncio.get_running_loop()
+        pending = _Pending(request.run_id, loop.time() + self._timeout, loop.create_future())
+        self._pending[approval.id] = pending
+        try:
+            async with asyncio.timeout_at(pending.deadline):
+                return await pending.waiter
+        except TimeoutError:
+            self.store.expire(approval.id)
+            return "expired"
+        except asyncio.CancelledError:
+            self.store.expire(approval.id)
+            raise
+        finally:
+            self._pending.pop(approval.id, None)
+
+    def decide(self, approval_id: str, allow: bool, device_id: int) -> Approval | None:
+        pending = self._pending.get(approval_id)
+        if pending is None or pending.waiter.done():
+            return None
+        if asyncio.get_running_loop().time() >= pending.deadline:
+            self.store.expire(approval_id)
+            pending.waiter.set_result("expired")
+            return None
+        decision = self.store.decide(approval_id, allow, device_id)
+        if decision is not None:
+            pending.waiter.set_result("allowed" if allow else "denied")
+        return decision
+
+    def end_run(self, run_id: str) -> None:
+        try:
+            self.store.expire_run(run_id)
+        finally:
+            for pending in tuple(self._pending.values()):
+                if pending.run_id == run_id:
+                    pending.waiter.cancel()

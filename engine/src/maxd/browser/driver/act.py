@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page
@@ -97,6 +97,7 @@ async def run_steps(
     issued_refs: Mapping[str, ElementRef],
     action_timeout_ms: int,
     approved: Sequence[ActionIdentity] | None,
+    live: Sequence[Callable[[], bool] | None] | None,
 ) -> ActResult:
     """Run steps in order, settling after each; stop at the first failure."""
     validate_steps(steps)
@@ -105,7 +106,10 @@ async def run_steps(
     results: list[StepResult] = []
     for index, step in enumerate(steps):
         identity = approved[index] if approved is not None else None
-        result = await _run_step(page, index, step, issued_refs, action_timeout_ms, identity)
+        is_live = live[index] if live is not None else None
+        result = await _run_step(
+            page, index, step, issued_refs, action_timeout_ms, identity, is_live
+        )
         results.append(result)
         if not result.ok:
             break
@@ -122,10 +126,13 @@ async def _run_step(
     issued_refs: Mapping[str, ElementRef],
     action_timeout_ms: int,
     approved: ActionIdentity | None,
+    live: Callable[[], bool] | None,
 ) -> StepResult:
     started = time.monotonic()
     try:
         locator = await _checked_locator(page, step, issued_refs, action_timeout_ms, approved)
+        if live is not None and not live():
+            raise BrowserDriverError("This run has ended. The action was not taken.")
         await _execute(page, step, locator, action_timeout_ms)
     except BrowserDriverError as error:
         return _failed(index, step, started, error)
@@ -190,7 +197,7 @@ async def _checked_locator(
             )
             if not matches_identity(approved, current):
                 raise ApprovalTargetChangedError(TARGET_CHANGED)
-    except (StaleRefError, PlaywrightError) as error:
+    except StaleRefError as error:
         if approved is not None:
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
         raise

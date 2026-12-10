@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.input import Step
@@ -67,14 +67,16 @@ class DesktopTools:
             decision = await self._gate.check(
                 run, "desktop_look", ToolTarget("", "look", app_bundle_id=bundle)
             )
-            if not decision.allowed:
-                return ToolResult(decision.reason or "Desktop access was not approved.", True)
+            if denied := decision.refusal("Desktop access was not approved."):
+                return ToolResult(denied, True)
             async with self._desktop.actions:
                 if (
                     self._desktop.epoch != epoch
                     or await self._desktop.identify(request.app) != bundle
                 ):
                     return ToolResult(DESKTOP_TARGET_CHANGED, True)
+                if denied := decision.refusal("Desktop access was not approved."):
+                    return ToolResult(denied, True)
                 return ToolResult(await self._desktop.look(bundle), False)
         except ValidationError:
             return ToolResult("Give a running app's name or bundle ID, or omit it.", True)
@@ -111,13 +113,15 @@ class DesktopTools:
             ]
             if risky_batch("desktop_act", approvals):
                 raise DesktopError(RISKY_BATCH)
+            decisions: list[GateDecision] = []
             for approval in approvals:
                 decision = await self._gate.check(run, "desktop_act", approval)
-                if not decision.allowed:
-                    raise DesktopError(decision.reason or "Desktop action was not approved.")
+                if denied := decision.refusal("Desktop action was not approved."):
+                    raise DesktopError(denied)
+                decisions.append(decision)
             async with self._desktop.actions:
-                for target, step in zip(targets, steps, strict=True):
-                    await self._desktop.apply(target, step)
+                for target, step, decision in zip(targets, steps, decisions, strict=True):
+                    await self._desktop.apply_checked(target, step, decision.live)
                     completed += 1
                 return ToolResult(await self._desktop.look(targets[-1].app), False)
         except ValidationError:

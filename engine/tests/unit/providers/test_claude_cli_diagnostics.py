@@ -86,3 +86,9 @@ def test_browser_failure_logs_action_and_trace_without_typed_values(
     assert '"error": "browser operation timed out"' in rendered
     assert '"exception": "Traceback' in rendered
     assert "private-fixture-value" not in rendered
+
+
+def test_mcp_wait_is_set_in_the_child_environment(tmp_path: Path) -> None:
+    [event] = _fake_run(tmp_path, 'printf "tool timeout: %s" "$MCP_TOOL_TIMEOUT" >&2\nexit 3\n')
+    assert isinstance(event, Error)
+    assert "tool timeout: 720000" in event.message

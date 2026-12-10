@@ -14,8 +14,10 @@ from pathlib import Path
 from typing import cast
 
 from maxd.json_types import JsonObject
-from maxd.providers.base import Error, StreamEvent, event_from_dict, event_to_dict
+from maxd.providers.base import Error, event_from_dict, event_to_dict
+from maxd.providers.base import RunEvent as EventPayload
 from maxd.schedules.models import ApprovalMode
+from maxd.store.approvals import expire_run_approvals
 from maxd.store.db import connect, initialize_database
 
 
@@ -159,7 +161,7 @@ class RunStore:
         event = event_from_dict(cast(JsonObject, json.loads(row[0])))
         return event if isinstance(event, Error) else None
 
-    def append_event(self, run_id: str, event: StreamEvent) -> int:
+    def append_event(self, run_id: str, event: EventPayload) -> int:
         """Persist one event and return its monotonic event id."""
         self.initialize()
         data = event_to_dict(event)
@@ -229,6 +231,7 @@ class RunStore:
             )
             if cursor.rowcount == 0:
                 return False
+            expire_run_approvals(connection, run_id, now)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
@@ -244,7 +247,7 @@ class RunStore:
                 (status, _utc_now(), run_id),
             )
 
-    def read_event(self, event_id: int) -> StreamEvent | None:
+    def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:

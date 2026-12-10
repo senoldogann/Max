@@ -2,7 +2,7 @@
 
 import asyncio
 import contextlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from types import TracebackType
 from typing import TypedDict, cast
 
@@ -160,7 +160,7 @@ class ChromeSession:
 
     async def act(self, steps: Sequence[Step]) -> ActResult:
         """Run up to 10 steps against the refs of the latest snapshot."""
-        return await self.act_checked(steps, None)
+        return await self.act_checked(steps, None, None)
 
     async def current_url(self) -> str:
         async with self._lock:
@@ -173,13 +173,16 @@ class ChromeSession:
             )
 
     async def act_checked(
-        self, steps: Sequence[Step], approved: Sequence[ActionIdentity] | None
+        self,
+        steps: Sequence[Step],
+        approved: Sequence[ActionIdentity] | None,
+        live: Sequence[Callable[[], bool] | None] | None,
     ) -> ActResult:
         validate_steps(steps)
         async with self._lock:
             page = self._require_page()
             return await run_steps(
-                page, steps, self._issued_refs, self._config.action_timeout_ms, approved
+                page, steps, self._issued_refs, self._config.action_timeout_ms, approved, live
             )
 
     async def new_cdp_session(self) -> CDPSession:

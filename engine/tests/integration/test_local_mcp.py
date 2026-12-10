@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -298,3 +299,82 @@ async def _concurrent_runs(tmp_path: Path) -> None:
 
 def test_two_live_http_runs_keep_separate_context_and_revoke_at_completion(tmp_path: Path) -> None:
     asyncio.run(_concurrent_runs(tmp_path))
+
+
+async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
+    released = asyncio.Event()
+    went_the_distance = asyncio.Event()
+
+    async def hold(run: RunContext, args: JsonObject) -> ToolResult:
+        # This is deliberately not the production broker. Production expires
+        # at ten minutes; the probe tests that transport survives beyond it.
+        try:
+            async with asyncio.timeout(11 * 60):
+                await released.wait()
+        except TimeoutError:
+            went_the_distance.set()
+            return ToolResult("approval-transport-probe-finished", False)
+        return ToolResult("The probe was stopped.", True)
+
+    registry = ToolRegistry(
+        (
+            (
+                ToolSpec(
+                    "approval_transport_probe",
+                    "Wait for the approval transport test.",
+                    {"type": "object"},
+                ),
+                hold,
+            ),
+        )
+    )
+    mcp = LocalMcp(BrowserService(BrowserConfig(tmp_path / "profile")), registry, RunTokens())
+    provider = ClaudeSubscriptionProvider(executable, tmp_path)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
+        connection = McpConnection(
+            f"http://127.0.0.1:{settings.port}{MCP_PATH}",
+            mcp.tokens.mint(RunContext("long-probe", "ask_risky", None)),
+        )
+        async with _serve(listener, _app(settings, mcp, provider)):
+            try:
+                async with asyncio.timeout(760):
+                    events = [
+                        event
+                        async for event in provider.stream(
+                            [
+                                ChatMessage(
+                                    "user",
+                                    "Call approval_transport_probe once and repeat its result.",
+                                )
+                            ],
+                            "This is a test. Use the named fixture tool exactly once.",
+                            connection,
+                        )
+                    ]
+                assert went_the_distance.is_set(), "The CLI ended before the 11-minute tool reply."
+                assert events and isinstance(events[-1], Done)
+                text = "".join(event.text for event in events if isinstance(event, TextDelta))
+                assert "approval-transport-probe-finished" in text
+            finally:
+                released.set()
+                mcp.tokens.revoke(connection.token)
+
+
+@pytest.mark.live
+@pytest.mark.skipif(_CLAUDE is None, reason="the Claude Code CLI is not installed")
+def test_live_claude_tolerates_eleven_minute_wait(tmp_path: Path) -> None:
+    if os.environ.get("MAX_RUN_LONG_MCP") != "1":
+        pytest.skip("set MAX_RUN_LONG_MCP=1 to run the real 11-minute transport probe")
+    assert _CLAUDE is not None
+    status = subprocess.run(
+        [_CLAUDE, "auth", "status"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+        check=False,
+    )
+    if status.returncode != 0:
+        pytest.skip("Claude Code is not signed in")
+    asyncio.run(_long_transport_probe(tmp_path, Path(_CLAUDE)))

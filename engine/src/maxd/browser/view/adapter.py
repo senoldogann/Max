@@ -8,7 +8,7 @@ never swallowed and never a stack of Playwright text.
 """
 
 import secrets
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
@@ -100,15 +100,18 @@ class BrowserView:
             return _error_line(error.code, str(error))
 
     async def act(self, steps: Sequence[Step]) -> str:
-        return await self.act_checked(steps, None)
+        return await self.act_checked(steps, None, None)
 
     async def act_checked(
-        self, steps: Sequence[Step], approved: Sequence[ActionIdentity] | None
+        self,
+        steps: Sequence[Step],
+        approved: Sequence[ActionIdentity] | None,
+        live: Sequence[Callable[[], bool] | None] | None,
     ) -> str:
         """Run gated steps, then return their outcomes and the settled diff."""
         self.epoch += 1
         try:
-            result = await self._session.act_checked(steps, approved)
+            result = await self._session.act_checked(steps, approved, live)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
         except ValueError as error:

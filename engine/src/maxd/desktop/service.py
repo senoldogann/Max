@@ -119,11 +119,25 @@ class DesktopService:
         raise DesktopError("Look again and use a reference from the latest desktop view.")
 
     async def apply(self, target: Target, step: Step) -> None:
+        await self.apply_checked(target, step, None)
+
+    async def apply_checked(
+        self, target: Target, step: Step, live: Callable[[], bool] | None
+    ) -> None:
+        def require_live() -> None:
+            if live is not None and not live():
+                raise DesktopError("This run has ended. The action was not taken.")
+
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         if target.snapshot is None or target.node is None:
             self.invalidate()
-            await self._call(lambda: self._driver.focus(target.app))
+
+            def focus() -> None:
+                require_live()
+                self._driver.focus(target.app)
+
+            await self._call(focus)
             return
         snapshot, node = target.snapshot, target.node
         approved = ActionIdentity(target.app, node.role, node.label, ())
@@ -132,6 +146,7 @@ class DesktopService:
             current = self._driver.prepare(snapshot, node.key, step)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
+            require_live()
             current.act()
 
         try:

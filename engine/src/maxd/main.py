@@ -12,13 +12,14 @@ import uvicorn
 from fastapi import FastAPI
 
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.desktop import DesktopTools
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools
-from maxd.api import create_app, create_app_with_mcp
+from maxd.api.app import create_app, create_app_with_approvals
+from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.desktop.mac import MacDriver
@@ -30,6 +31,7 @@ from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore
 from maxd.store.local_token import ensure_local_token
 
@@ -89,7 +91,10 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
         return
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings))
-    desktop, gate = DesktopService(MacDriver()), FullAutoGate()
+    desktop = DesktopService(MacDriver())
+    broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
+    tokens = RunTokens()
+    gate = ApprovalGate(broker, tokens)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
         registry = (
@@ -99,12 +104,12 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
             .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
             .combined(MemoryTools(memory_files, gate).registry())
         )
-        mcp = LocalMcp(browser, registry, RunTokens())
+        mcp = LocalMcp(browser, registry, tokens)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
             cwd=config.cwd,
         )
-        await _serve(settings, create_app_with_mcp(settings, claude_provider, mcp))
+        await _serve(settings, create_app_with_approvals(settings, claude_provider, mcp, broker))
     finally:
         await desktop.close()
 

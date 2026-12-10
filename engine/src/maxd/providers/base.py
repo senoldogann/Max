@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
+from maxd.approvals.types import ApprovalRequested, ApprovalResolved, category_of, resolution_of
 from maxd.json_types import JsonObject, JsonValue
 
 ErrorCode = Literal[
@@ -90,6 +91,7 @@ class Error:
 
 
 StreamEvent = TextDelta | ToolCall | Usage | Done | Error
+RunEvent = StreamEvent | ApprovalRequested | ApprovalResolved
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +130,7 @@ class Provider(Protocol):
         ...
 
 
-def event_to_dict(event: StreamEvent) -> JsonObject:
+def event_to_dict(event: RunEvent) -> JsonObject:
     """Serialise a stream event to its JSON object form."""
     match event:
         case TextDelta(text=text):
@@ -148,6 +150,15 @@ def event_to_dict(event: StreamEvent) -> JsonObject:
             return {"type": "done"}
         case Error(code=code, message=message):
             return {"type": "error", "code": code, "message": message}
+        case ApprovalRequested(approval_id=key, category=category, summary=summary):
+            return {
+                "type": "approval_requested",
+                "approval_id": key,
+                "category": category,
+                "summary": summary,
+            }
+        case ApprovalResolved(approval_id=key, status=status):
+            return {"type": "approval_resolved", "approval_id": key, "status": status}
 
 
 def _require_string(data: JsonObject, key: str) -> str:
@@ -183,7 +194,7 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             raise ValueError(f"unknown error code {code!r}")
 
 
-def event_from_dict(data: JsonObject) -> StreamEvent:
+def event_from_dict(data: JsonObject) -> RunEvent:
     """Parse a stream event from its JSON object form.
 
     Raises ``ValueError`` for unknown types and malformed fields.
@@ -210,5 +221,15 @@ def event_from_dict(data: JsonObject) -> StreamEvent:
             return Done()
         case "error":
             return Error(code=_require_error_code(data), message=_require_string(data, "message"))
+        case "approval_requested":
+            return ApprovalRequested(
+                _require_string(data, "approval_id"),
+                category_of(data.get("category")),
+                _require_string(data, "summary"),
+            )
+        case "approval_resolved":
+            return ApprovalResolved(
+                _require_string(data, "approval_id"), resolution_of(data.get("status"))
+            )
         case _:
             raise ValueError(f"unknown event type {event_type!r}")

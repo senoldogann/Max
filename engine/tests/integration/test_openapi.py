@@ -25,6 +25,8 @@ EXPECTED_SCHEMAS = (
     "UsageEvent",
     "DoneEvent",
     "ErrorEvent",
+    "ApprovalRequestedEvent",
+    "ApprovalResolvedEvent",
     "ActivityItemOut",
 )
 
@@ -34,6 +36,8 @@ EXPECTED_EVENT_REFS = {
     "UsageEvent",
     "DoneEvent",
     "ErrorEvent",
+    "ApprovalRequestedEvent",
+    "ApprovalResolvedEvent",
 }
 
 

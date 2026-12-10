@@ -175,6 +175,7 @@ def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() ->
             "max": {
                 "type": "http",
                 "url": url,
+                "timeout": 720_000,
                 "headers": {"Authorization": "Bearer ${MAX_LOCAL_MCP_TOKEN}"},
             }
         }

@@ -74,7 +74,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
   `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
   title and last-message preview. Its optional `query` matches chat titles and messages case-insensitively.
-  `PATCH /v1/conversations/{conversation_id}` renames a chat without changing its last activity.
+  `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
+  `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
+  open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
 - **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
@@ -97,7 +99,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
   its own temporary MCP token in its environment; Max keeps only the token's hash and revokes it before
   recording the terminal event, including when a run fails or is cancelled. Tool handlers receive the verified
-  context from the HTTP request. This is the context plumbing only; it does not turn on per-run approvals.
+  context from the HTTP request. Interactive runs freeze the conversation's mode when they start; risky actions
+  in `ask_risky` wait up to ten minutes for one paired-device decision. Denying or timing out prevents other
+  risky attempts in that run. Approval summaries quote the resolved target and leave typed contents out.
+  Pending approvals expire when the run stops or on engine recovery. Scheduled `ask_risky` work remains blocked
+  until scheduled approval handling is available.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no

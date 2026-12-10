@@ -36,6 +36,7 @@ _STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "qu
 
 
 MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
+MCP_WAIT_MS = 720_000
 
 
 def build_command(executable: Path, system_prompt: str, mcp_url: str | None) -> list[str]:
@@ -65,6 +66,7 @@ def build_command(executable: Path, system_prompt: str, mcp_url: str | None) -> 
                 "max": {
                     "type": "http",
                     "url": mcp_url,
+                    "timeout": MCP_WAIT_MS,
                     "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
                 }
             }
