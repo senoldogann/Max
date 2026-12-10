@@ -107,3 +107,13 @@ def test_openapi_routes_reference_named_schemas(tmp_path: Path) -> None:
     assert _response_schema(schema, "/v1/version", "get", "200") == {
         "$ref": "#/components/schemas/VersionOut"
     }
+
+
+def test_goal_and_schedule_response_models(tmp_path: Path) -> None:
+    schema = _openapi(tmp_path)
+    assert _response_schema(schema, "/v1/goals", "post", "201") == {
+        "$ref": "#/components/schemas/GoalOut"
+    }
+    assert _response_schema(schema, "/v1/schedules/{schedule_id}", "patch", "200") == {
+        "$ref": "#/components/schemas/ScheduleOut"
+    }

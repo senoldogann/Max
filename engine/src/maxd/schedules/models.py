@@ -1,0 +1,162 @@
+"""Validated, named wire models shared by REST and the store."""
+
+from datetime import UTC, datetime
+from typing import Annotated, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    StrictBool,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+
+from maxd.schedules.slots import valid_cron
+
+type GoalStatus = Literal["tracking", "active", "done"]
+type ScheduleKind = Literal["cron", "once"]
+type ApprovalMode = Literal["full_auto", "ask_risky"]
+type ProviderName = Literal["claude-subscription", "claude-api", "opencode-go"]
+
+
+def _one_line(value: str) -> str:
+    if len(value.splitlines()) > 1:
+        raise ValueError("Use one line.")
+    return value
+
+
+Line = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=160, pattern=r"^[^\r\n]+$"),
+    AfterValidator(_one_line),
+]
+Progress = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=300, pattern=r"^[^\r\n]*$")
+]
+Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8192)]
+Cron = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Zone = Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class GoalSpec(_Model):
+    title: Line
+    category: Line
+    status: GoalStatus = "tracking"
+    progress_note: Progress = ""
+
+
+class GoalPatch(_Model):
+    title: Line | None = None
+    category: Line | None = None
+    status: GoalStatus | None = None
+    progress_note: Progress | None = None
+
+
+class GoalOut(GoalSpec):
+    id: str
+    created_at: AwareDatetime
+
+
+def _invalid(model: str, field: str, message: str, value: object) -> ValidationError:
+    return ValidationError.from_exception_data(
+        model,
+        [
+            {
+                "type": "value_error",
+                "loc": (field,),
+                "input": value,
+                "ctx": {"error": ValueError(message)},
+            }
+        ],
+    )
+
+
+class ScheduleSpec(_Model):
+    goal_id: Line | None = None
+    prompt: Prompt
+    kind: ScheduleKind
+    cron: Cron | None = None
+    run_at: AwareDatetime | None = None
+    timezone: Zone = "Etc/UTC"
+    needs_desktop: StrictBool = False
+    approval_mode: ApprovalMode = "ask_risky"
+    provider: ProviderName = "claude-subscription"
+    enabled: StrictBool = True
+
+    @field_validator("run_at", mode="before")
+    @classmethod
+    def require_date(cls, value: object) -> object:
+        if value is not None and not isinstance(value, (str, datetime)):
+            raise ValueError("Use an ISO 8601 date and time with a UTC offset.")
+        return value
+
+    @field_validator("run_at")
+    @classmethod
+    def as_utc(cls, value: datetime | None) -> datetime | None:
+        return value.astimezone(UTC) if value is not None else None
+
+    @field_validator("cron")
+    @classmethod
+    def validate_cron(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not valid_cron(value):
+            raise ValueError("Use a valid five-field cron expression.")
+        return " ".join(value.split())
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise ValueError("Use an IANA timezone such as Europe/Istanbul.") from None
+        return value
+
+    @model_validator(mode="after")
+    def match_kind(self) -> Self:
+        if self.kind == "cron":
+            if self.cron is None:
+                raise _invalid("ScheduleSpec", "cron", "Cron schedules need an expression.", None)
+            if self.run_at is not None:
+                raise _invalid(
+                    "ScheduleSpec", "run_at", "Cron schedules do not use run_at.", self.run_at
+                )
+        else:
+            if self.run_at is None:
+                raise _invalid("ScheduleSpec", "run_at", "One-off schedules need a date.", None)
+            if self.cron is not None:
+                raise _invalid(
+                    "ScheduleSpec", "cron", "One-off schedules do not use cron.", self.cron
+                )
+        return self
+
+
+class SchedulePatch(_Model):
+    goal_id: Line | None = None
+    prompt: Prompt | None = None
+    kind: ScheduleKind | None = None
+    cron: Cron | None = None
+    run_at: AwareDatetime | None = None
+    timezone: Zone | None = None
+    needs_desktop: StrictBool | None = None
+    approval_mode: ApprovalMode | None = None
+    provider: ProviderName | None = None
+    enabled: StrictBool | None = None
+
+    _require_date = field_validator("run_at", mode="before")(ScheduleSpec.require_date)
+
+
+class ScheduleOut(ScheduleSpec):
+    id: str
+    last_slot: AwareDatetime | None
+    created_at: AwareDatetime
