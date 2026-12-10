@@ -112,8 +112,8 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
 
 def main() -> None:
     """Run the engine daemon."""
-    configure_logging()
     settings = Settings.from_env()
+    configure_logging(logging.INFO, settings.log_dir)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     token_store = DeviceTokenStore(settings.database_path)
     token_store.initialize()
