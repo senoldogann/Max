@@ -117,3 +117,43 @@ chat_suites() {
     -project Max.xcodeproj -scheme MaxIOS -destination "platform=iOS Simulator,id=$iphone"
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" chat_suites
+
+# The approvals phases (task 102): the approval class per platform on
+# the approvals fixture, where every turn asks. The 12 s approval
+# timeout (test mode only) leaves allow/deny time to act -- they assert
+# within 8 s -- and lets the expire flow finish.
+approvals_mac() {
+  TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests
+}
+approvals_ios() {
+  TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxIOS \
+    -destination "platform=iOS Simulator,id=$iphone" \
+    -only-testing:MaxIOSUITests/MaxIOSApprovalUITests
+}
+MAX_APPROVAL_TIMEOUT_SECONDS=12
+export MAX_APPROVAL_TIMEOUT_SECONDS
+run_phase "$apps_dir/uitests/fixtures/approvals.json" approvals_mac
+run_phase "$apps_dir/uitests/fixtures/approvals.json" approvals_ios
+unset MAX_APPROVAL_TIMEOUT_SECONDS
+
+# The offline phase (task 102, Mac only, last): prime the cached
+# history against the live maxd, kill maxd here -- the Mac test runner
+# may not be allowed to signal another process -- then relaunch onto
+# the read-only cache. The pid file names the e2e-maxd.sh this phase
+# started; its trap stops maxd and keeps the data directory, and
+# run_phase's stop_maxd then only removes the directory.
+offline_mac() {
+  TEST_RUNNER_MAX_E2E_OFFLINE_PRIME=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryPrime
+  kill "$(cat "$data_dir/e2e-maxd.pid")"
+  wait "$maxd_script" 2>/dev/null || true
+  maxd_script=""
+  TEST_RUNNER_MAX_E2E_OFFLINE=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryIsReadOnly
+}
+run_phase "$apps_dir/uitests/fixtures/chat-reply.json" offline_mac

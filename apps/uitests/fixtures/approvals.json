@@ -1,0 +1,132 @@
+{
+  "turns": [
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Send reply",
+        "allowed_text": "E2E yanıtı: scripted provider çalışıyor. İzin verildi, devam ediyorum.",
+        "denied_text": "E2E reddedildi: izin verilmedi, duruyorum."
+      }
+    ]
+  ]
+}

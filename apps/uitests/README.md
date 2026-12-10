@@ -16,8 +16,15 @@ From the repository root, after `xcodegen generate` in `apps/`:
 apps/scripts/run-ui-tests.sh
 ```
 
-It starts a throwaway maxd with the chat fixture, runs the Mac suite and
-then the iOS suite on the newest available iPhone simulator, and stops maxd.
+It runs phases, each with a fresh throwaway maxd (scripted turns are
+consumed sequentially): the chat fixture with both full suites, the
+approvals fixture with the approval class per platform
+(`MAX_E2E_APPROVALS=1`, `MAX_APPROVAL_TIMEOUT_SECONDS=12`), and finally
+the Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`) caches
+the history, the script kills maxd through the pid file `e2e-maxd.sh`
+writes in the data directory (the Mac test runner may not be allowed to
+signal another process), and the read-only test (`MAX_E2E_OFFLINE=1`)
+relaunches onto the cache.
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
 
@@ -59,11 +66,30 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   run's activity row and asserts the Onaylar panel opens on its pending
   section. Guarded, see below.
 
+Mac approvals (`MaxMacApprovalUITests`, task 102; fixture
+`fixtures/approvals.json`, every turn asks through the real approval
+gate, so turn order does not matter). Each test first creates a
+conversation through the API and PATCHes it to `approval_mode ask_risky`
+(a new conversation is `full_auto`); the app opens it as the newest chat:
+
+- `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
+- `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
+- `testApprovalExpireEndsRunAsDenied` — nobody answers within the phase's
+  12 s timeout; the card's buttons go away, denied text.
+- `testOfflineHistoryPrime` + `testOfflineHistoryIsReadOnly` — chat
+  fixture phase of their own: prime sends one turn and terminates, the
+  script kills maxd via `<data-dir>/e2e-maxd.pid`, then the read-only
+  test relaunches; cached history shows under the not-reachable line,
+  composer disabled.
+
 iOS (`MaxIOSUITests`, sources in `ios/`):
 
 - `testChatSendAndScriptedReply` — the same chat flow in the Simulator.
 - `testChatLaunchesInDarkMode` — the same dark launch. This pins the app's
   appearance choice; it does not change the simulator's appearance.
+
+iOS approvals (`MaxIOSApprovalUITests`, task 102): the same allow, deny,
+expire flows as the Mac class. Offline is Mac-only.
 
 All tests launch in Turkish (`-AppleLanguages (tr)`, `-AppleLocale
 tr_TR`) and look for the shipped Turkish labels. The Mac launch also
@@ -82,7 +108,11 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
   your approval: …"), which is not localized.
 - A new conversation is `full_auto`, so an approval flow must first set
   `approval_mode` to `ask_risky` with `PATCH /v1/conversations/{id}`;
-  otherwise a risky step never asks and the flow waits in vain.
+  otherwise a risky step never asks and the flow waits in vain. The
+  approval classes do this through the API before launching the app.
+- The offline flow covers the relaunch path: maxd dying under a running
+  app shows no live banner today, so the phase kills maxd between the
+  prime and read-only tests and relaunches onto the cached history.
 - Dark mode is asserted by launch only, not by screenshot.
 - On the Mac, the first pending approval also triggers the system
   notification-permission prompt; the waiting-approval test may need that
