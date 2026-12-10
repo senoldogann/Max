@@ -33,6 +33,8 @@ From `engine/`:
 - Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
 - Type check: `uv run basedpyright`
 - Run: `uv run maxd` (127.0.0.1:8770; data dir `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`)
+  - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
+- Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 
 ## Apps
 
