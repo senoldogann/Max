@@ -93,6 +93,18 @@ struct IOSRootView: View {
         Task { await chatSession?.start() }
     }
 
+    /// The engine's API version, checked once the app has a client, as the Mac
+    /// app does. Only a mismatch changes anything: a Mac that does not answer
+    /// and a refused token leave today's behaviour alone.
+    private func checkVersion(_ client: MaxClient) async {
+        guard case .needsUpdate(let message) = await IOSConnection.checked(client) else { return }
+        isSettingsPresented = false
+        chatSession = nil
+        sideChatList = nil
+        goalsSession = nil
+        connection = .needsUpdate(message)
+    }
+
     /// This iPhone unpaired itself: drop the sessions, show pairing again.
     private func unpaired() {
         isSettingsPresented = false
@@ -108,9 +120,12 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        if case .unpaired = connection {
+        switch connection {
+        case .unpaired:
             PairingScreen(onPaired: paired)
-        } else {
+        case .needsUpdate(let message):
+            IOSUnavailableView(reason: message)
+        case .connected, .unavailable:
             connectedBody
         }
     }
@@ -124,6 +139,11 @@ struct IOSRootView: View {
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
+        .task {
+            if case .connected(let client) = connection {
+                await checkVersion(client)
+            }
+        }
         .task { await chatSession?.start() }
         .sheet(item: $profileSheetSegment) { segment in
             ProfileSheet(
