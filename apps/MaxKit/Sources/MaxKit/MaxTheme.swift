@@ -150,9 +150,17 @@ public enum MaxTheme {
 
     /// Text in one style, with its color, case and tracking applied.
     public static func text(_ string: String, style: TextStyle) -> Text {
+        text(string, style: style, color: style.colorToken)
+    }
+
+    /// Text in one style drawn in another color token, such as a label on a filled capsule.
+    ///
+    /// A `foregroundStyle` applied to the result of `text(_:style:)` does not win over the style's own
+    /// color, so callers that need a different color pass it here.
+    public static func text(_ string: String, style: TextStyle, color: ColorToken) -> Text {
         let content = Text(style.isUppercase ? string.uppercased() : string)
             .font(style.font)
-            .foregroundStyle(style.colorToken.color)
+            .foregroundStyle(color.color)
         guard let tracking = style.tracking else { return content }
         return content.tracking(tracking)
     }
