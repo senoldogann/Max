@@ -29,6 +29,7 @@ public struct ChatScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 12) {
+                    approvalCards(after: nil)
                     ForEach(session.transcript.messages) { message in
                         VStack(spacing: 6) {
                             MessageBubble(message)
@@ -37,6 +38,7 @@ public struct ChatScreen: View {
                             }
                         }
                         .id(message.id)
+                        approvalCards(after: message.id)
                     }
                     if let failure = session.transcript.failure {
                         failureLine(failure)
@@ -49,6 +51,22 @@ public struct ChatScreen: View {
                 guard let last else { return }
                 proxy.scrollTo(last.id, anchor: .bottom)
             }
+            .onChange(of: session.transcript.approvals.last?.id) { _, last in
+                guard let last else { return }
+                proxy.scrollTo(last, anchor: .bottom)
+            }
+        }
+    }
+
+    /// The approval cards asked after one message, or before every message
+    /// when `messageID` is nil.
+    private func approvalCards(after messageID: UUID?) -> some View {
+        let cards = session.transcript.approvals.filter { $0.afterMessageID == messageID }
+        return ForEach(cards) { approval in
+            ApprovalCard(approval: approval) { allow in
+                Task { await session.decideApproval(id: approval.id, allow: allow) }
+            }
+            .id(approval.id)
         }
     }
 
