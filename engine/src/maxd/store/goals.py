@@ -138,7 +138,8 @@ class ScheduleStore:
             row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
             return schedule_from_row(row)
 
-    def create(self, spec: ScheduleSpec) -> ScheduleOut:
+    def create(self, spec: ScheduleSpec, now: datetime) -> ScheduleOut:
+        spec.require_future_run_at(now)
         args = spec.model_dump(mode="json") | {"id": uuid4().hex, "created_at": _now()}
         with _connection(self.database_path) as db:
             try:
@@ -158,7 +159,7 @@ class ScheduleStore:
                 raise UnknownGoalError from None
             return _required(schedule_from_row(row))
 
-    def patch(self, schedule_id: str, patch: SchedulePatch) -> ScheduleOut | None:
+    def patch(self, schedule_id: str, patch: SchedulePatch, now: datetime) -> ScheduleOut | None:
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
@@ -167,6 +168,10 @@ class ScheduleStore:
                 return None
             before = prior.model_dump(include=set(ScheduleSpec.model_fields))
             spec = ScheduleSpec.model_validate(before | patch.model_dump(exclude_unset=True))
+            # Only a patch that sets run_at or kind=once revalidates the time,
+            # so pausing an old one-off still works.
+            if "run_at" in patch.model_fields_set or patch.kind == "once":
+                spec.require_future_run_at(now)
             args = spec.model_dump(mode="json") | {"id": schedule_id}
             try:
                 row = db.execute(

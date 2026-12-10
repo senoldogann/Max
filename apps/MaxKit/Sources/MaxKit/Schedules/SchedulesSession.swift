@@ -13,6 +13,9 @@ public final class SchedulesSession {
     public private(set) var goals: [Goal] = []
     public private(set) var isLoading = false
     public private(set) var failure: String?
+    /// The create sheet's own error, kept apart from the list's `failure`
+    /// so a refused create does not stay on the list after Cancel.
+    public private(set) var sheetFailure: String?
 
     private let client: MaxClient
 
@@ -38,17 +41,22 @@ public final class SchedulesSession {
     }
 
     /// Creates a schedule. Returns true when it was created and the sheet
-    /// can close; maxd's refusal (its 422 detail) lands in `failure`.
+    /// can close; maxd's refusal (its 422 detail) lands in `sheetFailure`.
     public func create(_ spec: ScheduleSpec) async -> Bool {
-        failure = nil
+        sheetFailure = nil
         do {
             let created = try await client.createSchedule(spec)
             schedules.insert(created, at: 0)
             return true
         } catch {
-            failure = scheduleErrorMessage(for: error)
+            sheetFailure = scheduleErrorMessage(for: error)
             return false
         }
+    }
+
+    /// Clears the create sheet's error when the sheet closes.
+    public func clearSheetFailure() {
+        sheetFailure = nil
     }
 
     /// Pauses or resumes a schedule through `updateSchedule`.
