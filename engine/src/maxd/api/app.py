@@ -34,6 +34,7 @@ from maxd.desktop.screen import require_desktop_ready
 from maxd.live import BrowserLiveHub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import Provider
+from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
@@ -245,6 +246,10 @@ def _create_app(
     conversation_store.initialize()
     run_store = RunStore(settings.database_path)
     run_store.initialize()
+    # A crash leaves runs in flight; end them before this process serves a
+    # request or the scheduler starts, so no client waits on an event that
+    # will never arrive.
+    recover_interrupted_runs(run_store, logger)
     schedules = ScheduleStore(settings.database_path)
     launcher = RunLauncher(settings, provider, require_desktop_ready)
 

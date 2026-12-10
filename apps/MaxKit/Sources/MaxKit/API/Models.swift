@@ -91,6 +91,8 @@ public enum RunErrorCode: String, Codable, Equatable, Sendable {
     case transient
     case malformed
     case unavailable
+    /// maxd stopped before the run finished; the run will not resume.
+    case interrupted
 }
 
 /// One run event payload, decoded on its `type` field.
