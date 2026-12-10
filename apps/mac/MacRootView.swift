@@ -35,6 +35,7 @@ struct MacRootView: View {
 
     @State private var selection: Destination? = .chat
     @State private var connection = MacConnection.connect()
+    @State private var showLive = false
 
     var body: some View {
         NavigationSplitView {
@@ -67,13 +68,21 @@ struct MacRootView: View {
     @ViewBuilder
     private var detail: some View {
         switch (selection, connection) {
-        case (.chat, .ready(let session)):
+        case (.chat, .ready(let session, let live)):
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
                         Task { await session.start() }
                     }
                     .disabled(session.transcript.isRunning)
+                    Button("Live view", systemImage: "sidebar.trailing") {
+                        showLive.toggle()
+                    }
+                }
+                .inspector(isPresented: $showLive) {
+                    LiveBrowserView(model: live)
+                        .padding(MaxTheme.Spacing.screenMargin)
+                        .inspectorColumnWidth(min: 280, ideal: 360)
                 }
         case (.chat, .unavailable(let reason)):
             ContentUnavailableView(
@@ -93,7 +102,7 @@ struct MacRootView: View {
 
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
-    case ready(ChatSession)
+    case ready(ChatSession, LiveViewModel)
     case unavailable(String)
 
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
@@ -102,17 +111,27 @@ enum MacConnection {
     @MainActor
     static func connect() -> MacConnection {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
+        guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
+            preconditionFailure("the engine URL literal is invalid")
+        }
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
-            return .ready(ChatSession(client: client))
+            let live = LiveViewModel(
+                client: LiveClient(session: .shared),
+                baseURL: liveBaseURL,
+                token: token,
+                maxWidth: 1280,
+                maxHeight: 800
+            )
+            return .ready(ChatSession(client: client), live)
         } catch {
             return .unavailable(error.localizedDescription)
         }
     }
 
     var session: ChatSession? {
-        if case .ready(let session) = self { return session }
+        if case .ready(let session, _) = self { return session }
         return nil
     }
 }
