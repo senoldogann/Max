@@ -741,6 +741,22 @@
         }
       }
     },
+    "Max's engine is not running on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max's engine is not running on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'in motoru bu Mac'te çalışmıyor."
+          }
+        }
+      }
+    },
     "Max is waiting for you" : {
       "localizations" : {
         "tr" : {
@@ -1329,22 +1345,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Bellek"
-          }
-        }
-      }
-    },
-    "Start maxd, then reopen Max.\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start maxd, then reopen Max.\n%@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "maxd'yi başlat, sonra Max'i yeniden aç.\n%@"
           }
         }
       }
