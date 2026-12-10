@@ -190,11 +190,19 @@ final class MaxMacIdeasUITests: XCTestCase {
 
     /// The first element whose label or value contains `text`. On macOS a
     /// plain SwiftUI `Text` exposes its string as the accessibility
-    /// value, not the label, so both are matched.
+    /// value, not the label, so both are matched. The value is matched only
+    /// on text elements: radio buttons, checkboxes and segmented controls
+    /// carry numeric values, and a substring test on those makes the whole
+    /// query fail ("Failed to get matching snapshots").
     @MainActor
     private func textElement(_ text: String, in app: XCUIApplication) -> XCUIElement {
         let predicate = NSPredicate(
-            format: "label CONTAINS %@ OR value CONTAINS %@", text, text
+            format: "label CONTAINS %@ OR ((elementType == %d OR elementType == %d OR elementType == %d) AND value CONTAINS %@)",
+            text,
+            Int(XCUIElement.ElementType.staticText.rawValue),
+            Int(XCUIElement.ElementType.textField.rawValue),
+            Int(XCUIElement.ElementType.textView.rawValue),
+            text
         )
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }
