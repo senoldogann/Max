@@ -25,6 +25,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     public var lastMessageAt: String?
     /// The last message as one line, at most 120 characters.
     public var preview: String?
+    public var previewKind: EngineMessageKind?
     /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
     public var approvalMode: String?
     /// `chat` for the owner's own conversations, `scheduled` for a scheduled
@@ -61,6 +62,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case displayTitle = "display_title"
         case lastMessageAt = "last_message_at"
         case preview
+        case previewKind = "preview_kind"
         case approvalMode = "approval_mode"
         case origin
         case titleKind = "title_kind"
@@ -85,6 +87,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
             origin: try container.decode(ConversationOrigin.self, forKey: .origin),
             titleKind: titleKind
         )
+        previewKind = try container.decodeIfPresent(EngineMessageKind.self, forKey: .previewKind)
     }
 }
 
@@ -99,6 +102,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var text: String
     public var createdAt: String
     public var failure: MessageFailureOut?
+    public var textKind: EngineMessageKind?
 
     public init(
         id: String,
@@ -123,6 +127,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case text
         case createdAt = "created_at"
         case failure
+        case textKind = "text_kind"
     }
 }
 

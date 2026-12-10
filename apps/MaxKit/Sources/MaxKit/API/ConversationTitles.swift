@@ -26,8 +26,8 @@ func engineConversationTitle(kind: ConversationTitleKind, locale: Locale) -> Str
     case .literal:
         return nil
     case .ideas:
-        return String(localized: LocalizedStringResource("Generate ideas", locale: locale, bundle: .module))
+        return EngineMessageKind.ideasPrompt.text(locale: locale)
     case .memoryTidy:
-        return String(localized: LocalizedStringResource("Tidy up memory", locale: locale, bundle: .module))
+        return EngineMessageKind.memoryTidyPrompt.text(locale: locale)
     }
 }

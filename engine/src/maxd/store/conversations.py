@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.engine_message_copy import EngineMessageKind, engine_message_kind
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
 from maxd.store.db import connect, initialize_database
@@ -50,6 +51,7 @@ class ConversationSummary(Conversation):
     display_title: str | None
     last_message_at: str | None
     preview: str | None
+    preview_kind: EngineMessageKind | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +92,7 @@ WITH ranked AS (
            row_number() OVER (
                PARTITION BY conversation_id ORDER BY created_at DESC, id DESC
            ) AS latest,
+           count(*) OVER (PARTITION BY conversation_id) AS message_count,
            row_number() OVER (
                PARTITION BY conversation_id ORDER BY role != 'user', created_at, id
            ) AS first_user
@@ -104,7 +107,7 @@ scheduled AS (
 )
 SELECT c.id, c.title, c.created_at, c.approval_mode,
        CASE WHEN s.conversation_id IS NOT NULL THEN 'scheduled' ELSE 'chat' END,
-       c.title_kind, first.text, last.created_at, last.text
+       c.title_kind, first.text, last.created_at, last.text, newest.role, newest.message_count
 FROM conversations c
 LEFT JOIN scheduled s ON s.conversation_id = c.id
 LEFT JOIN ranked oldest ON oldest.conversation_id = c.id
@@ -132,6 +135,8 @@ _SummaryRow = tuple[
     str | None,
     str | None,
     str | None,
+    str | None,
+    int | None,
 ]
 
 
@@ -165,7 +170,7 @@ def _summaries(
         ).fetchall(),
     )
     summaries: list[ConversationSummary] = []
-    for key, title, created, mode, origin, title_kind, first_text, last_at, last_text in rows:
+    for key, title, created, mode, origin, title_kind, first, last_at, last, role, count in rows:
         stored = _stored_title(title, origin)
         summaries.append(
             ConversationSummary(
@@ -175,9 +180,10 @@ def _summaries(
                 approval_mode=mode,
                 origin=origin,
                 title_kind=title_kind,
-                display_title=display_title(stored, first_text),
+                display_title=display_title(stored, first),
                 last_message_at=last_at,
-                preview=message_preview(last_text),
+                preview=message_preview(last),
+                preview_kind=engine_message_kind(title_kind, count or 0, role, last),
             )
         )
     return summaries

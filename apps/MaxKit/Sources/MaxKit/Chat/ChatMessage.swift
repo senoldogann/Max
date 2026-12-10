@@ -27,6 +27,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public let failure: String?
     /// Preserve the source in offline history so the current locale can render it on read.
     var failureSource: MessageFailureOut? = nil
+    var engineCopy: EngineMessageCopy? = nil
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

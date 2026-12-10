@@ -11,7 +11,8 @@ final class EngineCopyTests: XCTestCase {
             ("ideas", "Generate ideas", "Fikir üret"),
             ("memory_tidy", "Tidy up memory", "Belleği düzenle"),
         ] {
-            let item = try conversation(kind: kind, title: stored)
+            var item = try conversation(kind: kind, title: stored)
+            item.previewKind = kind == "ideas" ? .ideasPrompt : .memoryTidyPrompt
             XCTAssertEqual(drawerSideChat(from: item, locale: tr).title, turkish)
             XCTAssertEqual(drawerSideChat(from: item, locale: en).title, stored)
             XCTAssertNil(drawerSideChat(from: item, locale: tr).preview)

@@ -80,6 +80,14 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         row = client.get("/v1/conversations").json()[0]
         assert row["id"] == activity["conversation_id"]
         assert row["title_kind"] == "ideas" and row["display_title"] == "Generate ideas"
+        messages_url = f"/v1/conversations/{row['id']}/messages"
+        messages = client.get(messages_url).json()
+        assert [(m["text_kind"], m["text"]) for m in messages] == [
+            ("ideas_prompt", "Generate ideas"),
+            ("ideas_ready", "Ideas are ready to review."),
+        ]
+        assert row["preview_kind"] == "ideas_ready"
+        assert row["preview"] == "Ideas are ready to review."
         assert "The owner likes tea." not in client.get(f"/v1/runs/{key}/events").text
 
         fake.reply = "BAD " + fake.reply
@@ -87,6 +95,13 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         _finish(client, bad, "error")
         assert client.get("/v1/ideas").json() == first
         assert RunStore(settings.database_path).terminal_error(bad) is not None
+        failed = client.get("/v1/conversations").json()[0]
+        assert failed["preview_kind"] == "ideas_prompt"
+        failed_messages = client.get(f"/v1/conversations/{failed['id']}/messages").json()
+        assert [(m["text_kind"], m["text"]) for m in failed_messages] == [
+            ("ideas_prompt", "Generate ideas")
+        ]
+        assert failed_messages[0]["failure"]["code"] == "malformed"
 
         dismiss = f"/v1/ideas/{first[0]['id']}/dismiss"
         assert client.post(dismiss).status_code == 204

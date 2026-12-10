@@ -35,12 +35,15 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
         role: role,
-        text: message.text,
+        text: message.textKind?.text(locale: locale) ?? message.text,
         date: try isoDate(message.createdAt),
         failure: message.failure.map { runErrorText(for: $0, locale: locale) }
     )
     if let failure = message.failure, failure.code != .cachedCaption {
         mapped.failureSource = failure
+    }
+    if let kind = message.textKind {
+        mapped.engineCopy = EngineMessageCopy(kind: kind, rawText: message.text)
     }
     return mapped
 }

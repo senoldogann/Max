@@ -85,3 +85,32 @@ def test_a_non_engine_diagnostic_is_not_interpreted_as_a_template() -> None:
     event = run_event_from_json({"type": "error", "code": "transient", "message": "diagnostic"})
     assert isinstance(event, ErrorEvent)
     assert event.error_detail is None and event.message == "diagnostic"
+
+
+def test_only_the_original_engine_messages_get_copy_hints(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    store = ConversationStore(settings.database_path)
+    literal = store.create_conversation("Generate ideas")
+    ideas = store.create_engine_conversation("Generate ideas", "ideas")
+    for chat in (literal, ideas):
+        _ = store.add_message(chat.id, "user", "Generate ideas")
+        _ = store.add_message(chat.id, "assistant", "Ideas are ready to review.")
+    _ = store.add_message(ideas.id, "user", "Generate ideas")
+    _ = store.add_message(ideas.id, "assistant", "Ideas are ready to review.")
+    token = DeviceTokenStore(settings.database_path).create_device_token("local")
+    with cast(
+        httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    ) as client:
+        for index, chat in enumerate((literal, ideas)):
+            path = f"/v1/conversations/{chat.id}"
+            messages = client.get(f"{path}/messages").json()
+            hints = [message.get("text_kind") for message in messages]
+            assert hints == (
+                [None, None] if index == 0 else ["ideas_prompt", "ideas_ready", None, None]
+            )
+        assert all("preview_kind" not in row for row in client.get("/v1/conversations").json())
+        renamed = client.patch(f"/v1/conversations/{ideas.id}", json={"title": "Generate ideas"})
+        assert renamed.status_code == 200 and renamed.json()["title_kind"] == "literal"
+        messages = client.get(f"/v1/conversations/{ideas.id}/messages").json()
+        assert all("text_kind" not in message for message in messages)

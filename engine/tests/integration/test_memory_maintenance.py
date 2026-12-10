@@ -127,10 +127,14 @@ async def _scenario(tmp_path: Path) -> None:
         listed = await client.get("/v1/conversations", headers=headers)
         assert listed.status_code == 200
         assert listed.json()[0]["title_kind"] == "memory_tidy"
+        assert listed.json()[0]["preview_kind"] == "memory_tidy_prompt"
         chat = await client.get(
             f"/v1/conversations/{rows[0]['conversation_id']}/messages", headers=headers
         )
         assert chat.status_code == 200 and "private fixture" not in chat.text
+        assert [(m["role"], m["text_kind"]) for m in chat.json()] == [
+            ("user", "memory_tidy_prompt")
+        ]
         events = await client.get(f"/v1/runs/{rows[0]['id']}/events", headers=headers)
         assert events.status_code == 200 and "private fixture" not in events.text
         assert "memory_write" in events.text

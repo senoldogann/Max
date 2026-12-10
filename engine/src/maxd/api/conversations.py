@@ -54,6 +54,7 @@ def _response(summary: ConversationSummary) -> ConversationOut:
         display_title=summary.display_title,
         last_message_at=summary.last_message_at,
         preview=summary.preview,
+        preview_kind=summary.preview_kind,
     )
 
 
@@ -90,6 +91,7 @@ def register_conversations(
 
     @protected.get("/v1/conversations/{conversation_id}/messages")
     def list_messages(conversation_id: str) -> list[MessageOut]:
-        if conversations.get_conversation(conversation_id) is None:
+        conversation = conversations.get_conversation(conversation_id)
+        if conversation is None:
             raise HTTPException(status_code=404, detail="conversation not found")
-        return message_responses(conversations, runs, conversation_id)
+        return message_responses(conversations, runs, conversation)

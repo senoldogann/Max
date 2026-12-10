@@ -45,13 +45,12 @@ public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -
         .compactMap { $0.flatMap(oneLineText) }.first
     let title = engineConversationTitle(kind: conversation.titleKind, locale: locale)
         ?? literal ?? fallbackTitle(for: conversation.origin, locale: locale)
-    let preview = conversation.preview.flatMap(oneLineText)
-    // An engine job's first message repeats its English label; avoid duplicating it below the title.
-    let repeatsEngineLabel = conversation.titleKind != .literal && preview == literal
+    let kind = conversation.previewKind
+    let preview = (kind?.text(locale: locale) ?? conversation.preview).flatMap(oneLineText)
     return DrawerSideChat(
         id: conversation.id,
         title: title,
-        preview: repeatsEngineLabel ? nil : preview,
+        preview: kind?.repeatsTitle == true ? nil : preview,
         activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt)
     )
 }

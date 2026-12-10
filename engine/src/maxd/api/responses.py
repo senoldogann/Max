@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from maxd.approvals.types import ApprovalCategory, ApprovalResolution
+from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
 from maxd.run_error_detail import RunErrorDetail, error_detail
@@ -32,6 +33,9 @@ class ConversationOut(BaseModel):
     #: conversation a scheduled slot created. Derived from the runs.
     origin: ConversationOrigin
     title_kind: ConversationTitleKind
+    preview_kind: EngineMessageKind | None = Field(
+        default=None, exclude_if=lambda kind: kind is None
+    )
 
 
 class MessageFailureOut(BaseModel):
@@ -55,6 +59,7 @@ class MessageOut(BaseModel):
     text: str
     created_at: str
     failure: MessageFailureOut | None
+    text_kind: EngineMessageKind | None = Field(default=None, exclude_if=lambda kind: kind is None)
 
 
 class CreatedRun(BaseModel):

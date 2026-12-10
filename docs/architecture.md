@@ -83,7 +83,13 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   matches chat names and messages case-insensitively. Conversation responses require a `title_kind`:
   `literal` preserves owner titles, `ideas` and `memory_tidy` use the apps' catalog. The English title
   remains available to older apps. Renaming a chat makes its title literal; migration does not guess the
-  provenance of older stored titles.
+  provenance of older stored titles. Optional `text_kind` on history and `preview_kind` on the chat
+  list identify the original Ideas prompt, its fixed completion line, and the memory tidy prompt.
+  They are read-time hints, not stored fields. The apps localize them without changing raw
+  `text` or `preview`, and do not infer them from later messages or literal chats. The tidy prompt
+  shows a short label rather than internal instructions; neither that label nor the history contains
+  memory contents. A new hint the app does not know fails decoding, while an omitted hint leaves
+  the literal text alone.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
