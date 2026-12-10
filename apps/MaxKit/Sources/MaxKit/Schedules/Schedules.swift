@@ -214,7 +214,10 @@ public func scheduleErrorMessage(for error: Error) -> String {
 }
 
 /// Words for the cron patterns the recogniser knows, the raw cron otherwise.
-private func cronSubtitle(_ cron: String?, locale: Locale) -> String {
+///
+/// The Ideas rows use it too: a schedule idea shows its prompt and its cron
+/// in words, so the helper is public.
+public func cronSubtitle(_ cron: String?, locale: Locale) -> String {
     guard let cron else {
         return String(localized: LocalizedStringResource("Repeats", locale: locale, bundle: .module))
     }

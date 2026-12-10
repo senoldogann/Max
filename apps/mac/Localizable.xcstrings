@@ -33,6 +33,16 @@
         }
       }
     },
+    "Accept" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kabul et"
+          }
+        }
+      }
+    },
     "Activity" : {
       "localizations" : {
         "en" : {
@@ -321,6 +331,16 @@
         }
       }
     },
+    "Dismiss" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "en" : {
@@ -429,6 +449,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max kurulumunu bitir"
+          }
+        }
+      }
+    },
+    "Finished scheduled work shows up here." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biten zamanlanmış işler burada görünür."
           }
         }
       }
@@ -565,6 +595,26 @@
         }
       }
     },
+    "Loading feed" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akış yükleniyor"
+          }
+        }
+      }
+    },
+    "Loading ideas" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fikirler yükleniyor"
+          }
+        }
+      }
+    },
     "Max asks before paying, sending, deleting or changing system settings in this chat." : {
       "localizations" : {
         "tr" : {
@@ -633,6 +683,16 @@
         }
       }
     },
+    "Max suggests work here from your goals." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max hedeflerine göre burada iş önerir."
+          }
+        }
+      }
+    },
     "Max turns your speech into text on this device." : {
       "localizations" : {
         "en" : {
@@ -655,6 +715,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeni sohbet"
+          }
+        }
+      }
+    },
+    "New ideas" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni fikirler"
           }
         }
       }
@@ -723,6 +793,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max'i aç"
+          }
+        }
+      }
+    },
+    "Open Schedules" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlamaları aç"
           }
         }
       }
@@ -885,6 +965,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kaydet"
+          }
+        }
+      }
+    },
+    "Saved paused for review." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İncelemen için duraklatılmış olarak kaydedildi."
           }
         }
       }
