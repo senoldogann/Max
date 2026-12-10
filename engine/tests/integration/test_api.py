@@ -17,7 +17,7 @@ from maxd.store import DeviceTokenStore
 
 def test_health_version_and_auth(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
-    app = create_app(settings)
+    app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
 
     sock = socket.socket()

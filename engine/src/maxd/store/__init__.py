@@ -1,6 +1,19 @@
 """SQLite store."""
 
+from maxd.store.conversations import Conversation, ConversationStore, Message
 from maxd.store.db import MIGRATIONS, connect, initialize_database
+from maxd.store.runs import Run, RunEvent, RunStore
 from maxd.store.tokens import DeviceTokenStore
 
-__all__ = ["MIGRATIONS", "DeviceTokenStore", "connect", "initialize_database"]
+__all__ = [
+    "MIGRATIONS",
+    "Conversation",
+    "ConversationStore",
+    "DeviceTokenStore",
+    "Message",
+    "Run",
+    "RunEvent",
+    "RunStore",
+    "connect",
+    "initialize_database",
+]

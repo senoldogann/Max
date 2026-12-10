@@ -20,6 +20,34 @@ MIGRATIONS: tuple[str, ...] = (
         revoked_at TEXT
     )
     """,
+    """
+    CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE runs (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE TABLE run_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        type TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
 )
 
 
@@ -36,7 +64,7 @@ def migrate(connection: sqlite3.Connection) -> None:
     version = cast(int, connection.execute("PRAGMA user_version").fetchone()[0])
     for index, sql in enumerate(MIGRATIONS[version:], start=version + 1):
         with connection:
-            connection.execute(sql)
+            connection.executescript(sql)
             connection.execute(f"PRAGMA user_version = {index}")
 
 

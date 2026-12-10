@@ -20,7 +20,7 @@ def main() -> None:
         extra={"host": settings.host, "port": settings.port},
     )
     uvicorn.run(
-        create_app(settings),
+        create_app(settings, None),
         host=settings.host,
         port=settings.port,
         log_config=None,

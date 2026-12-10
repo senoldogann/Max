@@ -1,0 +1,168 @@
+"""Provider protocol and the typed run event stream.
+
+A provider streams typed events for a run: text deltas, tool calls, token
+usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
+are protocol-level categories (``auth``, ``entitlement``, ``quota``,
+``reset``, ``transient``, ``malformed``, ``unavailable``); provider response
+bodies are never logged or surfaced, only the code and a short message.
+
+Event serialisation lives here too, as pure functions, so the store and the
+SSE adapter share one mapping between events and JSON.
+"""
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol
+
+ErrorCode = Literal[
+    "auth",
+    "entitlement",
+    "quota",
+    "reset",
+    "transient",
+    "malformed",
+    "unavailable",
+]
+
+ERROR_CODES: tuple[str, ...] = (
+    "auth",
+    "entitlement",
+    "quota",
+    "reset",
+    "transient",
+    "malformed",
+    "unavailable",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ChatMessage:
+    """One turn of conversation history handed to a provider."""
+
+    role: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class TextDelta:
+    """A piece of the assistant reply text."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """A request from the model to call a tool.
+
+    ``id`` is the provider's call id; the tool result must echo it back.
+    """
+
+    id: str
+    name: str
+    arguments_json: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Usage:
+    """Token usage for the run so far; either count may be unknown."""
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Done:
+    """The run finished successfully; no more events follow."""
+
+
+@dataclass(frozen=True, slots=True)
+class Error:
+    """The run failed; no more events follow."""
+
+    code: ErrorCode
+    message: str
+
+
+StreamEvent = TextDelta | ToolCall | Usage | Done | Error
+
+
+class Provider(Protocol):
+    """A model provider that streams typed run events.
+
+    ``stream`` returns an async iterator (typically an async generator
+    function); callers consume it with ``async for``.
+    """
+
+    def stream(self, messages: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
+        """Stream events for a run over the conversation history."""
+        ...
+
+
+def event_to_dict(event: StreamEvent) -> dict[str, Any]:
+    """Serialise a stream event to its JSON object form."""
+    match event:
+        case TextDelta(text=text):
+            return {"type": "text_delta", "text": text}
+        case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
+            data: dict[str, Any] = {"type": "tool_call", "id": call_id, "name": name}
+            if arguments_json is not None:
+                data["arguments_json"] = arguments_json
+            return data
+        case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
+            return {
+                "type": "usage",
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+            }
+        case Done():
+            return {"type": "done"}
+        case Error(code=code, message=message):
+            return {"type": "error", "code": code, "message": message}
+
+
+def _require_string(data: dict[str, Any], key: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str):
+        raise ValueError(f"event field {key!r} must be a string")
+    return value
+
+
+def _optional_tokens(data: dict[str, Any], key: str) -> int | None:
+    value = data.get(key)
+    if value is None or isinstance(value, int):
+        return value
+    raise ValueError(f"event field {key!r} must be an integer or null")
+
+
+def event_from_dict(data: dict[str, Any]) -> StreamEvent:
+    """Parse a stream event from its JSON object form.
+
+    Raises ``ValueError`` for unknown types and malformed fields.
+    """
+    event_type = data.get("type")
+    match event_type:
+        case "text_delta":
+            return TextDelta(text=_require_string(data, "text"))
+        case "tool_call":
+            arguments = data.get("arguments_json")
+            if arguments is not None and not isinstance(arguments, str):
+                raise ValueError("event field 'arguments_json' must be a string")
+            return ToolCall(
+                id=_require_string(data, "id"),
+                name=_require_string(data, "name"),
+                arguments_json=arguments,
+            )
+        case "usage":
+            return Usage(
+                input_tokens=_optional_tokens(data, "input_tokens"),
+                output_tokens=_optional_tokens(data, "output_tokens"),
+            )
+        case "done":
+            return Done()
+        case "error":
+            code = data.get("code")
+            if code not in ERROR_CODES:
+                raise ValueError(f"unknown error code {code!r}")
+            return Error(code=code, message=_require_string(data, "message"))
+        case _:
+            raise ValueError(f"unknown event type {event_type!r}")
