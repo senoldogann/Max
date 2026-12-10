@@ -107,8 +107,9 @@ Line height: system default; chat bubbles use 1.3x.
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
-  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows under "TABS", the current one
-  in a full-width `surfaceMuted` capsule (the reference repeats the tabs here); "Create space" with a `textSecondary`
+  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
+  under "TABS", the current one in a `surfaceMuted` capsule that reaches 10 pt left of the icon and stops 12 pt
+  short of the row's right edge (the reference repeats the tabs here); "Create space" with a `textSecondary`
   paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS with "Chats you start show up here."
   Footer: settings circle, search capsule, compose circle. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
