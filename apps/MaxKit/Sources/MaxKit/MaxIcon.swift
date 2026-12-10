@@ -23,9 +23,46 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case settings = "settings"
     case close = "x"
 
-    // Chat
-    /// The send state of the composer, in place of the microphone.
-    case send = "arrow-up"
+    // Profile segments
+    case list = "list"
+    case shieldCheck = "shield-check"
+    case monitor = "monitor"
+    case clockThree = "clock-3"
+    /// Lucide renamed `fingerprint` to `fingerprint-pattern`; the design still calls it fingerprint.
+    case fingerprint = "fingerprint-pattern"
+
+    // Settings
+    case plug = "plug"
+    case smartphone = "smartphone"
+    case wallet = "wallet"
+    case keyRound = "key-round"
+    case hand = "hand"
+    case bell = "bell"
+    case brush = "brush"
+    case globe = "globe"
+    case scanFace = "scan-face"
+    case alarmClock = "alarm-clock"
+    case lock = "lock"
+
+    // Goal categories
+    case heart = "heart"
+    case users = "users"
+    case dollarSign = "dollar-sign"
+    /// Lucide renamed `building-2` to `building`; the design still calls it building-2.
+    case building = "building"
+    case palette = "palette"
+    case laptop = "laptop"
+    case circleDot = "circle-dot"
+
+    // Actions and status
+    case share = "share"
+    case pencil = "pencil"
+    case search = "search"
+    case squarePen = "square-pen"
+    case fileText = "file-text"
+    case maximize = "maximize-2"
+    case circlePlay = "circle-play"
+    case zap = "zap"
 
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
