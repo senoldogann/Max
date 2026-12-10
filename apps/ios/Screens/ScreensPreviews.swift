@@ -2,16 +2,7 @@
 import SwiftUI
 import MaxKit
 
-/// Every iOS screen in light and dark. The screens read `SampleData` only.
-
-#Preview("Goals, light") {
-    GoalsScreen(avatarState: .sleeping, onMenu: {}, onContext: {})
-}
-
-#Preview("Goals, dark") {
-    GoalsScreen(avatarState: .sleeping, onMenu: {}, onContext: {})
-        .preferredColorScheme(.dark)
-}
+/// The sample iOS screens in light and dark, plus the profile without a connection.
 
 #Preview("Feed, light") {
     FeedScreen(title: "Feed", sections: SampleData.feedSections, avatarState: .sleeping, onMenu: {}, onContext: {})
@@ -45,11 +36,17 @@ import MaxKit
 }
 
 #Preview("Profile, light") {
-    ProfileSheet(avatarState: .sleeping)
+    ProfileSheet(
+        avatarState: .sleeping,
+        connection: .unavailable("Pair this iPhone with Max on your Mac.")
+    )
 }
 
 #Preview("Profile, dark") {
-    ProfileSheet(avatarState: .sleeping)
+    ProfileSheet(
+        avatarState: .sleeping,
+        connection: .unavailable("Pair this iPhone with Max on your Mac.")
+    )
         .preferredColorScheme(.dark)
 }
 
