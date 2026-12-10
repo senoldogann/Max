@@ -20,7 +20,14 @@ public struct ChatScreen: View {
             transcript
             Composer(
                 text: draftBinding,
-                onSend: { Task { await session.send() } },
+                onSend: {
+                    Task {
+                        await session.send(
+                            spoken: session.draftIsDictated,
+                            language: storedDictationLocaleIdentifier(defaults: .standard)
+                        )
+                    }
+                },
                 onMic: { Task { await session.toggleDictation() } },
                 onAttach: nil,
                 isRecording: session.dictation.state == .recording

@@ -58,27 +58,38 @@ public final class ChatSession {
     public private(set) var isConnected = false
     /// The draft. The screen writes through `setDraft(_:)` so an edit clears the dictated flag.
     public private(set) var draft = ""
-    /// Whether the draft came from dictation and was not edited since. Task 56 reads this
-    /// to send a spoken draft; it is the only dictation flag on the draft state.
+    /// Whether the draft came from dictation and was not edited since. The screen reads
+    /// this to send a spoken draft; it is the only dictation flag on the draft state.
     public private(set) var draftIsDictated = false
     /// Why the last dictation start failed, shown under the composer.
     public private(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
     public let dictation = Dictation()
+    /// Whether a spoken reply is being read out, for the avatar.
+    public private(set) var isSpeakingReply = false
 
     private let client: MaxClient
+    private let speaker: any ReplySpeaking
+    /// The reply text not yet spoken, held back until a sentence completes.
+    private var speechBuffer = ""
     private var conversationID: String?
     /// The typed text dictation started from, so partials join onto it.
     private var draftBeforeDictation = ""
     /// The draft as dictation last left it; any other text means the owner edited it.
     private var lastDictatedDraft = ""
 
-    public init(client: MaxClient) {
+    public init(client: MaxClient, speaker: any ReplySpeaking) {
         self.client = client
+        self.speaker = speaker
+        speaker.onSpeakingChanged = { [weak self] speaking in
+            self?.isSpeakingReply = speaking
+        }
     }
 
     public var avatarState: AvatarState {
-        resolveAvatarState(avatarSnapshot(of: transcript, isConnected: isConnected))
+        var snapshot = avatarSnapshot(of: transcript, isConnected: isConnected)
+        snapshot.isVoiceActive = isSpeakingReply
+        return resolveAvatarState(snapshot)
     }
 
     func makeChatLiveView() async -> LiveViewModel? {
@@ -152,20 +163,69 @@ public final class ChatSession {
     }
 
     /// Sends the draft and streams the reply into the transcript.
-    public func send() async {
+    ///
+    /// A spoken send is one whose message came from dictation: its reply is
+    /// read aloud sentence by sentence in `language`, the dictation locale
+    /// the caller read. A typed send stays silent.
+    public func send(spoken: Bool, language: String) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !transcript.isRunning, let conversationID else { return }
         draft = ""
         draftIsDictated = false
         lastDictatedDraft = ""
+        speechBuffer = ""
+        if spoken {
+            speaker.stop()
+        }
         transcript = startingRun(with: text, at: .now, in: transcript)
         do {
             let run = try await client.sendMessage(conversationID: conversationID, text: text)
             for try await event in client.events(runID: run.runID) {
                 transcript = applying(event, at: .now, to: transcript)
+                if spoken {
+                    speak(event, language: language)
+                }
             }
         } catch {
+            if spoken {
+                speaker.stop()
+                speechBuffer = ""
+            }
             transcript = failingRun(with: error.localizedDescription, in: transcript)
+        }
+    }
+
+    /// Stops reading the reply aloud and drops what was queued.
+    public func stopSpeaking() {
+        speaker.stop()
+        speechBuffer = ""
+    }
+
+    /// Feeds one run event to the speaker: complete sentences as they stream,
+    /// the held-back tail when the run ends, silence when it fails.
+    private func speak(_ event: RunEvent, language: String) {
+        switch event {
+        case .textDelta(let text):
+            speechBuffer += text
+            enqueueSpeakable(language: language, isFinal: false)
+        case .toolCall:
+            // The reply pauses for the tool; what it said so far is complete.
+            enqueueSpeakable(language: language, isFinal: true)
+        case .done:
+            enqueueSpeakable(language: language, isFinal: true)
+        case .error:
+            speaker.stop()
+            speechBuffer = ""
+        case .usage:
+            break
+        }
+    }
+
+    private func enqueueSpeakable(language: String, isFinal: Bool) {
+        let result = speakableSentences(buffer: speechBuffer, isFinal: isFinal)
+        speechBuffer = result.rest
+        for sentence in result.sentences {
+            speaker.enqueue(sentence, language: language)
         }
     }
 
