@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
+from maxd.memory import (
+    MEMORY_BUDGET_BYTES,
+    MemoryFiles,
+    append_bullet_line,
+    normalize_trailing_newline,
+)
 
 
 def _templates(tmp_path: Path) -> Path:
@@ -56,3 +61,38 @@ def test_read_returns_current_text_and_warns_over_budget(
     record = next(r for r in caplog.records if r.msg == "memory_file_over_budget")
     assert record.__dict__["memory_bytes"] == MEMORY_BUDGET_BYTES + 1
     assert record.__dict__["budget_bytes"] == MEMORY_BUDGET_BYTES
+
+
+def test_normalize_trailing_newline_keeps_exactly_one() -> None:
+    assert normalize_trailing_newline("Be kind.") == "Be kind.\n"
+    assert normalize_trailing_newline("Be kind.\n") == "Be kind.\n"
+    assert normalize_trailing_newline("Be kind.\n\n\n") == "Be kind.\n"
+    assert normalize_trailing_newline("") == ""
+    assert normalize_trailing_newline("\n\n") == ""
+
+
+def test_append_bullet_line_adds_one_bullet() -> None:
+    assert append_bullet_line("", "Likes tea.") == "- Likes tea.\n"
+    assert append_bullet_line("# Memory", "Likes tea.") == "# Memory\n- Likes tea.\n"
+    assert append_bullet_line("# Memory\n", "Likes tea.") == "# Memory\n- Likes tea.\n"
+    assert append_bullet_line("# Memory\n\n", "Likes tea.") == "# Memory\n\n- Likes tea.\n"
+
+
+def test_append_bullet_line_collapses_text_to_one_line() -> None:
+    assert append_bullet_line("", "Likes\n  tea   and coffee.") == "- Likes tea and coffee.\n"
+    assert append_bullet_line("", "- Likes tea.") == "- Likes tea.\n"
+    with pytest.raises(ValueError, match="needs text"):
+        _ = append_bullet_line("", "  \n ")
+
+
+def test_write_and_append_replace_files_without_temp_leftovers(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    files = MemoryFiles(data_dir, _templates(tmp_path))
+    files.ensure_seeded()
+
+    assert files.write("soul", "New soul") == len("New soul\n")
+    assert (data_dir / "SOUL.md").read_text(encoding="utf-8") == "New soul\n"
+    byte_count = files.append_memory("Likes tea.")
+    assert byte_count == len("template memory\n- Likes tea.\n")
+    assert files.read().memory == "template memory\n- Likes tea.\n"
+    assert sorted(path.name for path in data_dir.iterdir()) == ["MEMORY.md", "SOUL.md"]
