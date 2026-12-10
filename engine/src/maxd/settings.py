@@ -68,7 +68,8 @@ class SettingsProblem:
     """One reason a settings file or a ``PUT`` body did not pass validation."""
 
     path: Path
-    key: str | None
+    #: The setting name; ``key`` would be redacted by the log formatter.
+    setting: str | None
     reason: str
 
 

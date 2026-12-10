@@ -175,7 +175,7 @@ def report_settings(settings: Settings) -> None:
             "settings_file_problem",
             extra={
                 "path": str(problem.path),
-                "key": problem.key,
+                "setting": problem.setting,
                 "reason": problem.reason,
             },
         )
