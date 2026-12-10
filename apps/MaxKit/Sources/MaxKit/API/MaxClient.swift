@@ -8,6 +8,10 @@ private struct CreateMessageRequest: Encodable {
     var text: String
 }
 
+private struct RenameConversationRequest: Encodable {
+    var title: String
+}
+
 private struct ApprovalDecisionRequest: Encodable {
     var allow: Bool
 }
@@ -77,8 +81,21 @@ public actor MaxClient {
         )
     }
 
-    public func conversations() async throws -> [ConversationOut] {
-        try await perform(.get, path: "v1/conversations")
+    /// The conversations, newest activity first.
+    ///
+    /// A non-empty `query` filters by the title and the message text, without regard
+    /// to case; nil or a blank query is the whole list.
+    public func conversations(query: String?) async throws -> [ConversationOut] {
+        let items = query.map { [URLQueryItem(name: "query", value: $0)] } ?? []
+        return try await perform(.get, path: "v1/conversations", query: items)
+    }
+
+    /// Renames one conversation. maxd strips the title and answers 422 unless it is
+    /// 1 to 120 characters, and 404 for an unknown id.
+    public func renameConversation(id: String, title: String) async throws -> ConversationOut {
+        try await perform(
+            .patch, path: "v1/conversations/\(id)", body: RenameConversationRequest(title: title)
+        )
     }
 
     public func messages(conversationID: String) async throws -> [MessageOut] {
