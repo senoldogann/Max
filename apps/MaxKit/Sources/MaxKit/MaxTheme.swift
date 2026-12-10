@@ -79,6 +79,7 @@ public enum MaxTheme {
     public enum TextStyle: String, CaseIterable, Sendable {
         case screenTitle
         case profileName
+        case profileHeaderName
         case sheetTitle
         case rowTitle
         case body
@@ -94,6 +95,7 @@ public enum MaxTheme {
             switch self {
             case .screenTitle: return .system(.title, design: .default, weight: .semibold)
             case .profileName: return .system(.title2, design: .default, weight: .semibold)
+            case .profileHeaderName: return .system(.title3, design: .default, weight: .semibold)
             case .sheetTitle: return .system(.headline, design: .default, weight: .semibold)
             case .rowTitle: return .system(.headline, design: .default, weight: .semibold)
             case .body: return .system(.body, design: .default, weight: .regular)
