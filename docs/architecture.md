@@ -73,7 +73,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
   `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
-  title and last-message preview. Its optional `query` matches chat titles and messages case-insensitively.
+  title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder)
+  and last-message preview. Its optional `query` matches chat names and messages case-insensitively.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
