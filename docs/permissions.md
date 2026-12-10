@@ -1,61 +1,159 @@
 # Permissions: engine policy
 
-**Status: proposed.** Task #129. This note changes no behavior. The lead commissions independent security and tool/domain reviews; the owner approves the decisions before implementation. Apply the same engine contract on Mac and iPhone, with English and Turkish labels. Connectors are separate (#131).
+**Status: proposed.** Task #129. On 2026-12-11 the owner approved the v1 scope below after
+the independent security and tool/domain reviews both requested changes. This document
+implements no policy. Implementation waits for #125 and the rollout prerequisites.
 
-## Defaults and what the screen controls
+## What the owner controls
 
-Today the conversation and schedule rows store an approval mode. Chats default to `full_auto`; schedules default to `ask_risky`. Goals are records, not executors. The four risky categories come from the resolved target, and the gate skips classification in `full_auto`. The current `GET /v1/permissions` reports macOS grants; it is not the policy and remains read-only.
+Existing chats and schedules keep their stored approval mode. New chats still default to
+Full Auto and new schedules to Ask Risky. V1 does not add goal modes, exact-origin site
+rules, form-submit rules, “Always allow this site,” or a policy audit log.
 
-Store three owner defaults in one engine policy: new chats, new goal work, new schedules. Initially use `full_auto`, `ask_risky`, and `ask_risky`, respectively. On creation, store the resolved mode on each chat, goal, or schedule so later changes to the default do not silently change existing work. A goal records the mode for work started from that goal; saving or progressing the goal never runs anything. When creating a schedule from a goal, use its saved mode only when the owner explicitly picks it; otherwise use the schedule default. The resulting chat or schedule is authoritative thereafter. Engine-created private work keeps its current restricted tool set; it does not inherit owner defaults.
+Mac and iPhone show the same seven enforced rows. These IDs are the wire catalog, not
+labels. Files / Dosyalar, Messages / Mesajlar and Connectors / Bağlantılar show
+“Coming soon” / “Yakında”; they are grey, not tappable, and have no editable policy ID.
 
-The Permissions screen explains the difference between defaults for **new** work and rules for **all** work. Each schedule still shows its saved mode and edits it through the existing schedule PATCH. Each chat keeps its own mode through the existing conversation PATCH. `full_auto` means the default rules do not ask, not that it bypasses explicit restrictions.
+| ID | English / Turkish | Covered operations |
+| --- | --- | --- |
+| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation. The owner opening a browser is not an agent action. |
+| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
+| `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including the bounded nightly consolidation's rewrite. |
+| `payment` | Payment / Ödeme | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
+| `send` | Send / Gönderme | A resolved send or publish control or shortcut. Viewing and draft typing are not sending. |
+| `delete` | Delete / Silme | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
+| `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also a SOUL.md write, which changes standing behavior. |
 
-## Tool categories
+The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
+“Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky
+asks for Payment, Send, Delete and System settings, while the other three inherit Allow.
+Full Auto inherits Allow, but **explicit Ask and Block apply in every mode**. For several
+applicable categories, Block beats Ask, which beats Allow. For example, allowing general
+Mac control does not override an Ask on a recognized send button. Category IDs come from
+the registry and the resolved action, not the model or the app. Block on Send or Delete
+is **best effort** while Mac control is Allow: a custom control or shortcut may not be
+recognizable. Mac control Block is the way to rule out agent desktop input;
+unknown potentially committing actions must not be silently treated as safe.
 
-Add closed effect metadata to the Python input schemas and tool registry. Each concrete tool declares its action variants and the resolved effect predicates; the registry, policy evaluator, approval card and API catalog derive from that source. This is not a map inferred from tool descriptions, provider tool arguments, or app strings. The native apps translate stable category IDs. A registered action with no explicit classification, or an unresolvable committing target, cannot silently become an allow.
+Memory Block also skips a nightly consolidation before dispatch and supersedes any
+in-flight tidy write whose commit was not yet authorized; it does not delete memory
+or the backups. Memory Ask is honored through the same broker before a rewrite,
+including a nightly rewrite; if nobody answers, no rewrite occurs. The owner's own
+Memory/Soul editor is not an assistant tool. Existing password/security prompt bans
+and OS grants remain. Hard-deny `desktop_act` against the effective foreground Max
+and MaxAgent bundle IDs, on the initial check and immediately before each native
+input. Use the actual signed app bundle IDs from the build, not a window title. No
+policy choice or approval overrides this restriction.
 
-| Category ID | Operations that enter it |
-| --- | --- |
-| `payment` | `browser_act` or `desktop_act` clicking or activating a resolved checkout/payment commit control, submitting a payment form, or typing in a resolved payment credential field as identified by its actual role and field metadata. Opening a checkout page is not paying. The existing bans on password/security prompts remain. No direct payment tool today. |
-| `send` | `browser_act` or `desktop_act` activating a resolved send/publish control or an identified send shortcut in a message or mail composer. Draft typing and viewing are not send. No direct mail/message tool today. |
-| `delete` | `browser_act` or `desktop_act` activating a resolved destructive commit control or a recognized deletion shortcut in a selection/file context. Editing text with Backspace, looking at Trash, or opening a delete confirmation does not by itself commit deletion. No direct file-delete MCP tool today. |
-| `system_settings` | `desktop_act` mutating a resolved setting in a recognized System Settings pane, including typing, clicking or pressing a mutation control; `memory_write(file="soul")` changes standing behavior and retains today's settings classification. Reading settings, merely focusing its window, and ordinary `memory_write(file="memory")` or `memory_append` do not enter this category. |
-| `desktop_control` | Every `desktop_look` and every `desktop_act` variant (click, type, press, scroll, focus), in addition to specific effects above. Label it “Read or control your Mac” in the UI. The user's own native Live view and OS grants are not agent tools and do not change here. |
-| `browser_form_submit` | `browser_act` when clicking or keyboard-activating a resolved submit control, or pressing a submit key in a form whose browser semantics allow implicit submission. Capture the active frame, submitting control, resolved form destination and method. Typing, selecting and scrolling without submission, passive wait, `browser_look`, and `browser_navigate` do not enter this category. A payment or send submission belongs to both categories. |
+## Editing permissions
 
-The browser currently records form labels, not a verified submit destination; the above requires stronger, value-free target metadata and revalidation. Accessible labels and translated phrases are hints, not authority to mark a mutation safe. Custom controls, JavaScript handlers, shortcuts, renamed controls or text in another language can be ambiguous; route unresolved mutations through a non-rememberable Ask, or block when the target cannot be bounded. Broad desktop control is the reliable off switch, not perfectly recognizing every destructive UI operation. `goal_list`, `goal_update_progress`, ordinary memory tools and the bounded private memory rewrite retain their existing narrow authorizations; none can edit policy. The tool schema inventory test must cover every callable variant and every source of effects.
+Use device-authenticated `GET /v1/policy` (no-store, strong ETag) and
+`PATCH /v1/policy/categories/{id}` for one complete category choice. No replacement
+PUT, since old clients omitting a category could otherwise clear Block to Inherit.
+An unknown ID or choice returns 422. Require `If-Match` on changes (428 missing,
+412 stale); change the revision in the same transaction. An explicit reset, if offered,
+checks the same revision and counts as a loosening if it removes a restriction.
+Device routes are never MCP tools; per-run, pending or revoked credentials do not
+authorize inspection or edits.
 
-## Rule order and sites
+Tightening is available on either paired device without a biometric step. For loosening
+(Block to Ask/Allow, Ask to Allow, enabling Full Auto for an existing chat, or a schedule
+change that reduces approval), require Touch ID or Face ID **on the device making the
+change**. Compare effective choices for both modes when changing Inherit; if the effect
+can loosen any mode, require confirmation. Do not silently use a passcode or the other
+device when biometrics are absent, unenrolled, or cancelled.
 
-Category choices are Inherit, Ask, Allow and Block. Inherit uses the saved mode: `ask_risky` asks for the four existing risky categories; the two new categories inherit Allow initially so migration does not add prompts to familiar tasks. `full_auto` inherits Allow. An explicit category choice replaces that category's inherited decision, on both modes. Resolve all applicable categories, not only the first one: Block beats Ask; Ask beats Allow. For example, allowing general Mac control never overrides Ask for deletion. Hard bans, cancelled/revoked access, OS grants and target validity come before these choices. Neither a category rule nor a site exception makes a hard-blocked action available.
+Use LocalAuthentication with authenticated, device-bound proof, not a “biometric passed”
+request flag. Proposed: a nonexportable device signing key gated by current biometric
+enrollment; enroll its public key only through the trusted owner pairing or local-owner
+flow. Bind a short-lived, single-use daemon challenge to device, exact diff, revision,
+and purpose; verify it and consume it atomically at commit. A device removal revokes
+its proof key, enrollment changes invalidate local signing, and a replay, revision
+race, no usable key or failed biometric check writes nothing. Security review must
+validate platform key handling and the trusted enrollment assumptions before code ships;
+a paired bearer alone must never suffice to loosen policy.
 
-Site rules are separate from category policy: an optional global browser default Ask/Allow applies to eligible ordinary interactions; it initially allows. An exact-origin **Always ask** adds an approval requirement for the covered browser actions. **Always allow** replaces only that site's ordinary-interaction default; it never waives a resolved payment, send, deletion, settings change, form-submit rule, another explicit restriction, or ambiguous commit. For v1, eligible actions are navigation to an observed origin, reading, and resolved noncommitting interactions (scroll, safe field fill or selection). A general “Always allow” button must explain the limits in both languages; no suggestion to remember approval for excluded actions. “Allow once” stays visible and is the primary card action.
+## Approvals and running work
 
-Match a canonical HTTPS origin (scheme, IDNA ASCII host, effective port), following the [web origin definition](https://datatracker.ietf.org/doc/html/rfc6454#section-4). Use the actual browser-resolved origin, not userinfo, display text, a URL suffix, an eTLD+1 or a DNS alias. No wildcards or inheritance to other subdomains, tenants, ports or embedded frames; IP/local/opaque origins cannot get an Allow exception in v1. Show the exact host and nondefault port before confirming. Revalidate document/frame identity and all affected destinations when a pending action resumes. A rule for a top-level page never grants an embedded origin authority; when both participate, apply the stricter decision. On navigation redirects, never expose a post-redirect read or act under a prior origin's rule; if the transport cannot enforce a required decision before an outgoing step, do not authorize that step from a saved rule.
+The current `ApprovalStore.open` in `store/approvals.py` requires
+`approval_mode='ask_risky'`; the gate in `agent/tools/gate.py` returns early for
+Full Auto. Change both, so an effective Ask can create the same pending card in
+either mode. Decisions keep their run and verified target, and are not tied to
+the UI's interpretation of the category.
 
-An “Always allow for this site” card action is eligible only when the sole reason for the prompt is the ordinary browser default/site Ask. The engine takes the canonical origin and scope from the pending approval, not from caller text. Atomic compare-and-set binds the policy revision, pending approval/run/target fingerprint and trusted owner authorization; the card resolves one time and the rule is written together or neither is. A stale/changed/expired card writes nothing. If the run's target changes after that commit, do not act under the one-time decision. The owner can remove the scoped saved rule independently.
+Wire responses and `approval_requested` events carry a nonempty `categories`
+array with distinct IDs in stable catalog order, not a chosen primary category.
+Persist the set with the card; the existing `approvals.category` CHECK in
+`store/db.py` requires an approval table rebuild. Backfill each old category as a
+one-element set, preserving IDs, status, timestamps and device decisions; adapt
+old stored events on read, without rewriting the event log. Unknown categories
+never allow execution.
 
-## API and authority
+At start, bind the stored mode and policy revision to the run. The decision for
+an in-flight run can narrow but not broaden: compare the start rule against the
+current one. `GateDecision.live` must check the policy revision as well as the
+existing target/authority checks after waits and immediately before each action.
+If a revision changes, reclassify the resolved target and check the new policy
+before dispatch; never replay an action. A new Block expires pending cards in the
+affected category, invalidates the run's scoped grants there, and wakes the waiter
+without dispatch. Show the result as a localized event or Activity row:
+“Blocked by permissions: Mac control” /
+“İzinler tarafından engellendi: Mac kontrolü.” Keep raw tool errors out of that
+user-facing path. Work already dispatched cannot be undone.
 
-- `GET /v1/policy`: the effective defaults, category catalog and overrides, ordinary browser default, schema/version and current revision; `Cache-Control: no-store`. `PUT /v1/policy`: bounded typed replacement of those editable settings, not site rules. Missing override means Inherit only on deliberate complete replacement. Require a strong ETag and `If-Match` on all changes, based on [HTTP conditional requests](https://datatracker.ietf.org/doc/html/rfc9110#section-13.1.1); return 428 without it and 412 on conflicts. Invalid types, domains, categories or choices return 422 with safe field-level detail and no partial writes.
-- `GET /v1/policy/sites`, `PUT /v1/policy/sites/{id}`, `DELETE /v1/policy/sites/{id}`; IDs are engine-generated opaque IDs, with a creation POST on the collection. Uniqueness is canonical origin. `POST /v1/policy/reset` is confirmed and conditional. On approval, extend the existing decision POST with an explicit optional remember choice, not a second unbound write endpoint. Return authoritative state and revision only after commit.
-- Devices may inspect on both surfaces using the device-token gate. These endpoints are never MCP tools; per-run, pending or revoked credentials do not authorize them. Policy-changing calls require deliberate owner confirmation: use authenticated local-Mac owner UI for v1, and let the paired phone start the same flow and observe the committed outcome after Mac confirmation. The phone never self-asserts biometric approval. Bind a one-use, short-lived confirmation to the requesting device, exact diff/revision and owner session; a stale or revoked device loses its pending edit. Apply the same boundary to loosening conversation/schedule modes if this edit could otherwise bypass approval. Review trusted owner UI isolation and revocation before exposing any write.
-## API compatibility and release gate
+Keep existing desktop batching when the effective result is Allow. When Mac control is
+Ask, separate the steps at protected points so a changed target cannot inherit an old
+decision. Offer “Allow for this run” / “Bu çalışma için izin ver” for the Mac control
+category, bound to the current run and revision. It cannot grant Payment, Send,
+Delete or System settings, or bypass a Block, revoked authority or target change.
+Warn when a Block conflicts with desktop schedules (“This schedule needs Mac control” /
+“Bu zamanlama için Mac kontrolü gerekiyor”), without editing or secretly unblocking them.
 
-The current `ApprovalCategory` in `engine/src/maxd/approvals/types.py` is a closed four-value literal. `apps/MaxKit/Sources/MaxKit/API/Models.swift` decodes that enum both for stored/pending approvals and for the `approval_requested` run event. Its SSE decoder explicitly throws `unknownApprovalCategory` when `rawValue` is not recognized. An API 2 daemon sending `desktop_control` or `browser_form_submit` to an unmodified API 2 app would therefore break approval display or run-event consumption exactly when a decision is needed. A label-only change does not fix that.
+## System grants and rollout
 
-- **Option A:** Ship a safe unknown-category representation in both clients first, for both REST and SSE. It must keep approval ID and a neutral message, never auto-allow, and preserve known-category UX. Still negotiate capability or wait until every supported installed client has that decoder before enabling new categories.
-- **Option B (recommended):** Release engine and both MaxKit clients together as API 3 for policy activation. Max already gates incompatible engines before loading chats. The new build accepts all historical literals and the new shapes; old apps see the explicit update screen rather than choking on an approval. Additive inactive endpoints or optional fields may remain API 2, provided API 2 traffic never sees the new closed literals.
-- Add mixed-version fixtures: API 2 app ↔ API 3 engine, API 3 app ↔ API 2 engine, and API 3 replay of old approval rows/events. Check both device listeners and both clients. An older daemon would ignore saved Block rules after activation. Signed install/rollback must refuse an incompatible pre-policy engine or keep automation stopped in an explicit recovery state; a UI version guard alone is not enough. This is a release blocker, not a change in this proposal.
+`GET /v1/permissions` remains a read-only report of macOS grants, not engine policy.
+On iPhone show “Fix on your Mac” / “Mac’inde düzelt”; do not show the always-empty
+Automation row from `desktop/permissions.py`. When Mac control is Allow but
+Accessibility is missing, show “Accessibility is off on your Mac” /
+“Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
+device-proof failure must be readable in English and Turkish on both surfaces.
 
-## Storage, runtime and reset
+1. **Release N, API 2 (no policy active):** the engine refuses a newer SQLite
+   `user_version` rather than running past it. iPhone gates before history and
+   approvals, as Mac does; `IOSRootView` must retain and honor `serverInfo`.
+   Both REST and SSE readers accept a structurally valid but unknown category
+   using a neutral “Approval needed” / “Onay gerekiyor” card with the original ID,
+   never an automatic allow; Deny remains available. Skip unknown event types
+   while advancing the SSE resume cursor, but keep reporting malformed known
+   events. No new categories are emitted in this release.
+2. **Release N+1, API 3:** activate policy and the new array contract together.
+   Protected device API requests without the matching version header receive
+   426; version discovery remains reachable, and local run-token tools keep their
+   separate trust boundary. Older builds must not start automation on a policy
+   store. The signed install/rollback path must refuse a pre-policy daemon or
+   leave automation explicitly stopped; a client update banner alone cannot
+   enforce Block on an older engine. Ship the architecture contract with the
+   implementation; this draft records the owner's choice without claiming Ask
+   already applies in Full Auto.
 
-Add a migration after the then-current head: one strict, versioned SQLite policy row (three defaults, browser default, monotonically increasing revision), category override rows keyed by closed ID, and bounded site rows keyed by unique origin. Add the saved goal mode; backfill existing goals conservatively to `ask_risky`; do not rewrite existing chat/schedule modes or stored approval records. Start with no category overrides or site exceptions. Update policy and revision in one transaction. Keep a bounded, local audit of rule mutation (when, owner-device identity, revision and rule type), without URL paths, browser values, message content or secrets.
+Store an additive policy revision and the seven validated overrides. Existing
+modes are not rewritten. Corrupt policy or a newer schema fails closed for
+affected tools, never silently restores Allow. Recovery must be deliberate on
+the Mac; keep accounts, OS grants, saved modes and history unchanged.
 
-At start, bind the saved chat/schedule mode and initial immutable policy revision to the run context. No time spent queued obtains an old lease. Every tool call checks current policy and live run authority, even in Full Auto. For an in-flight run apply the stricter of its start decision and current decision for the resolved target: policy changes can narrow it immediately, but never broaden it mid-run. Changing a chat/schedule's saved mode applies to future runs; Stop remains the way to end active work. A run's approval and its target/policy stamp are rechecked immediately before each external action, not once per batch. If a stricter edit makes an approval stale, stop that step without replay and request a fresh bounded decision for an eligible new attempt. A side effect already dispatched cannot be undone. Publish validated snapshots atomically with commits and use a cheap revision-aware final check at dispatch; do not hold the input lock while asking.
+## Acceptance
 
-“Reset permissions” replaces global defaults and removes all category/site overrides in one revision, with a before/after summary and explicit confirmation. It leaves individual chat/schedule/goal selections, OS grants, accounts and stored history intact. Per-item controls may separately set the current default. Removing a Block is a loosening and uses the same owner confirmation. A corrupt policy or unknown newer schema makes the policy read-only and refuses affected agent operations; never silently recreate Allow defaults. Show a recovery action on the Mac that writes a validated, confirmed replacement and keeps a private backup if possible. Older clients must not write unknown categories; the API rejects them without modifying policy.
-
-## Review and acceptance
-
-Exercise all registry variants, effects with multiple categories, non-English and ambiguous controls, same service on different origins/ports, iframe/form destinations and redirects, revoked and pending devices, stale saves, reset, interrupted approvals, restart/rollback, and a policy change at dispatch. Test old/new engine and app combinations, stale cards and two simultaneous editors. Confirm the migration preserves explicit modes and known valid behavior without opt-in changes; enumerate any new conservative refusal for unresolved mutations so the owner can judge it before rollout. In native checks verify Mac and iPhone live state, read-only unauthenticated states, exact scope shown before an allow, and real round trips for each visible control. No screenshots, tokens, connector OAuth, provider changes, or product code are part of this proposal.
+- Exercise real LocalMcp requests on an isolated store. Block a desktop action and
+  verify no step is applied; block browser navigation with a local fixture server;
+  block Memory and verify MEMORY.md is unchanged, including nightly tidy. Test
+  overlapping effects, explicit Block and Ask in Full Auto, and a mid-run Block
+  that expires the card and refuses the next step. Use one opt-in native
+  `-m live` blocked-call test under the lead, not a real external write.
+- Exercise Mac and iPhone end to end: tighten without biometric proof, loosen with
+  proof, cancel, unenrolled device, revoked device, replay, timeout, stale ETag
+  (412), two editors, restart and unreadable policy. Test scope expiry, no forged
+  grants, native self-control refusal and a schedule that remains blocked.
+- Use mixed-version REST/SSE fixtures on both listeners, unknown category Deny,
+  skipped future event framing, old one-category records (migration preserves
+  their decisions), absent API header 426, and a signed rollback that cannot
+  bypass Block. Have the lead run native checks before activation.
