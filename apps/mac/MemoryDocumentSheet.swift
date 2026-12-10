@@ -23,7 +23,8 @@ struct MemoryDocumentSheet: View {
             }
             if editing {
                 TextEditor(text: $draft)
-                    .font(.system(.body, design: .monospaced))
+                    .font(MaxTheme.TextStyle.code.font)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .accessibilityLabel("Markdown text")
                     .disabled(working)
             } else if let document {
@@ -34,7 +35,7 @@ struct MemoryDocumentSheet: View {
                 Spacer()
             }
         }
-        .padding(24)
+        .padding(MaxTheme.Spacing.screenMargin)
         .frame(minWidth: 480, idealWidth: 620, minHeight: 420, idealHeight: 520)
         .interactiveDismissDisabled(editing || working)
         .task { await load() }
@@ -42,7 +43,7 @@ struct MemoryDocumentSheet: View {
 
     private var header: some View {
         HStack {
-            Text(file.name).font(.title2.bold())
+            MaxTheme.text(file.name, style: .profileName, color: .textPrimary)
             Spacer()
             if editing {
                 Button("Cancel", role: .cancel, action: cancel)
@@ -61,14 +62,15 @@ struct MemoryDocumentSheet: View {
 
     private var about: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("About this file").font(.headline)
-            Text(file.about).italic().foregroundStyle(.secondary)
+            MaxTheme.text("About this file", style: .rowTitle, color: .textPrimary)
+            MaxTheme.text(file.about, style: .body, color: .textSecondary).italic()
             if let document {
-                Text(memorySizeLine(
-                    bytes: document.bytes, budgetBytes: document.budgetBytes, locale: .current
-                ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                MaxTheme.text(
+                    memorySizeLine(
+                        bytes: document.bytes, budgetBytes: document.budgetBytes, locale: .current
+                    ),
+                    style: .caption, color: .textSecondary
+                )
             }
         }
         .accessibilityElement(children: .combine)
@@ -76,7 +78,8 @@ struct MemoryDocumentSheet: View {
 
     private func notice(_ message: String) -> some View {
         HStack {
-            Text(message).frame(maxWidth: .infinity, alignment: .leading)
+            MaxTheme.text(message, style: .body, color: .destructive)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if conflict || document == nil {
                 Button(conflict && editing ? "Discard draft and reload" : "Reload") {
                     Task { await load() }
@@ -158,7 +161,7 @@ private struct MemoryMarkdown: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 6) {
                 if content.isEmpty {
-                    Text("This file is empty.").foregroundStyle(.secondary)
+                    MaxTheme.text("This file is empty.", style: .body, color: .textSecondary)
                 } else {
                     let lines = content.components(separatedBy: .newlines)
                     ForEach(lines.indices, id: \.self) { index in
@@ -181,13 +184,18 @@ private struct MemoryMarkdown: View {
         let level = value.prefix(while: { $0 == "#" }).count
         if (1...6).contains(level), value.dropFirst(level).first == " " {
             return Text(MarkdownInline.attributed(String(value.dropFirst(level + 1))))
-                .font(level == 1 ? .title2 : .headline)
+                .font(level == 1 ? MaxTheme.TextStyle.profileName.font : MaxTheme.TextStyle.rowTitle.font)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
         }
         if value.hasPrefix("- ") || value.hasPrefix("* ") {
             var text = AttributedString("• ")
             text.append(MarkdownInline.attributed(String(value.dropFirst(2))))
-            return Text(text)
+            return styled(Text(text))
         }
-        return Text(MarkdownInline.attributed(value.isEmpty ? " " : value))
+        return styled(Text(MarkdownInline.attributed(value.isEmpty ? " " : value)))
+    }
+
+    private func styled(_ text: Text) -> Text {
+        text.font(MaxTheme.TextStyle.body.font).foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
     }
 }
