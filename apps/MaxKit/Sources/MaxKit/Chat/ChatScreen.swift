@@ -15,14 +15,41 @@ public struct ChatScreen: View {
         VStack(spacing: 0) {
             transcript
             Composer(
-                text: $session.draft,
+                text: draftBinding,
                 onSend: { Task { await session.send() } },
-                onMic: {},
-                onAttach: nil
+                onMic: { Task { await session.toggleDictation() } },
+                onAttach: nil,
+                isRecording: session.dictation.state == .recording
             )
             .padding(MaxTheme.Spacing.screenMargin)
+            dictationStatus
         }
         .background(MaxTheme.ColorToken.background.color)
+    }
+
+    /// The text field's binding: writes go through the session so an edit clears the
+    /// dictated flag.
+    private var draftBinding: Binding<String> {
+        Binding(
+            get: { session.draft },
+            set: { session.setDraft($0) }
+        )
+    }
+
+    /// The dictation download or failure, if any, under the composer.
+    @ViewBuilder
+    private var dictationStatus: some View {
+        if session.dictation.state == .downloading {
+            MaxTheme.text("Downloading the dictation model…", style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.bottom, 8)
+        } else if let error = session.dictationError {
+            MaxTheme.text(error.localizedDescription, style: .caption, color: .destructive)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.bottom, 8)
+        }
     }
 
     private var transcript: some View {

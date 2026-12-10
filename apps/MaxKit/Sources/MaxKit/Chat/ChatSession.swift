@@ -56,10 +56,22 @@ func isoDate(_ text: String) throws -> Date {
 public final class ChatSession {
     public private(set) var transcript = ChatTranscript.idle(messages: [])
     public private(set) var isConnected = false
-    public var draft = ""
+    /// The draft. The screen writes through `setDraft(_:)` so an edit clears the dictated flag.
+    public private(set) var draft = ""
+    /// Whether the draft came from dictation and was not edited since. Task 56 reads this
+    /// to send a spoken draft; it is the only dictation flag on the draft state.
+    public private(set) var draftIsDictated = false
+    /// Why the last dictation start failed, shown under the composer.
+    public private(set) var dictationError: DictationError?
+    /// Push-to-talk dictation into the draft. It never sends.
+    public let dictation = Dictation()
 
     private let client: MaxClient
     private var conversationID: String?
+    /// The typed text dictation started from, so partials join onto it.
+    private var draftBeforeDictation = ""
+    /// The draft as dictation last left it; any other text means the owner edited it.
+    private var lastDictatedDraft = ""
 
     public init(client: MaxClient) {
         self.client = client
@@ -84,11 +96,64 @@ public final class ChatSession {
         }
     }
 
+    /// The text field's write: a change away from the dictated text clears the dictated flag.
+    public func setDraft(_ newValue: String) {
+        draft = newValue
+        if newValue != lastDictatedDraft {
+            draftIsDictated = false
+        }
+    }
+
+    /// Starts dictation, or stops it and puts the spoken text in the draft. The draft is
+    /// never sent from here, so the owner reads it first.
+    public func toggleDictation() async {
+        if dictation.state == .downloading { return }
+        if dictation.state == .recording {
+            let spoken: String
+            do {
+                spoken = try await dictation.stop()
+            } catch {
+                // Finalization failed: keep the finalized text as the draft, and show
+                // the failure under the composer instead of swallowing it.
+                dictationError = (error as? DictationError) ?? .stopFailed(error.localizedDescription)
+                spoken = dictation.finalizedTranscript
+            }
+            setDictatedDraft(composerDraft(afterDictation: spoken, existingDraft: draftBeforeDictation))
+            return
+        }
+        dictationError = nil
+        draftBeforeDictation = draft
+        dictation.onPartialTranscript = { [weak self] partial in
+            guard let self else { return }
+            self.setDictatedDraft(
+                composerDraft(afterDictation: partial, existingDraft: self.draftBeforeDictation)
+            )
+        }
+        do {
+            let locale = try dictationLocale(from: storedDictationLocaleIdentifier(defaults: .standard))
+            try await dictation.start(locale: locale)
+        } catch let error as DictationError {
+            dictationError = error
+        } catch {
+            dictationError = .startFailed(error.localizedDescription)
+        }
+    }
+
+    /// Records dictated text as the draft. Dictated only while the text differs from what
+    /// the owner typed before dictation started.
+    private func setDictatedDraft(_ text: String) {
+        lastDictatedDraft = text
+        draft = text
+        draftIsDictated = text != draftBeforeDictation
+    }
+
     /// Sends the draft and streams the reply into the transcript.
     public func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !transcript.isRunning, let conversationID else { return }
         draft = ""
+        draftIsDictated = false
+        lastDictatedDraft = ""
         transcript = startingRun(with: text, at: .now, in: transcript)
         do {
             let run = try await client.sendMessage(conversationID: conversationID, text: text)

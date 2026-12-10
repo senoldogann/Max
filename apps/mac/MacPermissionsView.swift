@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MacPermissionsView: View {
     @Environment(\.openURL) private var openURL
+    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
     @State private var rows: [PermissionRow] = []
     @State private var loading = false
     @State private var issue: String?
@@ -26,6 +27,15 @@ struct MacPermissionsView: View {
                 if loading {
                     ProgressView().accessibilityLabel("Checking permissions")
                 }
+            }
+            Section("Dictation") {
+                Picker("Language", selection: $dictationLocale) {
+                    Text("Turkish").tag("tr-TR")
+                    Text("English").tag("en-US")
+                }
+                .pickerStyle(.segmented)
+                Text("Max turns your speech into text on this device.")
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
