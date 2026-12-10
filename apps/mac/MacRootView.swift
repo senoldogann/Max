@@ -49,19 +49,38 @@ struct MacRootView: View {
     @State private var connection: MacConnection = .unavailable("Starting Max…")
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
+    /// The sidebar's side chats; nil while offline, which hides the section.
+    @State private var sideChatList: SideChatList?
+    @State private var chatSearchText = ""
     /// Owned by the app, so the menu bar item can open the inspector too.
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
 
     var body: some View {
         NavigationSplitView {
-            List(Destination.allCases, selection: $selection) { destination in
-                Label {
-                    Text(destination.title)
-                } icon: {
-                    destination.icon.image
+            List(selection: $selection) {
+                Section {
+                    ForEach(Destination.allCases) { destination in
+                        Label {
+                            Text(destination.title)
+                        } icon: {
+                            destination.icon.image
+                        }
+                        .tag(destination)
+                    }
                 }
-                .tag(destination)
+                if let sideChatList {
+                    Section {
+                        MacSidebarChats(
+                            list: sideChatList,
+                            searchText: $chatSearchText,
+                            onOpen: openSideChat,
+                            onRename: renameSideChat
+                        )
+                    } header: {
+                        Text("Chats")
+                    }
+                }
             }
             .safeAreaInset(edge: .top) {
                 AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { state in
@@ -74,7 +93,67 @@ struct MacRootView: View {
             detail
                 .background(MaxTheme.ColorToken.background.color)
         }
+        .toolbar {
+            if sideChatList != nil {
+                Button {
+                    startNewChat()
+                } label: {
+                    Label {
+                        Text("New chat")
+                    } icon: {
+                        MaxIcon.squarePen.image
+                    }
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                .help("New chat")
+                .accessibilityLabel("New chat")
+            }
+        }
         .task { await connect() }
+        .onAppear {
+            Task { await reloadSideChats() }
+        }
+        .onChange(of: connection.session?.transcript.isRunning) { wasRunning, isRunning in
+            // A send finished (or its chat was left): titles and previews moved.
+            if wasRunning == true && isRunning == false {
+                Task { await reloadSideChats() }
+            }
+        }
+    }
+
+    /// Reloads the sidebar's chats for the chat that is open now, keeping the
+    /// search text. A no-op while offline, when there is no list.
+    private func reloadSideChats() async {
+        await sideChatList?.load(
+            openConversationID: connection.session?.openConversationID,
+            query: chatSearchText
+        )
+    }
+
+    /// Opens one side chat in the Chat destination, then reloads so the list
+    /// drops it and takes back the chat it replaced.
+    private func openSideChat(_ id: String) {
+        selection = .chat
+        Task {
+            await connection.session?.open(conversationID: id)
+            await reloadSideChats()
+        }
+    }
+
+    /// Starts a new chat in the Chat destination and refreshes the list, so
+    /// the chat it replaced shows up there.
+    private func startNewChat() {
+        selection = .chat
+        Task {
+            await connection.session?.startNewConversation()
+            await reloadSideChats()
+        }
+    }
+
+    /// Renames one side chat. `SideChatList.rename` reloads the list itself,
+    /// and keeps its failure visible, so there is no second reload here.
+    private func renameSideChat(id: String, title: String) {
+        Task { await sideChatList?.rename(id: id, title: title) }
     }
 
     private var avatarState: AvatarState {
@@ -87,12 +166,15 @@ struct MacRootView: View {
         if case .ready(_, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
             schedulesSession = SchedulesSession(client: client)
+            sideChatList = SideChatList(client: client)
         } else {
             activitySession = nil
             schedulesSession = nil
+            sideChatList = nil
         }
         connection = next
         await next.session?.start()
+        await reloadSideChats()
     }
 
     @ViewBuilder
