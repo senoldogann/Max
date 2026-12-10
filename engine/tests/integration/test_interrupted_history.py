@@ -17,6 +17,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from maxd.api import create_app
+from maxd.json_types import JsonObject
 from maxd.providers.base import ChatMessage, Done, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
@@ -58,12 +59,14 @@ def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading
     thread.join(timeout=10)
 
 
-def _messages(client: httpx.Client, headers: dict[str, str], conversation_id: str) -> list[dict]:
+def _messages(
+    client: httpx.Client, headers: dict[str, str], conversation_id: str
+) -> list[JsonObject]:
     response = client.get(
         f"/v1/conversations/{conversation_id}/messages", headers=headers, timeout=5
     )
     assert response.status_code == 200
-    return cast("list[dict]", response.json())
+    return cast("list[JsonObject]", response.json())
 
 
 def test_a_recovered_run_marks_the_message_it_never_replied_to(tmp_path: Path) -> None:
