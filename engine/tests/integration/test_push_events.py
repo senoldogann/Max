@@ -215,6 +215,8 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         assert "Send reply" in str(_alert(payload)["body"])
         [pending] = ApprovalStore(settings.database_path).list("pending", 1)
         assert payload["approval_id"] == pending.id
+        assert payload["kind"] == "approval"
+        assert payload["summary"] == _alert(payload)["body"]
 
         # The same approval is never announced again.
         await notifier.approval_needed(pending)
@@ -227,6 +229,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         await notifier.wait_idle()
         assert [token for token, _ in sender.sent[2:]] == [_DEVICE_A, _DEVICE_B]
         assert _alert(sender.sent[2][1])["title"] == _PROMPT
+        assert sender.sent[2][1]["kind"] == "run_finished"
 
     asyncio.run(scenario())
 
@@ -257,7 +260,7 @@ def test_a_used_up_usage_window_pushes_a_blocked_run(tmp_path: Path) -> None:
         await fixture.notifier.wait_idle()
 
         [_, payload] = fixture.sender.sent[0]
-        assert _alert(payload)["title"] == "Max is blocked"
+        assert _alert(payload)["title-loc-key"] == "Max is blocked"
         assert _alert(payload)["body"] == "The five-hour limit is used up."
         assert payload["run_id"] == run_id
 

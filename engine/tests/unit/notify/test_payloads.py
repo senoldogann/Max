@@ -32,12 +32,23 @@ def test_a_single_long_word_is_cut_at_the_limit() -> None:
     assert cut_on_word("supercalifragilistic", 10) == "supercali…"
 
 
-def test_an_approval_is_actionable_and_names_its_id() -> None:
+def test_an_approval_matches_the_contract_exactly() -> None:
     payload = approval_payload("approval-1", "Send: Send reply to Ada")
-    assert payload["approval_id"] == "approval-1"
-    assert _aps(payload)["category"] == APPROVAL_CATEGORY
-    assert _alert(payload)["body"] == "Send: Send reply to Ada"
-    assert _aps(payload)["sound"] == "default"
+    assert payload == {
+        "aps": {
+            "alert": {
+                "title-loc-key": "Max is waiting for you",
+                "body": "Send: Send reply to Ada",
+            },
+            "sound": "default",
+            "category": APPROVAL_CATEGORY,
+        },
+        "kind": "approval",
+        "approval_id": "approval-1",
+        "summary": "Send: Send reply to Ada",
+    }
+    assert set(payload) == {"aps", "kind", "approval_id", "summary"}
+    assert set(_alert(payload)) == {"title-loc-key", "body"}
 
 
 def test_a_long_summary_is_cut_and_stays_inside_the_size_limit() -> None:
@@ -45,20 +56,39 @@ def test_a_long_summary_is_cut_and_stays_inside_the_size_limit() -> None:
     body = _alert(payload)["body"]
     assert isinstance(body, str) and body.endswith("…")
     assert "\n" not in body
+    assert payload["summary"] == body
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
 
-def test_a_finished_run_carries_its_title_and_opens_the_chat() -> None:
+def test_a_finished_run_matches_the_contract_exactly() -> None:
     payload = finished_payload("run-1", "conv-1", "Check the inbox", "Checked 3 messages.")
-    assert (payload["run_id"], payload["conversation_id"]) == ("run-1", "conv-1")
-    assert _alert(payload)["title"] == "Check the inbox"
-    assert _alert(payload)["body"] == "Checked 3 messages."
+    assert payload == {
+        "aps": {
+            "alert": {"title": "Check the inbox", "body": "Checked 3 messages."},
+            "sound": "default",
+        },
+        "kind": "run_finished",
+        "run_id": "run-1",
+        "conversation_id": "conv-1",
+    }
+    assert set(payload) == {"aps", "kind", "run_id", "conversation_id"}
     assert "category" not in _aps(payload)
+    assert set(_alert(payload)) == {"title", "body"}
 
 
-def test_a_blocked_run_names_the_run_and_keeps_the_message() -> None:
+def test_a_blocked_run_matches_the_contract_exactly() -> None:
     payload = blocked_payload("run-1", "The five-hour limit is used up.")
-    assert payload["run_id"] == "run-1"
-    assert _alert(payload)["title"] == "Max is blocked"
-    assert _alert(payload)["body"] == "The five-hour limit is used up."
+    assert payload == {
+        "aps": {
+            "alert": {
+                "title-loc-key": "Max is blocked",
+                "body": "The five-hour limit is used up.",
+            },
+            "sound": "default",
+        },
+        "kind": "run_blocked",
+        "run_id": "run-1",
+    }
+    assert set(payload) == {"aps", "kind", "run_id"}
+    assert "category" not in _aps(payload)
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
