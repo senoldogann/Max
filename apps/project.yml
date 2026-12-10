@@ -40,6 +40,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
     dependencies:
       - package: MaxKit
         product: MaxKit
@@ -56,6 +57,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Max
         ENABLE_HARDENED_RUNTIME: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: MaxKit
