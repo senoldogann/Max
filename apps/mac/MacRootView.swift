@@ -49,6 +49,8 @@ struct MacRootView: View {
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
     @State private var activitySession: ActivitySession?
+    @State private var feedSession: FeedSession?
+    @State private var ideasSession: IdeasSession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
     /// Owned by the app; polls for pending approvals and posts the waiting
@@ -180,12 +182,16 @@ struct MacRootView: View {
         let next = await MacConnection.connect()
         if case .ready(_, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
+            feedSession = FeedSession(client: client, limit: 50)
+            ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
             approvalNotifier.start(client: client)
             sideChatList = SideChatList(client: client)
         } else {
             activitySession = nil
+            feedSession = nil
+            ideasSession = nil
             schedulesSession = nil
             approvalsSession = nil
             sideChatList = nil
@@ -200,6 +206,10 @@ struct MacRootView: View {
         switch (selection, connection) {
         case (.activity, .ready(_, _, _, _)):
             activityColumn
+        case (.feed, .ready(_, _, _, _)):
+            feedColumn
+        case (.ideas, .ready(_, _, _, _)):
+            ideasColumn
         case (.chat, .ready(let session, let live, _, let client)):
             ChatScreen(session: session)
                 .toolbar {
@@ -252,6 +262,9 @@ struct MacRootView: View {
             schedulesColumn
         case (.chat, .offline(let session, _)):
             offlineChat(session: session)
+        case (.feed, .unavailable(let reason)), (.ideas, .unavailable(let reason)),
+            (.feed, .offline(_, let reason)), (.ideas, .offline(_, let reason)):
+            unavailableView(reason: reason)
         case (_, .needsUpdate(let message)):
             ContentUnavailableView(
                 "Update Max",
@@ -331,6 +344,32 @@ struct MacRootView: View {
     private var activityColumn: some View {
         if let activitySession {
             ActivityScreen(session: activitySession)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The feed screen, or a short wait while its session is made.
+    @ViewBuilder
+    private var feedColumn: some View {
+        if let feedSession {
+            MacFeedScreen(session: feedSession, onOpenConversation: openSideChat)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The ideas screen, or a short wait while its session is made.
+    @ViewBuilder
+    private var ideasColumn: some View {
+        if let ideasSession {
+            MacIdeasScreen(
+                session: ideasSession,
+                onOpenConversation: openSideChat,
+                onOpenSchedules: { selection = .schedules }
+            )
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
