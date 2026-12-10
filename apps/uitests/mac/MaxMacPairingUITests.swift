@@ -362,18 +362,30 @@ final class MaxMacPairingUITests: XCTestCase {
         XCTFail("element '\(element.label)' never became enabled")
     }
 
-    /// Polls until the element's label is selected (a segmented-control
-    /// segment reports its selection this way).
+    /// Polls until the segment is the chosen one. A macOS segmented control
+    /// exposes each segment as a radio button whose value is 1 when chosen;
+    /// a plain button reports it through `isSelected`.
     @MainActor
     private func waitForSelected(_ element: XCUIElement, timeout: TimeInterval) {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if element.isSelected {
+            if isChosen(element) {
                 return
             }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        XCTFail("element '\(element.label)' was not selected after the tap")
+        XCTFail(
+            "element '\(element.label)' was not selected after the tap:\n"
+                + element.debugDescription
+        )
+    }
+
+    @MainActor
+    private func isChosen(_ element: XCUIElement) -> Bool {
+        if element.elementType == .radioButton, let value = element.value as? NSNumber {
+            return value.intValue == 1
+        }
+        return element.isSelected
     }
 
     /// Polls until `element` is gone, so a panel or row that lingers fails
