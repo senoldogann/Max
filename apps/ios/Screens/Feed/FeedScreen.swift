@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// Ideas and the feed: 56 pt illustration tiles, a two-line title, a four-line subtitle and
 /// full-width dividers, under 28 pt semibold section titles.
