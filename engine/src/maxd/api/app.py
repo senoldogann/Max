@@ -38,6 +38,7 @@ from maxd.providers.base import (
     Provider,
     TextDelta,
 )
+from maxd.recovery import recover_interrupted_runs
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 
@@ -348,6 +349,9 @@ def _create_app(
     conversation_store.initialize()
     run_store = RunStore(settings.database_path)
     run_store.initialize()
+    # A crash leaves runs in flight; end them before this process serves a
+    # request, so no client waits on an event that will never arrive.
+    recover_interrupted_runs(run_store, logger)
 
     app = FastAPI(
         title="Max engine",
