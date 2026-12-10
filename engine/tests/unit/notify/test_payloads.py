@@ -13,6 +13,7 @@ from maxd.notify.payloads import (
     payload_size,
 )
 
+
 def _aps(payload: JsonObject) -> JsonObject:
     return cast(JsonObject, payload["aps"])
 
