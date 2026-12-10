@@ -154,6 +154,43 @@ public final class ChatSession {
         }
     }
 
+    /// The conversation the transcript shows, or nil before the first start.
+    public var openConversationID: String? { conversationID }
+
+    /// Opens one conversation in place of the current one: loads its messages, replaces
+    /// the transcript and caches it. A load that fails keeps the current chat open and
+    /// shows the error on it.
+    public func open(conversationID id: String) async {
+        do {
+            let stored = try await client.messages(conversationID: id)
+            stopSpeaking()
+            conversationID = id
+            transcript = .idle(messages: try stored.map(chatMessage(from:)))
+            isConnected = true
+            isReadOnly = false
+            cacheSavedAt = nil
+            writeCache()
+        } catch {
+            transcript = failingRun(with: error.localizedDescription, in: transcript)
+        }
+    }
+
+    /// Starts a conversation through the API and shows an empty transcript for it.
+    public func startNewConversation() async {
+        do {
+            let conversation = try await client.createConversation(title: nil)
+            stopSpeaking()
+            conversationID = conversation.id
+            transcript = .idle(messages: [])
+            isConnected = true
+            isReadOnly = false
+            cacheSavedAt = nil
+            writeCache()
+        } catch {
+            transcript = failingRun(with: error.localizedDescription, in: transcript)
+        }
+    }
+
     /// The cache on disk, as the start resolution reads it: none, a cache, or why
     /// it could not be read.
     private func loadCache() -> ChatCacheLoad {
@@ -258,12 +295,16 @@ public final class ChatSession {
         do {
             let run = try await client.sendMessage(conversationID: conversationID, text: text)
             for try await event in client.events(runID: run.runID) {
+                // The owner switched chats: the run goes on in maxd, and its reply
+                // loads with that chat's history when they come back.
+                guard self.conversationID == conversationID else { return }
                 transcript = applying(event, at: .now, to: transcript)
                 if spoken {
                     speak(event, language: language)
                 }
             }
         } catch {
+            guard self.conversationID == conversationID else { return }
             if spoken {
                 speaker.stop()
                 speechBuffer = ""
@@ -330,9 +371,9 @@ public final class ChatSession {
         transcript.pendingReactions = transcript.pendingReactions.filter { $0.state != state }
     }
 
+    /// The chat with the newest activity (maxd lists them in that order), or a new one.
     private func latestConversation() async throws -> ConversationOut {
-        let conversations = try await client.conversations()
-        if let latest = conversations.max(by: { $0.createdAt < $1.createdAt }) {
+        if let latest = try await client.conversations(query: nil).first {
             return latest
         }
         return try await client.createConversation(title: nil)
