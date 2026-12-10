@@ -39,7 +39,8 @@ struct MacRootView: View {
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable("Starting Max…")
     @State private var activitySession: ActivitySession?
-    @State private var showLive = false
+    /// Owned by the app, so the menu bar item can open the live view too.
+    @Binding var showLive: Bool
 
     var body: some View {
         NavigationSplitView {
@@ -201,5 +202,5 @@ enum MacConnection {
 }
 
 #Preview {
-    MacRootView()
+    MacRootView(showLive: .constant(false))
 }
