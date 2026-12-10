@@ -52,13 +52,13 @@ struct ProfileSheet: View {
     /// circles, level with them, as in the reference.
     private var topBar: some View {
         HStack {
-            CircleIconButton(icon: .close, label: "Close the profile", diameter: 44) {
+            CircleIconButton(icon: .close, label: String(localized: "Close the profile"), diameter: 44) {
                 dismiss()
             }
             Spacer()
             avatar
             Spacer()
-            CircleIconButton(icon: .share, label: "Share the profile", diameter: 44) {
+            CircleIconButton(icon: .share, label: String(localized: "Share the profile"), diameter: 44) {
                 // Sharing lands with the profile API.
             }
         }
@@ -114,7 +114,7 @@ struct ProfileSheet: View {
                     .scaledToFit()
                     .frame(width: 12, height: 12)
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                MaxTheme.text(reason, style: .caption, color: .textSecondary)
+                MaxTheme.verbatim(reason, style: .caption, color: .textSecondary)
                     .multilineTextAlignment(.center)
             }
             .accessibilityElement(children: .combine)

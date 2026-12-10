@@ -60,8 +60,8 @@ public struct AvatarView: View {
         .task(id: target) { await follow(target) }
         .task(id: StillReaction(state: displayed, playsVideo: playsVideo)) { await finishStillReaction() }
         .accessibilityElement()
-        .accessibilityLabel("Max")
-        .accessibilityValue(displayed.rawValue.replacingOccurrences(of: "_", with: " "))
+        .accessibilityLabel(Text(verbatim: "Max"))
+        .accessibilityValue(Text(verbatim: displayed.spokenLabel))
     }
 
     /// Moves the displayed state toward the target, waiting out the dwell when it applies.

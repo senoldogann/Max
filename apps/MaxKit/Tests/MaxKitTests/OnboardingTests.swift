@@ -112,7 +112,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testDictationLanguageName() {
-        XCTAssertEqual(dictationLanguageName(stored: "tr-TR"), "Turkish")
+        XCTAssertEqual(dictationLanguageName(stored: "tr-TR"), "Türkçe")
         XCTAssertEqual(dictationLanguageName(stored: "en-US"), "English")
         XCTAssertEqual(dictationLanguageName(stored: "de-DE"), "de-DE")
     }

@@ -12,9 +12,9 @@ public enum ChatMappingError: Error, Equatable {
 extension ChatMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .unknownRole(let role): return "Unknown message role: \(role)."
-        case .invalidID(let id): return "Invalid message id: \(id)."
-        case .invalidDate(let text): return "Invalid message date: \(text)."
+        case .unknownRole(let role): return String(localized: "Unknown message role: \(role).", bundle: .module)
+        case .invalidID(let id): return String(localized: "Invalid message id: \(id).", bundle: .module)
+        case .invalidDate(let text): return String(localized: "Invalid message date: \(text).", bundle: .module)
         }
     }
 }

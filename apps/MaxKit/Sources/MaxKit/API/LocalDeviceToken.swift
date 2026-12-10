@@ -12,11 +12,11 @@ extension LocalDeviceTokenError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .missingFile(let url):
-            return "no local device token at \(url.path)"
+            return String(localized: "no local device token at \(url.path)", bundle: .module)
         case .emptyToken(let url):
-            return "local device token at \(url.path) is empty"
+            return String(localized: "local device token at \(url.path) is empty", bundle: .module)
         case .unreadable(let url, let detail):
-            return "could not read the local device token at \(url.path): \(detail)"
+            return String(localized: "could not read the local device token at \(url.path): \(detail)", bundle: .module)
         }
     }
 }

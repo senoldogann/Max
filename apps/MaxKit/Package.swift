@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "MaxKit",
+    defaultLocalization: "en",
     platforms: [
         .iOS("26.0"),
         .macOS("26.0")

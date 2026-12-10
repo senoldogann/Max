@@ -134,7 +134,7 @@ struct DrawerView: View {
                     .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
-                MaxTheme.text(tab.title, style: .body)
+                MaxTheme.verbatim(tab.title, style: .body)
                 Spacer(minLength: 0)
             }
             .frame(height: MaxTheme.Spacing.drawerRowHeight)
@@ -255,14 +255,14 @@ struct DrawerView: View {
         HStack(spacing: 12) {
             CircleIconButton(
                 icon: .settings,
-                label: "Open settings",
+                label: String(localized: "Open settings"),
                 diameter: drawerButtonSize,
                 action: onSettings
             )
             searchField
             CircleIconButton(
                 icon: .squarePen,
-                label: "Start a new chat",
+                label: String(localized: "Start a new chat"),
                 diameter: drawerButtonSize,
                 action: onNewChat
             )

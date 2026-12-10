@@ -65,21 +65,21 @@ extension LiveFrameError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .tooShort(let actual):
-            return "frame is \(actual) bytes, shorter than the \(LiveFrame.headerSize)-byte header"
+            return String(localized: "frame is \(actual) bytes, shorter than the \(LiveFrame.headerSize)-byte header", bundle: .module)
         case .badMagic(let magic):
-            return "bad magic/version byte \(magic), expected \(LiveFrame.magicVersion)"
+            return String(localized: "bad magic/version byte \(Int(magic)), expected \(Int(LiveFrame.magicVersion))", bundle: .module)
         case .reservedByte(let value):
-            return "reserved byte must be 0, got \(value)"
+            return String(localized: "reserved byte must be 0, got \(Int(value))", bundle: .module)
         case .unknownStreamKind(let kind):
-            return "unknown stream kind \(kind)"
+            return String(localized: "unknown stream kind \(Int(kind))", bundle: .module)
         case .unknownFrameType(let type):
-            return "unknown frame type \(type)"
+            return String(localized: "unknown frame type \(Int(type))", bundle: .module)
         case .invalidWidth(let width):
-            return "width must be at least 1, got \(width)"
+            return String(localized: "width must be at least 1, got \(width)", bundle: .module)
         case .invalidHeight(let height):
-            return "height must be at least 1, got \(height)"
+            return String(localized: "height must be at least 1, got \(height)", bundle: .module)
         case .payloadLengthMismatch(let expected, let actual):
-            return "payload is \(actual) bytes, header says \(expected)"
+            return String(localized: "payload is \(actual) bytes, header says \(expected)", bundle: .module)
         }
     }
 }

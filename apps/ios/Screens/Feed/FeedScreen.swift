@@ -13,10 +13,10 @@ struct FeedScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-                MaxTheme.text(title, style: .screenTitle)
+                MaxTheme.verbatim(title, style: .screenTitle)
                 ForEach(sections) { section in
                     VStack(alignment: .leading, spacing: 12) {
-                        MaxTheme.text(section.title, style: .screenTitle)
+                        MaxTheme.verbatim(section.title, style: .screenTitle)
                         VStack(spacing: 0) {
                             ForEach(section.items) { item in
                                 FeedRow(item: item)
@@ -49,9 +49,9 @@ struct FeedRow: View {
             HStack(alignment: .top, spacing: 12) {
                 FeedIllustration(icon: item.icon)
                 VStack(alignment: .leading, spacing: 6) {
-                    MaxTheme.text(item.title, style: .rowTitle)
+                    MaxTheme.verbatim(item.title, style: .rowTitle)
                         .lineLimit(2)
-                    MaxTheme.text(item.subtitle, style: .rowSubtitle)
+                    MaxTheme.verbatim(item.subtitle, style: .rowSubtitle)
                         .lineLimit(4)
                 }
                 Spacer(minLength: 0)

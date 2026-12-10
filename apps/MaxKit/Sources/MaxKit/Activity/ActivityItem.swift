@@ -26,11 +26,11 @@ extension ActivityMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unknownKind(let kind):
-            return "the activity feed returned an unknown kind: \(kind)"
+            return String(localized: "the activity feed returned an unknown kind: \(kind)", bundle: .module)
         case .unknownIcon(let icon):
-            return "the activity feed returned an unknown icon: \(icon)"
+            return String(localized: "the activity feed returned an unknown icon: \(icon)", bundle: .module)
         case .invalidDate(let time):
-            return "the activity feed returned an invalid time: \(time)"
+            return String(localized: "the activity feed returned an invalid time: \(time)", bundle: .module)
         }
     }
 }

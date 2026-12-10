@@ -4,6 +4,8 @@ options:
   bundleIdPrefix: dev.senoldogan
   createIntermediateGroups: true
   groupSortPosition: top
+  # English is the development language; Turkish ships in the String Catalogs.
+  developmentLanguage: en
   deploymentTarget:
     iOS: "26.0"
     macOS: "26.0"

@@ -15,7 +15,7 @@ public struct ChatDateSeparator: View {
     }
 
     public var body: some View {
-        MaxTheme.text(title, style: .caption)
+        MaxTheme.verbatim(title, style: .caption)
             .frame(maxWidth: .infinity)
             .accessibilityAddTraits(.isHeader)
     }
@@ -30,11 +30,11 @@ public struct ChatDateSeparator: View {
         now: Date = .now
     ) -> String {
         if calendar.isDate(date, inSameDayAs: now) {
-            return "Today"
+            return String(localized: "Today", bundle: .module, locale: locale)
         }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(date, inSameDayAs: yesterday) {
-            return "Yesterday"
+            return String(localized: "Yesterday", bundle: .module, locale: locale)
         }
         let formatter = DateFormatter()
         formatter.calendar = calendar

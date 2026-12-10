@@ -51,18 +51,20 @@ final class MemoryDocumentTests: XCTestCase {
         let now = ISO8601DateFormatter().date(from: "2026-12-10T08:40:00Z")!
         XCTAssertEqual(
             memoryUpdatedText(
-                updatedAt: "2026-12-10T08:39:30Z", now: now, calendar: calendar
+                updatedAt: "2026-12-10T08:39:30Z", now: now, calendar: calendar,
+                locale: Locale(identifier: "en_US")
             ),
             "Updated just now"
         )
         XCTAssertEqual(
             memoryUpdatedText(
-                updatedAt: "2026-12-10T08:34:59.500Z", now: now, calendar: calendar
+                updatedAt: "2026-12-10T08:34:59.500Z", now: now, calendar: calendar,
+                locale: Locale(identifier: "en_US")
             ),
             "Updated 5 min ago"
         )
         XCTAssertNil(
-            memoryUpdatedText(updatedAt: "not a date", now: now, calendar: calendar)
+            memoryUpdatedText(updatedAt: "not a date", now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
         )
     }
 

@@ -31,7 +31,7 @@ enum IOSConnection {
                 return .unavailable(error.localizedDescription)
             }
         #else
-            return .unavailable("Pair this iPhone with Max on your Mac.")
+            return .unavailable(String(localized: "Pair this iPhone with Max on your Mac."))
         #endif
     }
 
@@ -55,7 +55,7 @@ struct IOSUnavailableView: View {
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
-            MaxTheme.text(reason, style: .body, color: .textSecondary)
+            MaxTheme.verbatim(reason, style: .body, color: .textSecondary)
                 .multilineTextAlignment(.center)
         }
         .padding(MaxTheme.Spacing.screenMargin)

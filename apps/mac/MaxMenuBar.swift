@@ -23,7 +23,7 @@ struct MaxMenuBar: View {
         VStack(alignment: .leading, spacing: 10) {
             statusLine
             if let errorText = session.errorText {
-                MaxTheme.text(errorText, style: .caption, color: .destructive)
+                MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Divider()
@@ -44,7 +44,7 @@ struct MaxMenuBar: View {
             Divider()
             stopControl
             if let resultText = session.resultText {
-                MaxTheme.text(resultText, style: .caption)
+                MaxTheme.verbatim(resultText, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -59,7 +59,7 @@ struct MaxMenuBar: View {
     private var stopControl: some View {
         if isConfirmingStop {
             VStack(alignment: .leading, spacing: 6) {
-                MaxTheme.text(
+                MaxTheme.verbatim(
                     stopEverythingQuestion(count: session.status.runCount),
                     style: .caption
                 )
@@ -95,7 +95,7 @@ struct MaxMenuBar: View {
             session.status.icon.image
                 .frame(width: 16, height: 16)
                 .foregroundStyle(session.status.tint.color)
-            MaxTheme.text(session.status.title, style: .rowTitle, color: session.status.tint)
+            MaxTheme.verbatim(session.status.title, style: .rowTitle, color: session.status.tint)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)

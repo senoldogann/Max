@@ -50,7 +50,7 @@ struct MacOnboardingView: View {
                 MaxIcon.alert.image
                     .frame(width: 16, height: 16)
                     .foregroundStyle(MaxTheme.ColorToken.destructive.color)
-                MaxTheme.text(errorText, style: .caption, color: .destructive)
+                MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
                 Spacer(minLength: 0)
                 Button("Try again") {
                     Task { await session.refresh() }
@@ -75,8 +75,8 @@ struct MacOnboardingView: View {
                 .foregroundStyle(step.state.colorToken.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.title)
-                MaxTheme.text(step.detail, style: .caption)
-                MaxTheme.text(step.state.label, style: .caption, color: step.state.colorToken)
+                MaxTheme.verbatim(step.detail, style: .caption)
+                MaxTheme.verbatim(step.state.label, style: .caption, color: step.state.colorToken)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(step.title): \(step.state.label)")
@@ -85,7 +85,7 @@ struct MacOnboardingView: View {
                 Button("Open System Settings") {
                     openURL(url)
                 }
-                .accessibilityLabel("Open System Settings for \(pane.rawValue)")
+                .accessibilityLabel("Open System Settings for \(pane.label)")
             }
         }
     }
@@ -99,7 +99,7 @@ struct MacOnboardingView: View {
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Dictation model")
-                    MaxTheme.text(
+                    MaxTheme.verbatim(
                         "\(dictationLanguageName(stored: dictationLocale)) · "
                             + dictationModelStatusText(session.modelState),
                         style: .caption
@@ -119,7 +119,7 @@ struct MacOnboardingView: View {
                     .accessibilityLabel("Downloading the dictation model")
             }
             if case .failed(let cause) = session.modelState {
-                MaxTheme.text(cause, style: .caption, color: .destructive)
+                MaxTheme.verbatim(cause, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

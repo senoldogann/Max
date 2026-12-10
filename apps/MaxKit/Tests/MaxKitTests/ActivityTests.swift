@@ -121,7 +121,7 @@ final class ActivityTests: XCTestCase {
     func testRelativeTimeText() throws {
         let now = try isoDate("2026-12-10T12:00:00+00:00")
         func text(_ time: String) throws -> String {
-            try relativeTimeText(isoDate(time), now: now, calendar: calendar)
+            try relativeTimeText(isoDate(time), now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
         }
 
         XCTAssertEqual(try text("2026-12-10T11:59:30+00:00"), "just now")

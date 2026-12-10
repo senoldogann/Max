@@ -1,3 +1,5 @@
+import Foundation
+
 /// One row of the settings sheet: its label and its leading outline icon.
 public struct SettingsItem: Identifiable, Hashable, Sendable {
     public let title: String
@@ -20,23 +22,23 @@ public enum SettingsCatalog {
     /// The three cards of the settings sheet, top to bottom.
     public static let groups: [[SettingsItem]] = [
         [
-            SettingsItem(title: "Connectors", icon: .plug),
-            SettingsItem(title: "Devices", icon: .smartphone),
-            SettingsItem(title: "Wallet", icon: .wallet),
-            SettingsItem(title: "Credentials", icon: .keyRound),
-            SettingsItem(title: "Permissions", icon: .hand),
-            SettingsItem(title: "Channels", icon: .chat),
+            SettingsItem(title: String(localized: "Connectors", bundle: .module), icon: .plug),
+            SettingsItem(title: String(localized: "Devices", bundle: .module), icon: .smartphone),
+            SettingsItem(title: String(localized: "Wallet", bundle: .module), icon: .wallet),
+            SettingsItem(title: String(localized: "Credentials", bundle: .module), icon: .keyRound),
+            SettingsItem(title: String(localized: "Permissions", bundle: .module), icon: .hand),
+            SettingsItem(title: String(localized: "Channels", bundle: .module), icon: .chat),
         ],
         [
-            SettingsItem(title: "Notifications", icon: .bell),
-            SettingsItem(title: "Appearance", icon: .brush),
-            SettingsItem(title: "Browser", icon: .globe),
-            SettingsItem(title: "App lock", icon: .scanFace),
-            SettingsItem(title: "Alarms", icon: .alarmClock),
+            SettingsItem(title: String(localized: "Notifications", bundle: .module), icon: .bell),
+            SettingsItem(title: String(localized: "Appearance", bundle: .module), icon: .brush),
+            SettingsItem(title: String(localized: "Browser", bundle: .module), icon: .globe),
+            SettingsItem(title: String(localized: "App lock", bundle: .module), icon: .scanFace),
+            SettingsItem(title: String(localized: "Alarms", bundle: .module), icon: .alarmClock),
         ],
         [
-            SettingsItem(title: "Invite", icon: .userPlus),
-            SettingsItem(title: "Data controls", icon: .lock),
+            SettingsItem(title: String(localized: "Invite", bundle: .module), icon: .userPlus),
+            SettingsItem(title: String(localized: "Data controls", bundle: .module), icon: .lock),
         ],
     ]
 

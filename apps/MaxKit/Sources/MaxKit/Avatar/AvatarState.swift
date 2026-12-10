@@ -45,6 +45,28 @@ public enum AvatarState: String, CaseIterable, Sendable {
     public var clipName: String {
         "\(rawValue)-square"
     }
+
+    /// The state as VoiceOver reads it, from the MaxKit catalog.
+    /// The raw value stays the clip key and is never shown.
+    public var spokenLabel: String {
+        switch self {
+        case .idle: return String(localized: "Idle", bundle: .module)
+        case .thinking: return String(localized: "Thinking", bundle: .module)
+        case .searching: return String(localized: "Searching", bundle: .module)
+        case .browserUse: return String(localized: "Using the browser", bundle: .module)
+        case .desktopAct: return String(localized: "Using the Mac", bundle: .module)
+        case .writing: return String(localized: "Writing", bundle: .module)
+        case .creating: return String(localized: "Creating", bundle: .module)
+        case .voiceLive: return String(localized: "Voice live", bundle: .module)
+        case .askRisky: return String(localized: "Asking about a risky action", bundle: .module)
+        case .scheduleRun: return String(localized: "Running a schedule", bundle: .module)
+        case .sleeping: return String(localized: "Sleeping", bundle: .module)
+        case .memorySaving: return String(localized: "Saving a memory", bundle: .module)
+        case .completed: return String(localized: "Done", bundle: .module)
+        case .goalAchieved: return String(localized: "Goal achieved", bundle: .module)
+        case .blocked: return String(localized: "Blocked", bundle: .module)
+        }
+    }
 }
 
 /// Where the avatar media lives in the MaxKit bundle.

@@ -8,7 +8,7 @@ struct BrowserActivityCard: View {
         ChatBubbleLane(trailing: false) {
             VStack(alignment: .leading, spacing: 12) {
                 header
-                ChatCardButton(title: "Open browser", fill: .surface, ink: .textPrimary, action: open)
+                ChatCardButton(title: localized("Open browser"), fill: .surface, ink: .textPrimary, action: open)
             }
             .padding(MaxTheme.Spacing.screenMargin)
             .background(
@@ -29,8 +29,8 @@ struct BrowserActivityCard: View {
                 .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text("Browser", style: .rowTitle)
-                MaxTheme.text(caption, style: .rowSubtitle)
+                MaxTheme.text(localized("Browser"), style: .rowTitle)
+                MaxTheme.verbatim(caption, style: .rowSubtitle)
                     .lineLimit(1)
             }
         }
@@ -51,7 +51,7 @@ public struct ChatBrowserSheet: View {
     public var body: some View {
         VStack(spacing: 12) {
             HStack {
-                MaxTheme.text("Shared browser", style: .sheetTitle)
+                MaxTheme.text(localized("Shared browser"), style: .sheetTitle)
                 Spacer()
                 Button {
                     dismiss()
@@ -64,7 +64,7 @@ public struct ChatBrowserSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Close browser")
+                .accessibilityLabel(Text(localized("Close browser")))
             }
             LiveBrowserView(model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

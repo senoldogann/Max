@@ -115,6 +115,6 @@ enum DictationAudioFeedError: Error {
 
 extension DictationAudioFeedError: LocalizedError {
     var errorDescription: String? {
-        "Max could not convert the microphone audio into the format the dictation model needs."
+        String(localized: "Max could not convert the microphone audio into the format the dictation model needs.", bundle: .module)
     }
 }

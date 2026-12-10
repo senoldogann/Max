@@ -132,21 +132,21 @@ public func scheduleGlyph(_ schedule: Schedule) -> MaxIcon {
     }
 }
 
-/// A short English line for a schedule row: when it runs, plus the linked
+/// A short line for a schedule row in the given locale: when it runs, plus the linked
 /// goal's title when there is one.
 ///
 /// A simple cron pattern reads as words ("Weekdays at 09:00"); anything the
 /// small recogniser does not know stays as the raw cron. A one-off reads in
 /// the schedule's own timezone ("Once on 31 Dec 2026 at 12:00").
 public func scheduleSubtitle(
-    _ schedule: Schedule, goals: [Goal], calendar: Calendar
+    _ schedule: Schedule, goals: [Goal], calendar: Calendar, locale: Locale
 ) -> String {
     let when: String
     switch schedule.kind {
     case .cron:
-        when = cronSubtitle(schedule.cron)
+        when = cronSubtitle(schedule.cron, locale: locale)
     case .once:
-        when = onceSubtitle(schedule, calendar: calendar)
+        when = onceSubtitle(schedule, calendar: calendar, locale: locale)
     }
     guard let goalID = schedule.goalID,
         let goal = goals.first(where: { $0.id == goalID })
@@ -214,18 +214,18 @@ public func scheduleErrorMessage(for error: Error) -> String {
 }
 
 /// Words for the cron patterns the recogniser knows, the raw cron otherwise.
-private func cronSubtitle(_ cron: String?) -> String {
-    guard let cron else { return "Repeats" }
+private func cronSubtitle(_ cron: String?, locale: Locale) -> String {
+    guard let cron else { return String(localized: "Repeats", bundle: .module, locale: locale) }
     let fields = cron.split(separator: " ").map(String.init)
     guard fields.count == 5,
         let minute = clockField(fields[0], limit: 59),
         let hour = clockField(fields[1], limit: 23),
         fields[2] == "*", fields[3] == "*",
-        let days = dayWords(fields[4])
+        let days = dayWords(fields[4], locale: locale)
     else {
         return cron
     }
-    return "\(days) at \(padded(hour)):\(padded(minute))"
+    return String(localized: "\(days) at \(padded(hour)):\(padded(minute))", bundle: .module, locale: locale)
 }
 
 /// A plain number field inside its clock range, or nil for any pattern.
@@ -239,28 +239,41 @@ private func padded(_ value: Int) -> String {
 }
 
 /// The weekday words for a day-of-week field, or nil when unrecognised.
-private func dayWords(_ field: String) -> String? {
+private func dayWords(_ field: String, locale: Locale) -> String? {
     switch field {
     case "*":
-        return "Every day"
+        return String(localized: "Every day", bundle: .module, locale: locale)
     case "1-5", "1,2,3,4,5":
-        return "Weekdays"
+        return String(localized: "Weekdays", bundle: .module, locale: locale)
     case "0,6", "6,0", "0,7", "7,0", "6,7", "7,6":
-        return "Weekends"
+        return String(localized: "Weekends", bundle: .module, locale: locale)
     default:
         guard let day = Int(field), (0...7).contains(day) else { return nil }
-        let names = [
-            "Sundays", "Mondays", "Tuesdays", "Wednesdays",
-            "Thursdays", "Fridays", "Saturdays", "Sundays",
-        ]
-        return names[day]
+        switch day {
+        case 0, 7:
+            return String(localized: "Sundays", bundle: .module, locale: locale)
+        case 1:
+            return String(localized: "Mondays", bundle: .module, locale: locale)
+        case 2:
+            return String(localized: "Tuesdays", bundle: .module, locale: locale)
+        case 3:
+            return String(localized: "Wednesdays", bundle: .module, locale: locale)
+        case 4:
+            return String(localized: "Thursdays", bundle: .module, locale: locale)
+        case 5:
+            return String(localized: "Fridays", bundle: .module, locale: locale)
+        case 6:
+            return String(localized: "Saturdays", bundle: .module, locale: locale)
+        default:
+            return nil
+        }
     }
 }
 
-/// "Once on 31 Dec 2026 at 12:00" in the schedule's timezone.
-private func onceSubtitle(_ schedule: Schedule, calendar: Calendar) -> String {
+/// "Once on 31 Dec 2026 at 12:00" in the schedule's timezone and locale.
+private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Locale) -> String {
     guard let runAt = schedule.runAt, let date = parseISO8601(runAt) else {
-        return "Once"
+        return String(localized: "Once", bundle: .module, locale: locale)
     }
     var calendar = calendar
     if let timeZone = TimeZone(identifier: schedule.timezone) {
@@ -269,9 +282,12 @@ private func onceSubtitle(_ schedule: Schedule, calendar: Calendar) -> String {
     let formatter = DateFormatter()
     formatter.calendar = calendar
     formatter.timeZone = calendar.timeZone
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "d MMM yyyy 'at' HH:mm"
-    return "Once on \(formatter.string(from: date))"
+    formatter.locale = locale
+    formatter.dateFormat = "d MMM yyyy"
+    let dateText = formatter.string(from: date)
+    formatter.dateFormat = "HH:mm"
+    let timeText = formatter.string(from: date)
+    return String(localized: "Once on \(dateText) at \(timeText)", bundle: .module, locale: locale)
 }
 
 /// Parses an ISO 8601 date-time, with or without fractional seconds.

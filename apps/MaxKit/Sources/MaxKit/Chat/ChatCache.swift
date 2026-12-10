@@ -38,7 +38,7 @@ extension ChatCacheError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .versionMismatch(let found):
-            return "Chat cache version \(found) is not supported."
+            return String(localized: "Chat cache version \(found) is not supported.", bundle: .module)
         }
     }
 }

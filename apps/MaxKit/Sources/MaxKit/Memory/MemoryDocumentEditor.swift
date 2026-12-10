@@ -28,7 +28,7 @@ public struct MemoryDocumentEditor: View {
                 TextEditor(text: $session.draft)
                     .font(MaxTheme.TextStyle.code.font)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .accessibilityLabel("Markdown text")
+                    .accessibilityLabel(Text(localized("Markdown text")))
                     .disabled(session.working)
             } else if let document = session.document {
                 MemoryMarkdown(content: document.content)
@@ -45,18 +45,18 @@ public struct MemoryDocumentEditor: View {
 
     private var header: some View {
         HStack {
-            MaxTheme.text(session.file.name, style: .profileName, color: .textPrimary)
+            MaxTheme.verbatim(session.file.name, style: .profileName, color: .textPrimary)
             Spacer()
             if session.editing {
-                Button("Cancel", role: .cancel) { session.cancel() }
+                Button(role: .cancel) { session.cancel() } label: { Text("Cancel", bundle: .module) }
                     .disabled(session.working)
-                Button("Save") { Task { await session.save() } }
+                Button { Task { await session.save() } } label: { Text("Save", bundle: .module) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(session.working || session.conflict)
             } else {
-                Button("Edit") { session.beginEdit() }
+                Button { session.beginEdit() } label: { Text("Edit", bundle: .module) }
                     .disabled(session.document == nil || session.working || session.conflict)
-                Button("Done", action: onDone)
+                Button(action: onDone) { Text("Done", bundle: .module) }
                     .keyboardShortcut(.cancelAction)
             }
         }
@@ -64,10 +64,10 @@ public struct MemoryDocumentEditor: View {
 
     private var about: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MaxTheme.text("About this file", style: .rowTitle, color: .textPrimary)
-            MaxTheme.text(session.file.about, style: .body, color: .textSecondary).italic()
+            MaxTheme.text(localized("About this file"), style: .rowTitle, color: .textPrimary)
+            MaxTheme.verbatim(session.file.about, style: .body, color: .textSecondary).italic()
             if let document = session.document {
-                MaxTheme.text(
+                MaxTheme.verbatim(
                     memorySizeLine(
                         bytes: document.bytes, budgetBytes: document.budgetBytes,
                         locale: .current
@@ -81,11 +81,16 @@ public struct MemoryDocumentEditor: View {
 
     private func notice(_ message: String) -> some View {
         HStack {
-            MaxTheme.text(message, style: .body, color: .destructive)
+            MaxTheme.verbatim(message, style: .body, color: .destructive)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if session.conflict || session.document == nil {
-                Button(session.conflict && session.editing ? "Discard draft and reload" : "Reload") {
+                Button {
                     Task { await session.load() }
+                } label: {
+                    Text(
+                        session.conflict && session.editing
+                            ? localized("Discard draft and reload") : localized("Reload")
+                    )
                 }
                 .disabled(session.working)
             }
@@ -101,7 +106,7 @@ private struct MemoryMarkdown: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 6) {
                 if content.isEmpty {
-                    MaxTheme.text("This file is empty.", style: .body, color: .textSecondary)
+                    MaxTheme.text(localized("This file is empty."), style: .body, color: .textSecondary)
                 } else {
                     let lines = content.components(separatedBy: .newlines)
                     ForEach(lines.indices, id: \.self) { index in

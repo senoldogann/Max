@@ -210,7 +210,7 @@ public func goalSections(_ goals: [Goal]) -> [GoalSection] {
     var sections = [
         GoalSection(
             kind: .tracking,
-            title: "Tracking",
+            title: String(localized: "Tracking", bundle: .module),
             dot: .statusGreen,
             goals: goals.filter { $0.status == .tracking }
         )
@@ -218,12 +218,22 @@ public func goalSections(_ goals: [Goal]) -> [GoalSection] {
     let active = goals.filter { $0.status == .active }
     if !active.isEmpty {
         sections.append(
-            GoalSection(kind: .goals, title: "Goals", dot: .statusBlue, goals: active)
+            GoalSection(
+                kind: .goals,
+                title: String(localized: "Goals", bundle: .module),
+                dot: .statusBlue, goals: active
+            )
         )
     }
     let done = goals.filter { $0.status == .done }
     if !done.isEmpty {
-        sections.append(GoalSection(kind: .done, title: "Done", dot: nil, goals: done))
+        sections.append(
+            GoalSection(
+                kind: .done,
+                title: String(localized: "Done", bundle: .module),
+                dot: nil, goals: done
+            )
+        )
     }
     return sections
 }

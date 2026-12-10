@@ -170,7 +170,7 @@ public func failingRun(with message: String, in transcript: ChatTranscript) -> C
 public func failureCaption(for failure: MessageFailureOut) -> String {
     switch failure.code {
     case .interrupted:
-        return "Max stopped before this reply finished."
+        return String(localized: "Max stopped before this reply finished.", bundle: .module)
     default:
         return failure.message
     }
