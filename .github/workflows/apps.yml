@@ -29,14 +29,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ .github/workflows/apps.yml .github/scripts/
 
-  build:
-    name: build and test the apps
+  maxkit:
+    name: MaxKit tests
     needs: changes
     if: needs.changes.outputs.apps == 'true'
     # macos-latest currently resolves to the macos-26-arm64 image with Xcode 26.x
     # (Swift 6.3), which is what the apps need. Pin the image here if that changes.
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +46,33 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: MaxKit tests
+        working-directory: apps/MaxKit
+        # The native build system copies Localizable.xcstrings without compiling it, so catalog
+        # lookups fall back to the keys; Swift Build compiles it, as Swift 6.4 does by default.
+        run: swift test --build-system swiftbuild
+
+  # The UI suites run as two jobs on two macOS runners (task 115), so the wall
+  # time is the slower platform instead of the sum. Each job builds only its own
+  # scheme with build-for-testing and then runs its phases with
+  # test-without-building: the separate "Build the iOS app" and "Build the Mac
+  # app" steps this workflow used to run are gone, because build-for-testing
+  # compiles the same app targets on the same derived data, once, in the job
+  # that needs them. The iOS job boots the simulator in the background inside
+  # run-ui-tests.sh, so the cold boot overlaps its build.
+  ui-mac:
+    name: ui tests (mac)
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show the toolchain
+        run: xcodebuild -version
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -53,37 +80,36 @@ jobs:
         working-directory: apps
         run: xcodegen generate
 
-      - name: MaxKit tests
-        working-directory: apps/MaxKit
-        # The native build system copies Localizable.xcstrings without compiling it, so catalog
-        # lookups fall back to the keys; Swift Build compiles it, as Swift 6.4 does by default.
-        run: swift test --build-system swiftbuild
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
 
-      - name: Build the iOS app
-        working-directory: apps
-        run: |
-          xcodebuild \
-            -project Max.xcodeproj \
-            -scheme MaxIOS \
-            -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+      - name: End-to-end UI tests (Mac) against a scripted maxd
+        run: apps/scripts/run-ui-tests.sh mac
 
-      - name: Build the Mac app
+  ui-ios:
+    name: ui tests (ios)
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show the toolchain
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
         working-directory: apps
-        run: |
-          xcodebuild \
-            -project Max.xcodeproj \
-            -scheme MaxMac \
-            -destination 'generic/platform=macOS' \
-            -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+        run: xcodegen generate
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
 
-      - name: End-to-end UI tests against a scripted maxd
-        run: apps/scripts/run-ui-tests.sh
+      - name: End-to-end UI tests (iOS) against a scripted maxd
+        run: apps/scripts/run-ui-tests.sh ios
