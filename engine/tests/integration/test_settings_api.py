@@ -112,6 +112,7 @@ def test_get_reports_values_and_masks_the_apns_ids(tmp_path: Path) -> None:
                 "apns_topic": "test.max.engine",
             }
             assert body["sources"] == dict.fromkeys(FILE_KEYS, "file")
+            assert body["file_problem"] is None
             assert "KEY1234567" not in response.text
             assert "TEAM123456" not in response.text
 
@@ -184,6 +185,32 @@ def test_invalid_values_change_nothing(tmp_path: Path) -> None:
             assert calls == []
 
     asyncio.run(check())
+
+
+def test_get_reports_a_broken_file_and_a_put_repairs_it(tmp_path: Path) -> None:
+    path = tmp_path / FILE
+    path.write_text("{", encoding="utf-8")
+    app, auth = _app(tmp_path)
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            before = (await mac.get("/v1/settings", headers=auth)).json()
+            assert before["file_problem"]["path"] == str(path)
+            assert before["file_problem"]["key"] is None
+            assert "JSON" in before["file_problem"]["reason"]
+            assert before["values"]["provider"] == "claude-subscription"
+            saved = await mac.put(
+                "/v1/settings", headers=auth, json={"apns_topic": "test.max.engine"}
+            )
+            assert saved.status_code == 200
+            after = (await mac.get("/v1/settings", headers=auth)).json()
+            assert after["file_problem"] is None
+
+    asyncio.run(check())
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "apns_topic": "test.max.engine",
+    }
 
 
 def test_put_refuses_while_a_run_is_active(tmp_path: Path) -> None:

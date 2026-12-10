@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from maxd.api.auth import require_local_device
 from maxd.settings import (
@@ -48,17 +48,32 @@ class RestartSignal:
         self._stop()
 
 
+class SettingsProblemOut(BaseModel):
+    """Why the settings file could not be used; never a value from it."""
+
+    path: str
+    key: str | None
+    reason: str
+
+
 class SettingsOut(BaseModel):
-    """Every setting that may come from the file, its value and its source."""
+    """Every file setting, its value, its source and any problem with the file."""
 
     values: dict[str, str | int | None]
     sources: dict[str, str]
+    #: Why the file was ignored, or null when it loaded cleanly.
+    file_problem: SettingsProblemOut | None
 
 
 class SettingsPutOut(BaseModel):
     """The saved file. The engine stops after this response and starts again."""
 
-    restart_follows: bool
+    restart_follows: bool = Field(
+        description=(
+            "True when the engine now stops so launchd starts it again with the new values. "
+            "Under a dev `uv run maxd` it only stops."
+        )
+    )
     path: str
 
 
@@ -85,6 +100,15 @@ def _values(settings: Settings) -> dict[str, str | int | None]:
         value = cast("str | int | None", getattr(settings, spec.key))
         values[spec.key] = masked(value) if spec.masked and isinstance(value, str) else value
     return values
+
+
+def _file_problem(settings: Settings) -> SettingsProblemOut | None:
+    """The first reason the current file was ignored, so Mac Settings can show it."""
+    problems = read_settings_file(settings.settings_path).problems
+    if not problems:
+        return None
+    problem = problems[0]
+    return SettingsProblemOut(path=str(problem.path), key=problem.key, reason=problem.reason)
 
 
 def _sent(body: SettingsBody) -> dict[str, object]:
@@ -119,10 +143,19 @@ def register_settings(
 
     @router.get("/v1/settings")
     async def get_settings(_local: _LOCAL) -> SettingsOut:
-        return SettingsOut(values=_values(settings), sources=dict(settings.sources))
+        return SettingsOut(
+            values=_values(settings),
+            sources=dict(settings.sources),
+            file_problem=_file_problem(settings),
+        )
 
     @router.put("/v1/settings")
     async def put_settings(body: SettingsBody, _local: _LOCAL) -> SettingsPutOut:
+        """Save the body into the file, then stop: launchd starts maxd again.
+
+        Under a dev ``uv run maxd`` there is no supervisor, so it only stops.
+        A file that is broken now is replaced, which clears its problem.
+        """
         if "version" in body.model_fields_set and body.version != SETTINGS_FILE_VERSION:
             raise HTTPException(
                 status_code=422,
