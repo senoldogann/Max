@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from maxd.activity import ActivityIcon, ActivityKind
+from maxd.activity import ActivityIcon, ActivityKind, ActivityState
 from maxd.store.activity import ActivityStore
 
 
@@ -14,6 +14,13 @@ class ActivityItemOut(BaseModel):
 
     ``approval_id`` names the approval a waiting run asked for, so the
     apps can open it; every other row carries ``None``.
+
+    ``state`` says what the row is: ``waiting`` while the approval is
+    pending, then ``finished``, ``failed`` or ``interrupted`` once the run
+    ends. ``approval_summary`` carries the raw approval summary without
+    the English prefix in ``detail``, so the apps can format their own
+    localized prefix around it; every other row carries ``None``.
+    ``detail`` keeps the English sentence for older clients.
     """
 
     id: str
@@ -24,6 +31,8 @@ class ActivityItemOut(BaseModel):
     icon: ActivityIcon
     time: str
     approval_id: str | None
+    state: ActivityState
+    approval_summary: str | None
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -43,6 +52,8 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 icon=item.icon,
                 time=item.time,
                 approval_id=item.approval_id,
+                state=item.state,
+                approval_summary=item.approval_summary,
             )
             for item in store.list_items(limit)
         ]

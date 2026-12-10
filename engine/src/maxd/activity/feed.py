@@ -31,6 +31,11 @@ from maxd.store.runs import Run, RunEvent
 ActivityKind = Literal["chat", "scheduled", "interrupted", "failed"]
 ActivityIcon = Literal["chat", "clock", "alert"]
 
+#: What state a row is in: waiting for the owner's decision, or the run's
+#: outcome once it ends. The apps use it to tell a waiting row from a
+#: finished one of the same kind.
+ActivityState = Literal["waiting", "finished", "failed", "interrupted"]
+
 TITLE_LIMIT = 60
 DETAIL_LIMIT = 80
 WAITING_DETAIL_LIMIT = 120
@@ -55,6 +60,13 @@ class ActivityItem:
 
     ``approval_id`` names the approval a waiting run asked for, so the
     apps can open it; every other row carries ``None``.
+
+    ``state`` says what the row is, so the apps can tell a waiting row
+    from a finished one of the same kind. ``approval_summary`` carries the
+    raw approval summary without the English prefix in ``detail``, so the
+    apps can format their own localized prefix around it; every other row
+    carries ``None``. ``detail`` keeps the English sentence for older
+    clients.
     """
 
     id: str
@@ -65,6 +77,8 @@ class ActivityItem:
     icon: ActivityIcon
     time: str
     approval_id: str | None
+    state: ActivityState
+    approval_summary: str | None
 
 
 def _cut(text: str, limit: int) -> str:
@@ -179,6 +193,8 @@ def _waiting_item(run: Run, prompt: str | None, approval_id: str, summary: str) 
         icon=_ICONS["scheduled"],
         time=run.created_at,
         approval_id=approval_id,
+        state="waiting",
+        approval_summary=summary,
     )
 
 
@@ -212,6 +228,12 @@ def _item(
     else:
         title = _title(prompt, fallback)
         detail = ", ".join(_tool_names(events))
+    if kind == "interrupted":
+        state: ActivityState = "interrupted"
+    elif kind == "failed":
+        state = "failed"
+    else:
+        state = "finished"
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,
@@ -221,6 +243,8 @@ def _item(
         icon=_ICONS[kind],
         time=run.finished_at or run.created_at,
         approval_id=None,
+        state=state,
+        approval_summary=None,
     )
 
 

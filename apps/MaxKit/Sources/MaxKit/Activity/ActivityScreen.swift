@@ -94,6 +94,7 @@ private struct ActivityRow: View {
     private var rowContent: some View {
         let style = activityRowStyle(for: item.kind)
         let timeText = relativeTimeText(item.time, now: .now, calendar: .current, locale: .current)
+        let detailText = activityDetailText(for: item, locale: .current)
         return HStack(alignment: .top, spacing: 12) {
             ZStack {
                 Circle()
@@ -107,8 +108,10 @@ private struct ActivityRow: View {
             )
             VStack(alignment: .leading, spacing: 2) {
                 MaxTheme.verbatim(item.title, style: .rowTitle)
-                if !item.detail.isEmpty {
-                    MaxTheme.verbatim(item.detail, style: .rowSubtitle)
+                if !detailText.isEmpty {
+                    // A long approval summary stays whole for VoiceOver; the row shows two lines.
+                    MaxTheme.verbatim(detailText, style: .rowSubtitle)
+                        .lineLimit(2)
                 }
                 MaxTheme.verbatim(timeText, style: .caption)
             }
@@ -122,8 +125,9 @@ private struct ActivityRow: View {
     /// The row read as one sentence, so a screen reader does not stop on the glyph.
     /// The parts are already localized or dynamic, so the sentence itself is verbatim.
     private func accessibilityText(timeText: String) -> Text {
-        let detail = item.detail.isEmpty ? "" : ", \(item.detail)"
-        return Text(verbatim: "\(kindLabel(item.kind)), \(item.title)\(detail), \(timeText)")
+        let detail = activityDetailText(for: item, locale: .current)
+        let suffix = detail.isEmpty ? "" : ", \(detail)"
+        return Text(verbatim: "\(kindLabel(item.kind)), \(item.title)\(suffix), \(timeText)")
     }
 
     private func kindLabel(_ kind: ActivityKind) -> String {
