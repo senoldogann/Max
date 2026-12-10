@@ -37,8 +37,9 @@ private struct CreateMessageRequest: Encodable {
     var text: String
 }
 
-private struct ApprovalDecisionRequest: Encodable {
-    var allow: Bool
+/// The engine's answer to a stop-everything call.
+private struct StoppedRunsOut: Decodable {
+    var stopped: [String]
 }
 
 /// A thin actor adapter over `URLSession` for the maxd REST and SSE API.
@@ -94,18 +95,6 @@ public actor MaxClient {
         )
     }
 
-    // MARK: - Approvals
-
-    /// Allows or denies one pending approval. maxd answers 409 when the
-    /// approval is no longer pending or its run has ended.
-    public func decideApproval(id: String, allow: Bool) async throws -> Approval {
-        try await perform(
-            .post,
-            path: "v1/approvals/\(id)/decision",
-            body: ApprovalDecisionRequest(allow: allow)
-        )
-    }
-
     // MARK: - Goals and schedules
 
     public func listGoals() async throws -> [Goal] {
@@ -141,6 +130,28 @@ public actor MaxClient {
             path: "v1/activity",
             query: [URLQueryItem(name: "limit", value: String(limit))]
         )
+    }
+
+    // MARK: - Run control
+
+    /// The runs that have not finished yet, oldest first.
+    public func listActiveRuns() async throws -> [ActiveRun] {
+        try await perform(.get, path: "v1/runs/active")
+    }
+
+    /// Stops one run. maxd answers 204 with no body; an unknown id is 404 and
+    /// a run that already finished is 409, both as `MaxClientError.http`.
+    public func stopRun(id: String) async throws {
+        let request = try authorizedRequest(method: .post, path: "v1/runs/\(id)/stop", query: [])
+        let (data, response) = try await session.data(for: request)
+        try check(response: response, body: data)
+    }
+
+    /// Stops every run in flight and returns the ids that stopped. An empty
+    /// list means nothing was running, which is not an error.
+    public func stopAllRuns() async throws -> [String] {
+        let stopped: StoppedRunsOut = try await perform(.post, path: "v1/runs/stop", query: [])
+        return stopped.stopped
     }
 
     // MARK: - Run events (SSE)
