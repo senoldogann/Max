@@ -268,10 +268,6 @@ class RunLauncher:
                 f"Schedule requires {schedule.provider}; "
                 f"Max is configured for {self.settings.provider}."
             )
-        if schedule.approval_mode == "ask_risky":
-            return (
-                "Scheduled work that requires approvals is not available yet. No action was taken."
-            )
         if schedule.needs_desktop:
             try:
                 self._desktop_ready()
