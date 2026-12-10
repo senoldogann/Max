@@ -12,6 +12,7 @@ from maxd.desktop.view.nodes import (
     AxNode,
     DesktopView,
     Frame,
+    RefTable,
     ViewLimits,
     ViewNode,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "DesktopView",
     "Frame",
     "Line",
+    "RefTable",
     "ViewDelta",
     "ViewLimits",
     "ViewNode",

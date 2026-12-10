@@ -5,7 +5,9 @@ hands it over as :class:`AxNode` values; everything in this package is a pure fu
 those values, so it builds and tests without a Mac. No ``AXUIElement`` call lives here.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 
 INTERACTIVE_ROLES: frozenset[str] = frozenset(
     {
@@ -60,10 +62,14 @@ class AxNode:
     ``value`` is the raw ``AXValue``: text for fields, a number for toggles, sliders and
     progress indicators, ``None`` when the element has none. ``actions`` holds the names the
     element supports (``AXPress``, ``AXShowMenu``, ...). A secure field's value is dropped by
-    :func:`~maxd.desktop.view.build.build_view` and never reaches a view.
+    :func:`~maxd.desktop.view.build.build_view` and never reaches a view. ``key`` is the
+    element's identity across reads, supplied by the adapter (CFHash plus pointer equality
+    of the ``AXUIElement``): equal keys mean the same element, so its ref stays stable
+    across builds. Keys must be unique within one tree.
     """
 
     role: str
+    key: int
     subrole: str = ""
     title: str = ""
     value: str | float | None = None
@@ -85,9 +91,8 @@ class ViewLimits:
     The walk is bounded by ``max_nodes`` emitted nodes and ``max_depth`` tree levels (Dot's
     1,500 and 40). ``clip`` drops subtrees outside it (scrolled-away rows, hidden panes);
     ``scale`` converts screen points to the model units of the rendered coordinates;
-    ``max_chars`` is the most text one rendered view may carry. Refs are handed out from
-    ``first_ref`` in reading order, so a caller that keeps a ref counter per application gets
-    refs that never repeat within a conversation.
+    ``max_chars`` is the most text one rendered view may carry. Refs come from the
+    :class:`RefTable` the caller threads through builds, not from these limits.
     """
 
     max_nodes: int = 1500
@@ -95,7 +100,21 @@ class ViewLimits:
     max_chars: int = 12000
     scale: float = 1.0
     clip: Frame | None = None
-    first_ref: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class RefTable:
+    """Which ref each element key was given, and the next ref nobody has had yet.
+
+    The caller owns one table per conversation and threads it through every build:
+    ``view, refs = build_view(root, limits, refs)``, starting from an empty ``RefTable()``.
+    An element seen before keeps its ref wherever it moves in the tree; a new element
+    takes ``next_ref``. Entries are never dropped and refs are never reused, so a ref the
+    model read in an earlier view can never come to name a different element.
+    """
+
+    by_key: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))
+    next_ref: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +124,7 @@ class ViewNode:
     on skeleton nodes: how many elements the region holds and how many can be acted on."""
 
     ref: int
+    key: int
     role: str
     subrole: str
     label: str
