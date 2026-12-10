@@ -8,9 +8,17 @@ public enum FeedStatus: String, Codable, CaseIterable, Sendable {
     case interrupted
 }
 
+/// What a feed row's title is: the run's prompt, or the engine's own
+/// fallback when no prompt is left. Mirrors the engine's `FeedTitleKind`.
+public enum FeedTitleKind: String, Codable, CaseIterable, Sendable {
+    case prompt
+    case scheduled
+}
+
 /// Why one feed row could not be read.
 public enum FeedMappingError: Error, Equatable {
     case unknownStatus(String)
+    case unknownTitleKind(String)
     case invalidDate(String)
 }
 
@@ -19,6 +27,8 @@ extension FeedMappingError: LocalizedError {
         switch self {
         case .unknownStatus(let status):
             return String(localized: "the feed returned an unknown status: \(status)", bundle: .module)
+        case .unknownTitleKind(let kind):
+            return String(localized: "the feed returned an unknown title kind: \(kind)", bundle: .module)
         case .invalidDate(let time):
             return String(localized: "the feed returned an invalid time: \(time)", bundle: .module)
         }
@@ -27,12 +37,17 @@ extension FeedMappingError: LocalizedError {
 
 /// One finished scheduled run, as returned by `GET /v1/feed`.
 ///
-/// The wire names are snake case, and a status this app does not know fails
-/// decoding with `FeedMappingError` instead of falling back to a guess.
+/// The wire names are snake case, and a status or title kind this app does
+/// not know fails decoding with `FeedMappingError` instead of falling back
+/// to a guess. `titleKind` says what `title` is: the run's prompt, or the
+/// engine's own fallback, so the row can format the fallback from the
+/// catalog instead of showing the English text the engine kept for older
+/// clients.
 public struct FeedItem: Identifiable, Equatable, Sendable {
     public var id: String
     public var scheduleID: String
     public var title: String
+    public var titleKind: FeedTitleKind
     public var summary: String
     public var status: FeedStatus
     public var finishedAt: Date
@@ -42,6 +57,7 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
         id: String,
         scheduleID: String,
         title: String,
+        titleKind: FeedTitleKind,
         summary: String,
         status: FeedStatus,
         finishedAt: Date,
@@ -50,6 +66,7 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
         self.id = id
         self.scheduleID = scheduleID
         self.title = title
+        self.titleKind = titleKind
         self.summary = summary
         self.status = status
         self.finishedAt = finishedAt
@@ -60,6 +77,7 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
         case id
         case scheduleID = "schedule_id"
         case title
+        case titleKind = "title_kind"
         case summary
         case status
         case finishedAt = "finished_at"
@@ -74,6 +92,10 @@ extension FeedItem: Decodable {
         guard let status = FeedStatus(rawValue: rawStatus) else {
             throw FeedMappingError.unknownStatus(rawStatus)
         }
+        let rawTitleKind = try container.decode(String.self, forKey: .titleKind)
+        guard let titleKind = FeedTitleKind(rawValue: rawTitleKind) else {
+            throw FeedMappingError.unknownTitleKind(rawTitleKind)
+        }
         let rawFinishedAt = try container.decode(String.self, forKey: .finishedAt)
         let finishedAt: Date
         do {
@@ -85,6 +107,7 @@ extension FeedItem: Decodable {
             id: try container.decode(String.self, forKey: .id),
             scheduleID: try container.decode(String.self, forKey: .scheduleID),
             title: try container.decode(String.self, forKey: .title),
+            titleKind: titleKind,
             summary: try container.decode(String.self, forKey: .summary),
             status: status,
             finishedAt: finishedAt,
@@ -133,11 +156,25 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
     }
 }
 
+/// The title a feed row shows, in the given locale.
+///
+/// A prompt title shows as it arrived; the engine's own fallback formats
+/// from the catalog, so a Turkish screen never shows the English text the
+/// engine kept in `title` for older clients.
+public func feedTitleText(for item: FeedItem, locale: Locale) -> String {
+    switch item.titleKind {
+    case .prompt:
+        return item.title
+    case .scheduled:
+        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+    }
+}
+
 /// Maps one feed item to its row. Pure: the caller passes the clock.
 public func feedRowModel(_ item: FeedItem, now: Date, calendar: Calendar, locale: Locale) -> FeedRowModel {
     FeedRowModel(
         id: item.id,
-        title: item.title,
+        title: feedTitleText(for: item, locale: locale),
         subtitle: item.summary,
         meta: relativeTimeText(item.finishedAt, now: now, calendar: calendar, locale: locale),
         icon: .clock,

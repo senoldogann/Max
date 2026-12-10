@@ -107,7 +107,7 @@ private struct ActivityRow: View {
                 height: MaxTheme.Spacing.leadingAvatarSize
             )
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(item.title, style: .rowTitle)
+                MaxTheme.verbatim(activityTitleText(for: item, locale: .current), style: .rowTitle)
                 if !detailText.isEmpty {
                     // A long approval summary stays whole for VoiceOver; the row shows two lines.
                     MaxTheme.verbatim(detailText, style: .rowSubtitle)
@@ -127,7 +127,8 @@ private struct ActivityRow: View {
     private func accessibilityText(timeText: String) -> Text {
         let detail = activityDetailText(for: item, locale: .current)
         let suffix = detail.isEmpty ? "" : ", \(detail)"
-        return Text(verbatim: "\(kindLabel(item.kind)), \(item.title)\(suffix), \(timeText)")
+        let title = activityTitleText(for: item, locale: .current)
+        return Text(verbatim: "\(kindLabel(item.kind)), \(title)\(suffix), \(timeText)")
     }
 
     private func kindLabel(_ kind: ActivityKind) -> String {

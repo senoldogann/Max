@@ -1843,6 +1843,22 @@
         }
       }
     },
+    "Max restarted before this finished" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max restarted before this finished"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu iş bitmeden yeniden başladı"
+          }
+        }
+      }
+    },
     "Max stopped before this reply finished." : {
       "localizations" : {
         "en" : {
@@ -2901,6 +2917,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Her perşembe"
+          }
+        }
+      }
+    },
+    "Tidy up memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidy up memory"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belleği düzenle"
           }
         }
       }

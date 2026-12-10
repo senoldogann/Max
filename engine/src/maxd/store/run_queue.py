@@ -28,8 +28,11 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     """Reserve a schedule slot and its chat, prompt and run in the same commit.
 
     A scheduled run gets a separate chat so old occurrences do not become
-    instructions in the next one. Return None if the target chat vanished or
-    another writer changed/claimed the schedule after the scheduler read it.
+    instructions in the next one. The chat has no stored title: the list
+    shows the schedule's prompt as its display title, and the apps show
+    their own localized fallback when there is no prompt left. Return None
+    if the target chat vanished or another writer changed/claimed the
+    schedule after the scheduler read it.
     """
     stamp = datetime.now(UTC).isoformat()
     conversation_id = message.conversation_id
@@ -58,7 +61,7 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             conversation_id = uuid4().hex
             db.execute(
                 "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
-                (conversation_id, "Scheduled work", stamp),
+                (conversation_id, None, stamp),
             )
         else:
             row = cast(
