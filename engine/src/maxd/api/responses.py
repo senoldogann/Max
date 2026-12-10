@@ -22,14 +22,26 @@ class ConversationOut(BaseModel):
     created_at: str
 
 
+class MessageFailureOut(BaseModel):
+    """The error that ended the run a user message started, when it left no reply."""
+
+    code: ErrorCode
+    message: str
+
+
 class MessageOut(BaseModel):
-    """One message, as returned by the message routes."""
+    """One message, as returned by the message routes.
+
+    ``failure`` is set on a user message whose run ended in error before an
+    assistant message was stored, so the chat can say why no reply came.
+    """
 
     id: str
     conversation_id: str
     role: str
     text: str
     created_at: str
+    failure: MessageFailureOut | None
 
 
 class CreatedRun(BaseModel):
