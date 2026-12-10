@@ -117,3 +117,18 @@ chat_suites() {
     -project Max.xcodeproj -scheme MaxIOS -destination "platform=iOS Simulator,id=$iphone"
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" chat_suites
+
+# The pairing phase (task 103): a fresh chat-fixture maxd with short
+# pairing windows (test mode only), so the expired-code and unanswered
+# flows finish in seconds; codes are one-time and the flows change device
+# state, so it cannot share the chat phase's maxd. start_maxd hands the
+# exported windows to maxd; the test reads the same values. Last phase,
+# so the exports need no undoing.
+export MAX_PAIRING_CODE_SECONDS=10 MAX_PAIRING_CONFIRM_SECONDS=30
+run_phase "$apps_dir/uitests/fixtures/chat-reply.json" \
+  env TEST_RUNNER_MAX_E2E_PAIRING=1 \
+  TEST_RUNNER_MAX_PAIRING_CODE_SECONDS="$MAX_PAIRING_CODE_SECONDS" \
+  TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS="$MAX_PAIRING_CONFIRM_SECONDS" \
+  xcodebuild test \
+  -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+  -only-testing:MaxMacUITests/MaxMacPairingUITests
