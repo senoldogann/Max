@@ -246,7 +246,7 @@ enum MacConnection {
             server = try await client.serverInfo()
         } catch {
             if isConnectionError(error) {
-                return .offline(ChatSession(client: client, speaker: ReplySpeaker()), error.localizedDescription)
+                return .offline(chatSession(client: client), error.localizedDescription)
             }
             return .unavailable(error.localizedDescription)
         }
@@ -260,7 +260,7 @@ enum MacConnection {
                 maxHeight: 800
             )
             return .ready(
-                ChatSession(client: client, speaker: ReplySpeaker()),
+                chatSession(client: client),
                 live,
                 GoalsSession(client: client),
                 client
@@ -276,6 +276,13 @@ enum MacConnection {
                     + "\(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
             )
         }
+    }
+
+    /// The app's chat: replies spoken through the system voice, history cached
+    /// in the user's Caches folder.
+    @MainActor
+    private static func chatSession(client: MaxClient) -> ChatSession {
+        ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory())
     }
 
     var session: ChatSession? {

@@ -52,7 +52,9 @@ struct IOSRootView: View {
     init(connection: IOSConnection) {
         self.connection = connection
         if case .connected(let client) = connection {
-            _chatSession = State(initialValue: ChatSession(client: client, speaker: ReplySpeaker()))
+            _chatSession = State(initialValue: ChatSession(
+                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
+            ))
             _goalsSession = State(initialValue: GoalsSession(client: client))
         } else {
             _chatSession = State(initialValue: nil)
