@@ -23,6 +23,7 @@ EXPECTED_SCHEMAS = (
     "UsageEvent",
     "DoneEvent",
     "ErrorEvent",
+    "ActivityItemOut",
 )
 
 EXPECTED_EVENT_REFS = {
