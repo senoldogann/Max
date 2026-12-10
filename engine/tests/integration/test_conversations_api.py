@@ -40,6 +40,7 @@ def test_lists_by_last_message_or_creation(
             "id": first.id,
             "title": None,
             "created_at": first.created_at,
+            "approval_mode": "full_auto",
             "display_title": "Çay planı ☕",
             "last_message_at": reply.created_at,
             "preview": "One two",
@@ -48,6 +49,7 @@ def test_lists_by_last_message_or_creation(
             "id": empty.id,
             "title": None,
             "created_at": empty.created_at,
+            "approval_mode": "full_auto",
             "display_title": "New chat",
             "last_message_at": None,
             "preview": None,
@@ -91,7 +93,9 @@ def test_rename_keeps_activity_and_requires_device_auth(
         invalid_auth = {"Authorization": "Bearer invalid"}
         assert client.get(PATH, headers=invalid_auth).status_code == 401
         assert client.patch(path, json={"title": "New"}, headers=invalid_auth).status_code == 401
-        for body in [{"title": " \t"}, {"title": "x" * 121}, {"title": 3}, {}]:
+        invalid = [{"title": " \t"}, {"title": "x" * 121}, {"title": 3}, {}]
+        invalid += [{"title": None}, {"approval_mode": "never"}, {"title": "A", "color": "red"}]
+        for body in invalid:
             assert client.patch(path, json=body).status_code == 422
         assert client.patch(f"{PATH}/missing", json={"title": "New"}).status_code == 404
         renamed = client.patch(path, json={"title": "  Çay 🍵  "})
@@ -100,6 +104,7 @@ def test_rename_keeps_activity_and_requires_device_auth(
             "id": chat.id,
             "title": "Çay 🍵",
             "created_at": chat.created_at,
+            "approval_mode": "full_auto",
             "display_title": "Çay 🍵",
             "last_message_at": message.created_at,
             "preview": "History",
@@ -107,6 +112,10 @@ def test_rename_keeps_activity_and_requires_device_auth(
         assert [row["id"] for row in client.get(PATH).json()] == [newer.id, chat.id]
         assert client.get(PATH, params={"query": "before"}).json() == []
         assert client.get(PATH, params={"query": "çay"}).json() == [renamed.json()]
+        both = client.patch(path, json={"title": "Both", "approval_mode": "ask_risky"})
+        assert (both.json()["title"], both.json()["approval_mode"]) == ("Both", "ask_risky")
+        mode_only = client.patch(path, json={"approval_mode": "full_auto"}).json()
+        assert (mode_only["title"], mode_only["approval_mode"]) == ("Both", "full_auto")
         created = client.post(PATH, json={})
         assert created.status_code == 201
         assert created.json()["display_title"] == "New chat"

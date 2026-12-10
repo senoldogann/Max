@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.browser.driver import BrowserDriverError, Step
@@ -112,12 +112,6 @@ class BrowserTools:
             )
         )
 
-    async def _authorize(self, run: RunContext, tool: str, target: ToolTarget) -> ToolResult | None:
-        decision = await self._gate.check(run, tool, target)
-        if decision.allowed:
-            return None
-        return ToolResult(decision.reason or "Max did not allow this action.", True)
-
     async def navigate(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             url = _Navigate.model_validate(arguments).url
@@ -130,13 +124,16 @@ class BrowserTools:
         async with self._browser.actions:
             view = self._browser.view()
             previous_epoch = view.epoch
-        if denied := await self._authorize(run, "browser_navigate", ToolTarget(url, "navigate")):
-            return denied
+        decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions:
             if view.epoch != previous_epoch:
                 return _changed()
             try:
+                if denied := decision.refusal("Max did not allow navigation."):
+                    return ToolResult(denied, True)
                 await self._browser.session()
+                if denied := decision.refusal("Max did not allow navigation."):
+                    return ToolResult(denied, True)
                 return _result(await view.navigate(url))
             except PlaywrightError as error:
                 _log_browser_failure("browser_navigate", error)
@@ -154,17 +151,20 @@ class BrowserTools:
                 url = await view.current_url()
             except BrowserDriverError:
                 url = None  # The lazy browser has not started yet.
-        if denied := await self._authorize(
+        decision = await self._gate.check(
             run, "browser_look", ToolTarget(url or "about:blank", "look")
-        ):
-            return denied
+        )
         async with self._browser.actions:
             if view.epoch != previous_epoch:
                 return _changed()
             try:
+                if denied := decision.refusal("Max did not allow this look."):
+                    return ToolResult(denied, True)
                 await self._browser.session()
                 if url is not None and await view.current_url() != url:
                     return _changed()
+                if denied := decision.refusal("Max did not allow this look."):
+                    return ToolResult(denied, True)
                 return _result(await view.look())
             except PlaywrightError as error:
                 _log_browser_failure("browser_look", error)
@@ -212,15 +212,23 @@ class BrowserTools:
                 planned = await self._plan(view, steps)
             if isinstance(planned, ToolResult):
                 return planned
+            decisions: list[GateDecision] = []
             for target in planned.targets:
-                if denied := await self._authorize(run, "browser_act", target):
-                    return denied
+                decision = await self._gate.check(run, "browser_act", target)
+                if denied := decision.refusal("Max did not allow this action."):
+                    return ToolResult(denied, True)
+                decisions.append(decision)
             async with self._browser.actions:
                 if view.epoch != planned.epoch:
                     return _changed()
-                return _result(await view.act_checked(steps, planned.identities))
-        except BrowserDriverError:
-            return _changed()
+                return _result(
+                    await view.act_checked(
+                        steps, planned.identities, [item.live for item in decisions]
+                    )
+                )
+        except BrowserDriverError as error:
+            _LOG.warning("browser_tool_failed", extra={"tool": "browser_act", "error": error.code})
+            return ToolResult("The browser could not complete these steps. Look again.", True)
         except PlaywrightError as error:
             _log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)

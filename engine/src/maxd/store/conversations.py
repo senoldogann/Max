@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
 from maxd.store.db import connect, initialize_database
 
@@ -27,6 +28,7 @@ class Conversation:
     id: str
     title: str | None
     created_at: str
+    approval_mode: ApprovalMode
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,9 +51,8 @@ class Message:
     created_at: str
 
 
-def _row_to_conversation(row: tuple[str, str | None, str]) -> Conversation:
-    conversation_id, title, created_at = row
-    return Conversation(id=conversation_id, title=title, created_at=created_at)
+def _row_to_conversation(row: tuple[str, str | None, str, ApprovalMode]) -> Conversation:
+    return Conversation(*row)
 
 
 def _row_to_message(row: tuple[str, str, str, str, str]) -> Message:
@@ -78,7 +79,7 @@ WITH ranked AS (
     FROM messages
     WHERE :id IS NULL OR conversation_id = :id
 )
-SELECT c.id, c.title, c.created_at, first.text, last.created_at, last.text
+SELECT c.id, c.title, c.created_at, c.approval_mode, first.text, last.created_at, last.text
 FROM conversations c
 LEFT JOIN ranked oldest ON oldest.conversation_id = c.id
     AND oldest.first_user = 1 AND oldest.role = 'user'
@@ -101,7 +102,7 @@ def _summaries(
     connection.create_function("display_title", 2, display_title, deterministic=True)
     folded, turkish = search_keys(query or "")
     rows = cast(
-        "list[tuple[str, str | None, str, str | None, str | None, str | None]]",
+        "list[tuple[str, str | None, str, ApprovalMode, str | None, str | None, str | None]]",
         connection.execute(
             _SUMMARIES, {"query": folded, "turkish_query": turkish, "id": conversation_id}
         ).fetchall(),
@@ -111,11 +112,12 @@ def _summaries(
             id=key,
             title=title,
             created_at=created,
+            approval_mode=mode,
             display_title=display_title(title, first_text),
             last_message_at=last_at,
             preview=message_preview(last_text),
         )
-        for key, title, created, first_text, last_at, last_text in rows
+        for key, title, created, mode, first_text, last_at, last_text in rows
     ]
 
 
@@ -132,7 +134,9 @@ class ConversationStore:
     def create_conversation(self, title: str | None) -> Conversation:
         """Create a conversation and return it."""
         self.initialize()
-        conversation = Conversation(id=_new_id(), title=title, created_at=_utc_now())
+        conversation = Conversation(
+            id=_new_id(), title=title, created_at=_utc_now(), approval_mode="full_auto"
+        )
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
                 "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
@@ -146,12 +150,19 @@ class ConversationStore:
         with closing(connect(self.database_path)) as connection:
             return _summaries(connection, query, None)
 
-    def rename_conversation(self, conversation_id: str, title: str) -> ConversationSummary | None:
-        """Rename an existing conversation without touching its activity time."""
+    def update_conversation(
+        self, conversation_id: str, title: str | None, approval_mode: ApprovalMode | None
+    ) -> ConversationSummary | None:
+        """Change the name and/or approval mode; ``None`` keeps the current value.
+
+        Neither change touches the conversation's activity time.
+        """
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
             changed = connection.execute(
-                "UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id)
+                "UPDATE conversations SET title = coalesce(?, title),"
+                " approval_mode = coalesce(?, approval_mode) WHERE id = ?",
+                (title, approval_mode, conversation_id),
             ).rowcount
             return _summaries(connection, None, conversation_id)[0] if changed else None
 
@@ -160,9 +171,9 @@ class ConversationStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             row = cast(
-                "tuple[str, str | None, str] | None",
+                "tuple[str, str | None, str, ApprovalMode] | None",
                 connection.execute(
-                    "SELECT id, title, created_at FROM conversations WHERE id = ?",
+                    "SELECT id, title, created_at, approval_mode FROM conversations WHERE id = ?",
                     (conversation_id,),
                 ).fetchone(),
             )

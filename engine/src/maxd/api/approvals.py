@@ -1,0 +1,55 @@
+"""Device-authenticated inspection and decisions on pending approvals."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+
+from maxd.api.auth import require_device_token
+from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.types import ApprovalCategory, ApprovalStatus
+
+
+class ApprovalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    run_id: str
+    tool: str
+    category: ApprovalCategory
+    summary: str
+    status: ApprovalStatus
+    created_at: str
+    decided_at: str | None
+    decided_by_device: int | None
+
+
+class DecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allow: StrictBool
+
+
+class ApprovalFilter(BaseModel):
+    status: ApprovalStatus = "pending"
+    limit: int = Field(default=30, ge=1, le=100)
+
+
+def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
+    @router.get("/v1/approvals")
+    def list_approvals(query: Annotated[ApprovalFilter, Query()]) -> list[ApprovalOut]:
+        return [
+            ApprovalOut.model_validate(approval)
+            for approval in broker.store.list(query.status, query.limit)
+        ]
+
+    @router.post("/v1/approvals/{approval_id}/decision")
+    async def decide_approval(
+        approval_id: str,
+        body: DecisionBody,
+        device_id: Annotated[int, Depends(require_device_token)],
+    ) -> ApprovalOut:
+        decided = broker.decide(approval_id, body.allow, device_id)
+        if decided is None:
+            raise HTTPException(409, detail="This approval is no longer pending.")
+        return ApprovalOut.model_validate(decided)

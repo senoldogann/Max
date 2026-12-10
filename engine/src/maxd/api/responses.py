@@ -10,8 +10,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from maxd.approvals.types import ApprovalCategory, ApprovalResolution
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
+from maxd.schedules.models import ApprovalMode
 
 
 class ConversationOut(BaseModel):
@@ -23,6 +25,7 @@ class ConversationOut(BaseModel):
     display_title: str
     last_message_at: str | None
     preview: str | None
+    approval_mode: ApprovalMode
 
 
 class MessageFailureOut(BaseModel):
@@ -127,8 +130,27 @@ class ErrorEvent(BaseModel):
     message: str
 
 
+class ApprovalRequestedEvent(BaseModel):
+    type: Literal["approval_requested"]
+    approval_id: str
+    category: ApprovalCategory
+    summary: str
+
+
+class ApprovalResolvedEvent(BaseModel):
+    type: Literal["approval_resolved"]
+    approval_id: str
+    status: ApprovalResolution
+
+
 RunEventOut = Annotated[
-    TextDeltaEvent | ToolCallEvent | UsageEvent | DoneEvent | ErrorEvent,
+    TextDeltaEvent
+    | ToolCallEvent
+    | UsageEvent
+    | DoneEvent
+    | ErrorEvent
+    | ApprovalRequestedEvent
+    | ApprovalResolvedEvent,
     Field(discriminator="type"),
 ]
 """One run event payload, discriminated on ``type``."""

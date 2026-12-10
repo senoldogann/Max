@@ -71,12 +71,6 @@ class MemoryTools:
             )
         )
 
-    async def _authorize(self, run: RunContext, tool: str, file: str) -> ToolResult | None:
-        decision = await self._gate.check(run, tool, ToolTarget("", tool, name=file))
-        if decision.allowed:
-            return None
-        return ToolResult(decision.reason or "Max did not allow this action.", True)
-
     async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             request = _Write.model_validate(arguments)
@@ -87,10 +81,15 @@ class MemoryTools:
             )
         if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("memory_write content must be at most 64 KB.", True)
-        if denied := await self._authorize(run, "memory_write", request.file):
-            return denied
+        decision = await self._gate.check(
+            run,
+            "memory_write",
+            ToolTarget("", "memory_write", name=request.file),
+        )
         try:
             async with self._lock:
+                if denied := decision.refusal("Max did not allow this action."):
+                    return ToolResult(denied, True)
                 byte_count = self._files.write(request.file, request.content)
         except OSError as error:
             _LOG.warning(
@@ -112,10 +111,13 @@ class MemoryTools:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
-        if denied := await self._authorize(run, "memory_append", "memory"):
-            return denied
+        decision = await self._gate.check(
+            run, "memory_append", ToolTarget("", "memory_append", name="memory")
+        )
         try:
             async with self._lock:
+                if denied := decision.refusal("Max did not allow this action."):
+                    return ToolResult(denied, True)
                 byte_count = self._files.append_memory(request.text)
         except OSError as error:
             _LOG.warning(

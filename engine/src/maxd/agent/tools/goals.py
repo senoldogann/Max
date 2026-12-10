@@ -56,9 +56,8 @@ class GoalTools:
 
     async def _authorize(self, run: RunContext, tool: str, goal: str | None) -> ToolResult | None:
         decision = await self._gate.check(run, tool, ToolTarget("", tool, name=goal))
-        return (
-            None if decision.allowed else ToolResult(decision.reason or "Goal access denied.", True)
-        )
+        denied = decision.refusal("Goal access denied.")
+        return ToolResult(denied, True) if denied else None
 
     async def list(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

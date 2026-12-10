@@ -1,12 +1,13 @@
 """Device-authenticated conversation routes."""
 
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from maxd.api.messages import message_responses
 from maxd.api.responses import ConversationOut, MessageOut
+from maxd.schedules.models import ApprovalMode
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import ConversationSummary
@@ -24,12 +25,22 @@ class ConversationQuery(BaseModel):
     query: str | None = None
 
 
-class RenameConversationBody(BaseModel):
-    """Trim the new name before validating its length."""
+class ConversationPatchBody(BaseModel):
+    """Body of PATCH /v1/conversations/{id}: a new name, a new approval mode, or both.
 
-    model_config = ConfigDict(str_strip_whitespace=True)
+    The name is trimmed before its length is checked.
+    """
 
-    title: str = Field(min_length=1, max_length=120)
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    approval_mode: ApprovalMode | None = None
+
+    @model_validator(mode="after")
+    def _one_change(self) -> Self:
+        if self.title is None and self.approval_mode is None:
+            raise ValueError("send title, approval_mode or both")
+        return self
 
 
 def _response(summary: ConversationSummary) -> ConversationOut:
@@ -37,6 +48,7 @@ def _response(summary: ConversationSummary) -> ConversationOut:
         id=summary.id,
         title=summary.title,
         created_at=summary.created_at,
+        approval_mode=summary.approval_mode,
         display_title=summary.display_title,
         last_message_at=summary.last_message_at,
         preview=summary.preview,
@@ -55,6 +67,7 @@ def register_conversations(
             id=conversation.id,
             title=conversation.title,
             created_at=conversation.created_at,
+            approval_mode=conversation.approval_mode,
             display_title=display_title(conversation.title, None),
             last_message_at=None,
             preview=None,
@@ -65,8 +78,8 @@ def register_conversations(
         return [_response(summary) for summary in conversations.list_conversations(filters.query)]
 
     @protected.patch("/v1/conversations/{conversation_id}")
-    def rename_conversation(conversation_id: str, body: RenameConversationBody) -> ConversationOut:
-        summary = conversations.rename_conversation(conversation_id, body.title)
+    def update_conversation(conversation_id: str, body: ConversationPatchBody) -> ConversationOut:
+        summary = conversations.update_conversation(conversation_id, body.title, body.approval_mode)
         if summary is None:
             raise HTTPException(status_code=404, detail="conversation not found")
         return _response(summary)

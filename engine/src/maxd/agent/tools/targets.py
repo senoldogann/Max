@@ -11,10 +11,10 @@ RISKY_BATCH = "This batch has a risky step. Send that step alone."
 def risky_batch(tool: str, targets: Sequence[ToolTarget]) -> bool:
     if len(targets) < 2:
         return False
-    return any(classify(_classifier_target(tool, target)).risky for target in targets)
+    return any(classify(classifier_target(tool, target)).risky for target in targets)
 
 
-def _classifier_target(tool: str, target: ToolTarget) -> GateTarget:
+def classifier_target(tool: str, target: ToolTarget) -> GateTarget:
     return GateTarget(
         tool_name=tool,
         url=target.url,

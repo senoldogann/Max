@@ -10,6 +10,7 @@ from typing import Literal
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, Provider, TextDelta
@@ -74,6 +75,7 @@ async def _execute_run(
     settings: Settings,
     provider: Provider | None,
     access: RunToolAccess | None,
+    broker: ApprovalBroker,
     record: Run,
     history: list[ChatMessage],
     failure: str | None,
@@ -96,6 +98,8 @@ async def _execute_run(
                 exc_info=(RuntimeError, safe, error.__traceback__),
             )
             outcome = _Outcome(Error("transient", "provider failed"), "")
+        finally:
+            broker.end_run(run.run_id)
     # Never publish a terminal event while its tool token is still authorized.
     if outcome.reply:
         ConversationStore(settings.database_path).add_message(
@@ -112,6 +116,7 @@ class RunLauncher:
         provider: Provider | None,
         desktop_ready: Callable[[], None],
         access: RunToolAccess | None,
+        broker: ApprovalBroker,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -119,6 +124,7 @@ class RunLauncher:
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
+        self._broker = broker
 
     def _task_done(self, task: asyncio.Task[None]) -> None:
         """Drop a finished run task from both indexes."""
@@ -178,6 +184,7 @@ class RunLauncher:
                 self.settings,
                 self.provider,
                 self._access,
+                self._broker,
                 run,
                 history,
                 failure,

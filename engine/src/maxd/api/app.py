@@ -15,6 +15,7 @@ from starlette.routing import Route
 from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.activity import register_activity
+from maxd.api.approvals import register_approvals
 from maxd.api.auth import require_device_token
 from maxd.api.conversations import register_conversations
 from maxd.api.goals import register_goals, register_schedules
@@ -32,6 +33,7 @@ from maxd.api.responses import (
     run_event_from_json,
 )
 from maxd.api.run_launch import RunLauncher, RunToolAccess
+from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.desktop.screen import require_desktop_ready
@@ -43,6 +45,7 @@ from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.activity import ActivityStore
+from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 
 logger = logging.getLogger(__name__)
@@ -203,19 +206,26 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     provider for runs, or ``None`` when none is configured yet.
     """
     browser = BrowserService(BrowserConfig.from_settings(settings))
-    return _create_app(settings, provider, browser, None)
+    return _create_app(settings, provider, browser, None, None)
 
 
 def create_app_with_browser(
     settings: Settings, provider: Provider | None, browser: BrowserService
 ) -> FastAPI:
     """Create the engine API on a given browser service (tests and benches pick its config)."""
-    return _create_app(settings, provider, browser, None)
+    return _create_app(settings, provider, browser, None, None)
 
 
 def create_app_with_mcp(settings: Settings, provider: Provider, mcp: LocalMcp) -> FastAPI:
     """Create the engine API and its process-local tools endpoint."""
-    return _create_app(settings, provider, mcp.browser, mcp)
+    return _create_app(settings, provider, mcp.browser, mcp, None)
+
+
+def create_app_with_approvals(
+    settings: Settings, provider: Provider, mcp: LocalMcp, broker: ApprovalBroker
+) -> FastAPI:
+    """Create the local tool app, sharing one broker between its gate and device routes."""
+    return _create_app(settings, provider, mcp.browser, mcp, broker)
 
 
 def _create_app(
@@ -223,6 +233,7 @@ def _create_app(
     provider: Provider | None,
     browser: BrowserService,
     mcp: LocalMcp | None,
+    broker: ApprovalBroker | None,
 ) -> FastAPI:
     live_hub = BrowserLiveHub(browser.session)
 
@@ -246,7 +257,10 @@ def _create_app(
     access = (
         RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens) if mcp else None
     )
-    launcher = RunLauncher(settings, provider, require_desktop_ready, access)
+    approval_broker = broker or ApprovalBroker(
+        ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
+    )
+    launcher = RunLauncher(settings, provider, require_desktop_ready, access, approval_broker)
 
     app = FastAPI(
         title="Max engine",
@@ -282,6 +296,7 @@ def _create_app(
     _register_run_events_route(protected, run_store, settings)
     _register_run_stop_routes(protected, launcher, run_store)
     register_live_route(app, token_store, live_hub)
+    register_approvals(protected, approval_broker)
     register_goals(protected, GoalStore(settings.database_path))
     register_schedules(protected, schedules, schedules_changed, clock)
     register_activity(protected, ActivityStore(settings.database_path))
