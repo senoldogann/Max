@@ -2,6 +2,7 @@
 
 import pytest
 
+from maxd.api.responses import run_event_from_json
 from maxd.providers.base import (
     Done,
     Error,
@@ -73,3 +74,18 @@ def test_malformed_fields_rejected() -> None:
         event_from_dict({"type": "text_delta", "text": 7})
     with pytest.raises(ValueError, match="must be an integer or null"):
         event_from_dict({"type": "usage", "input_tokens": "three"})
+
+
+def test_every_event_kind_matches_the_published_schema() -> None:
+    events = (
+        TextDelta(text="Hi"),
+        ToolCall(id="call_1", name="search"),
+        ToolCall(id="call_2", name="search", arguments_json='{"q": "x"}'),
+        Usage(),
+        Usage(input_tokens=3, output_tokens=2),
+        Done(),
+        Error(code="quota", message="out of quota"),
+    )
+    for event in events:
+        stored = event_to_dict(event)
+        assert run_event_from_json(stored).model_dump(exclude_unset=True) == stored

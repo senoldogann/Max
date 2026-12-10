@@ -23,8 +23,9 @@ from typing import cast
 import uvicorn
 from websockets.asyncio.client import connect
 
-from maxd.api import create_app
-from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.api import create_app_with_browser
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
 from maxd.live import decode_frame
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -74,12 +75,12 @@ async def bench(
     """Return frame count, total bytes and elapsed seconds for one watch."""
     with tempfile.TemporaryDirectory() as data_dir:
         settings = Settings(data_dir=Path(data_dir))
-        session = ChromeSession(
+        browser = BrowserService(
             BrowserConfig(
                 profile_dir=Path(data_dir) / "profile", channel=channel, headless=headless
             )
         )
-        app = create_app(settings, None, browser_session=session)
+        app = create_app_with_browser(settings, None, browser)
         token = DeviceTokenStore(settings.database_path).create_device_token("bench")
         sock = socket.socket()
         sock.bind(("127.0.0.1", 0))
@@ -91,7 +92,7 @@ async def bench(
         try:
             while not server.started:
                 await asyncio.sleep(0.02)
-            await session.start()
+            session = await browser.session()
             await session.navigate(url)
             frames = 0
             total_bytes = 0
@@ -119,7 +120,7 @@ async def bench(
         finally:
             server.should_exit = True
             await asyncio.wait_for(server_task, timeout=5)
-            await session.close()
+            await browser.close()
 
 
 def main() -> None:

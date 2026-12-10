@@ -1,0 +1,111 @@
+import SwiftUI
+
+/// When the composer offers send instead of the microphone. Pure, so the tests cover it.
+public enum ComposerSendRule {
+
+    /// Text sends when it holds at least one character that is not whitespace.
+    public static func canSend(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// The message composer: a capsule with `plus` on the left, the field, and `mic` or send on the right.
+///
+/// It holds no networking and no send logic beyond the rule above: the screen owns the text
+/// through the binding, and the closures say what the two controls do.
+public struct Composer: View {
+
+    /// The diameter of the round controls on the right.
+    private static let controlSize: CGFloat = 36
+
+    @Binding private var text: String
+    private let onSend: () -> Void
+    private let onMic: () -> Void
+    private let onAttach: (() -> Void)?
+
+    /// - Parameters:
+    ///   - text: The draft. The screen clears it after a send.
+    ///   - onSend: Runs for the send button and for the return key while text is present.
+    ///   - onMic: Runs for the microphone button while the field is empty.
+    ///   - onAttach: The `plus` action. While nil, `plus` is decorative, for previews and screens
+    ///     that do not attach files yet.
+    public init(
+        text: Binding<String>,
+        onSend: @escaping () -> Void,
+        onMic: @escaping () -> Void,
+        onAttach: (() -> Void)?
+    ) {
+        _text = text
+        self.onSend = onSend
+        self.onMic = onMic
+        self.onAttach = onAttach
+    }
+
+    public var body: some View {
+        HStack(spacing: 10) {
+            attachControl
+            TextField("Message", text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...5)
+                .font(MaxTheme.TextStyle.body.font)
+                .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
+                .onSubmit { send() }
+                .accessibilityLabel("Message")
+            trailingControl
+        }
+        .padding(.leading, MaxTheme.Spacing.screenMargin)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .frame(minHeight: Self.controlSize + 12)
+        .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+    }
+
+    /// Sends only when the draft has content.
+    private func send() {
+        guard ComposerSendRule.canSend(text) else { return }
+        onSend()
+    }
+
+    @ViewBuilder
+    private var attachControl: some View {
+        if let onAttach {
+            Button(action: onAttach) {
+                icon(.plus, color: MaxTheme.ColorToken.textSecondary.color)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add an attachment")
+        } else {
+            icon(.plus, color: MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var trailingControl: some View {
+        if ComposerSendRule.canSend(text) {
+            Button { send() } label: {
+                icon(.send, color: MaxTheme.ColorToken.userBubble.contrastingColor)
+                    .frame(width: Self.controlSize, height: Self.controlSize)
+                    .background(MaxTheme.ColorToken.userBubble.color, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Send")
+        } else {
+            Button(action: onMic) {
+                icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color)
+                    .frame(width: Self.controlSize, height: Self.controlSize)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Record a voice message")
+        }
+    }
+
+    private func icon(_ icon: MaxIcon, color: Color) -> some View {
+        icon.image
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+            .foregroundStyle(color)
+    }
+}

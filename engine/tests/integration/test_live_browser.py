@@ -17,8 +17,9 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from websockets.asyncio.client import connect
 
-from maxd.api import create_app
-from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.api import create_app, create_app_with_browser
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub, FrameType, StreamKind, decode_frame
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -88,10 +89,10 @@ def test_live_rejects_a_binary_first_message(tmp_path: Path) -> None:
 
 def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
-    session = ChromeSession(
+    browser = BrowserService(
         BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
     )
-    app = create_app(settings, None, browser_session=session)
+    app = create_app_with_browser(settings, None, browser)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     hub = cast(BrowserLiveHub, app.state.live_browser)
 
@@ -109,7 +110,7 @@ def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> Non
                 if time.monotonic() > deadline:
                     raise AssertionError("server did not start")
                 await asyncio.sleep(0.02)
-            await session.start()
+            session = await browser.session()
             await session.navigate(url)
             assert not hub.is_capturing
             sequences: list[int] = []
@@ -147,7 +148,7 @@ def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> Non
         finally:
             server.should_exit = True
             await asyncio.wait_for(server_task, timeout=5)
-            await session.close()
+            await browser.close()
 
     with serve_page() as url:
         asyncio.run(run(url))

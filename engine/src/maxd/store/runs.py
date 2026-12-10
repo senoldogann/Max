@@ -11,8 +11,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
+from maxd.json_types import JsonObject
 from maxd.providers.base import StreamEvent, event_from_dict, event_to_dict
 from maxd.store.db import connect, initialize_database
 
@@ -39,7 +40,7 @@ class RunEvent:
     id: int
     run_id: str
     type: str
-    data: dict[str, Any]
+    data: JsonObject
     created_at: str
 
 
@@ -56,7 +57,7 @@ def _row_to_run(row: tuple[str, str, str, str, str | None]) -> Run:
 
 def _row_to_event(row: tuple[int, str, str, str, str]) -> RunEvent:
     event_id, run_id, event_type, data_json, created_at = row
-    data = cast("dict[str, Any]", json.loads(data_json))
+    data = cast(JsonObject, json.loads(data_json))
     return RunEvent(
         id=event_id,
         run_id=run_id,
@@ -157,4 +158,4 @@ class RunStore:
             )
         if row is None:
             return None
-        return event_from_dict(cast("dict[str, Any]", json.loads(row[0])))
+        return event_from_dict(cast(JsonObject, json.loads(row[0])))
