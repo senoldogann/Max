@@ -73,7 +73,7 @@ public func applying(_ event: RunEvent, at date: Date, to transcript: ChatTransc
     case .toolCall(_, let name, _):
         next.activeToolName = name
         next.streamingMessageID = nil
-    case .usage:
+    case .usage, .approvalRequested, .approvalResolved:
         break
     case .done:
         next = endingRun(next)

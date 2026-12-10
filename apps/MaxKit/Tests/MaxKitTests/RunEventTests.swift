@@ -45,6 +45,60 @@ final class RunEventTests: XCTestCase {
         XCTAssertEqual(event, .error(code: .quota, message: "window used up"))
     }
 
+    func testApprovalEventsDecodeFromSSEAndKeepTheStreamOpen() throws {
+        var parser = SSEParser()
+        let frames = parser.feed(Data((
+            """
+            id: 8
+            event: approval_requested
+            data: {"type":"approval_requested","approval_id":"a1","category":"system_settings","summary":"Change a setting"}
+
+            id: 9
+            event: approval_resolved
+            data: {"type":"approval_resolved","approval_id":"a1","status":"allowed"}
+
+            id: 10
+            event: done
+            data: {"type":"done"}
+
+            """ + "\n").utf8
+        ))
+        XCTAssertEqual(frames.map(\.id), ["8", "9", "10"])
+        let events = try frames.map { try decode($0.data) }
+        XCTAssertEqual(events, [
+            .approvalRequested(id: "a1", category: .systemSettings, summary: "Change a setting"),
+            .approvalResolved(id: "a1", status: .allowed),
+            .done,
+        ])
+        XCTAssertEqual(events.map(\.isTerminal), [false, false, true])
+    }
+
+    func testUnknownApprovalCategoryThrows() {
+        let wire = #"{"type":"approval_requested","approval_id":"a1","category":"none","summary":"Change"}"#
+        XCTAssertThrowsError(try decode(wire)) { error in
+            XCTAssertEqual(error as? RunEventDecodingError, .unknownApprovalCategory("none"))
+        }
+    }
+
+    func testUnknownApprovalResolutionThrows() {
+        let wire = #"{"type":"approval_resolved","approval_id":"a1","status":"pending"}"#
+        XCTAssertThrowsError(try decode(wire)) { error in
+            XCTAssertEqual(error as? RunEventDecodingError, .unknownApprovalResolution("pending"))
+        }
+    }
+
+    func testApprovalEventsLeaveTheRunningTranscriptUnchangedForNow() {
+        let now = Date(timeIntervalSince1970: 0)
+        let transcript = startingRun(with: "Draft my reply", at: now, in: .idle(messages: []))
+        let events: [RunEvent] = [
+            .approvalRequested(id: "a1", category: .send, summary: "Send the reply"),
+            .approvalResolved(id: "a1", status: .denied),
+        ]
+        for event in events {
+            XCTAssertEqual(applying(event, at: now, to: transcript), transcript)
+        }
+    }
+
     func testUnknownTypeThrows() {
         XCTAssertThrowsError(try decode(#"{"type":"heartbeat"}"#)) { error in
             XCTAssertEqual(error as? RunEventDecodingError, .unknownType("heartbeat"))
