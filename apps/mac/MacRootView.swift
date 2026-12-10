@@ -62,6 +62,8 @@ struct MacRootView: View {
     /// The sidebar's side chats; nil while offline, which hides the section.
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
+    /// A retry from a stopped screen is in flight; its buttons are disabled.
+    @State private var isRetrying = false
     /// Owned by the app, so the menu bar item can open the inspector too.
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
@@ -203,6 +205,17 @@ struct MacRootView: View {
         await reloadSideChats()
     }
 
+    /// Runs the launch check again from a stopped screen; a second click during
+    /// a retry does nothing.
+    private func retry() {
+        guard !isRetrying else { return }
+        isRetrying = true
+        Task {
+            await connect()
+            isRetrying = false
+        }
+    }
+
     @ViewBuilder
     private var detail: some View {
         switch (selection, connection) {
@@ -270,17 +283,10 @@ struct MacRootView: View {
             schedulesColumn
         case (.chat, .offline(let session, _)):
             offlineChat(session: session)
-        case (.feed, .unavailable(let reason)), (.ideas, .unavailable(let reason)),
-            (.feed, .offline(_, let reason)), (.ideas, .offline(_, let reason)):
-            unavailableView(reason: reason)
         case (_, .needsUpdate(let message)):
-            ContentUnavailableView(
-                "Update Max",
-                systemImage: "arrow.down.circle",
-                description: Text(message)
-            )
+            MacUpdateScreen(message: message, isRetrying: isRetrying, onTryAgain: retry)
         case (_, .unavailable(let reason)), (_, .offline(_, let reason)):
-            unavailableView(reason: reason)
+            MacNotRunningScreen(reason: reason, isRetrying: isRetrying, onTryAgain: retry)
         default:
             ContentUnavailableView(
                 "Coming soon",
@@ -305,15 +311,6 @@ struct MacRootView: View {
             .onChange(of: session.isConnected) { _, connected in
                 if connected { Task { await connect() } }
             }
-    }
-
-    /// The "Max is not running" view, with why there is no connection.
-    private func unavailableView(reason: String) -> some View {
-        ContentUnavailableView(
-            "Max is not running",
-            systemImage: "bolt.horizontal.circle",
-            description: Text("Start maxd, then reopen Max.\n\(reason)")
-        )
     }
 
     /// A waiting-notification click: the chat, with the Approvals panel open.
