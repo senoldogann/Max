@@ -63,7 +63,7 @@ from maxd.store.run_queue import latest_finished_for_prompt
 
 logger = logging.getLogger(__name__)
 
-API_VERSION = 1
+API_VERSION = 2
 POLL_INTERVAL_SECONDS = 0.05
 
 

@@ -82,7 +82,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
   matches chat names and messages case-insensitively. Conversation responses require a `title_kind`:
   `literal` preserves owner titles, `ideas` and `memory_tidy` use the apps' catalog. The English title
-  remains available to older apps. Renaming a chat makes its title literal; migration does not guess the
+  remains on the wire. Renaming a chat makes its title literal; migration does not guess the
   provenance of older stored titles. Optional `text_kind` on history and `preview_kind` on the chat
   list identify the original Ideas prompt, its fixed completion line, and the memory tidy prompt.
   They are read-time hints, not stored fields. The apps localize them without changing raw
@@ -262,8 +262,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   values it can trust and a later PUT repairs the file.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
   tells the owner. Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
-  instead of failing quietly. One version number for the whole repo.
+- **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires
+  `title_kind` in conversation responses. An API 2 app connected to an API 1 engine asks to update Max
+  on the Mac; an API 1 app connected to an API 2 engine asks to update the app. A mismatch is handled
+  before loading conversation data.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

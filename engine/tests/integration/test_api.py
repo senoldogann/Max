@@ -60,7 +60,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
         )
         assert version.status_code == 200
         assert version.json() == {
-            "api_version": 1,
+            "api_version": 2,
             "engine_version": __version__,
         }
     finally:
