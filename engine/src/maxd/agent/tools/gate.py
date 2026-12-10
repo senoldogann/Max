@@ -1,0 +1,27 @@
+"""Approval seam shared by Max tool handlers."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class ToolTarget:
+    url: str
+    action: str
+    role: str | None = None
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GateDecision:
+    allowed: bool
+    reason: str = ""
+
+
+class Gate(Protocol):
+    async def check(self, tool: str, target: ToolTarget) -> GateDecision: ...
+
+
+class FullAutoGate:
+    async def check(self, tool: str, target: ToolTarget) -> GateDecision:
+        return GateDecision(True)

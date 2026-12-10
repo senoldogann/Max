@@ -1,8 +1,10 @@
 import asyncio
 from pathlib import Path
+from typing import cast
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from maxd import main as main_module
 from maxd.main import ClaudeConfig, OpenCodeGoConfig, provider_config
@@ -76,8 +78,8 @@ def test_open_code_selection_does_not_require_claude_cli(
     def unexpected_claude_lookup() -> Path:
         raise AssertionError("OpenCode Go must not resolve the Claude executable")
 
-    async def serve(_settings: Settings, provider: Provider) -> None:
-        providers.append(provider)
+    async def serve(_settings: Settings, app: FastAPI) -> None:
+        providers.append(cast(Provider, app.state.provider))
 
     monkeypatch.setattr(main_module, "_claude_executable", unexpected_claude_lookup)
     monkeypatch.setattr(main_module, "_serve", serve)
