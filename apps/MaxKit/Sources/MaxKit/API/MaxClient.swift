@@ -5,6 +5,8 @@ import Foundation
 public enum MaxClientError: Error, Equatable {
     case http(statusCode: Int, body: String)
     case invalidResponse
+    /// The request URL for a route could not be built, so the call never left the app.
+    case invalidURL(path: String)
     case decodingFailed(String)
     /// The event stream closed before a `done` or `error` event on every attempt.
     case streamEndedEarly(runID: String, lastEventID: String?)
@@ -17,6 +19,8 @@ extension MaxClientError: LocalizedError {
             return "maxd returned HTTP \(statusCode): \(body)"
         case .invalidResponse:
             return "maxd returned a response that was not HTTP"
+        case .invalidURL(let path):
+            return "could not build the maxd request URL for \(path)"
         case .decodingFailed(let detail):
             return "could not decode the maxd response: \(detail)"
         case .streamEndedEarly(let runID, let lastEventID):
@@ -103,13 +107,24 @@ public actor MaxClient {
     /// Deletes a goal. maxd answers 204 with no body; a goal with schedules
     /// fails with 409 until its schedules are unlinked or removed.
     public func deleteGoal(id: String) async throws {
-        let request = authorizedRequest(method: .delete, path: "v1/goals/\(id)")
+        let request = try authorizedRequest(method: .delete, path: "v1/goals/\(id)", query: [])
         let (data, response) = try await session.data(for: request)
         try check(response: response, body: data)
     }
 
     public func listSchedules() async throws -> [Schedule] {
         try await perform(.get, path: "v1/schedules")
+    }
+
+    // MARK: - Activity
+
+    /// The newest activity rows, newest first. The engine caps `limit` at 200.
+    public func listActivity(limit: Int) async throws -> [ActivityItem] {
+        try await perform(
+            .get,
+            path: "v1/activity",
+            query: [URLQueryItem(name: "limit", value: String(limit))]
+        )
     }
 
     // MARK: - Run events (SSE)
@@ -141,14 +156,20 @@ public actor MaxClient {
     }
 
     private func perform<T: Decodable>(_ method: Method, path: String) async throws -> T {
-        let request = authorizedRequest(method: method, path: path)
+        try await perform(method, path: path, query: [])
+    }
+
+    private func perform<T: Decodable>(
+        _ method: Method, path: String, query: [URLQueryItem]
+    ) async throws -> T {
+        let request = try authorizedRequest(method: method, path: path, query: query)
         return try await send(request)
     }
 
     private func perform<T: Decodable, B: Encodable>(
         _ method: Method, path: String, body: B
     ) async throws -> T {
-        var request = authorizedRequest(method: method, path: path)
+        var request = try authorizedRequest(method: method, path: path, query: [])
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
         return try await send(request)
@@ -164,8 +185,24 @@ public actor MaxClient {
         }
     }
 
-    private func authorizedRequest(method: Method, path: String) -> URLRequest {
-        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+    /// Builds a request for one route. A URL that does not parse, or a query that
+    /// makes it invalid, throws instead of quietly sending a different URL.
+    private func authorizedRequest(
+        method: Method, path: String, query: [URLQueryItem]
+    ) throws -> URLRequest {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent(path),
+            resolvingAgainstBaseURL: false
+        ) else {
+            throw MaxClientError.invalidURL(path: path)
+        }
+        if !query.isEmpty {
+            components.queryItems = query
+        }
+        guard let url = components.url else {
+            throw MaxClientError.invalidURL(path: path)
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method.rawValue
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -214,7 +251,7 @@ public actor MaxClient {
         switch error {
         case .http(let statusCode, _): return statusCode >= 500
         case .invalidResponse, .streamEndedEarly: return true
-        case .decodingFailed: return false
+        case .invalidURL, .decodingFailed: return false
         }
     }
 

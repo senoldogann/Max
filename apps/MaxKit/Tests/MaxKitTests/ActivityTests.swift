@@ -1,0 +1,207 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+final class ActivityTests: XCTestCase {
+
+    // MARK: - Decoding
+
+    func testAnEmptyFeedDecodes() throws {
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data("[]".utf8))
+        XCTAssertTrue(items.isEmpty)
+    }
+
+    func testOneRowDecodes() throws {
+        let items = try JSONDecoder().decode(
+            [ActivityItem].self, from: Data(Self.oneRowJSON.utf8)
+        )
+        XCTAssertEqual(items.count, 1)
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(item.id, "7bb8202cb28c467f8fecab7b3c0eed37")
+        XCTAssertEqual(item.conversationID, "bf38a1a31b234dbdac5a616ebfc84ab0")
+        XCTAssertEqual(item.kind, .failed)
+        XCTAssertEqual(item.title, "do the thing")
+        XCTAssertEqual(item.detail, "provider is down")
+        XCTAssertEqual(item.icon, .alert)
+        XCTAssertEqual(item.time, try isoDate("2026-12-10T04:02:37.002134+00:00"))
+    }
+
+    /// The feed JSON that a real maxd answered `GET /v1/activity?limit=3` with
+    /// (a chat run with a tool call, a failed run and a recovered interrupted run).
+    func testTheFeedOfARealMaxdDecodes() throws {
+        let items = try JSONDecoder().decode(
+            [ActivityItem].self, from: Data(Self.realFeedJSON.utf8)
+        )
+        XCTAssertEqual(items.map(\.kind), [.interrupted, .failed, .chat])
+        XCTAssertEqual(items.map(\.icon), [.alert, .alert, .chat])
+        XCTAssertEqual(items.map(\.title), ["long task", "do the thing", "browse the news"])
+        XCTAssertEqual(
+            items.map(\.detail),
+            ["maxd stopped before this run finished", "provider is down", "browser_navigate"]
+        )
+        XCTAssertEqual(items[0].id, "ddf5c5fe43cb445da65b82eb9590baf8")
+        XCTAssertEqual(items[2].time, try isoDate("2026-12-10T04:02:36.828053+00:00"))
+    }
+
+    func testTheNewestRowComesFirst() throws {
+        let items = try JSONDecoder().decode(
+            [ActivityItem].self, from: Data(Self.realFeedJSON.utf8)
+        )
+        let times = items.map(\.time)
+        XCTAssertEqual(times, times.sorted(by: >))
+    }
+
+    func testAnUnknownFieldIsIgnored() throws {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"icon\": \"alert\"",
+            with: "\"icon\": \"alert\", \"extra\": 1"
+        )
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 1)
+    }
+
+    func testAnUnknownKindFailsWithAClearError() {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"kind\": \"failed\"", with: "\"kind\": \"memory\""
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertEqual(error as? ActivityMappingError, .unknownKind("memory"))
+            XCTAssertEqual(
+                (error as? ActivityMappingError)?.errorDescription,
+                "the activity feed returned an unknown kind: memory"
+            )
+        }
+    }
+
+    func testAnUnknownIconFailsWithAClearError() {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"icon\": \"alert\"", with: "\"icon\": \"sparkles\""
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertEqual(error as? ActivityMappingError, .unknownIcon("sparkles"))
+        }
+    }
+
+    func testAnUnreadableTimeFailsWithAClearError() {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "2026-12-10T04:02:37.002134+00:00", with: "yesterday"
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertEqual(error as? ActivityMappingError, .invalidDate("yesterday"))
+        }
+    }
+
+    // MARK: - Row style
+
+    func testEachKindHasItsOwnIconAndTint() {
+        XCTAssertEqual(
+            activityRowStyle(for: .chat), ActivityRowStyle(icon: .chat, tint: .textSecondary)
+        )
+        XCTAssertEqual(
+            activityRowStyle(for: .scheduled),
+            ActivityRowStyle(icon: .clockThree, tint: .statusBlue)
+        )
+        XCTAssertEqual(
+            activityRowStyle(for: .interrupted),
+            ActivityRowStyle(icon: .alert, tint: .destructive)
+        )
+        XCTAssertEqual(
+            activityRowStyle(for: .failed), ActivityRowStyle(icon: .alert, tint: .destructive)
+        )
+    }
+
+    // MARK: - Time text
+
+    func testRelativeTimeText() throws {
+        let now = try isoDate("2026-12-10T12:00:00+00:00")
+        func text(_ time: String) throws -> String {
+            try relativeTimeText(isoDate(time), now: now, calendar: calendar)
+        }
+
+        XCTAssertEqual(try text("2026-12-10T11:59:30+00:00"), "just now")
+        XCTAssertEqual(try text("2026-12-10T12:00:30+00:00"), "just now")
+        XCTAssertEqual(try text("2026-12-10T11:55:00+00:00"), "5 min ago")
+        XCTAssertEqual(try text("2026-12-10T11:01:00+00:00"), "59 min ago")
+        XCTAssertEqual(try text("2026-12-10T09:05:00+00:00"), "Today 09:05")
+        XCTAssertEqual(try text("2026-12-09T14:05:00+00:00"), "Yesterday 14:05")
+        XCTAssertEqual(try text("2026-11-01T14:05:00+00:00"), "1 Nov 2026")
+    }
+
+    // MARK: - Integration
+
+    /// A real maxd. Skipped unless both `MAX_INTEGRATION_URL` and
+    /// `MAX_INTEGRATION_TOKEN` are set, so CI without an engine stays green.
+    func testActivityAgainstRealMaxd() async throws {
+        guard let urlString = ProcessInfo.processInfo.environment["MAX_INTEGRATION_URL"],
+            let url = URL(string: urlString),
+            let token = ProcessInfo.processInfo.environment["MAX_INTEGRATION_TOKEN"],
+            !token.isEmpty
+        else {
+            throw XCTSkip("set MAX_INTEGRATION_URL and MAX_INTEGRATION_TOKEN to run")
+        }
+        let client = MaxClient(baseURL: url, deviceToken: token, session: .shared)
+        let items = try await client.listActivity(limit: 5)
+        XCTAssertLessThanOrEqual(items.count, 5)
+        XCTAssertEqual(items.map(\.time), items.map(\.time).sorted(by: >))
+    }
+
+    // MARK: - Helpers
+
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? TimeZone(secondsFromGMT: 0) ?? .gmt
+        return calendar
+    }
+
+    private static let oneRowJSON = #"""
+    [
+      {
+        "id": "7bb8202cb28c467f8fecab7b3c0eed37",
+        "conversation_id": "bf38a1a31b234dbdac5a616ebfc84ab0",
+        "kind": "failed",
+        "title": "do the thing",
+        "detail": "provider is down",
+        "icon": "alert",
+        "time": "2026-12-10T04:02:37.002134+00:00"
+      }
+    ]
+    """#
+
+    private static let realFeedJSON = #"""
+    [
+      {
+        "id": "ddf5c5fe43cb445da65b82eb9590baf8",
+        "conversation_id": "466461c380cb4dac8b6999fe6ffb94a2",
+        "kind": "interrupted",
+        "title": "long task",
+        "detail": "maxd stopped before this run finished",
+        "icon": "alert",
+        "time": "2026-12-10T04:02:37.143561+00:00"
+      },
+      {
+        "id": "7bb8202cb28c467f8fecab7b3c0eed37",
+        "conversation_id": "bf38a1a31b234dbdac5a616ebfc84ab0",
+        "kind": "failed",
+        "title": "do the thing",
+        "detail": "provider is down",
+        "icon": "alert",
+        "time": "2026-12-10T04:02:37.002134+00:00"
+      },
+      {
+        "id": "818b34eb74b94122b62704113ce0ae4f",
+        "conversation_id": "004dda007f564fd59750d39756f7209a",
+        "kind": "chat",
+        "title": "browse the news",
+        "detail": "browser_navigate",
+        "icon": "chat",
+        "time": "2026-12-10T04:02:36.828053+00:00"
+      }
+    ]
+    """#
+}
