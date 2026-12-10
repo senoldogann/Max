@@ -22,6 +22,8 @@ SETTINGS_FILE_NAME = "settings.json"
 SETTINGS_FILE_VERSION = 1
 MASKED_PREFIX = "***"
 MASKED_TAIL = 4
+DEFAULT_PAIRING_CODE_SECONDS = 300.0
+DEFAULT_PAIRING_CONFIRM_SECONDS = 120.0
 type ProviderName = Literal["claude-subscription", "opencode-go", "scripted"]
 type PushEnvironment = Literal["sandbox", "production"]
 type Source = Literal["env", "file", "default"]
@@ -241,6 +243,8 @@ class Settings:
     sources: Mapping[str, Source] = field(default_factory=_default_sources)
     #: What was wrong with the settings file when this instance was built.
     file_problems: tuple[SettingsProblem, ...] = ()
+    pairing_code_seconds: float = DEFAULT_PAIRING_CODE_SECONDS
+    pairing_confirm_seconds: float = DEFAULT_PAIRING_CONFIRM_SECONDS
 
     def __post_init__(self) -> None:
         if not 1 <= self.tailnet_port <= 65535 or self.tailnet_port in {443, 10000, self.port}:
@@ -253,6 +257,14 @@ class Settings:
             raise ValueError("MAX_APPROVAL_TIMEOUT_SECONDS needs MAX_TEST_MODE=1")
         if not 0 < self.approval_timeout_seconds <= 600.0:
             raise ValueError("MAX_APPROVAL_TIMEOUT_SECONDS must be in (0, 600]")
+        if not self.test_mode and self.pairing_code_seconds != DEFAULT_PAIRING_CODE_SECONDS:
+            raise ValueError("MAX_PAIRING_CODE_SECONDS needs MAX_TEST_MODE=1")
+        if not 0 < self.pairing_code_seconds <= 600.0:
+            raise ValueError("MAX_PAIRING_CODE_SECONDS must be in (0, 600]")
+        if not self.test_mode and self.pairing_confirm_seconds != DEFAULT_PAIRING_CONFIRM_SECONDS:
+            raise ValueError("MAX_PAIRING_CONFIRM_SECONDS needs MAX_TEST_MODE=1")
+        if not 0 < self.pairing_confirm_seconds <= 600.0:
+            raise ValueError("MAX_PAIRING_CONFIRM_SECONDS must be in (0, 600]")
 
     @classmethod
     def load(cls, environ: Mapping[str, str] | None = None) -> Self:
@@ -310,6 +322,12 @@ class Settings:
             approval_timeout_seconds=float(env.get("MAX_APPROVAL_TIMEOUT_SECONDS", "600")),
             sources=sources,
             file_problems=problems,
+            pairing_code_seconds=float(
+                env.get("MAX_PAIRING_CODE_SECONDS", str(DEFAULT_PAIRING_CODE_SECONDS))
+            ),
+            pairing_confirm_seconds=float(
+                env.get("MAX_PAIRING_CONFIRM_SECONDS", str(DEFAULT_PAIRING_CONFIRM_SECONDS))
+            ),
         )
 
     @property
