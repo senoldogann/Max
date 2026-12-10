@@ -200,12 +200,18 @@ final class ActivityTests: XCTestCase {
         )
     }
 
-    func testWaitingRowWithoutASummaryFallsBackToDetail() {
-        let item = Self.waitingItem(summary: nil)
-        XCTAssertEqual(
-            activityDetailText(for: item, locale: Locale(identifier: "tr")),
-            "Waiting for your approval: Send: \"click\", host \"mail.example\""
+    func testAWaitingRowWithoutItsSummaryFailsWithAClearError() {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"state\": \"failed\"", with: "\"state\": \"waiting\""
         )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertEqual(
+                error as? ActivityMappingError,
+                .missingApprovalSummary("7bb8202cb28c467f8fecab7b3c0eed37")
+            )
+        }
     }
 
     // MARK: - Time text
@@ -242,6 +248,12 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(
             englishString("the activity feed returned an unknown state: \("running")"),
             "the activity feed returned an unknown state: running"
+        )
+        XCTAssertEqual(
+            englishString(
+                "the activity feed returned a waiting row without its approval summary: \("r1")"
+            ),
+            "the activity feed returned a waiting row without its approval summary: r1"
         )
         XCTAssertEqual(
             englishString("the activity feed returned an invalid time: \("yesterday")"),

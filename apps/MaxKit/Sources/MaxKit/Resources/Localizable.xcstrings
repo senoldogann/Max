@@ -3683,6 +3683,22 @@
         }
       }
     },
+    "the activity feed returned a waiting row without its approval summary: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned a waiting row without its approval summary: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı onay özeti olmayan bekleyen bir satır döndürdü: %@"
+          }
+        }
+      }
+    },
     "the activity feed returned an invalid time: %@" : {
       "localizations" : {
         "en" : {

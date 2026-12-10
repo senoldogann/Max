@@ -29,6 +29,7 @@ public enum ActivityMappingError: Error, Equatable {
     case unknownKind(String)
     case unknownIcon(String)
     case unknownState(String)
+    case missingApprovalSummary(String)
     case invalidDate(String)
 }
 
@@ -41,6 +42,11 @@ extension ActivityMappingError: LocalizedError {
             return String(localized: "the activity feed returned an unknown icon: \(icon)", bundle: .module)
         case .unknownState(let state):
             return String(localized: "the activity feed returned an unknown state: \(state)", bundle: .module)
+        case .missingApprovalSummary(let id):
+            return String(
+                localized: "the activity feed returned a waiting row without its approval summary: \(id)",
+                bundle: .module
+            )
         case .invalidDate(let time):
             return String(localized: "the activity feed returned an invalid time: \(time)", bundle: .module)
         }
@@ -123,6 +129,12 @@ extension ActivityItem: Decodable {
         guard let state = ActivityState(rawValue: rawState) else {
             throw ActivityMappingError.unknownState(rawState)
         }
+        let id = try container.decode(String.self, forKey: .id)
+        let approvalSummary = try container.decodeIfPresent(String.self, forKey: .approvalSummary)
+        if state == .waiting && approvalSummary == nil {
+            // The row would otherwise show the engine's English sentence.
+            throw ActivityMappingError.missingApprovalSummary(id)
+        }
         let rawTime = try container.decode(String.self, forKey: .time)
         let time: Date
         do {
@@ -131,7 +143,7 @@ extension ActivityItem: Decodable {
             throw ActivityMappingError.invalidDate(rawTime)
         }
         self.init(
-            id: try container.decode(String.self, forKey: .id),
+            id: id,
             conversationID: try container.decode(String.self, forKey: .conversationID),
             kind: kind,
             title: try container.decode(String.self, forKey: .title),
@@ -140,7 +152,7 @@ extension ActivityItem: Decodable {
             time: time,
             approvalID: try container.decodeIfPresent(String.self, forKey: .approvalID),
             state: state,
-            approvalSummary: try container.decodeIfPresent(String.self, forKey: .approvalSummary)
+            approvalSummary: approvalSummary
         )
     }
 }
@@ -149,9 +161,9 @@ extension ActivityItem: Decodable {
 ///
 /// A waiting row formats the localized prefix around the raw approval
 /// summary the engine sent; every other row shows the engine's detail as
-/// it arrived. A waiting row without a summary falls back to the detail
-/// too, so the row still reads.
-public func activityDetailText(for item: ActivityItem, locale: Locale = .current) -> String {
+/// it arrived. Decoding refuses a waiting row without a summary, so a
+/// decoded waiting row always reads in the owner's language.
+public func activityDetailText(for item: ActivityItem, locale: Locale) -> String {
     if item.state == .waiting, let summary = item.approvalSummary {
         return String(
             localized: LocalizedStringResource(
