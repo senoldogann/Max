@@ -4,7 +4,7 @@ import SwiftUI
 /// with a leading outline icon and a trailing chevron.
 struct SettingsSheet: View {
 
-    struct Row: Identifiable, Sendable {
+    struct SettingsRow: Identifiable, Sendable {
         let id = UUID()
         let title: String
         let icon: MaxIcon
@@ -12,24 +12,24 @@ struct SettingsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    private let groups: [[Row]] = [
+    private let groups: [[SettingsRow]] = [
         [
-            Row(title: "Connectors", icon: .plug),
-            Row(title: "Devices", icon: .smartphone),
-            Row(title: "Usage", icon: .wallet),
-            Row(title: "Credentials", icon: .keyRound),
+            SettingsRow(title: "Connectors", icon: .plug),
+            SettingsRow(title: "Devices", icon: .smartphone),
+            SettingsRow(title: "Usage", icon: .wallet),
+            SettingsRow(title: "Credentials", icon: .keyRound),
         ],
         [
-            Row(title: "Permissions", icon: .hand),
-            Row(title: "Channels", icon: .chat),
-            Row(title: "Notifications", icon: .bell),
-            Row(title: "Appearance", icon: .brush),
+            SettingsRow(title: "Permissions", icon: .hand),
+            SettingsRow(title: "Channels", icon: .chat),
+            SettingsRow(title: "Notifications", icon: .bell),
+            SettingsRow(title: "Appearance", icon: .brush),
         ],
         [
-            Row(title: "Browser", icon: .globe),
-            Row(title: "App lock", icon: .scanFace),
-            Row(title: "Schedules", icon: .alarmClock),
-            Row(title: "Data controls", icon: .lock),
+            SettingsRow(title: "Browser", icon: .globe),
+            SettingsRow(title: "App lock", icon: .scanFace),
+            SettingsRow(title: "Schedules", icon: .alarmClock),
+            SettingsRow(title: "Data controls", icon: .lock),
         ],
     ]
 
@@ -37,8 +37,8 @@ struct SettingsSheet: View {
         ScrollView {
             VStack(spacing: MaxTheme.Spacing.sectionGap) {
                 header
-                ForEach(Array(groups.enumerated()), id: \.offset) { group in
-                    card(rows: group.element)
+                ForEach(groups.indices, id: \.self) { index in
+                    card(rows: groups[index])
                 }
             }
             .padding(MaxTheme.Spacing.screenMargin)
@@ -59,7 +59,7 @@ struct SettingsSheet: View {
         }
     }
 
-    private func card(rows: [Row]) -> some View {
+    private func card(rows: [SettingsRow]) -> some View {
         VStack(spacing: 0) {
             ForEach(rows) { row in
                 Button {
