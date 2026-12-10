@@ -123,10 +123,8 @@ async def stream_go(
                 raise
             retry = not output and delay is not None
             _LOG.warning(
-                "OpenCode Go transient failure on attempt %d (status=%s, retry=%s)",
-                attempt,
-                failure.status,
-                retry,
+                "opencode_go_transient_failure",
+                extra={"attempt": attempt, "status": failure.status, "retry": retry},
             )
             if output or delay is None:
                 raise failure from None

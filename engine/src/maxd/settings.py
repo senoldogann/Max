@@ -4,10 +4,19 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8770
+DEFAULT_OPENCODE_GO_MODEL = "glm-5.3-flash"
+DEFAULT_PROVIDER = "claude-subscription"
+type ProviderName = Literal["claude-subscription", "opencode-go"]
+
+
+def _provider_name(name: str) -> ProviderName:
+    if name == "claude-subscription" or name == "opencode-go":
+        return name
+    raise ValueError("MAX_PROVIDER must be one of: claude-subscription, opencode-go")
 
 
 def _default_data_dir() -> Path:
@@ -21,6 +30,8 @@ class Settings:
     data_dir: Path = field(default_factory=_default_data_dir)
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
+    provider: ProviderName = DEFAULT_PROVIDER
+    opencode_go_model: str = DEFAULT_OPENCODE_GO_MODEL
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Self:
@@ -31,9 +42,12 @@ class Settings:
         """
         env = os.environ if environ is None else environ
         raw_data_dir = env.get("MAX_DATA_DIR")
-        if raw_data_dir:
-            return cls(data_dir=Path(raw_data_dir).expanduser())
-        return cls()
+        model = env.get("MAX_OPENCODE_GO_MODEL", "").strip() or DEFAULT_OPENCODE_GO_MODEL
+        return cls(
+            data_dir=Path(raw_data_dir).expanduser() if raw_data_dir else _default_data_dir(),
+            provider=_provider_name(env.get("MAX_PROVIDER", DEFAULT_PROVIDER).strip()),
+            opencode_go_model=model,
+        )
 
     @property
     def database_path(self) -> Path:
