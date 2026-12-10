@@ -49,6 +49,8 @@ struct IOSRootView: View {
     @State private var isDrawerPresented = false
     @State private var isProfilePresented = false
     @State private var isSettingsPresented = false
+    /// The live screen's width, for the drawer's slide. Measured from the screen itself.
+    @State private var containerWidth: CGFloat = 0
 
     init() {
         self.init(connection: IOSConnection.connect())
@@ -73,30 +75,14 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                tabs
-                    .ignoresSafeArea()
-                    .offset(
-                        x: isDrawerPresented
-                            ? DrawerLayout.mainScreenOffset(containerWidth: proxy.size.width)
-                            : 0
-                    )
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: DrawerLayout.mainScreenCornerRadius(isDrawerOpen: isDrawerPresented),
-                            style: .continuous
-                        )
-                    )
-                    .allowsHitTesting(!isDrawerPresented)
-                    .accessibilityHidden(isDrawerPresented)
-                if isDrawerPresented {
-                    drawerScrim
-                    drawer(width: DrawerLayout.drawerWidth(containerWidth: proxy.size.width))
-                }
+        ZStack(alignment: .leading) {
+            mainScreen
+            if isDrawerPresented {
+                drawerScrim
+                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
             }
-            .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         }
+        .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .task { await chatSession?.start() }
         .sheet(isPresented: $isProfilePresented) {
             ProfileSheet(avatarState: avatarState, connection: connection)
@@ -106,6 +92,23 @@ struct IOSRootView: View {
             SettingsSheet()
                 .presentationDetents([.large])
         }
+    }
+
+    /// The live screen. While the drawer is open it slides right and takes rounded corners.
+    /// Closed, it keeps its own shape and safe area, so the tab bar is never clipped at the bottom.
+    private var mainScreen: some View {
+        tabs
+            .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.size.width }, action: { width in
+                containerWidth = width
+            })
+            .offset(
+                x: isDrawerPresented
+                    ? DrawerLayout.mainScreenOffset(containerWidth: containerWidth)
+                    : 0
+            )
+            .modifier(MainScreenClip(isOpen: isDrawerPresented))
+            .allowsHitTesting(!isDrawerPresented)
+            .accessibilityHidden(isDrawerPresented)
     }
 
     // MARK: - Tabs
@@ -209,12 +212,17 @@ struct IOSRootView: View {
         )
         .frame(width: width, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background { MaxTheme.ColorToken.background.color.ignoresSafeArea() }
-        .shadow(
-            color: .black.opacity(MaxTheme.Shadow.drawerOpacity),
-            radius: MaxTheme.Shadow.drawerRadius,
-            x: MaxTheme.Shadow.drawerX
-        )
+        .background {
+            // The shadow hugs the panel's own shape. On the container it would draw a glow
+            // around every label and icon.
+            MaxTheme.ColorToken.background.color
+                .ignoresSafeArea()
+                .shadow(
+                    color: .black.opacity(MaxTheme.Shadow.drawerOpacity),
+                    radius: MaxTheme.Shadow.drawerRadius,
+                    x: MaxTheme.Shadow.drawerX
+                )
+        }
         .transition(.move(edge: .leading))
     }
 
@@ -249,4 +257,24 @@ struct IOSRootView: View {
 
 #Preview {
     IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+}
+
+/// Rounds the live screen while the drawer is open. Closed, the screen is left alone:
+/// a clip at its own bounds would slice the tab bar at the bottom.
+private struct MainScreenClip: ViewModifier {
+
+    let isOpen: Bool
+
+    func body(content: Content) -> some View {
+        if isOpen {
+            content.clipShape(
+                RoundedRectangle(
+                    cornerRadius: DrawerLayout.mainScreenCornerRadius(isDrawerOpen: isOpen),
+                    style: .continuous
+                )
+            )
+        } else {
+            content
+        }
+    }
 }

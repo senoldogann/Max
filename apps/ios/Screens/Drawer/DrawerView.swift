@@ -21,8 +21,8 @@ struct DrawerView: View {
     let onNewChat: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-            MaxTheme.text("Max", style: .screenTitle)
+        VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
+            MaxTheme.text("Max", style: .profileName)
             VStack(alignment: .leading, spacing: 8) {
                 MaxTheme.text("Tabs", style: .sectionHeader)
                 VStack(spacing: 0) {
@@ -41,19 +41,19 @@ struct DrawerView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// One destination: a 52 pt row, with the current one in a `surfaceMuted` capsule.
+    /// One destination: a 40 pt row, with the current one in a `surfaceMuted` capsule.
     private func tabRow(_ tab: DrawerTab) -> some View {
         Button {
             onSelect(tab.id)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: MaxTheme.Spacing.drawerRowSpacing) {
                 tab.icon.image
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
                     .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+                    .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
                 MaxTheme.text(tab.title, style: .body)
                 Spacer(minLength: 0)
             }
@@ -77,14 +77,14 @@ struct DrawerView: View {
             Button {
                 // The space editor lands with the spaces API.
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: MaxTheme.Spacing.drawerRowSpacing) {
                     MaxIcon.squarePlus.image
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
                         .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
                         .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                        .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+                        .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
                     MaxTheme.text("Create space", style: .body)
                     Spacer(minLength: 0)
                 }
