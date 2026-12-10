@@ -27,6 +27,17 @@ extension LiveClientError: LocalizedError {
     }
 }
 
+/// The live view's base URL: the REST base URL with `ws` or `wss` as the scheme.
+/// Returns nil when `httpURL` cannot be split into components.
+public func liveWebSocketBaseURL(from httpURL: URL) -> URL? {
+    guard var components = URLComponents(url: httpURL, resolvingAgainstBaseURL: false) else {
+        return nil
+    }
+    let scheme = components.scheme == "https" ? "wss" : "ws"
+    components.scheme = scheme
+    return components.url
+}
+
 private struct TokenMessage: Encodable {
     var token: String
 }
@@ -72,8 +83,8 @@ public actor LiveClient {
     public nonisolated func connect(
         baseURL: URL,
         token: String,
-        maxWidth: Int = 1280,
-        maxHeight: Int = 800
+        maxWidth: Int,
+        maxHeight: Int
     ) -> AsyncThrowingStream<LiveFrame, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -96,11 +107,12 @@ public actor LiveClient {
     }
 
     /// Sends `{"stop": true}` and closes the connection. A no-op when not connected.
-    public func stop() async {
+    /// The socket is closed even when sending the stop message fails; that error is rethrown.
+    public func stop() async throws {
         guard let task else { return }
         self.task = nil
-        try? await send(StopMessage(), on: task)
-        task.cancel(with: .normalClosure, reason: nil)
+        defer { task.cancel(with: .normalClosure, reason: nil) }
+        try await send(StopMessage(), on: task)
     }
 
     // MARK: - Private
@@ -124,7 +136,7 @@ public actor LiveClient {
                 on: socket
             )
         } catch {
-            if socket.closeCode?.rawValue == 4401 {
+            if socket.closeCode.rawValue == 4401 {
                 throw LiveClientError.unauthorized
             }
             throw error
@@ -135,13 +147,13 @@ public actor LiveClient {
                 message = try await socket.receive()
             } catch {
                 if Task.isCancelled { throw error }
-                switch socket.closeCode?.rawValue {
-                case 4401: throw LiveClientError.unauthorized
-                case 1000:
+                switch socket.closeCode {
+                case .invalid: throw error
+                case .normalClosure:
                     continuation.finish()
                     return
-                case .some(let code): throw LiveClientError.closed(code: code)
-                case .none: throw error
+                case let code where code.rawValue == 4401: throw LiveClientError.unauthorized
+                case let code: throw LiveClientError.closed(code: code.rawValue)
                 }
             }
             switch message {

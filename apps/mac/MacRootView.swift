@@ -111,7 +111,7 @@ enum MacConnection {
     @MainActor
     static func connect() -> MacConnection {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
-        guard let liveBaseURL = webSocketBaseURL(from: engineURL) else {
+        guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
             preconditionFailure("the engine URL literal is invalid")
         }
         do {
@@ -120,7 +120,9 @@ enum MacConnection {
             let live = LiveViewModel(
                 client: LiveClient(session: .shared),
                 baseURL: liveBaseURL,
-                token: token
+                token: token,
+                maxWidth: 1280,
+                maxHeight: 800
             )
             return .ready(ChatSession(client: client), live)
         } catch {
@@ -131,13 +133,6 @@ enum MacConnection {
     var session: ChatSession? {
         if case .ready(let session, _) = self { return session }
         return nil
-    }
-
-    /// The live view uses the same host as the REST API, over a WebSocket.
-    private static func webSocketBaseURL(from httpURL: URL) -> URL? {
-        var components = URLComponents(url: httpURL, resolvingAgainstBaseURL: false)
-        components?.scheme = components?.scheme == "https" ? "wss" : "ws"
-        return components?.url
     }
 }
 

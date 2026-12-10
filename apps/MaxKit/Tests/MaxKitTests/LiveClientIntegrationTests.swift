@@ -15,9 +15,7 @@ final class LiveClientIntegrationTests: XCTestCase {
         else {
             throw XCTSkip("set MAX_INTEGRATION_URL and MAX_INTEGRATION_TOKEN to run")
         }
-        var components = URLComponents(url: httpURL, resolvingAgainstBaseURL: false)
-        components?.scheme = components?.scheme == "https" ? "wss" : "ws"
-        guard let wsURL = components?.url else {
+        guard let wsURL = liveWebSocketBaseURL(from: httpURL) else {
             throw XCTSkip("MAX_INTEGRATION_URL is not a valid URL")
         }
         return (LiveClient(session: .shared), wsURL, token)
@@ -29,7 +27,9 @@ final class LiveClientIntegrationTests: XCTestCase {
         let (client, baseURL, _) = try makeClient()
         var seenError: (any Error)?
         do {
-            for try await _ in client.connect(baseURL: baseURL, token: "wrong-token") {
+            for try await _ in client.connect(
+                baseURL: baseURL, token: "wrong-token", maxWidth: 1280, maxHeight: 800
+            ) {
                 XCTFail("no frames expected with a wrong token")
             }
         } catch {
@@ -43,9 +43,9 @@ final class LiveClientIntegrationTests: XCTestCase {
     /// the 4401 path above is the assertion that runs without a browser.
     func testBrowserFrameAgainstRealMaxd() async throws {
         let (client, baseURL, token) = try makeClient()
-        let stream = client.connect(baseURL: baseURL, token: token)
-        defer { Task { await client.stop() } }
+        let stream = client.connect(baseURL: baseURL, token: token, maxWidth: 1280, maxHeight: 800)
         let frame = try await firstFrame(from: stream, within: 10)
+        try await client.stop()
         guard let frame else {
             throw XCTSkip("no browser page is open; no live frame arrived")
         }

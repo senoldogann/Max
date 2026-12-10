@@ -43,8 +43,8 @@ public final class LiveViewModel {
         client: LiveClient,
         baseURL: URL,
         token: String,
-        maxWidth: Int = 1280,
-        maxHeight: Int = 800
+        maxWidth: Int,
+        maxHeight: Int
     ) {
         self.client = client
         self.baseURL = baseURL
@@ -80,7 +80,11 @@ public final class LiveViewModel {
     public func stop() async {
         streamTask?.cancel()
         streamTask = nil
-        await client.stop()
+        do {
+            try await client.stop()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func handle(_ frame: LiveFrame) {
@@ -115,8 +119,7 @@ public struct LiveBrowserView: View {
                     caption(frame: frame)
                 }
             } else if let error = model.errorMessage {
-                MaxTheme.text(error, style: .caption)
-                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                MaxTheme.text(error, style: .caption, color: .destructive)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 MaxTheme.text("Max is not using the browser", style: .caption)
