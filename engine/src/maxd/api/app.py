@@ -251,6 +251,7 @@ def _create_app(
     # will never arrive.
     recover_interrupted_runs(run_store, logger)
     schedules = ScheduleStore(settings.database_path)
+    schedules_changed = asyncio.Event()
     launcher = RunLauncher(settings, provider, require_desktop_ready)
 
     app = FastAPI(
@@ -259,7 +260,9 @@ def _create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
-        lifespan=engine_lifespan(browser, live_hub, mcp, schedules, launcher, SystemClock()),
+        lifespan=engine_lifespan(
+            browser, live_hub, mcp, schedules, launcher, SystemClock(), schedules_changed
+        ),
     )
     app.state.browser = browser
     if mcp is not None:
@@ -285,7 +288,7 @@ def _create_app(
     _register_run_events_route(protected, run_store, settings)
     register_live_route(app, token_store, live_hub)
     register_goals(protected, GoalStore(settings.database_path))
-    register_schedules(protected, schedules)
+    register_schedules(protected, schedules, schedules_changed)
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

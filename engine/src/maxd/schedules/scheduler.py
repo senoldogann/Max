@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
@@ -29,33 +28,66 @@ class SystemClock:
         await asyncio.sleep(seconds)
 
 
-def _delay(schedules: list[ScheduleOut], now: datetime) -> float:
-    seconds = _MAX_SLEEP_SECONDS
-    for schedule in schedules:
-        if not schedule.enabled or (schedule.kind == "once" and schedule.last_slot is not None):
-            continue
-        after = now if schedule.last_slot is None else max(now, schedule.last_slot)
-        slot = next_slot(schedule, after)
-        if slot is not None:
-            seconds = min(seconds, (slot - now).total_seconds())
-    return seconds
+def _delay(schedule: ScheduleOut, now: datetime) -> float:
+    if not schedule.enabled or (schedule.kind == "once" and schedule.last_slot is not None):
+        return _MAX_SLEEP_SECONDS
+    after = now if schedule.last_slot is None else max(now, schedule.last_slot)
+    slot = next_slot(schedule, after)
+    return _MAX_SLEEP_SECONDS if slot is None else (slot - now).total_seconds()
 
 
 class Scheduler:
-    def __init__(self, store: ScheduleStore, fire: Callable[[DueSlot], None], clock: Clock) -> None:
+    def __init__(
+        self,
+        store: ScheduleStore,
+        fire: Callable[[DueSlot], None],
+        clock: Clock,
+        changed: asyncio.Event,
+    ) -> None:
         self._store = store
         self._fire = fire
         self._clock = clock
+        self._changed = changed
+
+    def _tick(self, now: datetime) -> float:
+        try:
+            schedules = self._store.list(None)
+        except Exception:
+            _LOG.exception("schedule_store_unavailable")
+            return _MAX_SLEEP_SECONDS
+
+        due: list[DueSlot] = []
+        seconds = _MAX_SLEEP_SECONDS
+        for schedule in schedules:
+            try:
+                due.extend(due_slots([schedule], now))
+                seconds = min(seconds, _delay(schedule, now))
+            except Exception:
+                _LOG.exception("schedule_slot_failed", extra={"schedule_id": schedule.id})
+        for item in sorted(due, key=lambda item: (item.at, item.schedule.id)):
+            try:
+                self._fire(item)
+            except Exception:
+                _LOG.exception("schedule_fire_failed", extra={"schedule_id": item.schedule.id})
+        return seconds
+
+    async def _wait(self, seconds: float) -> None:
+        tasks = (
+            asyncio.create_task(self._clock.sleep(seconds)),
+            asyncio.create_task(self._changed.wait()),
+        )
+        try:
+            finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in finished:
+                task.result()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def run(self) -> None:
         while True:
-            now = self._clock.now()
-            try:
-                schedules = self._store.list(None)
-                for due in due_slots(schedules, now):
-                    self._fire(due)
-                seconds = _delay(schedules, now)
-            except sqlite3.OperationalError:
-                _LOG.exception("schedule_store_unavailable")
-                seconds = _MAX_SLEEP_SECONDS
-            await self._clock.sleep(seconds)
+            # Clear before reading committed state. A change after the snapshot
+            # starts stays set until the next iteration, even if no waiter yet.
+            self._changed.clear()
+            await self._wait(self._tick(self._clock.now()))

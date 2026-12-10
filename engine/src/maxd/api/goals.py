@@ -1,5 +1,6 @@
 """Device-authenticated CRUD for goals and schedules."""
 
+import asyncio
 from collections.abc import Callable
 from typing import Annotated
 
@@ -73,25 +74,40 @@ class ScheduleFilter(BaseModel):
     goal_id: str | None = None
 
 
-def register_schedules(router: APIRouter, store: ScheduleStore) -> None:
+async def _change[T](changed: asyncio.Event, operation: Callable[[], T]) -> T:
+    loop = asyncio.get_running_loop()
+
+    def commit() -> T:
+        result = _write(operation)
+        if bool(result):
+            # Notify from the worker after SQLite commits, even if the request
+            # was cancelled while waiting for the worker to finish.
+            loop.call_soon_threadsafe(changed.set)
+        return result
+
+    return await asyncio.to_thread(commit)
+
+
+def register_schedules(router: APIRouter, store: ScheduleStore, changed: asyncio.Event) -> None:
     @router.get("/v1/schedules")
     def list_schedules(filters: Annotated[ScheduleFilter, Query()]) -> list[ScheduleOut]:
         return store.list(filters.goal_id)
 
     @router.post("/v1/schedules", status_code=201)
-    def create_schedule(body: ScheduleSpec) -> ScheduleOut:
-        return _write(lambda: store.create(body))
+    async def create_schedule(body: ScheduleSpec) -> ScheduleOut:
+        return await _change(changed, lambda: store.create(body))
 
     @router.get("/v1/schedules/{schedule_id}")
     def get_schedule(schedule_id: str) -> ScheduleOut:
         return _get(store.get(schedule_id), "Schedule")
 
     @router.patch("/v1/schedules/{schedule_id}")
-    def update_schedule(schedule_id: str, body: SchedulePatch) -> ScheduleOut:
-        return _get(_write(lambda: store.patch(schedule_id, body)), "Schedule")
+    async def update_schedule(schedule_id: str, body: SchedulePatch) -> ScheduleOut:
+        record = await _change(changed, lambda: store.patch(schedule_id, body))
+        return _get(record, "Schedule")
 
     @router.delete("/v1/schedules/{schedule_id}", status_code=204)
-    def delete_schedule(schedule_id: str) -> Response:
-        if not store.delete(schedule_id):
+    async def delete_schedule(schedule_id: str) -> Response:
+        if not await _change(changed, lambda: store.delete(schedule_id)):
             raise HTTPException(404, detail="Schedule not found")
         return Response(status_code=204)
