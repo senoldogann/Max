@@ -985,6 +985,22 @@
         }
       }
     },
+    "Max's engine is not running on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max's engine is not running on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'in motoru bu Mac'te çalışmıyor."
+          }
+        }
+      }
+    },
     "Max is waiting for you" : {
       "localizations" : {
         "tr" : {
@@ -1617,22 +1633,6 @@
         }
       }
     },
-    "Start maxd, then reopen Max.\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start maxd, then reopen Max.\n%@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "maxd'yi başlat, sonra Max'i yeniden aç.\n%@"
-          }
-        }
-      }
-    },
     "Starting Max…" : {
       "localizations" : {
         "en" : {
@@ -1921,18 +1921,18 @@
         }
       }
     },
-    "Update Max" : {
+    "Update Max on the Mac" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max"
+            "value" : "Update Max on the Mac"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'i güncelle"
+            "value" : "Mac'teki Max'i güncelle"
           }
         }
       }
@@ -1949,6 +1949,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
+          }
+        }
+      }
+    },
+    "Update this app" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update this app"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamayı güncelle"
           }
         }
       }

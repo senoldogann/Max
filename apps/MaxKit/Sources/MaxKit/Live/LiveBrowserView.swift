@@ -64,6 +64,7 @@ public final class LiveViewModel: Identifiable {
                 for try await frame in client.connect(
                     baseURL: baseURL,
                     token: token,
+                    stream: .browser,
                     maxWidth: maxWidth,
                     maxHeight: maxHeight
                 ) {

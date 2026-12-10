@@ -7,6 +7,7 @@ from maxd.activity import (
     prompt_excerpt,
 )
 from maxd.json_types import JsonObject
+from maxd.memory.consolidation import PROMPT
 from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.store.runs import Run, RunEvent
 
@@ -55,6 +56,7 @@ def test_chat_run_detail_dedupes_tool_names_in_order() -> None:
     assert item.kind == "chat"
     assert item.icon == "chat"
     assert item.title == "Book the flight"
+    assert item.title_kind == "prompt"
     assert item.detail == "browser_navigate, browser_act"
     assert item.state == "finished"
     assert item.approval_summary is None
@@ -71,6 +73,7 @@ def test_scheduled_run_uses_schedule_prompt_and_clock_icon() -> None:
     assert items[0].kind == "scheduled"
     assert items[0].icon == "clock"
     assert items[0].title == "Check the inbox every morning"
+    assert items[0].title_kind == "prompt"
     assert items[0].detail == ""
     assert items[0].state == "finished"
     assert items[0].approval_summary is None
@@ -117,6 +120,35 @@ def test_in_flight_runs_are_skipped_and_newest_comes_first() -> None:
     items = activity_items(runs, [], {}, {})
     assert [item.id for item in items] == ["new", "old"]
     assert [item.title for item in items] == ["Chat", "Chat"]
+    assert [item.title_kind for item in items] == ["chat", "chat"]
+
+
+def test_runs_without_a_prompt_carry_the_fallback_kind() -> None:
+    runs = [
+        _run("s", "done", "2026-12-10T02:00:00+00:00", "sched-1"),
+        _run("c", "done", "2026-12-10T03:00:00+00:00", None),
+    ]
+    items = activity_items(runs, [], {}, {})
+    assert [(item.title, item.title_kind) for item in items] == [
+        ("Chat", "chat"),
+        ("Scheduled work", "scheduled"),
+    ]
+
+
+def test_memory_tidy_run_carries_the_tidy_kind() -> None:
+    runs = [_run("m", "done", "2026-12-10T02:00:00+00:00", None)]
+    items = activity_items(runs, [], {"conv-m": PROMPT}, {})
+    assert items[0].title == "Tidy up memory"
+    assert items[0].title_kind == "memory_tidy"
+
+
+def test_waiting_row_without_a_prompt_carries_the_scheduled_kind() -> None:
+    runs = [_run("s", "running", None, "sched-1")]
+    events = [_requested(1, "s", "ap-1", "Send: click")]
+    items = activity_items(runs, events, {}, {})
+    assert items[0].title == "Scheduled work"
+    assert items[0].title_kind == "scheduled"
+    assert items[0].state == "waiting"
 
 
 def test_long_titles_are_trimmed_to_sixty_characters() -> None:
@@ -173,6 +205,7 @@ def test_restarted_chat_run_tells_the_owner_with_the_prompt_as_detail() -> None:
     assert items[0].icon == "alert"
     assert items[0].title == RESTARTED_TITLE
     assert items[0].title == "Max restarted before this finished"
+    assert items[0].title_kind == "restarted"
     assert items[0].detail == "Yarınki toplantıyı hazırla"
     assert items[0].conversation_id == "conv-r"
 
@@ -197,6 +230,7 @@ def test_owner_stopped_run_does_not_read_as_a_restart() -> None:
     items = activity_items(runs, events, {"conv-s": "Book the flight"}, {})
     assert items[0].kind == "interrupted"
     assert items[0].title == "Book the flight"
+    assert items[0].title_kind == "prompt"
     assert items[0].detail == "Stopped by the owner."
 
 
@@ -231,6 +265,7 @@ def test_scheduled_run_waiting_for_an_approval_shows_the_wait() -> None:
     item = items[0]
     assert (item.id, item.kind, item.icon) == ("s", "scheduled", "clock")
     assert item.title == "Check the inbox"
+    assert item.title_kind == "prompt"
     assert item.detail == WAITING_PREFIX + 'Send: click "Send reply"'
     assert item.state == "waiting"
     assert item.approval_summary == 'Send: click "Send reply"'

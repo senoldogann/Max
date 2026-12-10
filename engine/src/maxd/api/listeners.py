@@ -10,6 +10,7 @@ import uvicorn
 from starlette.routing import Match, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from maxd.api.settings import RestartSignal
 from maxd.settings import DEFAULT_HOST, Settings
 
 logger = logging.getLogger(__name__)
@@ -78,12 +79,25 @@ class Listeners:
             await app(scope, receive, send)
 
 
+def _attach_restart(local: ASGIApp, server: uvicorn.Server) -> None:
+    """Let ``PUT /v1/settings`` stop this server; launchd starts it again."""
+    signal = getattr(getattr(local, "state", None), "restart_signal", None)
+
+    def stop() -> None:
+        server.should_exit = True
+
+    if isinstance(signal, RestartSignal):
+        signal.attach(stop)
+
+
 async def serve_listeners(settings: Settings, local: ASGIApp, tailnet: ASGIApp) -> None:
     app = Listeners(local, tailnet, settings.tailnet_port)
     # The proxy identity does not rewrite ASGI client/server addresses.
     config = uvicorn.Config(
         app, interface="asgi3", proxy_headers=False, log_config=None, access_log=False
     )
+    server = uvicorn.Server(config)
+    _attach_restart(local, server)
     with ExitStack() as stack:
         sockets: list[socket.socket] = []
         for port in (settings.port, settings.tailnet_port):
@@ -91,4 +105,4 @@ async def serve_listeners(settings: Settings, local: ASGIApp, tailnet: ASGIApp) 
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((DEFAULT_HOST, port))
             sockets.append(listener)
-        await uvicorn.Server(config).serve(sockets=sockets)
+        await server.serve(sockets=sockets)

@@ -15,6 +15,7 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(item.id, "run-1")
         XCTAssertEqual(item.scheduleID, "schedule-1")
         XCTAssertEqual(item.title, "Morning brief")
+        XCTAssertEqual(item.titleKind, .prompt)
         XCTAssertEqual(item.summary, "Three things need you today.")
         XCTAssertEqual(item.status, .done)
         XCTAssertEqual(item.finishedAt, try isoDate("2026-12-10T07:00:00+00:00"))
@@ -29,6 +30,32 @@ final class FeedIdeasTests: XCTestCase {
             try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8))
         ) { error in
             XCTAssertEqual(error as? FeedMappingError, .unknownStatus("skipped"))
+        }
+    }
+
+    func testAnUnknownFeedTitleKindFailsWithAClearError() {
+        let json = Self.feedJSON.replacingOccurrences(
+            of: "\"title_kind\": \"prompt\"", with: "\"title_kind\": \"named\""
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertEqual(error as? FeedMappingError, .unknownTitleKind("named"))
+            XCTAssertEqual(
+                (error as? FeedMappingError)?.errorDescription,
+                String(localized: "the feed returned an unknown title kind: \("named")", bundle: .module)
+            )
+        }
+    }
+
+    func testAFeedRowWithoutItsTitleKindFailsToDecode() {
+        let json = Self.feedJSON.replacingOccurrences(
+            of: "\"title_kind\": \"prompt\",", with: ""
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertTrue(error is DecodingError)
         }
     }
 
@@ -56,6 +83,7 @@ final class FeedIdeasTests: XCTestCase {
             id: "run-1",
             scheduleID: "schedule-1",
             title: "Morning brief",
+            titleKind: .prompt,
             summary: "Three things need you today.",
             status: .failed,
             finishedAt: try isoDate("2026-12-10T07:00:00+00:00"),
@@ -79,6 +107,28 @@ final class FeedIdeasTests: XCTestCase {
                 conversationID: "chat-1"
             )
         )
+    }
+
+    func testAFallbackFeedRowTitleIsLocalized() throws {
+        let item = FeedItem(
+            id: "run-1",
+            scheduleID: "schedule-1",
+            title: "Scheduled work",
+            titleKind: .scheduled,
+            summary: "Three things need you today.",
+            status: .done,
+            finishedAt: try isoDate("2026-12-10T07:00:00+00:00"),
+            conversationID: "chat-1"
+        )
+        XCTAssertEqual(feedTitleText(for: item, locale: Locale(identifier: "tr")), "Zamanlanmış iş")
+        XCTAssertEqual(feedTitleText(for: item, locale: Locale(identifier: "en_US")), "Scheduled work")
+        let row = feedRowModel(
+            item,
+            now: try isoDate("2026-12-10T07:30:00+00:00"),
+            calendar: Self.utcCalendar,
+            locale: Locale(identifier: "tr")
+        )
+        XCTAssertEqual(row.title, "Zamanlanmış iş")
     }
 
     // MARK: - Idea decoding
@@ -182,6 +232,7 @@ final class FeedIdeasTests: XCTestCase {
           "id": "run-1",
           "schedule_id": "schedule-1",
           "title": "Morning brief",
+          "title_kind": "prompt",
           "summary": "Three things need you today.",
           "status": "done",
           "finished_at": "2026-12-10T07:00:00+00:00",

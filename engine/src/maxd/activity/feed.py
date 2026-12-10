@@ -31,6 +31,12 @@ from maxd.store.runs import Run, RunEvent
 ActivityKind = Literal["chat", "scheduled", "interrupted", "failed"]
 ActivityIcon = Literal["chat", "clock", "alert"]
 
+#: What a row's title is: the run's prompt, or one of the engine's own
+#: fallbacks when no prompt is left. The apps format the fallbacks from
+#: their catalog, so a Turkish screen never shows the English text in
+#: ``title``; ``title`` keeps that English text for older clients.
+ActivityTitleKind = Literal["prompt", "scheduled", "chat", "restarted", "memory_tidy"]
+
 #: What state a row is in: waiting for the owner's decision, or the run's
 #: outcome once it ends. The apps use it to tell a waiting row from a
 #: finished one of the same kind.
@@ -67,12 +73,19 @@ class ActivityItem:
     apps can format their own localized prefix around it; every other row
     carries ``None``. ``detail`` keeps the English sentence for older
     clients.
+
+    ``title_kind`` says what ``title`` is: the run's prompt, or one of the
+    engine's own fallbacks (``scheduled`` and ``chat`` when no prompt is
+    left, ``restarted`` when a restart cut the run short, ``memory_tidy``
+    for the memory tidy run). The apps format the fallbacks from their
+    catalog and show a ``prompt`` title as it arrived.
     """
 
     id: str
     conversation_id: str
     kind: ActivityKind
     title: str
+    title_kind: ActivityTitleKind
     detail: str
     icon: ActivityIcon
     time: str
@@ -89,11 +102,18 @@ def _cut(text: str, limit: int) -> str:
     return flat[: limit - 1].rstrip() + "…"
 
 
-def _title(raw: str | None, fallback: str) -> str:
+def _title(raw: str | None, scheduled: bool) -> tuple[ActivityTitleKind, str]:
+    """The title kind and text: the prompt excerpt, the memory tidy title,
+    or the scheduled/chat fallback when no prompt is left."""
     if raw == PROMPT:
         # The memory tidy run's prompt is an instruction, not a title the owner wrote.
-        return TITLE
-    return _cut(raw or "", TITLE_LIMIT) or fallback
+        return "memory_tidy", TITLE
+    text = _cut(raw or "", TITLE_LIMIT)
+    if text:
+        return "prompt", text
+    if scheduled:
+        return "scheduled", "Scheduled work"
+    return "chat", "Chat"
 
 
 def prompt_excerpt(prompt: str | None) -> str:
@@ -184,11 +204,13 @@ def _waiting_approval(events: Iterable[RunEvent]) -> tuple[str, str] | None:
 
 def _waiting_item(run: Run, prompt: str | None, approval_id: str, summary: str) -> ActivityItem:
     """The row for a scheduled run that is waiting for the owner's decision."""
+    title_kind, title = _title(prompt, True)
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,
         kind="scheduled",
-        title=_title(prompt, "Scheduled work"),
+        title=title,
+        title_kind=title_kind,
         detail=_cut(WAITING_PREFIX + summary, WAITING_DETAIL_LIMIT),
         icon=_ICONS["scheduled"],
         time=run.created_at,
@@ -215,18 +237,18 @@ def _item(
     if kind is None:
         return None
     prompt = _prompt(run, first_user_messages, schedule_prompts)
-    fallback = "Scheduled work" if run.schedule_id is not None else "Chat"
     if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
         # Startup recovery cut this run short: say so, and show what the
         # owner had asked for. The row links through conversation_id,
         # the same way every other row links.
+        title_kind: ActivityTitleKind = "restarted"
         title = RESTARTED_TITLE
         detail = prompt_excerpt(prompt)
     elif kind in ("failed", "interrupted"):
-        title = _title(prompt, fallback)
+        title_kind, title = _title(prompt, run.schedule_id is not None)
         detail = error_message or ""
     else:
-        title = _title(prompt, fallback)
+        title_kind, title = _title(prompt, run.schedule_id is not None)
         detail = ", ".join(_tool_names(events))
     if kind == "interrupted":
         state: ActivityState = "interrupted"
@@ -239,6 +261,7 @@ def _item(
         conversation_id=run.conversation_id,
         kind=kind,
         title=title,
+        title_kind=title_kind,
         detail=detail,
         icon=_ICONS[kind],
         time=run.finished_at or run.created_at,

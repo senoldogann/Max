@@ -45,7 +45,9 @@ struct MacDevicesSection: View {
             }
         }
         .task { await connect() }
-        .sheet(isPresented: $showingPairing) {
+        // The sheet reloads only every few seconds while open, so a device
+        // approved just before Done would otherwise stay missing from the list.
+        .sheet(isPresented: $showingPairing, onDismiss: reloadAfterPairing) {
             if let session {
                 MacPairingSheet(session: session)
             }
@@ -115,6 +117,12 @@ struct MacDevicesSection: View {
         }
     }
 
+    /// Reloads the list once the pairing sheet closes.
+    private func reloadAfterPairing() {
+        guard let session else { return }
+        Task { await session.load() }
+    }
+
     /// The confirmation's title, with the device name verbatim: the name is
     /// an argument to the localized format, never a catalog key itself.
     private var revokeTitle: Text {
@@ -137,7 +145,7 @@ struct MacDevicesSection: View {
     /// the list.
     private func connect() async {
         issue = nil
-        if case .ready(_, _, _, let client) = await MacConnection.connect() {
+        if case .ready(_, _, _, _, let client) = await MacConnection.connect() {
             let session = DevicesSession(client: client)
             self.session = session
             await session.load()

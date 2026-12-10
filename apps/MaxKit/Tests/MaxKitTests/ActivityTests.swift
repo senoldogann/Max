@@ -21,6 +21,7 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(item.conversationID, "bf38a1a31b234dbdac5a616ebfc84ab0")
         XCTAssertEqual(item.kind, .failed)
         XCTAssertEqual(item.title, "do the thing")
+        XCTAssertEqual(item.titleKind, .prompt)
         XCTAssertEqual(item.detail, "provider is down")
         XCTAssertEqual(item.icon, .alert)
         XCTAssertEqual(item.state, .failed)
@@ -76,10 +77,14 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(items.map(\.icon), [.alert, .alert, .chat])
         XCTAssertEqual(items.map(\.state), [.interrupted, .failed, .finished])
         XCTAssertTrue(items.allSatisfy { $0.approvalSummary == nil })
-        XCTAssertEqual(items.map(\.title), ["long task", "do the thing", "browse the news"])
+        XCTAssertEqual(items.map(\.titleKind), [.restarted, .prompt, .prompt])
+        XCTAssertEqual(
+            items.map(\.title),
+            ["Max restarted before this finished", "do the thing", "browse the news"]
+        )
         XCTAssertEqual(
             items.map(\.detail),
-            ["maxd stopped before this run finished", "provider is down", "browser_navigate"]
+            ["long task", "provider is down", "browser_navigate"]
         )
         XCTAssertEqual(items[0].id, "ddf5c5fe43cb445da65b82eb9590baf8")
         XCTAssertEqual(items[2].time, try isoDate("2026-12-10T04:02:36.828053+00:00"))
@@ -190,7 +195,7 @@ final class ActivityTests: XCTestCase {
     func testFinishedRowDetailShowsTheEngineText() {
         let item = ActivityItem(
             id: "a", conversationID: "c", kind: .chat,
-            title: "browse the news", detail: "browser_navigate, browser_act",
+            title: "browse the news", titleKind: .prompt, detail: "browser_navigate, browser_act",
             icon: .chat, time: Date(timeIntervalSince1970: 0), approvalID: nil,
             state: .finished, approvalSummary: nil
         )
@@ -250,6 +255,10 @@ final class ActivityTests: XCTestCase {
             "the activity feed returned an unknown state: running"
         )
         XCTAssertEqual(
+            englishString("the activity feed returned an unknown title kind: \("named")"),
+            "the activity feed returned an unknown title kind: named"
+        )
+        XCTAssertEqual(
             englishString(
                 "the activity feed returned a waiting row without its approval summary: \("r1")"
             ),
@@ -298,6 +307,7 @@ final class ActivityTests: XCTestCase {
         "conversation_id": "bf38a1a31b234dbdac5a616ebfc84ab0",
         "kind": "failed",
         "title": "do the thing",
+        "title_kind": "prompt",
         "detail": "provider is down",
         "icon": "alert",
         "state": "failed",
@@ -314,6 +324,7 @@ final class ActivityTests: XCTestCase {
             conversationID: "c",
             kind: .scheduled,
             title: "Check the inbox",
+            titleKind: .prompt,
             detail: "Waiting for your approval: Send: \"click\", host \"mail.example\"",
             icon: .clock,
             time: Date(timeIntervalSince1970: 0),
@@ -329,8 +340,9 @@ final class ActivityTests: XCTestCase {
         "id": "ddf5c5fe43cb445da65b82eb9590baf8",
         "conversation_id": "466461c380cb4dac8b6999fe6ffb94a2",
         "kind": "interrupted",
-        "title": "long task",
-        "detail": "maxd stopped before this run finished",
+        "title": "Max restarted before this finished",
+        "title_kind": "restarted",
+        "detail": "long task",
         "icon": "alert",
         "state": "interrupted",
         "approval_summary": null,
@@ -341,6 +353,7 @@ final class ActivityTests: XCTestCase {
         "conversation_id": "bf38a1a31b234dbdac5a616ebfc84ab0",
         "kind": "failed",
         "title": "do the thing",
+        "title_kind": "prompt",
         "detail": "provider is down",
         "icon": "alert",
         "state": "failed",
@@ -352,6 +365,7 @@ final class ActivityTests: XCTestCase {
         "conversation_id": "004dda007f564fd59750d39756f7209a",
         "kind": "chat",
         "title": "browse the news",
+        "title_kind": "prompt",
         "detail": "browser_navigate",
         "icon": "chat",
         "state": "finished",

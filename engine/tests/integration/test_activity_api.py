@@ -87,6 +87,7 @@ def test_activity_lists_chat_failed_and_interrupted_runs(tmp_path: Path) -> None
         assert by_id[chat_run]["kind"] == "chat"
         assert by_id[chat_run]["icon"] == "chat"
         assert by_id[chat_run]["title"] == "browse the news"
+        assert by_id[chat_run]["title_kind"] == "prompt"
         assert by_id[chat_run]["detail"] == "browser_navigate"
         assert by_id[chat_run]["state"] == "finished"
         assert by_id[chat_run]["approval_summary"] is None
@@ -98,6 +99,7 @@ def test_activity_lists_chat_failed_and_interrupted_runs(tmp_path: Path) -> None
         assert by_id[interrupted_run.id]["kind"] == "interrupted"
         assert by_id[interrupted_run.id]["icon"] == "alert"
         assert by_id[interrupted_run.id]["title"] == "Max restarted before this finished"
+        assert by_id[interrupted_run.id]["title_kind"] == "restarted"
         assert by_id[interrupted_run.id]["detail"] == "long task"
         assert by_id[interrupted_run.id]["state"] == "interrupted"
         assert by_id[interrupted_run.id]["approval_summary"] is None

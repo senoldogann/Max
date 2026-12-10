@@ -12,7 +12,7 @@ from maxd.api import create_app
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
-from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
 
@@ -153,8 +153,40 @@ def test_origin_is_scheduled_only_for_a_scheduled_slots_conversation(
         chat.id: "chat",
         scheduled_run.conversation_id: "scheduled",
     }
+    # A scheduled conversation has no stored title: the list shows the
+    # schedule's prompt, and the apps show their localized fallback when
+    # there is no prompt left.
+    scheduled_row = next(row for row in rows if row["id"] == scheduled_run.conversation_id)
+    assert scheduled_row["title"] is None
+    assert scheduled_row["display_title"] == "Summarize"
     # The store reads the same origin back for one conversation.
     assert store.get_conversation(chat.id) is not None
     assert store.get_conversation(scheduled_run.conversation_id) is not None
     origins = {summary.id: summary.origin for summary in store.list_conversations(None)}
     assert origins == {chat.id: "chat", scheduled_run.conversation_id: "scheduled"}
+
+
+def test_a_legacy_scheduled_title_reads_as_no_title(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    at = datetime.fromisoformat("2026-12-10T09:00:00Z")
+    schedule = ScheduleStore(store.database_path).create(
+        ScheduleSpec(prompt="Summarize", kind="once", run_at=at, approval_mode="full_auto"),
+        datetime(2026, 12, 10, 8, 0, tzinfo=UTC),
+    )
+    scheduled_run = enqueue(
+        store.database_path,
+        MessageRun(None, schedule.prompt, schedule.provider, "full_auto", DueSlot(schedule, at)),
+    )
+    assert scheduled_run is not None
+    # A row the scheduler used to name "Scheduled work" still sits in the store.
+    with connect(store.database_path) as db:
+        db.execute(
+            "UPDATE conversations SET title = ? WHERE id = ?",
+            ("Scheduled work", scheduled_run.conversation_id),
+        )
+    with client:
+        [row] = client.get(PATH).json()
+    assert row["title"] is None
+    assert row["display_title"] == "Summarize"
