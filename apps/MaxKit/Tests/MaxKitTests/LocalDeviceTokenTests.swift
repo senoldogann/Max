@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import XCTest
 @testable import MaxKit
@@ -43,3 +44,4 @@ final class LocalDeviceTokenTests: XCTestCase {
         }
     }
 }
+#endif

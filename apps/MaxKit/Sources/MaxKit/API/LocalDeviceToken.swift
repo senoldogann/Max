@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// Errors reading the Mac app's own device token file.
@@ -30,11 +31,9 @@ public enum LocalDeviceToken {
 
     /// Reads the token, trimming the trailing newline maxd writes.
     ///
-    /// Pass an explicit directory to read from somewhere else (tests); pass
-    /// `nil` for the default, honoring the `MAX_DATA_DIR` override.
-    public static func read(dataDirectory: URL? = nil) throws -> String {
-        let directory = dataDirectory ?? defaultDataDirectory()
-        let url = directory.appendingPathComponent(fileName)
+    /// Pass `defaultDataDirectory()` for the engine's own directory.
+    public static func read(dataDirectory: URL) throws -> String {
+        let url = dataDirectory.appendingPathComponent(fileName)
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw LocalDeviceTokenError.missingFile(url)
         }
@@ -62,3 +61,4 @@ public enum LocalDeviceToken {
             .appendingPathComponent("Library/Application Support/Max")
     }
 }
+#endif
