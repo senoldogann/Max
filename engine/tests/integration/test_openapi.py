@@ -16,6 +16,8 @@ EXPECTED_SCHEMAS = (
     "ConversationOut",
     "MessageOut",
     "CreatedRun",
+    "ActiveRunOut",
+    "StoppedRunsOut",
     "VersionOut",
     "HealthOut",
     "TextDeltaEvent",
@@ -24,8 +26,6 @@ EXPECTED_SCHEMAS = (
     "DoneEvent",
     "ErrorEvent",
     "ActivityItemOut",
-    "ActiveRunOut",
-    "StoppedRunsOut",
 )
 
 EXPECTED_EVENT_REFS = {

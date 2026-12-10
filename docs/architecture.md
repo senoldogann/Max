@@ -67,7 +67,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **API:** FastAPI. Every request carries a device token; loopback is not exempt, because `tailscale serve` delivers
   phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
-  OpenAPI schema generates the Swift models; nobody mirrors them by hand.
+  OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
+  `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
+  ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
 - **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
@@ -128,6 +130,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. MEMORY.md stays under a size budget; past it, a consolidation run merges duplicates.
+  The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
+  device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
+  not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.

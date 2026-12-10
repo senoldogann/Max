@@ -41,6 +41,16 @@ private struct ApprovalDecisionRequest: Encodable {
     var allow: Bool
 }
 
+private struct WriteMemoryRequest: Encodable {
+    var content: String
+    var baseSHA256: String
+
+    enum CodingKeys: String, CodingKey {
+        case content
+        case baseSHA256 = "base_sha256"
+    }
+}
+
 /// The engine's answer to a stop-everything call.
 private struct StoppedRunsOut: Decodable {
     var stopped: [String]
@@ -137,6 +147,21 @@ public actor MaxClient {
         try await perform(.get, path: "v1/schedules")
     }
 
+    public func createSchedule(_ spec: ScheduleSpec) async throws -> Schedule {
+        try await perform(.post, path: "v1/schedules", body: spec)
+    }
+
+    public func updateSchedule(id: String, _ patch: SchedulePatch) async throws -> Schedule {
+        try await perform(.patch, path: "v1/schedules/\(id)", body: patch)
+    }
+
+    /// Deletes a schedule. maxd answers 204 with no body.
+    public func deleteSchedule(id: String) async throws {
+        let request = try authorizedRequest(method: .delete, path: "v1/schedules/\(id)", query: [])
+        let (data, response) = try await session.data(for: request)
+        try check(response: response, body: data)
+    }
+
     // MARK: - Activity
 
     /// The newest activity rows, newest first. The engine caps `limit` at 200.
@@ -145,6 +170,21 @@ public actor MaxClient {
             .get,
             path: "v1/activity",
             query: [URLQueryItem(name: "limit", value: String(limit))]
+        )
+    }
+
+    // MARK: - Soul and Memory
+
+    public func readMemory(file: MemoryDocumentFile) async throws -> MemoryDocument {
+        try await perform(.get, path: "v1/memory/\(file.rawValue)")
+    }
+
+    public func writeMemory(
+        file: MemoryDocumentFile, content: String, baseSHA256: String
+    ) async throws -> MemoryDocument {
+        try await perform(
+            .put, path: "v1/memory/\(file.rawValue)",
+            body: WriteMemoryRequest(content: content, baseSHA256: baseSHA256)
         )
     }
 
@@ -195,6 +235,7 @@ public actor MaxClient {
         case get = "GET"
         case post = "POST"
         case patch = "PATCH"
+        case put = "PUT"
         case delete = "DELETE"
     }
 

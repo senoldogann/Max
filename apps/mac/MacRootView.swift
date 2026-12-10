@@ -1,7 +1,13 @@
 import MaxKit
 import SwiftUI
 
-/// `NavigationSplitView` with the six destinations in the sidebar and the chat in the detail column.
+/// Which panel the inspector shows; the app owns the choice so the menu bar item can set it.
+enum InspectorPanel: Equatable {
+    case live
+    case memory
+}
+
+/// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
 struct MacRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
@@ -9,6 +15,7 @@ struct MacRootView: View {
         case feed
         case ideas
         case goals
+        case schedules
         case library
 
         var id: String { rawValue }
@@ -20,6 +27,7 @@ struct MacRootView: View {
             case .feed: return "Feed"
             case .ideas: return "Ideas"
             case .goals: return "Goals"
+            case .schedules: return "Schedules"
             case .library: return "Library"
             }
         }
@@ -31,6 +39,7 @@ struct MacRootView: View {
             case .feed: return .feed
             case .ideas: return .ideas
             case .goals: return .goals
+            case .schedules: return .clockThree
             case .library: return .library
             }
         }
@@ -39,8 +48,10 @@ struct MacRootView: View {
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable("Starting Max…")
     @State private var activitySession: ActivitySession?
-    /// Owned by the app, so the menu bar item can open the live view too.
-    @Binding var showLive: Bool
+    @State private var schedulesSession: SchedulesSession?
+    /// Owned by the app, so the menu bar item can open the inspector too.
+    @Binding var showInspector: Bool
+    @Binding var inspectorPanel: InspectorPanel
 
     var body: some View {
         NavigationSplitView {
@@ -75,8 +86,10 @@ struct MacRootView: View {
         let next = await MacConnection.connect()
         if case .ready(_, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
+            schedulesSession = SchedulesSession(client: client)
         } else {
             activitySession = nil
+            schedulesSession = nil
         }
         connection = next
         await next.session?.start()
@@ -87,7 +100,7 @@ struct MacRootView: View {
         switch (selection, connection) {
         case (.activity, .ready(_, _, _, _)):
             activityColumn
-        case (.chat, .ready(let session, let live, _, _)):
+        case (.chat, .ready(let session, let live, _, let client)):
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
@@ -95,16 +108,28 @@ struct MacRootView: View {
                     }
                     .disabled(session.transcript.isRunning)
                     Button("Live view", systemImage: "sidebar.trailing") {
-                        showLive.toggle()
+                        toggleInspector(.live)
+                    }
+                    Button("Soul and Memory", systemImage: "doc.text") {
+                        toggleInspector(.memory)
                     }
                 }
-                .inspector(isPresented: $showLive) {
-                    LiveBrowserView(model: live)
-                        .padding(MaxTheme.Spacing.screenMargin)
-                        .inspectorColumnWidth(min: 280, ideal: 360)
+                .inspector(isPresented: $showInspector) {
+                    Group {
+                        switch inspectorPanel {
+                        case .live:
+                            LiveBrowserView(model: live)
+                                .padding(MaxTheme.Spacing.screenMargin)
+                        case .memory:
+                            MemoryInspector(client: client)
+                        }
+                    }
+                    .inspectorColumnWidth(min: 280, ideal: 360)
                 }
         case (.goals, .ready(_, _, let goals, _)):
             GoalsScreen(session: goals)
+        case (.schedules, .ready(_, _, _, _)):
+            schedulesColumn
         case (_, .needsUpdate(let message)):
             ContentUnavailableView(
                 "Update Max",
@@ -123,6 +148,30 @@ struct MacRootView: View {
                 systemImage: "hammer",
                 description: Text("This section lands after the chat.")
             )
+        }
+    }
+
+    private func toggleInspector(_ panel: InspectorPanel) {
+        if showInspector && inspectorPanel == panel {
+            showInspector = false
+        } else {
+            inspectorPanel = panel
+            showInspector = true
+        }
+    }
+
+    /// The schedules screen, or a short wait while its session is made.
+    ///
+    /// The design lists Schedules among the inspector segments; it is a
+    /// sidebar destination for now, because its rows and create sheet need
+    /// more width than the chat inspector gives.
+    @ViewBuilder
+    private var schedulesColumn: some View {
+        if let schedulesSession {
+            SchedulesScreen(session: schedulesSession)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -202,5 +251,5 @@ enum MacConnection {
 }
 
 #Preview {
-    MacRootView(showLive: .constant(false))
+    MacRootView(showInspector: .constant(false), inspectorPanel: .constant(.live))
 }

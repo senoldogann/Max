@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.desktop.service import DesktopError
@@ -15,6 +16,12 @@ from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.run_queue import MessageRun, enqueue
 
 logger = logging.getLogger(__name__)
+
+#: The message that ends a run the owner stopped.
+STOPPED_MESSAGE = "Stopped by the owner."
+
+#: What stopping one run found: stopped, unknown id, or already finished.
+StopOutcome = Literal["stopped", "unknown", "finished"]
 
 
 async def _execute_run(
@@ -62,6 +69,10 @@ async def _execute_run(
                 terminal = True
                 run_store.finish_run(run_id, "error")
                 break
+    except asyncio.CancelledError:
+        # A stop cancels this task; the terminal event is written by the
+        # stop path once the task is dead, so the run never gets two.
+        raise
     except Exception:
         logger.exception("run_failed", extra={"run_id": run_id})
         run_store.append_event(run_id, Error(code="transient", message="provider failed"))
@@ -85,9 +96,51 @@ class RunLauncher:
         self.settings = settings
         self.provider = provider
         self.tasks: set[asyncio.Task[None]] = set()
-        # The tasks by run id, so a stop can cancel the one that owns a run.
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
+
+    def _task_done(self, task: asyncio.Task[None]) -> None:
+        """Drop a finished run task from both indexes."""
+        self.tasks.discard(task)
+        for run_id, owned in list(self._run_tasks.items()):
+            if owned is task:
+                del self._run_tasks[run_id]
+                return
+
+    async def stop(self, run_id: str) -> StopOutcome:
+        """Stop one in-flight run: cancel its task, then end it once.
+
+        The run task is the only writer of natural terminal events, so
+        once the cancelled task is dead its status is final: a run that
+        finished while the stop was handled reports ``finished`` instead
+        of growing a second terminal event. Cancelling the task also ends
+        the provider stream, which kills the provider child process.
+        """
+        run_store = RunStore(self.settings.database_path)
+        run = run_store.get_run(run_id)
+        if run is None:
+            return "unknown"
+        if run.status in ("done", "error"):
+            return "finished"
+        task = self._run_tasks.get(run_id)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if run_store.try_interrupt_run(run_id, STOPPED_MESSAGE):
+            return "stopped"
+        return "finished"
+
+    async def stop_all(self) -> list[str]:
+        """Stop every in-flight run and return the stopped ids, oldest first.
+
+        This ends runs; it does not pause schedules, so a stopped schedule
+        still fires at its next slot.
+        """
+        stopped: list[str] = []
+        for run in RunStore(self.settings.database_path).list_in_flight():
+            if await self.stop(run.id) == "stopped":
+                stopped.append(run.id)
+        return stopped
 
     def _launch(self, message: MessageRun, failure: str | None) -> str | None:
         run = enqueue(self.settings.database_path, message)
@@ -111,13 +164,8 @@ class RunLauncher:
         )
         self.tasks.add(task)
         self._run_tasks[run.id] = task
-        task.add_done_callback(lambda done: self._forget(run.id, done))
+        task.add_done_callback(self._task_done)
         return run.id
-
-    def _forget(self, run_id: str, _task: asyncio.Task[None]) -> None:
-        """Drop a finished task from both registries."""
-        self.tasks.discard(_task)
-        self._run_tasks.pop(run_id, None)
 
     def interactive(self, conversation_id: str, text: str) -> str | None:
         return self._launch(
@@ -146,35 +194,6 @@ class RunLauncher:
         schedule = due.schedule
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
         self._launch(message, self._scheduled_error(due))
-
-    async def stop(self, run_id: str, message: str) -> str:
-        """Stop one run: cancel its task, then record the reason on it.
-
-        Returns ``missing`` when no run has this id, ``not_running`` when it
-        has already finished, and ``stopped`` otherwise. A run with no task,
-        such as one queued before a restart, is recorded as stopped too.
-        """
-        run_store = RunStore(self.settings.database_path)
-        if run_store.get_run(run_id) is None:
-            return "missing"
-        task = self._run_tasks.get(run_id)
-        if task is not None:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        run = run_store.get_run(run_id)
-        if run is None or run.status not in ("queued", "running"):
-            return "not_running"
-        run_store.interrupt_run(run_id, message)
-        return "stopped"
-
-    async def stop_all(self, message: str) -> list[str]:
-        """Stop every run in flight and return the ids that stopped."""
-        run_store = RunStore(self.settings.database_path)
-        stopped: list[str] = []
-        for run in run_store.list_in_flight():
-            if await self.stop(run.id, message) == "stopped":
-                stopped.append(run.id)
-        return stopped
 
     async def close(self) -> None:
         active = tuple(self.tasks)

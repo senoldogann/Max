@@ -10,7 +10,8 @@ import SwiftUI
 /// timer for the life of the app.
 struct MaxMenuBar: View {
     @Bindable var session: MenuBarSession
-    @Binding var showLive: Bool
+    @Binding var showInspector: Bool
+    @Binding var inspectorPanel: InspectorPanel
 
     @Environment(\.openWindow) private var openWindow
     @State private var confirmingStop = false
@@ -30,7 +31,8 @@ struct MaxMenuBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button {
-                showLive = true
+                inspectorPanel = .live
+                showInspector = true
                 openMainWindow()
             } label: {
                 Label("Show live view", systemImage: "sidebar.trailing")
