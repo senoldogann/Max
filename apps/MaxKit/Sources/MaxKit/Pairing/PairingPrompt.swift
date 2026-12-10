@@ -99,3 +99,12 @@ public func settlePairingPrompt(_ state: PairingPromptState, id: Int) -> Pairing
         seenIDs: state.seenIDs
     )
 }
+
+/// The device an answer may go to: the one on screen, and only when it is
+/// the device the owner answered. Nil when the screen moved on to another
+/// device before the answer was handled, so a click never lands on a device
+/// the owner did not see.
+public func pairingAnswerTarget(_ state: PairingPromptState, id: Int) -> PendingDevice? {
+    guard let asking = state.asking, asking.id == id else { return nil }
+    return asking
+}

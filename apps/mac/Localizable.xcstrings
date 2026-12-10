@@ -235,6 +235,16 @@
         }
       }
     },
+    "Couldn’t connect to Max." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'e bağlanılamadı."
+          }
+        }
+      }
+    },
     "Couldn’t connect to Max. Open Max and try again." : {
       "localizations" : {
         "en" : {
@@ -737,6 +747,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max seni bekliyor"
+          }
+        }
+      }
+    },
+    "Max no longer waits for “%@”. Check Devices in Settings to see whether it was paired." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max artık “%@” için beklemiyor. Eşlenip eşlenmediğini Ayarlar'daki Cihazlar bölümünden kontrol edin."
           }
         }
       }
@@ -1701,18 +1721,12 @@
         }
       }
     },
-    "Your answer for “%@” did not reach Max: %@" : {
+    "Your answer for “%@” may not have reached Max: %@" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Your answer for “%1$@” did not reach Max: %2$@"
-          }
-        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@” için yanıtınız Max'e ulaşmadı: %2$@"
+            "value" : "“%1$@” için yanıtınız Max'e ulaşmamış olabilir: %2$@"
           }
         }
       }

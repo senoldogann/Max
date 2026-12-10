@@ -91,6 +91,16 @@ final class PairingPromptTests: XCTestCase {
         XCTAssertEqual(settled.queue, [mini])
     }
 
+    func testAnAnswerGoesOnlyToTheDeviceItWasGivenFor() {
+        let first = applyPendingPairings(.empty, pending: [phone, pad])
+        XCTAssertEqual(pairingAnswerTarget(first.state, id: phone.id), phone)
+        // The phone lapsed and a poll put the pad on screen before the
+        // click was handled: the answer for the phone must not reach the pad.
+        let moved = applyPendingPairings(first.state, pending: [pad])
+        XCTAssertNil(pairingAnswerTarget(moved.state, id: phone.id))
+        XCTAssertNil(pairingAnswerTarget(.empty, id: phone.id))
+    }
+
     func testOnlyA404MeansTheDeviceIsNoLongerPending() {
         XCTAssertTrue(
             isPairingNoLongerPending(MaxClientError.http(statusCode: 404, body: "gone"))
