@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import MaxKit
 
 /// Max's avatar: the brand image when the bundle has it, a token-only circle when it does not.
 ///
