@@ -1,0 +1,51 @@
+"""A failed durable enqueue cannot lose a slot or leave a partial conversation."""
+
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from maxd.schedules.due import DueSlot
+from maxd.schedules.models import SchedulePatch, ScheduleSpec
+from maxd.store import connect, initialize_database
+from maxd.store.goals import ScheduleStore
+from maxd.store.run_queue import MessageRun, enqueue
+
+
+def _scheduled(path: Path) -> MessageRun:
+    at = datetime.fromisoformat("2026-12-10T09:00:00Z")
+    schedule = ScheduleStore(path).create(
+        ScheduleSpec(prompt="Summarize", kind="once", run_at=at, approval_mode="full_auto")
+    )
+    return MessageRun(None, schedule.prompt, schedule.provider, "full_auto", DueSlot(schedule, at))
+
+
+def test_a_failed_insert_does_not_consume_the_slot(tmp_path: Path) -> None:
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    message = _scheduled(db)
+    with closing(connect(db)) as conn, conn:
+        conn.execute("""
+            CREATE TRIGGER reject_run BEFORE INSERT ON runs
+            BEGIN SELECT RAISE(ABORT, 'fixture: reject run'); END
+        """)
+    with pytest.raises(sqlite3.IntegrityError, match="fixture: reject run"):
+        enqueue(db, message)
+    with closing(connect(db)) as conn, conn:
+        assert conn.execute("SELECT last_slot FROM schedules").fetchall() == [(None,)]
+        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone() == (0,)
+        assert conn.execute("SELECT COUNT(*) FROM messages").fetchone() == (0,)
+        conn.execute("DROP TRIGGER reject_run")
+    assert enqueue(db, message) is not None
+    assert enqueue(db, message) is None
+
+
+def test_a_queued_snapshot_cannot_run_after_the_schedule_is_disabled(tmp_path: Path) -> None:
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    message = _scheduled(db)
+    assert message.due is not None
+    ScheduleStore(db).patch(message.due.schedule.id, SchedulePatch(enabled=False))
+    assert enqueue(db, message) is None

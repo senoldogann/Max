@@ -15,6 +15,7 @@ from typing import cast
 
 from maxd.json_types import JsonObject
 from maxd.providers.base import Error, StreamEvent, event_from_dict, event_to_dict
+from maxd.schedules.models import ApprovalMode
 from maxd.store.db import connect, initialize_database
 
 
@@ -31,6 +32,9 @@ class Run:
     status: str
     created_at: str
     finished_at: str | None
+    approval_mode: ApprovalMode = "full_auto"
+    provider: str | None = None
+    schedule_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,14 +48,29 @@ class RunEvent:
     created_at: str
 
 
-def _row_to_run(row: tuple[str, str, str, str, str | None]) -> Run:
-    run_id, conversation_id, status, created_at, finished_at = row
+type _RunRow = tuple[str, str, str, str, str | None, ApprovalMode, str | None, str | None]
+
+
+def _row_to_run(row: _RunRow) -> Run:
+    (
+        run_id,
+        conversation_id,
+        status,
+        created_at,
+        finished_at,
+        approval_mode,
+        provider,
+        schedule_id,
+    ) = row
     return Run(
         id=run_id,
         conversation_id=conversation_id,
         status=status,
         created_at=created_at,
         finished_at=finished_at,
+        approval_mode=approval_mode,
+        provider=provider,
+        schedule_id=schedule_id,
     )
 
 
@@ -99,10 +118,10 @@ class RunStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             row = cast(
-                "tuple[str, str, str, str, str | None] | None",
+                "_RunRow | None",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " FROM runs WHERE id = ?",
+                    " , approval_mode, provider, schedule_id FROM runs WHERE id = ?",
                     (run_id,),
                 ).fetchone(),
             )
@@ -141,9 +160,10 @@ class RunStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             rows = cast(
-                "list[tuple[str, str, str, str, str | None]]",
+                "list[_RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
+                    " , approval_mode, provider, schedule_id"
                     " FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at ASC",
                 ).fetchall(),
             )
