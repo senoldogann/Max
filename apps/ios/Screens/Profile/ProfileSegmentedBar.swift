@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// The five icon segments of the profile sheet, in a capsule.
 struct ProfileSegmentedBar: View {
