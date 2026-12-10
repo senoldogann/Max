@@ -94,6 +94,31 @@ public func failingRun(with message: String, in transcript: ChatTranscript) -> C
     return next
 }
 
+/// The caption for a reply that never arrived, or nil when every message has one.
+///
+/// The engine marks the owner's message when its run ended in error before a
+/// reply was stored, so a restarted chat can still say why nothing came back.
+public func loadingFailure(of messages: [MessageOut]) -> String? {
+    for message in messages.reversed() {
+        guard let failure = message.failure else { continue }
+        return failureCaption(for: failure)
+    }
+    return nil
+}
+
+/// The caption the chat shows for a failed run.
+///
+/// An interrupted run stopped with the engine, which the owner cannot act on,
+/// so it gets plain words. Every other failure keeps the engine's own message.
+public func failureCaption(for failure: MessageFailureOut) -> String {
+    switch failure.code {
+    case .interrupted:
+        return "Max stopped before this reply finished."
+    default:
+        return failure.message
+    }
+}
+
 /// The avatar's view of the transcript.
 public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> AvatarSnapshot {
     AvatarSnapshot(
