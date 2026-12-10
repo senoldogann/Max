@@ -28,3 +28,10 @@ extension MaxClientError: LocalizedError {
         }
     }
 }
+
+/// Whether the error is a transport failure reaching maxd, such as a refused
+/// connection while maxd is stopped. HTTP and decoding failures are the engine
+/// answering, not a lost connection.
+public func isConnectionError(_ error: Error) -> Bool {
+    error is URLError
+}

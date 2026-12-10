@@ -61,7 +61,7 @@ final class ReplySpeechTests: XCTestCase {
             deviceToken: "test-token",
             session: URLSession(configuration: configuration)
         )
-        let session = ChatSession(client: client, speaker: speaker)
+        let session = ChatSession(client: client, speaker: speaker, cacheStore: nil)
         await session.start()
         XCTAssertTrue(session.isConnected)
         return session
