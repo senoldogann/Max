@@ -118,7 +118,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name and
   carries the approval's id, so the apps open the Approvals panel on that approval from the row, and it
   continues or fails once the owner decides. When the approval resolves, the same row becomes the run's
-  finish row and drops the id.
+  finish row and drops the id. The row's `detail` keeps the English sentence for older clients. `state`
+  says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
+  `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
+  prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
+  rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
+  the error message for a failed one).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
