@@ -20,7 +20,9 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
+from maxd.action_identity import ActionIdentity
 from maxd.browser.driver.act import parse_snapshot_refs, run_steps, validate_steps
+from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
 from maxd.browser.driver.types import (
     ActResult,
@@ -148,10 +150,27 @@ class ChromeSession:
 
     async def act(self, steps: Sequence[Step]) -> ActResult:
         """Run up to 10 steps against the refs of the latest snapshot."""
+        return await self.act_checked(steps, None)
+
+    async def current_url(self) -> str:
+        async with self._lock:
+            return self._require_page().url
+
+    async def plan(self, step: Step, ref: ElementRef | None) -> ActionIdentity:
+        async with self._lock:
+            return await plan_identity(
+                self._require_page(), step, ref, self._config.action_timeout_ms
+            )
+
+    async def act_checked(
+        self, steps: Sequence[Step], approved: Sequence[ActionIdentity] | None
+    ) -> ActResult:
         validate_steps(steps)
         async with self._lock:
             page = self._require_page()
-            return await run_steps(page, steps, self._issued_refs, self._config.action_timeout_ms)
+            return await run_steps(
+                page, steps, self._issued_refs, self._config.action_timeout_ms, approved
+            )
 
     async def new_cdp_session(self) -> CDPSession:
         """A CDP session on the shared page, for screencast and other CDP-only

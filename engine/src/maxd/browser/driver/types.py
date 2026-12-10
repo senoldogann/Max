@@ -33,6 +33,12 @@ class TargetNotActionableError(BrowserDriverError):
     code: ClassVar[str] = "target_not_actionable"
 
 
+class ApprovalTargetChangedError(BrowserDriverError):
+    """The live browser target no longer matches the gate decision."""
+
+    code = "approval_target_changed"
+
+
 @dataclass(frozen=True)
 class BrowserConfig:
     """How ChromeSession launches Chrome.
