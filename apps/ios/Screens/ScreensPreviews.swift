@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import MaxKit
 
 /// Every iOS screen in light and dark. The screens read `SampleData` only.
 
