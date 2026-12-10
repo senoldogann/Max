@@ -102,8 +102,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   context from the HTTP request. Interactive runs freeze the conversation's mode when they start; risky actions
   in `ask_risky` wait up to ten minutes for one paired-device decision. Denying or timing out prevents other
   risky attempts in that run. Approval summaries quote the resolved target and leave typed contents out.
-  Pending approvals expire when the run stops or on engine recovery. Scheduled `ask_risky` work remains blocked
-  until scheduled approval handling is available.
+  Pending approvals expire when the run stops or on engine recovery. A scheduled `ask_risky` run asks the same
+  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name, and it
+  continues or fails once the owner decides.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
@@ -146,8 +147,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
   are stored together before the model is invoked. A provider mismatch or a locked or sleeping display for a
-  desktop schedule is recorded as a run error. Until per-run approvals are wired, an `ask_risky` schedule also
-  records an error rather than executing as `full_auto`.
+  desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that mode: it waits for the owner's
+  decision on each risky action instead of running it as `full_auto`.
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
