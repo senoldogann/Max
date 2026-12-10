@@ -12,7 +12,10 @@ import os
 import shutil
 import stat
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
@@ -61,6 +64,24 @@ class MemoryContents:
     memory: str
 
 
+@dataclass(frozen=True, slots=True)
+class MemorySnapshot:
+    data: bytes
+    updated_at: datetime
+
+    @property
+    def sha256(self) -> str:
+        return sha256(self.data).hexdigest()
+
+
+class MemoryChangedError(Exception):
+    """The snapshot no longer matches the file committed by the owner or Max."""
+
+    def __init__(self, current_sha256: str) -> None:
+        super().__init__("The memory file changed.")
+        self.current_sha256 = current_sha256
+
+
 class MemoryFiles:
     """Adapter over the owner's SOUL.md and MEMORY.md in the data dir."""
 
@@ -100,18 +121,40 @@ class MemoryFiles:
             )
         return MemoryContents(soul=soul, memory=memory_bytes.decode("utf-8"))
 
+    def snapshot(self, file: MemoryFile) -> MemorySnapshot:
+        """Read content and modification time from one open file."""
+        with (self._data_dir / _FILE_NAME_BY_KEY[file]).open("rb") as handle:
+            data = handle.read()
+            updated_at = datetime.fromtimestamp(os.fstat(handle.fileno()).st_mtime, UTC)
+        return MemorySnapshot(data, updated_at)
+
+    def write_if_current(self, file: MemoryFile, content: str, base_sha256: str) -> MemorySnapshot:
+        """Replace only the reviewed revision; check again immediately before replace."""
+        path = self._data_dir / _FILE_NAME_BY_KEY[file]
+
+        def check_revision() -> None:
+            current = self.snapshot(file).sha256
+            if current != base_sha256:
+                raise MemoryChangedError(current)
+
+        check_revision()
+        _ = self._write_atomically(path, normalize_trailing_newline(content), check_revision)
+        return self.snapshot(file)
+
     def write(self, file: MemoryFile, content: str) -> int:
         """Replace one memory file atomically; return its size in bytes."""
         path = self._data_dir / _FILE_NAME_BY_KEY[file]
-        return self._write_atomically(path, normalize_trailing_newline(content))
+        return self._write_atomically(path, normalize_trailing_newline(content), None)
 
     def append_memory(self, text: str) -> int:
         """Append a bullet to MEMORY.md atomically; return its size in bytes."""
         path = self._data_dir / _FILE_NAME_BY_KEY["memory"]
         existing = path.read_text(encoding="utf-8") if path.exists() else ""
-        return self._write_atomically(path, append_bullet_line(existing, text))
+        return self._write_atomically(path, append_bullet_line(existing, text), None)
 
-    def _write_atomically(self, path: Path, content: str) -> int:
+    def _write_atomically(
+        self, path: Path, content: str, before_replace: Callable[[], None] | None
+    ) -> int:
         self._data_dir.mkdir(parents=True, exist_ok=True)
         descriptor, temp_name = tempfile.mkstemp(
             dir=self._data_dir, prefix=f".{path.name}.", suffix=".tmp"
@@ -124,6 +167,8 @@ class MemoryFiles:
                 os.fsync(handle.fileno())
             if path.exists():
                 temp_path.chmod(stat.S_IMODE(path.stat().st_mode))
+            if before_replace is not None:
+                before_replace()
             os.replace(temp_path, path)
         except BaseException:
             temp_path.unlink(missing_ok=True)

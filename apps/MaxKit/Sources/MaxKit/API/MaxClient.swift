@@ -41,6 +41,16 @@ private struct ApprovalDecisionRequest: Encodable {
     var allow: Bool
 }
 
+private struct WriteMemoryRequest: Encodable {
+    var content: String
+    var baseSHA256: String
+
+    enum CodingKeys: String, CodingKey {
+        case content
+        case baseSHA256 = "base_sha256"
+    }
+}
+
 /// A thin actor adapter over `URLSession` for the maxd REST and SSE API.
 ///
 /// The device token is sent as `Authorization: Bearer <token>` on every
@@ -143,6 +153,21 @@ public actor MaxClient {
         )
     }
 
+    // MARK: - Soul and Memory
+
+    public func readMemory(file: MemoryDocumentFile) async throws -> MemoryDocument {
+        try await perform(.get, path: "v1/memory/\(file.rawValue)")
+    }
+
+    public func writeMemory(
+        file: MemoryDocumentFile, content: String, baseSHA256: String
+    ) async throws -> MemoryDocument {
+        try await perform(
+            .put, path: "v1/memory/\(file.rawValue)",
+            body: WriteMemoryRequest(content: content, baseSHA256: baseSHA256)
+        )
+    }
+
     // MARK: - Run events (SSE)
 
     /// Streams the events of a run, resuming from `Last-Event-ID` when the
@@ -168,6 +193,7 @@ public actor MaxClient {
         case get = "GET"
         case post = "POST"
         case patch = "PATCH"
+        case put = "PUT"
         case delete = "DELETE"
     }
 
