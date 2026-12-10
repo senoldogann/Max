@@ -1,1 +1,1 @@
-"""Browser automation: the pure snapshot pipeline and, later, the driver."""
+"""Browser automation: the pure snapshot pipeline and the Chrome driver."""

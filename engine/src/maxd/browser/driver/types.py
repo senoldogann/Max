@@ -1,0 +1,112 @@
+"""Types and typed errors for the Chrome driver."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar, Literal
+
+StepAction = Literal["click", "type", "press", "select", "scroll", "wait_for"]
+
+
+class BrowserDriverError(Exception):
+    """A browser driver failure with a stable machine-readable code."""
+
+    code: ClassVar[str] = "browser_error"
+
+
+class StaleRefError(BrowserDriverError):
+    """The ref is not in the issuing snapshot, or its role/name changed."""
+
+    code: ClassVar[str] = "stale_ref"
+
+
+class NavigationTimeoutError(BrowserDriverError):
+    """A navigation did not reach DOMContentLoaded within its timeout."""
+
+    code: ClassVar[str] = "navigation_timeout"
+
+
+class TargetNotActionableError(BrowserDriverError):
+    """The step target could not be acted on (hidden, disabled, missing text)."""
+
+    code: ClassVar[str] = "target_not_actionable"
+
+
+@dataclass(frozen=True)
+class BrowserConfig:
+    """How ChromeSession launches Chrome.
+
+    Production uses the branded Chrome channel, headed, on the Max profile.
+    CI uses the bundled Chromium (channel None) headless.
+    """
+
+    profile_dir: Path
+    channel: str | None = "chrome"
+    headless: bool = False
+    viewport_width: int = 1280
+    viewport_height: int = 800
+    navigation_timeout_ms: int = 30_000
+    action_timeout_ms: int = 5_000
+
+
+@dataclass(frozen=True)
+class ElementRef:
+    """The role and accessible name a snapshot issued for one ref."""
+
+    role: str
+    name: str
+
+
+@dataclass(frozen=True)
+class RawSnapshot:
+    """The raw AI aria snapshot plus the viewport it was read at.
+
+    The pure snapshot pipeline (task #11) consumes ``text``; the driver does
+    not prune or rewrite it.
+    """
+
+    text: str
+    url: str
+    viewport_width: int
+    viewport_height: int
+    scroll_x: int
+    scroll_y: int
+
+
+@dataclass(frozen=True)
+class Step:
+    """One act step. Which fields apply depends on ``action``:
+
+    click: ref. type: ref and text. press: key, optional ref.
+    select: ref and option (value or label). scroll: scroll_x/scroll_y,
+    or ref to scroll into view. wait_for: text.
+    """
+
+    action: StepAction
+    ref: str | None = None
+    text: str | None = None
+    key: str | None = None
+    option: str | None = None
+    scroll_x: int = 0
+    scroll_y: int = 0
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """The outcome of one executed step, including its settle."""
+
+    index: int
+    action: StepAction
+    ok: bool
+    settled: bool
+    settle_ms: int
+    elapsed_ms: int
+    error_code: str | None
+    error: str | None
+
+
+@dataclass(frozen=True)
+class ActResult:
+    """Per-step results up to the first failure, and whether the page settled."""
+
+    results: tuple[StepResult, ...]
+    settled: bool
