@@ -68,6 +68,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case zap = "zap"
     case check = "check"
     case calendar = "calendar"
+    /// A run that ended badly, in the activity feed.
+    case alert = "circle-alert"
 
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {

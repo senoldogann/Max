@@ -75,6 +75,8 @@ Line height: system default; chat bubbles use 1.3x.
     `shapes` (library).
   - Profile segments: `list` (activity), `shield-check` (approvals), `monitor` (live view), `clock-3` (schedules),
     `fingerprint` (soul and memory).
+  - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
+    interrupted runs). On the Mac, Activity is its own sidebar row with the `list` icon.
   - Settings: `plug` (connectors), `smartphone` (devices), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
     `alarm-clock`, `lock` (data controls), `chevron-right`.
