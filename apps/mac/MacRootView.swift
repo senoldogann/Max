@@ -218,7 +218,7 @@ enum MacConnection {
                     maxHeight: 800
                 )
                 return .ready(
-                    ChatSession(client: client),
+                    ChatSession(client: client, speaker: ReplySpeaker()),
                     live,
                     GoalsSession(client: client),
                     client
