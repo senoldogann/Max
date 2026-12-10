@@ -33,9 +33,12 @@ final class LocalizationTests: XCTestCase {
     }
 
     func testTurkishPluralResolvesFromMaxKitCatalog() {
-        let one = String(localized: "\(1) steps", bundle: .module, locale: Locale(identifier: "tr"))
+        // The resource's locale picks the language; String(localized:bundle:locale:)
+        // would only format the number and keep the machine's language.
+        let turkish = Locale(identifier: "tr")
+        let one = String(localized: LocalizedStringResource("\(1) steps", locale: turkish, bundle: .module))
         XCTAssertEqual(one, "1 adım")
-        let many = String(localized: "\(3) steps", bundle: .module, locale: Locale(identifier: "tr"))
+        let many = String(localized: LocalizedStringResource("\(3) steps", locale: turkish, bundle: .module))
         XCTAssertEqual(many, "3 adım")
     }
 
