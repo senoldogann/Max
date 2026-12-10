@@ -100,7 +100,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   (`DevToolsActivePort`) is an opt-in for interactive runs only, never for schedules, because Chrome asks for
   permission on every new connection. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper strip →
   overlays first → diff → 9,000 character budget, all pure functions. `browser_act` runs up to 10 steps and returns
-  the settled diff. Screenshots with ref labels only on request.
+  the settled diff. The document title is labeled separately from visible headings, inside the same untrusted
+  view and budget. Screenshots with ref labels only on request.
 - **Desktop:** accessibility snapshot with stable refs, skeleton view for dense windows, diffs per conversation,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
   for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display

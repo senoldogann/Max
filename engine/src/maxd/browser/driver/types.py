@@ -71,7 +71,7 @@ class ElementRef:
 
 @dataclass(frozen=True)
 class RawSnapshot:
-    """The raw AI aria snapshot plus the viewport it was read at.
+    """The raw AI aria snapshot, document title and viewport it was read at.
 
     The pure snapshot pipeline (task #11) consumes ``text``; the driver does
     not prune or rewrite it.
@@ -79,6 +79,7 @@ class RawSnapshot:
 
     text: str
     url: str
+    title: str
     viewport_width: int
     viewport_height: int
     scroll_x: int
