@@ -80,6 +80,12 @@ def _invalid(model: str, field: str, message: str, value: object) -> ValidationE
     )
 
 
+def _require_date(value: object) -> object:
+    if value is not None and not isinstance(value, (str, datetime)):
+        raise ValueError("Use an ISO 8601 date and time with a UTC offset.")
+    return value
+
+
 class ScheduleSpec(_Model):
     goal_id: Line | None = None
     prompt: Prompt
@@ -95,9 +101,7 @@ class ScheduleSpec(_Model):
     @field_validator("run_at", mode="before")
     @classmethod
     def require_date(cls, value: object) -> object:
-        if value is not None and not isinstance(value, (str, datetime)):
-            raise ValueError("Use an ISO 8601 date and time with a UTC offset.")
-        return value
+        return _require_date(value)
 
     @field_validator("run_at")
     @classmethod
@@ -153,7 +157,10 @@ class SchedulePatch(_Model):
     provider: ProviderName | None = None
     enabled: StrictBool | None = None
 
-    _require_date = field_validator("run_at", mode="before")(ScheduleSpec.require_date)
+    @field_validator("run_at", mode="before")
+    @classmethod
+    def require_date(cls, value: object) -> object:
+        return _require_date(value)
 
 
 class ScheduleOut(ScheduleSpec):
