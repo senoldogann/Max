@@ -1,0 +1,177 @@
+import SwiftUI
+import MaxKit
+
+/// Settings → Permissions: the Mac's grant status, read-only.
+///
+/// Loads `client.permissions()` and shows one `surface` card with a
+/// 60 pt row per grant. Grants are changed on the Mac, so nothing here
+/// asks for or changes a permission. Without a connection it shows the
+/// same unavailable view as the other screens.
+struct PermissionsSettingsView: View {
+
+    let connection: IOSConnection
+
+    @State private var permissions: Permissions?
+    @State private var failure: String?
+
+    var body: some View {
+        content
+            .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+            .navigationTitle("Permissions")
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await load() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch connection {
+        case .unavailable(let reason):
+            IOSUnavailableView(reason: reason)
+        case .connected:
+            if let permissions {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        card(rows: rows(for: permissions))
+                        MaxTheme.text(
+                            "Grants are changed on the Mac, in System Settings"
+                                + " → Privacy & Security.",
+                            style: .caption
+                        )
+                    }
+                    .padding(MaxTheme.Spacing.screenMargin)
+                }
+                .scrollIndicators(.hidden)
+            } else if let failure {
+                errorView(failure)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel("Loading permissions")
+            }
+        }
+    }
+
+    private func errorView(_ failure: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MaxTheme.text(failure, style: .body, color: .destructive)
+                .textSelection(.enabled)
+            Button {
+                Task { await load() }
+            } label: {
+                MaxTheme.text("Try again", style: .body)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.vertical, 10)
+                    .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(MaxTheme.Spacing.screenMargin)
+    }
+
+    private func load() async {
+        guard case .connected(let client) = connection else { return }
+        do {
+            permissions = try await client.permissions()
+            failure = nil
+        } catch {
+            if !Task.isCancelled {
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    /// One row of the card: a grant, its icon and its status.
+    private struct Row: Identifiable {
+        let id: String
+        let title: String
+        let subtitle: String?
+        let icon: MaxIcon
+        let status: PermissionState
+    }
+
+    private func rows(for permissions: Permissions) -> [Row] {
+        [
+            Row(
+                id: "accessibility", title: "Accessibility", subtitle: nil,
+                icon: .hand, status: permissions.accessibility
+            ),
+            Row(
+                id: "screen-recording", title: "Screen Recording", subtitle: nil,
+                icon: .monitor, status: permissions.screenRecording
+            ),
+        ] + permissions.automation.map { item in
+            Row(
+                id: "automation:\(item.bundleID)", title: "Automation",
+                subtitle: item.bundleID, icon: .zap, status: item.status
+            )
+        }
+    }
+
+    private func card(rows: [Row]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows) { row in
+                rowContent(row)
+                if row.id != rows.last?.id {
+                    RowDivider().padding(.leading, MaxTheme.Spacing.screenMargin)
+                }
+            }
+        }
+        .background(
+            MaxTheme.ColorToken.surface.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+        )
+    }
+
+    private func rowContent(_ row: Row) -> some View {
+        let presentation = permissionStatusPresentation(for: row.status)
+        return HStack(spacing: 12) {
+            row.icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                MaxTheme.text(row.title, style: .body)
+                if let subtitle = row.subtitle {
+                    MaxTheme.text(subtitle, style: .rowSubtitle)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                if presentation.showsDot {
+                    Circle()
+                        .fill(presentation.colorToken.color)
+                        .frame(
+                            width: MaxTheme.Spacing.sectionDotSize,
+                            height: MaxTheme.Spacing.sectionDotSize
+                        )
+                        .accessibilityHidden(true)
+                }
+                MaxTheme.text(presentation.text, style: .body, color: presentation.colorToken)
+            }
+        }
+        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabel(row, presentation: presentation))
+    }
+
+    private func accessibilityLabel(
+        _ row: Row, presentation: PermissionStatusPresentation
+    ) -> String {
+        var parts = [row.title]
+        if let subtitle = row.subtitle {
+            parts.append(subtitle)
+        }
+        parts.append(presentation.text)
+        return parts.joined(separator: ", ")
+    }
+}

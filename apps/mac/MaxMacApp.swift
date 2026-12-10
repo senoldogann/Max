@@ -9,11 +9,13 @@ struct MaxMacApp: App {
     @State private var menuSession = MenuBarSession()
     /// Shared so Settings can reopen the welcome window with the same state.
     @State private var onboardingSession = OnboardingSession()
+    @AppStorage("appearance") private var appearance: AppearanceChoice = .system
 
     var body: some Scene {
         WindowGroup(id: "main") {
             MacRootView(showInspector: $showInspector, inspectorPanel: $inspectorPanel)
                 .modifier(OnboardingLauncher(session: onboardingSession))
+                .preferredColorScheme(colorScheme(for: appearance))
         }
         .defaultSize(width: 1100, height: 720)
 
@@ -25,6 +27,7 @@ struct MaxMacApp: App {
 
         Settings {
             MacPermissionsView()
+                .preferredColorScheme(colorScheme(for: appearance))
         }
 
         MenuBarExtra {

@@ -1,21 +1,49 @@
 import Foundation
 
 /// One conversation, as returned by the conversation routes.
+///
+/// `displayTitle`, `lastMessageAt`, `preview` and `approvalMode` are optional because
+/// the engine sends them from the conversation-list release onward: an older maxd
+/// decodes without them, and the chat falls back to `title`.
 public struct ConversationOut: Codable, Equatable, Sendable {
     public var id: String
     public var title: String?
     public var createdAt: String
+    /// The title to show: the stored title, the first user message's first line, or "New chat".
+    public var displayTitle: String?
+    /// The last message time, or the creation time when there are no messages.
+    public var lastMessageAt: String?
+    /// The last message as one line, at most 120 characters.
+    public var preview: String?
+    /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
+    public var approvalMode: String?
 
-    public init(id: String, title: String?, createdAt: String) {
+    public init(
+        id: String,
+        title: String?,
+        createdAt: String,
+        displayTitle: String?,
+        lastMessageAt: String?,
+        preview: String?,
+        approvalMode: String?
+    ) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
+        self.displayTitle = displayTitle
+        self.lastMessageAt = lastMessageAt
+        self.preview = preview
+        self.approvalMode = approvalMode
     }
 
     enum CodingKeys: String, CodingKey {
         case id
         case title
         case createdAt = "created_at"
+        case displayTitle = "display_title"
+        case lastMessageAt = "last_message_at"
+        case preview
+        case approvalMode = "approval_mode"
     }
 }
 

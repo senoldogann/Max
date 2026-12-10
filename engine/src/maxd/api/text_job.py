@@ -1,25 +1,12 @@
-"""A tracked provider run that produces text for a bounded internal consumer."""
+"""Private, bounded reply handling for a tracked tool-free provider job."""
 
-import logging
-from collections.abc import AsyncGenerator, Callable
-from contextlib import aclosing
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from maxd.providers.base import (
-    ChatMessage,
-    Done,
-    Error,
-    Provider,
-    StreamEvent,
-    TextDelta,
-    ToolCall,
-    Usage,
-)
-from maxd.store import ConversationStore, Run, RunStore
+from maxd.providers.base import StreamEvent, TextDelta, ToolCall, Usage
 
-_LOG = logging.getLogger(__name__)
 _MAX_OUTPUT = 65_536
 
 
@@ -30,59 +17,32 @@ class TextJob:
     data: str
     commit: Callable[[str], str]
 
-
-async def _reply(store: RunStore, run: Run, provider: Provider, job: TextJob) -> str | Error:
-    chunks: list[str] = []
-    size = 0
-    history = [ChatMessage("user", job.data)]
-    async with aclosing(_events(provider, history, job.system_prompt)) as stream:
-        async for event in stream:
-            if isinstance(event, Done):
-                return "".join(chunks)
-            if isinstance(event, Error):
-                return Error(event.code, "The provider could not complete this job.")
-            if isinstance(event, ToolCall):
-                return Error("malformed", "This job does not use tools.")
-            if isinstance(event, Usage):
-                store.append_event(run.id, event)
-            if isinstance(event, TextDelta):
-                size += len(event.text)
-                if size > _MAX_OUTPUT:
-                    return Error("malformed", "The provider reply was too long.")
-                chunks.append(event.text)
-    return Error("transient", "The provider stopped without finishing.")
+    def instructions(self) -> str:
+        return self.system_prompt
 
 
-async def _events(
-    provider: Provider, history: list[ChatMessage], system_prompt: str
-) -> AsyncGenerator[StreamEvent]:
-    stream = provider.stream(history, system_prompt, None)
-    try:
-        async for event in stream:
-            yield event
-    finally:
-        if isinstance(stream, AsyncGenerator):
-            await stream.aclose()
+class TextJobInvalid(ValueError):
+    """The provider's response was rejected without exposing its contents."""
 
 
-async def run_text_job(store: RunStore, run: Run, provider: Provider, job: TextJob) -> None:
-    """Use the ordinary run, stop and activity records without exposing model JSON."""
-    try:
-        result = await _reply(store, run, provider, job)
-        if isinstance(result, Error):
-            outcome = result
-        else:
-            report = job.commit(result)
-            ConversationStore(store.database_path).add_message(
-                run.conversation_id, "assistant", report
-            )
-            outcome = Done()
-    except ValidationError:
-        outcome = Error("malformed", "The provider did not return valid suggestions.")
-    except Exception as error:
-        _LOG.error("text_job_failed", extra={"run_id": run.id, "error": type(error).__name__})
-        outcome = Error("transient", "Could not finish saving the result.")
-    if isinstance(outcome, Error) and outcome.code == "malformed":
-        _LOG.warning("text_job_invalid_output", extra={"run_id": run.id})
-    store.append_event(run.id, outcome)
-    store.finish_run(run.id, "done" if isinstance(outcome, Done) else "error")
+@dataclass(slots=True)
+class PrivateReply:
+    job: TextJob
+    chunks: list[str] = field(default_factory=list)
+    size: int = 0
+
+    def keep(self, event: StreamEvent) -> StreamEvent | None:
+        if isinstance(event, ToolCall):
+            raise TextJobInvalid("This job does not use tools.")
+        if isinstance(event, TextDelta):
+            self.size += len(event.text)
+            if self.size > _MAX_OUTPUT:
+                raise TextJobInvalid("The provider reply was too long.")
+            self.chunks.append(event.text)
+        return event if isinstance(event, Usage) else None
+
+    def finish(self) -> str:
+        try:
+            return self.job.commit("".join(self.chunks))
+        except ValidationError:
+            raise TextJobInvalid("The provider did not return valid suggestions.") from None

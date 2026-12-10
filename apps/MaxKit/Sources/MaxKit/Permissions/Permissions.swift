@@ -76,3 +76,38 @@ public func permissionRows(_ permissions: Permissions) -> [PermissionRow] {
         )
     }
 }
+
+/// How one grant's status reads in a settings row: its text, the color
+/// token for that text (and the dot, when shown), and whether a dot shows.
+public struct PermissionStatusPresentation: Equatable, Sendable {
+    public let text: String
+    public let colorToken: MaxTheme.ColorToken
+    public let showsDot: Bool
+
+    public init(text: String, colorToken: MaxTheme.ColorToken, showsDot: Bool) {
+        self.text = text
+        self.colorToken = colorToken
+        self.showsDot = showsDot
+    }
+}
+
+/// The settings row's status for one grant. A grant the Mac has not been
+/// asked about yet reads as unknown from the phone.
+public func permissionStatusPresentation(
+    for state: PermissionState
+) -> PermissionStatusPresentation {
+    switch state {
+    case .granted:
+        return PermissionStatusPresentation(
+            text: "Granted", colorToken: .statusGreen, showsDot: true
+        )
+    case .denied:
+        return PermissionStatusPresentation(
+            text: "Not granted", colorToken: .textSecondary, showsDot: false
+        )
+    case .notAsked:
+        return PermissionStatusPresentation(
+            text: "Unknown", colorToken: .textTertiary, showsDot: false
+        )
+    }
+}

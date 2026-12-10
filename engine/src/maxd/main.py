@@ -17,8 +17,8 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
-from maxd.agent.tools.memory import MemoryTools
-from maxd.api.app import create_app, create_app_with_approvals
+from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.api.app import MemoryMaintenance, create_app, create_app_with_maintenance
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
@@ -26,6 +26,7 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.consolidation import MemoryConsolidation
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
@@ -97,19 +98,27 @@ async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> N
     gate = ApprovalGate(broker, tokens)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
+        consolidation = MemoryConsolidation(settings.data_dir, memory_files)
+        memory_tools = MemoryTools(memory_files, gate)
+        memory_tools.on_memory_change(consolidation.changed)
         registry = (
             BrowserTools(browser, gate)
             .registry()
             .combined(DesktopTools(desktop, gate).registry())
             .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
-            .combined(MemoryTools(memory_files, gate).registry())
+            .combined(memory_tools.registry())
         )
         mcp = LocalMcp(browser, registry, tokens)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
             cwd=config.cwd,
         )
-        await _serve(settings, create_app_with_approvals(settings, claude_provider, mcp, broker))
+        # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp.
+        tidy = LocalMcp(browser, consolidation_registry(consolidation), RunTokens())
+        app = create_app_with_maintenance(
+            settings, claude_provider, mcp, broker, MemoryMaintenance(consolidation, tidy)
+        )
+        await _serve(settings, app)
     finally:
         await desktop.close()
 

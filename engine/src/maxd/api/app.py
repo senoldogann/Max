@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Route
 
 from maxd import __version__
-from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import require_device_token
@@ -43,6 +44,7 @@ from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.consolidation import PROMPT, TITLE, MemoryConsolidation
 from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
@@ -51,6 +53,7 @@ from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.run_queue import latest_finished_for_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -210,26 +213,58 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     provider for runs, or ``None`` when none is configured yet.
     """
     browser = BrowserService(BrowserConfig.from_settings(settings))
-    return _create_app(settings, provider, browser, None, None)
+    return _create_app(settings, provider, browser, None, None, None)
 
 
 def create_app_with_browser(
     settings: Settings, provider: Provider | None, browser: BrowserService
 ) -> FastAPI:
     """Create the engine API on a given browser service (tests and benches pick its config)."""
-    return _create_app(settings, provider, browser, None, None)
+    return _create_app(settings, provider, browser, None, None, None)
 
 
 def create_app_with_mcp(settings: Settings, provider: Provider, mcp: LocalMcp) -> FastAPI:
     """Create the engine API and its process-local tools endpoint."""
-    return _create_app(settings, provider, mcp.browser, mcp, None)
+    return _create_app(settings, provider, mcp.browser, mcp, None, None)
 
 
 def create_app_with_approvals(
     settings: Settings, provider: Provider, mcp: LocalMcp, broker: ApprovalBroker
 ) -> FastAPI:
     """Create the local tool app, sharing one broker between its gate and device routes."""
-    return _create_app(settings, provider, mcp.browser, mcp, broker)
+    return _create_app(settings, provider, mcp.browser, mcp, broker, None)
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryMaintenance:
+    """The memory tidy state and its own tool endpoint, whose run tokens open nothing else."""
+
+    state: MemoryConsolidation
+    mcp: LocalMcp
+
+
+def create_app_with_maintenance(
+    settings: Settings,
+    provider: Provider,
+    mcp: LocalMcp,
+    broker: ApprovalBroker,
+    memory: MemoryMaintenance,
+) -> FastAPI:
+    """Create the local tool app plus the restricted endpoint for memory tidy runs."""
+    if memory.mcp.tokens is mcp.tokens:
+        raise ValueError("The memory tidy endpoint needs its own run tokens.")
+    return _create_app(settings, provider, mcp.browser, mcp, broker, memory)
+
+
+def _start_memory_maintenance(
+    settings: Settings, launcher: RunLauncher, memory: MemoryMaintenance
+) -> None:
+    """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
+    tidy = RunToolAccess(f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}", memory.mcp.tokens)
+    memory.state.start_with(
+        lambda snapshot: launcher.consolidate(tidy, snapshot),
+        latest_finished_for_prompt(settings.database_path, TITLE, PROMPT),
+    )
 
 
 def _create_app(
@@ -238,6 +273,7 @@ def _create_app(
     browser: BrowserService,
     mcp: LocalMcp | None,
     broker: ApprovalBroker | None,
+    memory: MemoryMaintenance | None,
 ) -> FastAPI:
     live_hub = BrowserLiveHub(browser.session)
 
@@ -269,6 +305,9 @@ def _create_app(
     ideas = IdeaGeneration(
         IdeaStore(settings.data_dir / "ideas.json"), files, goals, launcher, clock
     )
+    if memory is not None:
+        _start_memory_maintenance(settings, launcher, memory)
+    mcps = tuple(server for server in (mcp, memory.mcp if memory else None) if server)
 
     app = FastAPI(
         title="Max engine",
@@ -277,12 +316,14 @@ def _create_app(
         redoc_url=None,
         openapi_url=None,
         lifespan=engine_lifespan(
-            browser, live_hub, mcp, schedules, launcher, clock, schedules_changed, ideas
+            browser, live_hub, mcps, schedules, launcher, clock, schedules_changed, ideas
         ),
     )
     app.state.browser = browser
     if mcp is not None:
         app.router.routes.append(Route(MCP_PATH, endpoint=mcp))
+    if memory is not None:
+        app.router.routes.append(Route(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
     app.state.token_store = token_store
     app.state.provider = provider

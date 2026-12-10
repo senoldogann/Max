@@ -81,13 +81,35 @@ import MaxKit
 }
 
 private var drawerPreview: some View {
-    DrawerView(
-        tabs: IOSRootView.Destination.allCases.map(\.drawerTab),
-        selectedID: IOSRootView.Destination.chat.rawValue,
-        onSelect: { _ in },
-        onSettings: {},
-        onNewChat: {}
-    )
+    DrawerViewPreview()
+}
+
+private struct DrawerViewPreview: View {
+    @State private var searchText = ""
+
+    var body: some View {
+        DrawerView(
+            tabs: IOSRootView.Destination.allCases.map(\.drawerTab),
+            selectedID: IOSRootView.Destination.chat.rawValue,
+            sideChats: [
+                DrawerSideChat(
+                    id: "1",
+                    title: "Invoice reconciliation",
+                    preview: "The three March invoices add up to 4,120 TL.",
+                    activityAt: .now
+                ),
+                DrawerSideChat(id: "2", title: "New chat", preview: nil, activityAt: nil),
+            ],
+            sideChatsFailure: nil,
+            searchText: $searchText,
+            onSelect: { _ in },
+            onSearch: { _ in },
+            onOpenSideChat: { _ in },
+            onRenameSideChat: { _, _ in },
+            onSettings: {},
+            onNewChat: {}
+        )
+    }
 }
 
 #Preview("Profile, light") {
@@ -106,11 +128,11 @@ private var drawerPreview: some View {
 }
 
 #Preview("Settings, light") {
-    SettingsSheet()
+    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
 }
 
 #Preview("Settings, dark") {
-    SettingsSheet()
+    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
         .preferredColorScheme(.dark)
 }
 #endif

@@ -18,7 +18,7 @@ from maxd.store.goals import ScheduleStore
 def engine_lifespan(
     browser: BrowserService,
     live: BrowserLiveHub,
-    mcp: LocalMcp | None,
+    mcps: tuple[LocalMcp, ...],
     schedules: ScheduleStore,
     runs: RunLauncher,
     clock: Clock,
@@ -30,7 +30,7 @@ def engine_lifespan(
         async with AsyncExitStack() as stack:
             stack.push_async_callback(browser.close)
             stack.push_async_callback(live.close)
-            if mcp is not None:
+            for mcp in mcps:
                 await stack.enter_async_context(mcp.sessions.run())
             stack.push_async_callback(runs.close)
             scheduler = Scheduler(schedules, runs.scheduled, clock, schedules_changed, ideas.daily)
