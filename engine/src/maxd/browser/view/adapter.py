@@ -10,6 +10,7 @@ never swallowed and never a stack of Playwright text.
 import secrets
 from collections.abc import Sequence
 
+from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
     BrowserDriverError,
     ChromeSession,
@@ -55,6 +56,7 @@ class BrowserView:
         self._session = session
         self._previous: PreviousView | None = None
         self._visible_refs: dict[str, ElementRef] = {}
+        self.epoch = 0
 
     def issued_url(self) -> str:
         """URL attached to the latest issued view, without reading the browser again."""
@@ -63,6 +65,12 @@ class BrowserView:
     def issued_ref(self, ref: str) -> ElementRef | None:
         """The driver role and name for a ref present in that issued view."""
         return self._visible_refs.get(ref)
+
+    async def current_url(self) -> str:
+        return await self._session.current_url()
+
+    async def plan(self, step: Step, expected: ElementRef | None) -> ActionIdentity:
+        return await self._session.plan(step, expected)
 
     def _remember(self, rendered: RenderedView) -> None:
         self._previous = rendered.previous
@@ -74,6 +82,7 @@ class BrowserView:
 
     async def navigate(self, url: str) -> str:
         """Go to ``url`` and return the full budgeted view of the page there."""
+        self.epoch += 1
         self._previous = None
         self._visible_refs = {}
         try:
@@ -84,24 +93,31 @@ class BrowserView:
 
     async def look(self) -> str:
         """The full budgeted view of the current page; resets the diff base."""
+        self.epoch += 1
         try:
             return await self._full_view()
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
 
     async def act(self, steps: Sequence[Step]) -> str:
-        """Run ``steps``, then return their outcomes and the settled diff.
+        return await self.act_checked(steps, None)
 
-        The page is read again even when a step failed, so a stale ref comes
-        back with the current view's refs next to the actionable line.
-        """
+    async def act_checked(
+        self, steps: Sequence[Step], approved: Sequence[ActionIdentity] | None
+    ) -> str:
+        """Run gated steps, then return their outcomes and the settled diff."""
+        self.epoch += 1
         try:
-            result = await self._session.act(steps)
+            result = await self._session.act_checked(steps, approved)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
         except ValueError as error:
             return f"error [invalid_steps]: {_one_line(str(error))}"
         lines: list[str] = [_outcome_line(step) for step in result.results]
+        if any(step.error_code == "approval_target_changed" for step in result.results):
+            self._previous = None
+            self._visible_refs = {}
+            return "\n".join(lines)
         try:
             snapshot = await self._session.snapshot()
         except BrowserDriverError as error:

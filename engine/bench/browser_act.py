@@ -1,8 +1,7 @@
 """Benchmark: p50/p95 click-to-settle and click-to-settled-diff-text over 50 clicks.
 
-The second number is the real budget (p50 at most 200 ms): one BrowserView act
-from the click until the settled diff text is ready for the model, snapshot and
-rendering included.
+The second number is the real budget (p50 at most 200 ms): one gated browser
+tool call until settled diff text is ready, including re-validation and rendering.
 
 Run from engine/: ``uv run python bench/browser_act.py --headless``
 Without --headless it opens the bundled Chromium headed; --channel chrome
@@ -20,8 +19,10 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.gate import FullAutoGate
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
-from maxd.browser.view import BrowserView
+from maxd.browser.service import BrowserService
 
 CLICKS = 50
 
@@ -89,21 +90,24 @@ async def bench(url: str, channel: str | None, headless: bool) -> list[int]:
 async def bench_view(url: str, channel: str | None, headless: bool) -> list[int]:
     with tempfile.TemporaryDirectory() as profile:
         config = BrowserConfig(profile_dir=Path(profile), channel=channel, headless=headless)
-        async with ChromeSession(config) as session:
-            view = BrowserView(session)
-            full = await view.navigate(url)
-            match = re.search(r'- button "Count" \[ref=((?:f\d+)?e\d+)\]', full)
-            if match is None:
-                raise RuntimeError(f"no Count button in view:\n{full}")
+        service = BrowserService(config)
+        tools = BrowserTools(service, FullAutoGate())
+        try:
+            full = await tools.navigate({"url": url})
+            match = re.search(r'- button "Count" \[ref=((?:f\d+)?e\d+)\]', full.text)
+            if full.is_error or match is None:
+                raise RuntimeError(f"no Count button in view:\n{full.text}")
             button_ref = match.group(1)
             elapsed: list[int] = []
             for _ in range(CLICKS):
                 started = time.monotonic()
-                acted = await view.act([Step(action="click", ref=button_ref)])
+                acted = await tools.act({"steps": [{"action": "click", "ref": button_ref}]})
                 elapsed.append(round((time.monotonic() - started) * 1000))
-                if "step 1 click: ok" not in acted:
-                    raise RuntimeError(f"click failed:\n{acted}")
+                if acted.is_error or "step 1 click: ok" not in acted.text:
+                    raise RuntimeError(f"click failed:\n{acted.text}")
             return elapsed
+        finally:
+            await service.close()
 
 
 def main() -> None:

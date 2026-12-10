@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from secrets import token_hex
 from typing import Protocol
 
+from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
 from maxd.desktop.input import Step
 from maxd.desktop.view import (
     AxNode,
@@ -41,10 +42,16 @@ class Target:
     epoch: int
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedControl:
+    identity: ActionIdentity
+    act: Callable[[], None]
+
+
 class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
     def read(self, app: str | None) -> Snapshot: ...
-    def perform(self, snapshot: Snapshot, key: int, step: Step) -> None: ...
+    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
     def focus(self, app: str) -> None: ...
 
 
@@ -58,6 +65,10 @@ class DesktopService:
         self._refs = RefTable()
         self._issued: set[str] = set()
         self._epoch = 0
+
+    @property
+    def epoch(self) -> int:
+        return self._epoch
 
     async def close(self) -> None:
         async with self.actions:
@@ -109,14 +120,22 @@ class DesktopService:
 
     async def apply(self, target: Target, step: Step) -> None:
         if target.epoch != self._epoch:
-            raise DesktopError("The desktop view changed during approval. Look again.")
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
         if target.snapshot is None or target.node is None:
             self.invalidate()
             await self._call(lambda: self._driver.focus(target.app))
             return
-        snapshot, key = target.snapshot, target.node.key
+        snapshot, node = target.snapshot, target.node
+        approved = ActionIdentity(target.app, node.role, node.label, ())
+
+        def perform() -> None:
+            current = self._driver.prepare(snapshot, node.key, step)
+            if not matches_identity(approved, current.identity):
+                raise DesktopError(DESKTOP_TARGET_CHANGED)
+            current.act()
+
         try:
-            await self._call(lambda: self._driver.perform(snapshot, key, step))
+            await self._call(perform)
         except (Exception, asyncio.CancelledError):
             self.invalidate()
             raise

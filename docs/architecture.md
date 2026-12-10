@@ -87,6 +87,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text, OCR
   text and file contents enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
+  Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
+  and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
   "Allow" dialog and schedules run unattended. Onboarding seeds that profile once by importing the owner's cookies
   (Chrome must be quit for the copy; the profile uses the real Keychain key). The owner can re-import any time, and

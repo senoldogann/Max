@@ -1,16 +1,20 @@
 """Browser tools with one shared view and a gate before browser actions."""
 
 import logging
+from dataclasses import dataclass
 from typing import cast
 from urllib.parse import urlsplit
 
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.action_identity import TARGET_CHANGED, ActionIdentity
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.browser.driver import Step
+from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
+from maxd.browser.driver import BrowserDriverError, Step
 from maxd.browser.service import BrowserService
+from maxd.browser.view import BrowserView
 
 _LOG = logging.getLogger(__name__)
 
@@ -72,6 +76,17 @@ def _log_browser_failure(tool: str, error: PlaywrightError) -> None:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Plan:
+    epoch: int
+    targets: tuple[ToolTarget, ...]
+    identities: tuple[ActionIdentity, ...]
+
+
+def _changed() -> ToolResult:
+    return ToolResult(TARGET_CHANGED, True)
+
+
 class BrowserTools:
     def __init__(self, browser: BrowserService, gate: Gate) -> None:
         self._browser = browser
@@ -86,7 +101,11 @@ class BrowserTools:
                 ),
                 (_spec("browser_look", "Read the current web page.", _NoArguments), self.look),
                 (
-                    _spec("browser_act", "Batch up to ten steps on the current page.", _Act),
+                    _spec(
+                        "browser_act",
+                        "Batch up to ten steps. Send any risky step on its own.",
+                        _Act,
+                    ),
                     self.act,
                 ),
             )
@@ -108,11 +127,16 @@ class BrowserTools:
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
         async with self._browser.actions:
-            if denied := await self._authorize("browser_navigate", ToolTarget(url, "navigate")):
-                return denied
+            view = self._browser.view()
+            previous_epoch = view.epoch
+        if denied := await self._authorize("browser_navigate", ToolTarget(url, "navigate")):
+            return denied
+        async with self._browser.actions:
+            if view.epoch != previous_epoch:
+                return _changed()
             try:
                 await self._browser.session()
-                return _result(await self._browser.view().navigate(url))
+                return _result(await view.navigate(url))
             except PlaywrightError as error:
                 _log_browser_failure("browser_navigate", error)
                 return ToolResult("The browser could not open this page.", True)
@@ -124,40 +148,78 @@ class BrowserTools:
             return ToolResult("browser_look takes no arguments.", True)
         async with self._browser.actions:
             view = self._browser.view()
-            if denied := await self._authorize(
-                "browser_look", ToolTarget(view.issued_url(), "look")
-            ):
-                return denied
+            previous_epoch = view.epoch
+            try:
+                url = await view.current_url()
+            except BrowserDriverError:
+                url = None  # The lazy browser has not started yet.
+        if denied := await self._authorize(
+            "browser_look", ToolTarget(url or "about:blank", "look")
+        ):
+            return denied
+        async with self._browser.actions:
+            if view.epoch != previous_epoch:
+                return _changed()
             try:
                 await self._browser.session()
+                if url is not None and await view.current_url() != url:
+                    return _changed()
                 return _result(await view.look())
             except PlaywrightError as error:
                 _log_browser_failure("browser_look", error)
                 return ToolResult("The browser could not read this page.", True)
+
+    async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
+        url = view.issued_url()
+        if url == "about:blank":
+            return ToolResult("Open or look at a page before using browser_act.", True)
+        targets: list[ToolTarget] = []
+        identities: list[ActionIdentity] = []
+        for step in steps:
+            ref = view.issued_ref(step.ref) if step.ref is not None else None
+            if step.ref is not None and ref is None:
+                return ToolResult(
+                    "Look again and use an element from the latest browser view.", True
+                )
+            live = await view.plan(step, ref)
+            if live.surface != url:
+                return _changed()
+            identities.append(live)
+            targets.append(
+                ToolTarget(
+                    url,
+                    step.action,
+                    live.role,
+                    live.name,
+                    key=step.key,
+                    text=step.text,
+                    fields=live.fields,
+                )
+            )
+        if risky_batch("browser_act", targets):
+            return ToolResult(RISKY_BATCH, True)
+        return _Plan(view.epoch, tuple(targets), tuple(identities))
 
     async def act(self, arguments: JsonObject) -> ToolResult:
         try:
             steps = _Act.model_validate(arguments).steps
         except ValidationError:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
-        async with self._browser.actions:
-            view = self._browser.view()
-            url = view.issued_url()
-            if url == "about:blank":
-                return ToolResult("Open or look at a page before using browser_act.", True)
-            for step in steps:
-                ref = view.issued_ref(step.ref) if step.ref is not None else None
-                if step.ref is not None and ref is None:
-                    return ToolResult(
-                        "Look again and use an element from the latest browser view.", True
-                    )
-                target = ToolTarget(
-                    url, step.action, ref.role if ref else None, ref.name if ref else None
-                )
+        view = self._browser.view()
+        try:
+            async with self._browser.actions:
+                planned = await self._plan(view, steps)
+            if isinstance(planned, ToolResult):
+                return planned
+            for target in planned.targets:
                 if denied := await self._authorize("browser_act", target):
                     return denied
-            try:
-                return _result(await view.act(steps))
-            except PlaywrightError as error:
-                _log_browser_failure("browser_act", error)
-                return ToolResult("The browser could not complete these steps.", True)
+            async with self._browser.actions:
+                if view.epoch != planned.epoch:
+                    return _changed()
+                return _result(await view.act_checked(steps, planned.identities))
+        except BrowserDriverError:
+            return _changed()
+        except PlaywrightError as error:
+            _log_browser_failure("browser_act", error)
+            return ToolResult("The browser could not complete these steps. Look again.", True)
