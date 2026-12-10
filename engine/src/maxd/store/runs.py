@@ -127,6 +127,38 @@ class RunStore:
             )
         return None if row is None else _row_to_run(row)
 
+    def list_runs(self, conversation_id: str) -> list[Run]:
+        """List a conversation's runs in creation order."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[_RunRow]",
+                connection.execute(
+                    "SELECT id, conversation_id, status, created_at, finished_at"
+                    " , approval_mode, provider, schedule_id"
+                    " FROM runs WHERE conversation_id = ? ORDER BY created_at ASC",
+                    (conversation_id,),
+                ).fetchall(),
+            )
+        return [_row_to_run(row) for row in rows]
+
+    def terminal_error(self, run_id: str) -> Error | None:
+        """The last ``error`` event of a run, or ``None`` when it has none."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            row = cast(
+                "tuple[str] | None",
+                connection.execute(
+                    "SELECT data FROM run_events WHERE run_id = ? AND type = 'error'"
+                    " ORDER BY id DESC LIMIT 1",
+                    (run_id,),
+                ).fetchone(),
+            )
+        if row is None:
+            return None
+        event = event_from_dict(cast(JsonObject, json.loads(row[0])))
+        return event if isinstance(event, Error) else None
+
     def append_event(self, run_id: str, event: StreamEvent) -> int:
         """Persist one event and return its monotonic event id."""
         self.initialize()
