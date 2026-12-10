@@ -59,6 +59,36 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   run's activity row and asserts the Onaylar panel opens on its pending
   section. Guarded, see below.
 
+Mac (`MaxMacPairingUITests`, sources in `mac/`, pairing API in
+`mac/PairingAPI.swift`):
+
+- `testPairingSheetShowsTailscaleSetupText` — opens Settings → Devices →
+  Pair an iPhone and asserts the sheet shows the Tailscale setup text
+  instead of a QR code (the e2e maxd has no `MAX_PUBLIC_URL`).
+- `testPairAndRevokeDevice` — creates a code through the local API,
+  exchanges it with URLSession as the phone does, answers Pair on the
+  floating panel, and asserts the device appears in the Devices list;
+  then revokes it with the confirmation and asserts it is gone, in the
+  list and in `GET /v1/devices`.
+- `testDontPairLeavesDeviceRevoked` — exchanges a code, answers Don't
+  pair, and asserts nothing is pending and no device was created.
+- `testExpiredCodeIsRefused` — creates a code, waits past its expiry,
+  and asserts the exchange is refused with nothing pending. API-only.
+- `testAppearanceSwitchKeepsChatWorking` — switches Appearance through
+  the Settings picker (Light, Dark, System) and sends a message after
+  each switch, asserting a new scripted reply lands each time.
+- `testTurkishLaunchArgumentsKeepRoutingWorking` — launches in English
+  and asserts the English composer, then relaunches in Turkish through
+  launch arguments and asserts a message still routes to a reply.
+
+The pairing class is guarded by `MAX_E2E_PAIRING=1` and runs in its own
+phase in `run-ui-tests.sh`, against a fresh maxd started with
+`MAX_PAIRING_CODE_SECONDS=10` and `MAX_PAIRING_CONFIRM_SECONDS=30`
+(test mode only, engine patch 94): the short windows keep the
+expired-code flow to seconds. The tests read the same values from the
+test process environment (`TEST_RUNNER_MAX_PAIRING_CODE_SECONDS` and
+`TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS`), defaulting to 10 and 30.
+
 iOS (`MaxIOSUITests`, sources in `ios/`):
 
 - `testChatSendAndScriptedReply` — the same chat flow in the Simulator.
