@@ -16,6 +16,7 @@ from starlette.routing import Route
 from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.auth import require_device_token
+from maxd.api.live import register_live_route
 from maxd.api.responses import (
     ConversationOut,
     CreatedRun,
@@ -27,6 +28,7 @@ from maxd.api.responses import (
 )
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
+from maxd.live import BrowserLiveHub
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -297,6 +299,13 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     return _create_app(settings, provider, browser, None)
 
 
+def create_app_with_browser(
+    settings: Settings, provider: Provider | None, browser: BrowserService
+) -> FastAPI:
+    """Create the engine API on a given browser service (tests and benches pick its config)."""
+    return _create_app(settings, provider, browser, None)
+
+
 def create_app_with_mcp(settings: Settings, provider: Provider, mcp: LocalMcp) -> FastAPI:
     """Create the engine API and its process-local tools endpoint."""
     return _create_app(settings, provider, mcp.browser, mcp)
@@ -340,6 +349,8 @@ def _create_app(
     app.state.settings = settings
     app.state.token_store = token_store
     app.state.provider = provider
+    live_hub = BrowserLiveHub(browser.session)
+    app.state.live_browser = live_hub
     run_tasks: set[asyncio.Task[None]] = set()
     app.state.run_tasks = run_tasks
 
@@ -356,6 +367,7 @@ def _create_app(
     _register_conversation_routes(protected, conversation_store)
     _register_message_route(protected, conversation_store, run_store, settings)
     _register_run_events_route(protected, run_store, settings)
+    register_live_route(app, token_store, live_hub)
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

@@ -9,6 +9,7 @@ dependencies = [
     "mcp>=1.26,<2",
     "playwright>=1.49",
     "uvicorn>=0.32",
+    "websockets>=13",
 ]
 
 [project.scripts]
