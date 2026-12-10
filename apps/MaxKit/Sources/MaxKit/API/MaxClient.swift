@@ -87,6 +87,10 @@ public actor MaxClient {
         try await perform(.get, path: "v1/version")
     }
 
+    public func permissions() async throws -> Permissions {
+        try await perform(.get, path: "v1/permissions")
+    }
+
     public func createConversation(title: String?) async throws -> ConversationOut {
         try await perform(
             .post, path: "v1/conversations", body: CreateConversationRequest(title: title)

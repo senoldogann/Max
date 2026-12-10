@@ -14,6 +14,10 @@ struct MaxMacApp: App {
         }
         .defaultSize(width: 1100, height: 720)
 
+        Settings {
+            MacPermissionsView()
+        }
+
         MenuBarExtra {
             MaxMenuBar(
                 session: menuSession,

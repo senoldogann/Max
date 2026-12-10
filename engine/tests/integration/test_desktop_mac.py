@@ -1,4 +1,4 @@
-"""Run in an unlocked Mac test session with Max's Accessibility grant."""
+"""Run in an unlocked Mac test session with Max's Accessibility and Screen Recording grants."""
 
 import asyncio
 import re
@@ -34,7 +34,7 @@ async def _editor_ref(tools: ToolRegistry, token: str) -> str:
                     match = re.search(r"\[(a[0-9]+)\]", line)
                     if match:
                         return match.group(1)
-        elif "Accessibility" in view.text:
+        elif "System Settings → Privacy & Security" in view.text:
             pytest.fail(view.text)
         await asyncio.sleep(0.06)
     pytest.fail("The temporary TextEdit document did not appear in the frontmost view.")

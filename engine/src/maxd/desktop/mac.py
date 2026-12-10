@@ -70,9 +70,7 @@ class MacDriver:
                 raise DesktopError("Mac accessibility support is not installed.") from None
             self._native = services, cast(Events, quartz), cast(DisplayAPI, quartz), workspace
         ax, _, display, _ = self._native
-        if not ax.AXIsProcessTrusted():
-            raise DesktopError("Allow Accessibility access for Max in System Settings.")
-        require_ready(display)
+        require_ready(display, ax)
         if not self._timeout_ready:
             # The root element timeout is not inherited by its child AX handles.
             set_timeout(ax, ax.AXUIElementCreateSystemWide())

@@ -55,7 +55,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
-  process that holds them.
+  process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
+  endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
+  No Apple Events targets are scripted today, so the Automation report is empty.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
@@ -107,8 +109,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view and requires the app to be frontmost;
   a separate focus action brings a running app forward. Protected dialogs and secure fields are not operated.
-  The adapter does not take screenshots or request Screen Recording. To check it on an unlocked test Mac with
-  Accessibility granted, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
+  The adapter does not take screenshots or request Screen Recording. Desktop readiness checks Accessibility and
+  Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
+  test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
   `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.
 - **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
