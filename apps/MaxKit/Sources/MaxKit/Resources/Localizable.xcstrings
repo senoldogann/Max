@@ -339,6 +339,16 @@
         }
       }
     },
+    "Allow Max in System Settings → General → Login Items." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları → Genel → Oturum Açma Öğeleri bölümünde Max'e izin verin."
+          }
+        }
+      }
+    },
     "Allow Max to continue?" : {
       "localizations" : {
         "en" : {
@@ -1843,6 +1853,26 @@
         }
       }
     },
+    "Max only works while the app is open." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max yalnızca uygulama açıkken çalışır."
+          }
+        }
+      }
+    },
+    "Max starts at login and keeps working when the window is closed." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max oturum açıldığında başlar ve pencere kapalıyken de çalışmaya devam eder."
+          }
+        }
+      }
+    },
     "Max stopped before this reply finished." : {
       "localizations" : {
         "en" : {
@@ -2029,6 +2059,16 @@
         }
       }
     },
+    "Not found in this copy of Max" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Max kopyasında bulunamadı"
+          }
+        }
+      }
+    },
     "Not granted" : {
       "localizations" : {
         "en" : {
@@ -2057,6 +2097,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yüklü değil"
+          }
+        }
+      }
+    },
+    "Not started" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatılmadı"
           }
         }
       }
@@ -2471,6 +2521,16 @@
         }
       }
     },
+    "Running in the background" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka planda çalışıyor"
+          }
+        }
+      }
+    },
     "SOUL.md can’t be empty." : {
       "localizations" : {
         "en" : {
@@ -2857,6 +2917,16 @@
         }
       }
     },
+    "This copy of Max has no background agent to register." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Max kopyasında kaydedilecek bir arka plan aracısı yok."
+          }
+        }
+      }
+    },
     "This file is empty." : {
       "localizations" : {
         "en" : {
@@ -3199,6 +3269,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sesli görüşme açık"
+          }
+        }
+      }
+    },
+    "Waiting for your approval" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayınız bekleniyor"
           }
         }
       }

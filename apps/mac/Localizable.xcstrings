@@ -109,6 +109,16 @@
         }
       }
     },
+    "Background agent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan aracısı"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -231,6 +241,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yakında"
+          }
+        }
+      }
+    },
+    "Could not register the background agent. %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan aracısı kaydedilemedi. %@"
           }
         }
       }
@@ -991,6 +1011,16 @@
         }
       }
     },
+    "Open System Settings for Login Items" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturum Açma Öğeleri için Sistem Ayarları'nı aç"
+          }
+        }
+      }
+    },
     "Open onboarding" : {
       "localizations" : {
         "en" : {
@@ -1141,6 +1171,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yenile"
+          }
+        }
+      }
+    },
+    "Register the background agent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan aracısını kaydet"
           }
         }
       }
@@ -1329,6 +1369,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Bellek"
+          }
+        }
+      }
+    },
+    "Start Max in the background" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'i arka planda başlat"
+          }
+        }
+      }
+    },
+    "Start in the background" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka planda başlat"
           }
         }
       }

@@ -32,7 +32,20 @@ From `engine/`:
 - Test: `uv run pytest`
 - Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
 - Type check: `uv run basedpyright`
-- Run: `uv run maxd` (127.0.0.1:8770; data dir `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`)
+- Run: on the Mac, maxd runs under MaxAgent, the LaunchAgent Max.app registers
+  (`dev.senoldogan.max.agent`); restart it with
+  `launchctl kickstart -k gui/$UID/dev.senoldogan.max.agent`. MaxAgent starts exactly
+  `~/Library/Application Support/Max/engine/.venv/bin/maxd` — no fallback, and `MAX_DATA_DIR` does not
+  move it — so the privacy grants stay with MaxAgent. In development, make `engine` a symlink to the
+  checkout and sync the venv there:
+  `ln -s <repo>/engine "$HOME/Library/Application Support/Max/engine"`, then `uv sync` in the repo.
+  The agent's stdout and stderr go to `~/Library/Logs/Max/agent.log` (rotated to `agent.log.1` at
+  launcher start when over 10 MB). The plist has no `StandardOutPath`/`StandardErrorPath` — launchd does
+  not expand `~` in them, and a bundled plist cannot carry a per-user absolute path — so MaxAgent opens
+  the log itself and dup2s it onto stdout and stderr before starting maxd.
+  - Running `uv run maxd` directly is still allowed for engine-only work (127.0.0.1:8770; data dir
+    `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`), but macOS then attaches the
+    grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 
@@ -44,7 +57,9 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
 - MaxKit tests: `cd MaxKit && swift test`
 - Build the iOS app without signing:
   `xcodebuild -project Max.xcodeproj -scheme MaxIOS -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
-- Build the Mac app without signing:
+- Build the Mac app without signing (this also builds MaxAgent, the C launcher in `agent/`, and embeds
+  it at `Contents/Library/LoginItems/MaxAgent.app` with its LaunchAgent plist in
+  `Contents/Library/LaunchAgents/`):
   `xcodebuild -project Max.xcodeproj -scheme MaxMac -destination 'generic/platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
 - Signed builds pass the team as a build setting, never in the repo: `MAX_DEVELOPMENT_TEAM=<team id>`
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.

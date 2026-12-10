@@ -52,6 +52,13 @@ targets:
     platform: macOS
     sources:
       - path: mac
+      # The LaunchAgent plist SMAppService.agent(plistName:) registers; it
+      # ships inside Max.app, next to the MaxAgent.app it starts.
+      - path: agent/LaunchAgents/dev.senoldogan.max.agent.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
@@ -64,9 +71,40 @@ targets:
     dependencies:
       - package: MaxKit
         product: MaxKit
+      # MaxAgent.app embeds at Contents/Library/LoginItems/, where the
+      # LaunchAgent plist's BundleProgram points. Not linked: it is a
+      # separate program launchd runs, not a library Max loads.
+      - target: MaxAgent
+        embed: true
+        link: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Library/LoginItems
+
+  # The C launcher (agent/max_agent.c) launchd runs as the Max LaunchAgent.
+  # It starts maxd as its child and waits, so the privacy grants macOS gives
+  # it hold for maxd. Its bundle id is fixed: grants stick to it.
+  MaxAgent:
+    type: application
+    platform: macOS
+    sources:
+      - path: agent
+        excludes:
+          - "LaunchAgents/**"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.agent
+        PRODUCT_NAME: MaxAgent
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: agent/Info.plist
+        CODE_SIGN_ENTITLEMENTS: agent/MaxAgent.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        # Embedded in Max.app by the MaxMac target; not installed on its own.
+        SKIP_INSTALL: YES
 
 # Schemes list app targets only. MaxKit is a Swift package product and is built
 # through the app that depends on it, so it must not appear as a scheme target.
+# MaxAgent is built through MaxMac, which embeds it.
 schemes:
   MaxIOS:
     build:
