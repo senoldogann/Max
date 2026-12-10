@@ -1,0 +1,160 @@
+"""Runs and their persisted events.
+
+Every event a provider streams is persisted here before it is sent to any
+SSE client, so a dropped connection can resume from ``Last-Event-ID`` with
+no gaps and no repeats. ``run_events.id`` is a monotonic per-store event id.
+"""
+
+import json
+import uuid
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
+
+from maxd.providers.base import StreamEvent, event_from_dict, event_to_dict
+from maxd.store.db import connect, initialize_database
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+@dataclass(frozen=True, slots=True)
+class Run:
+    """A run row."""
+
+    id: str
+    conversation_id: str
+    status: str
+    created_at: str
+    finished_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RunEvent:
+    """One persisted run event, with its monotonic id."""
+
+    id: int
+    run_id: str
+    type: str
+    data: dict[str, Any]
+    created_at: str
+
+
+def _row_to_run(row: tuple[str, str, str, str, str | None]) -> Run:
+    run_id, conversation_id, status, created_at, finished_at = row
+    return Run(
+        id=run_id,
+        conversation_id=conversation_id,
+        status=status,
+        created_at=created_at,
+        finished_at=finished_at,
+    )
+
+
+def _row_to_event(row: tuple[int, str, str, str, str]) -> RunEvent:
+    event_id, run_id, event_type, data_json, created_at = row
+    data = cast("dict[str, Any]", json.loads(data_json))
+    return RunEvent(
+        id=event_id,
+        run_id=run_id,
+        type=event_type,
+        data=data,
+        created_at=created_at,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class RunStore:
+    """The runs and run_events tables in the engine SQLite store."""
+
+    database_path: Path
+
+    def initialize(self) -> None:
+        """Create the store and apply migrations if needed."""
+        initialize_database(self.database_path)
+
+    def create_run(self, conversation_id: str) -> Run:
+        """Create a run in ``running`` status and return it."""
+        self.initialize()
+        run = Run(
+            id=uuid.uuid4().hex,
+            conversation_id=conversation_id,
+            status="running",
+            created_at=_utc_now(),
+            finished_at=None,
+        )
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "INSERT INTO runs (id, conversation_id, status, created_at) VALUES (?, ?, ?, ?)",
+                (run.id, run.conversation_id, run.status, run.created_at),
+            )
+        return run
+
+    def get_run(self, run_id: str) -> Run | None:
+        """Return one run, or ``None`` when it does not exist."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            row = cast(
+                "tuple[str, str, str, str, str | None] | None",
+                connection.execute(
+                    "SELECT id, conversation_id, status, created_at, finished_at"
+                    " FROM runs WHERE id = ?",
+                    (run_id,),
+                ).fetchone(),
+            )
+        return None if row is None else _row_to_run(row)
+
+    def append_event(self, run_id: str, event: StreamEvent) -> int:
+        """Persist one event and return its monotonic event id."""
+        self.initialize()
+        data = event_to_dict(event)
+        with closing(connect(self.database_path)) as connection, connection:
+            cursor = connection.execute(
+                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
+                (run_id, data["type"], json.dumps(data), _utc_now()),
+            )
+            event_id = cursor.lastrowid
+        if event_id is None:
+            raise RuntimeError("run event insert returned no row id")
+        return event_id
+
+    def list_events(self, run_id: str, after_id: int) -> list[RunEvent]:
+        """List a run's events with id above ``after_id``, in id order."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[tuple[int, str, str, str, str]]",
+                connection.execute(
+                    "SELECT id, run_id, type, data, created_at FROM run_events"
+                    " WHERE run_id = ? AND id > ? ORDER BY id ASC",
+                    (run_id, after_id),
+                ).fetchall(),
+            )
+        return [_row_to_event(row) for row in rows]
+
+    def finish_run(self, run_id: str, status: str) -> None:
+        """Mark a run ``done`` or ``error`` with its finish time."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "UPDATE runs SET status = ?, finished_at = ? WHERE id = ?",
+                (status, _utc_now(), run_id),
+            )
+
+    def read_event(self, event_id: int) -> StreamEvent | None:
+        """Read one persisted event back as a typed event, if it exists."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            row = cast(
+                "tuple[str] | None",
+                connection.execute(
+                    "SELECT data FROM run_events WHERE id = ?",
+                    (event_id,),
+                ).fetchone(),
+            )
+        if row is None:
+            return None
+        return event_from_dict(cast("dict[str, Any]", json.loads(row[0])))

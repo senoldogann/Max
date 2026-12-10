@@ -1,0 +1,51 @@
+"""Conversation, message, run and run-event store round trips."""
+
+from pathlib import Path
+
+from maxd.providers.base import Done, TextDelta
+from maxd.store import ConversationStore, RunStore
+
+
+def test_conversation_and_message_round_trip(tmp_path: Path) -> None:
+    store = ConversationStore(tmp_path / "maxd.sqlite3")
+    conversation = store.create_conversation("greeting")
+    assert store.get_conversation(conversation.id) == conversation
+    assert store.get_conversation("missing") is None
+
+    store.add_message(conversation.id, "user", "hello")
+    store.add_message(conversation.id, "assistant", "hi")
+    messages = store.list_messages(conversation.id)
+    assert [message.role for message in messages] == ["user", "assistant"]
+    assert [message.text for message in messages] == ["hello", "hi"]
+
+    listed = store.list_conversations()
+    assert [item.id for item in listed] == [conversation.id]
+
+
+def test_run_events_are_monotonic_and_resumable(tmp_path: Path) -> None:
+    conversations = ConversationStore(tmp_path / "maxd.sqlite3")
+    conversation = conversations.create_conversation(None)
+    runs = RunStore(tmp_path / "maxd.sqlite3")
+    run = runs.create_run(conversation.id)
+
+    first = runs.append_event(run.id, TextDelta(text="Hello"))
+    second = runs.append_event(run.id, TextDelta(text=" world"))
+    third = runs.append_event(run.id, Done())
+    assert first < second < third
+
+    assert [event.id for event in runs.list_events(run.id, 0)] == [
+        first,
+        second,
+        third,
+    ]
+    resumed = runs.list_events(run.id, second)
+    assert [event.id for event in resumed] == [third]
+    assert resumed[0].data == {"type": "done"}
+    assert runs.read_event(first) == TextDelta(text="Hello")
+    assert runs.read_event(999999) is None
+
+    runs.finish_run(run.id, "done")
+    finished = runs.get_run(run.id)
+    assert finished is not None
+    assert finished.status == "done"
+    assert finished.finished_at is not None
