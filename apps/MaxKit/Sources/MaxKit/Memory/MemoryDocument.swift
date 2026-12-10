@@ -81,12 +81,30 @@ public func memoryFirstLine(content: String) -> String {
 /// relative words. Nil when the timestamp does not parse, so the row
 /// shows no time rather than a raw timestamp.
 public func memoryUpdatedText(updatedAt: String, now: Date, calendar: Calendar) -> String? {
+    guard let date = memoryDocumentDate(updatedAt: updatedAt) else {
+        return nil
+    }
+    return "Updated \(relativeTimeText(date, now: now, calendar: calendar))"
+}
+
+/// The `dd.MM.yy` date on a Soul or Memory card, in the calendar's
+/// time zone. Nil when the timestamp does not parse, so the card
+/// shows no date rather than a raw timestamp.
+public func memoryCardDateText(updatedAt: String, calendar: Calendar) -> String? {
+    guard let date = memoryDocumentDate(updatedAt: updatedAt) else {
+        return nil
+    }
+    let parts = calendar.dateComponents([.day, .month, .year], from: date)
+    guard let day = parts.day, let month = parts.month, let year = parts.year else {
+        return nil
+    }
+    return String(format: "%02d.%02d.%02d", day, month, year % 100)
+}
+
+private func memoryDocumentDate(updatedAt: String) -> Date? {
     let fractional = ISO8601DateFormatter()
     fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let whole = ISO8601DateFormatter()
     whole.formatOptions = [.withInternetDateTime]
-    guard let date = fractional.date(from: updatedAt) ?? whole.date(from: updatedAt) else {
-        return nil
-    }
-    return "Updated \(relativeTimeText(date, now: now, calendar: calendar))"
+    return fractional.date(from: updatedAt) ?? whole.date(from: updatedAt)
 }

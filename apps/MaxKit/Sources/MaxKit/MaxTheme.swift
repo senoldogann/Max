@@ -38,6 +38,8 @@ public enum MaxTheme {
         case statusBlue
         case badgeYellow
         case destructive
+        /// White text and glyphs on the Soul and Memory image cards, in both appearances.
+        case cardText
 
         public var pair: ColorPair {
             switch self {
@@ -55,6 +57,7 @@ public enum MaxTheme {
             case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")
             case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
             case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
+            case .cardText: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
             }
         }
 
@@ -108,6 +111,7 @@ public enum MaxTheme {
             switch self {
             case .rowSubtitle, .caption: return .textSecondary
             case .sectionHeader: return .textTertiary
+            case .cardTitle, .cardMeta: return .cardText
             default: return .textPrimary
             }
         }
