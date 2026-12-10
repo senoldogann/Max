@@ -1,6 +1,11 @@
 """Unit tests for the pure activity feed derivation."""
 
-from maxd.activity import RESTARTED_TITLE, activity_items, prompt_excerpt
+from maxd.activity import (
+    RESTARTED_TITLE,
+    WAITING_PREFIX,
+    activity_items,
+    prompt_excerpt,
+)
 from maxd.json_types import JsonObject
 from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.store.runs import Run, RunEvent
@@ -186,3 +191,59 @@ def test_owner_stopped_run_does_not_read_as_a_restart() -> None:
     assert items[0].kind == "interrupted"
     assert items[0].title == "Book the flight"
     assert items[0].detail == "Stopped by the owner."
+
+
+def _requested(event_id: int, run_id: str, approval_id: str, summary: str) -> RunEvent:
+    return _event(
+        event_id,
+        run_id,
+        "approval_requested",
+        {
+            "type": "approval_requested",
+            "approval_id": approval_id,
+            "category": "send",
+            "summary": summary,
+        },
+    )
+
+
+def _resolved(event_id: int, run_id: str, approval_id: str) -> RunEvent:
+    return _event(
+        event_id,
+        run_id,
+        "approval_resolved",
+        {"type": "approval_resolved", "approval_id": approval_id, "status": "allowed"},
+    )
+
+
+def test_scheduled_run_waiting_for_an_approval_shows_the_wait() -> None:
+    runs = [_run("s", "running", None, "sched-1")]
+    events = [_requested(1, "s", "ap-1", 'Send: click "Send reply"')]
+    items = activity_items(runs, events, {"conv-s": "stale copy"}, {"sched-1": "Check the inbox"})
+    assert len(items) == 1
+    item = items[0]
+    assert (item.id, item.kind, item.icon) == ("s", "scheduled", "clock")
+    assert item.title == "Check the inbox"
+    assert item.detail == WAITING_PREFIX + 'Send: click "Send reply"'
+    assert item.time == "2026-12-10T01:00:00+00:00"
+
+
+def test_resolved_approval_leaves_a_running_run_out_of_the_feed() -> None:
+    runs = [_run("s", "running", None, "sched-1")]
+    events = [_requested(1, "s", "ap-1", "Send: click"), _resolved(2, "s", "ap-1")]
+    assert activity_items(runs, events, {}, {"sched-1": "Check the inbox"}) == []
+
+
+def test_a_chat_run_waiting_for_an_approval_is_not_in_the_feed() -> None:
+    runs = [_run("c", "running", None, None)]
+    events = [_requested(1, "c", "ap-1", "Send: click")]
+    assert activity_items(runs, events, {"conv-c": "Book it"}, {}) == []
+
+
+def test_a_long_waiting_detail_is_trimmed() -> None:
+    runs = [_run("s", "running", None, "sched-1")]
+    events = [_requested(1, "s", "ap-1", "x" * 200)]
+    items = activity_items(runs, events, {}, {"sched-1": "Check the inbox"})
+    assert len(items[0].detail) == 120
+    assert items[0].detail.startswith(WAITING_PREFIX)
+    assert items[0].detail.endswith("…")
