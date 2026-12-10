@@ -113,8 +113,9 @@ def test_subscription_keeps_only_the_newest_frame() -> None:
     assert asyncio.run(run()) == b"new"
 
 
-def test_pacing_holds_a_steady_rate_from_a_faster_jittery_source() -> None:
-    interval = 1 / 30
+@pytest.mark.parametrize(("fps", "expected"), [(30, 300), (live_browser.MAX_FPS, 420)])
+def test_pacing_holds_a_steady_rate_from_a_faster_jittery_source(fps: int, expected: int) -> None:
+    interval = 1 / fps
     next_due = 0.0
     sent = 0
     for index in range(600):
@@ -124,7 +125,7 @@ def test_pacing_holds_a_steady_rate_from_a_faster_jittery_source() -> None:
         if due is not None:
             next_due = due
             sent += 1
-    assert 298 <= sent <= 302
+    assert expected - 2 <= sent <= expected + 2
 
 
 def test_close_stops_capture_and_ends_watchers() -> None:
@@ -217,3 +218,43 @@ def test_stale_session_that_cannot_restart_ends_watchers(
         assert caught.value.error == "browser unavailable"
 
     asyncio.run(run())
+
+
+def test_screencast_caps_large_previews_without_upscaling_smaller_ones() -> None:
+    async def run() -> None:
+        cdp = FakeCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        small = await hub.subscribe(640, 400)
+        large = await hub.subscribe(1280, 800)
+        bigger = await hub.subscribe(1920, 1080)
+        starts = [settings for method, settings in cdp.commands if method == "Page.startScreencast"]
+        assert [(settings["maxWidth"], settings["maxHeight"]) for settings in starts] == [
+            (640, 400),
+            (1024, 640),
+        ]
+        for watcher in (small, large, bigger):
+            await hub.unsubscribe(watcher)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_frame_interval_limits_heavier_pages_without_slowing_small_frames() -> None:
+    assert live_browser.frame_interval(5360) == 1 / 42
+    assert live_browser.frame_interval(10_000) == pytest.approx(10_000 / 245_000)
+
+    due = 0.0
+    sent = 0
+    for index in range(600):
+        now = 1.0 + index / 60
+        next_due = next_send_time(due, now, live_browser.frame_interval(10_000))
+        if next_due is not None:
+            due = next_due
+            sent += 1
+    # A large frame may send immediately, but the long-run rate accounts for every byte.
+    assert 240 <= sent <= 246
