@@ -2,7 +2,7 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet's Soul and Memory segment: the assistant's name,
-/// an Edit capsule for SOUL.md, and the two square image cards. Each
+/// an Edit capsule for SOUL.md, and the two 4:3 image cards. Each
 /// card is a grainy gradient made in code, with the document's title,
 /// subtitle and updated date. Tapping a card opens the shared MaxKit
 /// editor in a sheet, on the same session, so a save updates the card
@@ -27,11 +27,11 @@ struct SoulAndMemorySegment: View {
                 editButton
                 HStack(alignment: .top, spacing: 12) {
                     card(
-                        session: soul, subtitle: "Who Max is", icon: .heart,
+                        session: soul, subtitle: "Who Max is", icon: .heartFilled,
                         gradient: Self.soulGradient, grainSeed: 0x9E3779B97F4A7C15
                     )
                     card(
-                        session: memory, subtitle: "What Max knows", icon: .chat,
+                        session: memory, subtitle: "What Max knows", icon: .chatFilled,
                         gradient: Self.memoryGradient, grainSeed: 0xC2B2AE3D27D4EB4F
                     )
                 }
@@ -126,7 +126,7 @@ struct SoulAndMemorySegment: View {
             }
             .padding(MaxTheme.Spacing.screenMargin)
             .frame(maxWidth: .infinity)
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(4 / 3, contentMode: .fit)
             .background {
                 RoundedRectangle(
                     cornerRadius: MaxTheme.Radius.imageCard, style: .continuous

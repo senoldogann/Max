@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The Lucide outline icons shipped with MaxKit.
+/// The Lucide icons shipped with MaxKit, outlines plus two filled card glyphs.
 ///
-/// The raw value is the Lucide icon name and also the imageset name in
+/// The raw value is the imageset name in
 /// `Resources/Media.xcassets`. Every imageset is a template image, so the icon takes
 /// the color of the surrounding foreground style. Icons are added here together with
 /// the screen that uses them; `docs/design.md` lists the full plan.
@@ -57,6 +57,11 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case laptop = "laptop"
     case circleDot = "circle-dot"
 
+    // Filled card glyphs. Lucide ships outlines only, so these are the
+    // same Lucide paths filled; the asset name carries a "-filled" suffix.
+    case heartFilled = "heart-filled"
+    case chatFilled = "message-circle-filled"
+
     // Actions and status
     case share = "share"
     case pencil = "pencil"
@@ -73,7 +78,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
 
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
-        rawValue
+        rawValue.hasSuffix("-filled")
+            ? String(rawValue.dropLast("-filled".count)) : rawValue
     }
 
     /// The imageset name in the Media asset catalog.

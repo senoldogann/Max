@@ -30,7 +30,7 @@ struct ProfileSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-            VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
+            VStack(alignment: .leading, spacing: 16) {
                 topBar
                 identity
                 ProfileSegmentedBar(selection: $segment)
@@ -42,11 +42,15 @@ struct ProfileSheet: View {
         .background(MaxTheme.ColorToken.background.color)
     }
 
+    /// The avatar sits in the same row as the close and share
+    /// circles, level with them, as in the reference.
     private var topBar: some View {
         HStack {
             CircleIconButton(icon: .close, label: "Close the profile") {
                 dismiss()
             }
+            Spacer()
+            avatar
             Spacer()
             CircleIconButton(icon: .share, label: "Share the profile") {
                 // Sharing lands with the profile API.
@@ -55,12 +59,9 @@ struct ProfileSheet: View {
     }
 
     private var identity: some View {
-        VStack(spacing: 12) {
-            avatar
-            VStack(spacing: 6) {
-                MaxTheme.text("Max", style: .profileName)
-                connectionStatus
-            }
+        VStack(spacing: 6) {
+            MaxTheme.text("Max", style: .profileHeaderName)
+            connectionStatus
         }
         .frame(maxWidth: .infinity)
     }
