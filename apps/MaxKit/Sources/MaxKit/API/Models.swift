@@ -2,9 +2,9 @@ import Foundation
 
 /// One conversation, as returned by the conversation routes.
 ///
-/// `displayTitle`, `lastMessageAt` and `preview` are optional because the engine
-/// sends them from the conversation-list release onward: an older maxd decodes
-/// without them, and the chat falls back to `title`.
+/// `displayTitle`, `lastMessageAt`, `preview` and `approvalMode` are optional because
+/// the engine sends them from the conversation-list release onward: an older maxd
+/// decodes without them, and the chat falls back to `title`.
 public struct ConversationOut: Codable, Equatable, Sendable {
     public var id: String
     public var title: String?
@@ -15,6 +15,8 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     public var lastMessageAt: String?
     /// The last message as one line, at most 120 characters.
     public var preview: String?
+    /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
+    public var approvalMode: String?
 
     public init(
         id: String,
@@ -22,7 +24,8 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         createdAt: String,
         displayTitle: String?,
         lastMessageAt: String?,
-        preview: String?
+        preview: String?,
+        approvalMode: String?
     ) {
         self.id = id
         self.title = title
@@ -30,6 +33,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         self.displayTitle = displayTitle
         self.lastMessageAt = lastMessageAt
         self.preview = preview
+        self.approvalMode = approvalMode
     }
 
     enum CodingKeys: String, CodingKey {
@@ -39,6 +43,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case displayTitle = "display_title"
         case lastMessageAt = "last_message_at"
         case preview
+        case approvalMode = "approval_mode"
     }
 }
 
