@@ -45,6 +45,7 @@ from maxd.browser.service import BrowserService
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
+from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import PROMPT, TITLE, MemoryConsolidation
 from maxd.pairing.sessions import DeviceSessions
@@ -286,6 +287,7 @@ def _create_app(
     memory: MemoryMaintenance | None,
 ) -> FastAPI:
     live_hub = BrowserLiveHub(browser.session)
+    desktop = desktop_hub()
 
     # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
@@ -333,7 +335,16 @@ def _create_app(
         redoc_url=None,
         openapi_url=None,
         lifespan=engine_lifespan(
-            browser, live_hub, mcps, schedules, launcher, clock, schedules_changed, ideas, pairing
+            browser,
+            live_hub,
+            mcps,
+            schedules,
+            launcher,
+            clock,
+            schedules_changed,
+            ideas,
+            pairing,
+            desktop,
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -349,6 +360,7 @@ def _create_app(
     app.state.token_store = token_store
     app.state.provider = provider
     app.state.live_browser = live_hub
+    app.state.desktop_live = desktop
     app.state.run_tasks = launcher.tasks
 
     public = APIRouter()
@@ -367,8 +379,8 @@ def _create_app(
     _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
     _register_run_stop_routes(protected, launcher, run_store)
-    register_live_route(app, sessions, live_hub)
-    register_live_route(tailnet, sessions, live_hub)
+    register_live_route(app, sessions, live_hub, desktop)
+    register_live_route(tailnet, sessions, live_hub, desktop)
     register_approvals(protected, approval_broker)
     register_goals(protected, goals)
     register_schedules(protected, schedules, schedules_changed, clock)

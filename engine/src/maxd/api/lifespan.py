@@ -11,6 +11,7 @@ from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub
+from maxd.live.desktop import DesktopLiveHub
 from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import Clock, Scheduler
 from maxd.store.goals import ScheduleStore
@@ -26,12 +27,14 @@ def engine_lifespan(
     schedules_changed: asyncio.Event,
     ideas: IdeaGeneration,
     pairing: Pairing,
+    desktop: DesktopLiveHub,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         async with AsyncExitStack() as stack:
             stack.push_async_callback(browser.close)
             stack.push_async_callback(live.close)
+            stack.push_async_callback(desktop.close)
             for mcp in mcps:
                 await stack.enter_async_context(mcp.sessions.run())
             stack.push_async_callback(runs.close)
