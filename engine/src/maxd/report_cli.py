@@ -6,7 +6,6 @@ import sqlite3
 import sys
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
@@ -69,21 +68,30 @@ def _execute(store: ReportStore, command: Command) -> bool:
             return store.delete(key)
 
 
-def run(argv: list[str], data_dir: Path) -> int:
+def run(argv: list[str], settings: Settings) -> int:
     command = _parse(argv)
-    store = ReportStore(data_dir / "maxd.sqlite3", data_dir / "reports")
+    store = ReportStore(settings.database_path, settings.data_dir / "reports")
     try:
-        store.initialize()
+        if not settings.database_path.is_file():
+            print(f"No Max database at {settings.database_path}.", file=sys.stderr)
+            return 1
         if _execute(store, command):
             return 0
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
-    except ReportCapacity:
-        print("Too many open problem reports.", file=sys.stderr)
+    except ReportCapacity as error:
+        print(
+            f"Problem report capacity reached: {error.open_reports} open reports, "
+            f"{error.screenshot_bytes} screenshot bytes.",
+            file=sys.stderr,
+        )
         return 1
-    except (OSError, sqlite3.Error):
-        print("Could not access the local report store.", file=sys.stderr)
+    except (OSError, sqlite3.Error) as error:
+        print(
+            f"Could not access {settings.database_path}: {type(error).__name__}: {error}",
+            file=sys.stderr,
+        )
         return 1
     print("Problem report not found.", file=sys.stderr)
     return 1
@@ -91,4 +99,4 @@ def run(argv: list[str], data_dir: Path) -> int:
 
 def main() -> None:
     settings = Settings.from_env()
-    raise SystemExit(run(sys.argv[1:], settings.data_dir))
+    raise SystemExit(run(sys.argv[1:], settings))

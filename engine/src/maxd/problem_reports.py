@@ -7,7 +7,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 
 from pydantic import UUID4, AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
@@ -16,7 +16,11 @@ MAX_EVENT_BYTES = 64 * 1024
 type Platform = Literal["ios", "macos"]
 type Connection = Literal["live", "lost", "stale_token", "unavailable", "offline", "needs_update"]
 type Screen = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{0,63}$")]
-type Short = Annotated[str, Field(max_length=64)]
+type Short = Annotated[str, Field(min_length=1, max_length=64)]
+type HTTPMethod = Literal[
+    "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"
+]
+type ReportRoute = Annotated[str, Field(max_length=200)]
 
 
 _UTC_WIRE = re.compile(
@@ -53,11 +57,11 @@ class _Event(_Wire):
 
 class HttpEvent(_Event):
     kind: Literal["http"]
-    method: str
-    route: str
+    method: HTTPMethod
+    route: ReportRoute
     status: int
     ms: Annotated[float, Field(ge=0)]
-    error_code: str | None = None
+    error_code: Annotated[str, Field(max_length=64)] | None = None
 
 
 class StreamEvent(_Event):
@@ -86,7 +90,7 @@ class ScreenEvent(_Event):
 
 class PollEvent(_Event):
     kind: Literal["poll"]
-    route: str
+    route: ReportRoute
     status: int
     count: Annotated[int, Field(ge=1)]
 
@@ -106,10 +110,10 @@ class ReportBody(_Wire):
     app_build: Short
     os_version: Short
     device_model: Short
-    api_version: int
+    api_version: Annotated[int, Field(ge=1)]
     connection: Connection
     screen: Screen
-    conversation_id: str | None = None
+    conversation_id: Short | None = None
     events: Annotated[list[ReportEvent], Field(max_length=200)]
     previous_session_events: Annotated[list[ReportEvent], Field(max_length=200)]
     screenshot_jpeg: str | None = None
@@ -150,14 +154,15 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def parse_report(data: bytearray) -> ReportSubmission:
     try:
         body = ReportBody.model_validate_json(data)
-        raw = cast(dict[str, object], json.loads(data, object_pairs_hook=_unique_keys))
-        events = {key: raw[key] for key in ("events", "previous_session_events")}
+        # Do not let parsers disagree on duplicated keys.
+        _ = json.loads(data, object_pairs_hook=_unique_keys)
+        dumped: dict[str, object] = body.model_dump(mode="json", by_alias=True)
+        events = {key: dumped[key] for key in ("events", "previous_session_events")}
         event_bytes = json.dumps(events, ensure_ascii=False, separators=(",", ":")).encode()
         if len(event_bytes) > MAX_EVENT_BYTES:
             raise InvalidReport
-        # The hash covers source fields, including any screenshot, in sorted,
-        # compact JSON. The store persists typed metadata without the base64.
-        canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        # Hash all validated fields, including default nulls and any screenshot.
+        canonical = json.dumps(dumped, sort_keys=True, separators=(",", ":"), allow_nan=False)
     except (ValueError, RecursionError):
         raise InvalidReport from None
     return ReportSubmission(

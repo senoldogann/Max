@@ -11,7 +11,7 @@ from uuid import UUID
 
 from maxd import __version__
 from maxd.problem_reports import Platform, ReportBody, ReportSubmission
-from maxd.store.db import connect, initialize_database
+from maxd.store.db import connect_existing
 from maxd.store.report_files import (
     publish_screenshot,
     remove_abandoned_screenshots,
@@ -120,18 +120,15 @@ class ReportStore:
     database_path: Path
     screenshots: Path
 
-    def initialize(self) -> None:
-        initialize_database(self.database_path)
-
     @contextmanager
     def _writer(self) -> Generator[sqlite3.Connection]:
-        with closing(connect(self.database_path)) as db, db:
+        with closing(connect_existing(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             yield db
 
     def admit(self, key: UUID, device_id: int, now: datetime) -> None:
         """Reject a new over-budget report before the HTTP request reads any body."""
-        with closing(connect(self.database_path)) as db:
+        with closing(connect_existing(self.database_path)) as db:
             if _find(db, key) is None:
                 _require_rate(db, device_id, now)
 
@@ -173,7 +170,7 @@ class ReportStore:
         return self.screenshots / f"{key}.jpg"
 
     def list(self, status: ReportStatus | None) -> list[ReportListRow]:
-        with closing(connect(self.database_path)) as db:
+        with closing(connect_existing(self.database_path)) as db:
             rows = cast(
                 "list[tuple[str, Platform, str, str, ReportStatus, int]]",
                 db.execute(
@@ -189,7 +186,7 @@ class ReportStore:
         ]
 
     def show(self, key: UUID) -> ReportRow | None:
-        with closing(connect(self.database_path)) as db:
+        with closing(connect_existing(self.database_path)) as db:
             row = cast(
                 "tuple[str, int, str, str, str, ReportStatus, str | None, str | None, int] | None",
                 db.execute(
@@ -214,9 +211,10 @@ class ReportStore:
                 " screenshot_bytes=0, has_screenshot=0 WHERE id=?",
                 (by, now.isoformat(), str(key)),
             )
-            if updated.rowcount:
-                self.screenshot_path(key).unlink(missing_ok=True)
-            return bool(updated.rowcount)
+            changed = bool(updated.rowcount)
+        if changed:
+            self._remove_unreferenced_screenshot(key)
+        return changed
 
     def reopen(self, key: UUID) -> bool:
         with self._writer() as db:
@@ -237,9 +235,18 @@ class ReportStore:
     def delete(self, key: UUID) -> bool:
         with self._writer() as db:
             updated = db.execute("DELETE FROM problem_reports WHERE id=?", (str(key),))
-            if updated.rowcount:
+            changed = bool(updated.rowcount)
+        if changed:
+            self._remove_unreferenced_screenshot(key)
+        return changed
+
+    def _remove_unreferenced_screenshot(self, key: UUID) -> None:
+        # The metadata change already committed. A racing re-submit after
+        # delete may have published a replacement under this same ID.
+        with self._writer() as db:
+            row = _find(db, key)
+            if row is None or row[1] == 0:
                 self.screenshot_path(key).unlink(missing_ok=True)
-            return bool(updated.rowcount)
 
 
 def _insert(

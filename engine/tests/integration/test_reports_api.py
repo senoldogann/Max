@@ -225,3 +225,70 @@ def test_input_limits_reject_without_persisting(tmp_path: Path, kind: str) -> No
         assert (
             client.put(path, headers=headers, json=report() | {"id": body["id"]}).status_code == 201
         )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"conversation_id": "x" * 65},
+        {"app_version": ""},
+        {"app_build": ""},
+        {"os_version": ""},
+        {"device_model": ""},
+        {"api_version": 0},
+    ],
+)
+def test_report_metadata_bounds(tmp_path: Path, changes: dict[str, object]) -> None:
+    app, _, headers, _ = service(tmp_path)
+    body = report() | changes
+    with cast(httpx.Client, TestClient(app)) as client:
+        response = client.put(f"/v1/reports/{body['id']}", headers=headers, json=body)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid problem report."}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("method", "not-an-http-verb"),
+        ("route", "/" + "x" * 200),
+        ("error_code", "x" * 65),
+    ],
+)
+def test_http_event_metadata_bounds(tmp_path: Path, field: str, value: str) -> None:
+    app, _, headers, _ = service(tmp_path)
+    body = report()
+    event: dict[str, object] = {
+        "kind": "http",
+        "at": body["created_at"],
+        "method": "GET",
+        "route": "/v1/version",
+        "status": 200,
+        "ms": 4,
+    }
+    event[field] = value
+    body["events"] = [event]
+    with cast(httpx.Client, TestClient(app)) as client:
+        response = client.put(f"/v1/reports/{body['id']}", headers=headers, json=body)
+    assert response.status_code == 422
+
+
+def test_replay_equates_missing_and_null_optional_fields(tmp_path: Path) -> None:
+    app, _, local, paired = service(tmp_path)
+    body = report() | {"screenshot_jpeg": None}
+    url = f"/v1/reports/{body['id']}"
+    event: dict[str, object] = {
+        "kind": "http",
+        "at": body["created_at"],
+        "method": "GET",
+        "route": "/v1/version",
+        "status": 200,
+        "ms": 4,
+    }
+    body["events"] = [event]
+    unset = {k: v for k, v in body.items() if v is not None}
+    with cast(httpx.Client, TestClient(app)) as client:
+        assert client.put(url, headers=local, json=unset).status_code == 201
+        body["events"] = [event | {"error_code": None}]
+        response = client.put(url, headers=paired, json=body)
+        assert response.status_code == 200 and response.json() == {"id": body["id"]}

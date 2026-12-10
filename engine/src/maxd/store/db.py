@@ -157,6 +157,13 @@ def connect(database_path: Path) -> sqlite3.Connection:
     return connection
 
 
+def connect_existing(database_path: Path) -> sqlite3.Connection:
+    """Open an existing store with writes allowed but never create or migrate it."""
+    connection = sqlite3.connect(database_path.resolve().as_uri() + "?mode=rw", uri=True)
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
 def _version(connection: sqlite3.Connection) -> int:
     return cast(int, connection.execute("PRAGMA user_version").fetchone()[0])
 
