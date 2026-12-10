@@ -1,6 +1,12 @@
 import MaxKit
 import SwiftUI
 
+/// Which panel the inspector shows; the app owns the choice so the menu bar item can set it.
+enum InspectorPanel: Equatable {
+    case live
+    case memory
+}
+
 /// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
 struct MacRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
@@ -43,12 +49,9 @@ struct MacRootView: View {
     @State private var connection: MacConnection = .unavailable("Starting Max…")
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
-    private enum InspectorPanel: Equatable {
-        case live, memory
-    }
-
-    @State private var showInspector = false
-    @State private var inspectorPanel: InspectorPanel = .live
+    /// Owned by the app, so the menu bar item can open the inspector too.
+    @Binding var showInspector: Bool
+    @Binding var inspectorPanel: InspectorPanel
 
     var body: some View {
         NavigationSplitView {
@@ -248,5 +251,5 @@ enum MacConnection {
 }
 
 #Preview {
-    MacRootView()
+    MacRootView(showInspector: .constant(false), inspectorPanel: .constant(.live))
 }

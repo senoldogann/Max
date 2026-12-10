@@ -78,6 +78,7 @@ Line height: system default; chat bubbles use 1.3x.
     `fingerprint` (soul and memory).
   - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
     interrupted runs). On the Mac, Activity is its own sidebar row with the `list` icon.
+  - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running).
   - Settings: `plug` (connectors), `smartphone` (devices), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
     `alarm-clock`, `lock` (data controls), `chevron-right`.
@@ -120,4 +121,9 @@ Same color tokens and text styles; Mac conventions for size and controls. `Navig
 and the drawer's sections in the sidebar, the chat in the detail column, and the profile segments (Activity,
 Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with
 `Form(.grouped)`. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
-item shows status, the live view and the kill switch.
+item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint
+(idle, working with a run count, or not running), "Open Max", "Show live view", and a destructive
+"Stop everything" that asks before it stops every run. The question is inline in the panel, not a sheet:
+no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
+its menu is open, so a closed menu sends no traffic. Before the first poll the status line says "Max" with a
+neutral glyph, because an unknown state is not "not running".
