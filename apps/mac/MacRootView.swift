@@ -36,6 +36,8 @@ struct MacRootView: View {
     }
 
     @State private var selection: Destination? = .chat
+    /// Sleeping until the API client feeds `resolveAvatarState(_:)` a live snapshot.
+    @State private var avatarState: AvatarState = .sleeping
 
     var body: some View {
         NavigationSplitView {
@@ -46,6 +48,10 @@ struct MacRootView: View {
                     destination.icon.image
                 }
                 .tag(destination)
+            }
+            .safeAreaInset(edge: .top) {
+                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
+                    .padding(.vertical, 12)
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 240)
         } detail: {
