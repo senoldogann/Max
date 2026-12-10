@@ -74,6 +74,7 @@ public struct MessageBubble: View {
 
     /// VoiceOver says who spoke before it reads the text.
     private var spokenText: String {
-        message.role.isOwner ? "You: \(message.text)" : message.text
+        message.role.isOwner
+            ? String(localized: "You: \(message.text)", bundle: .module) : message.text
     }
 }

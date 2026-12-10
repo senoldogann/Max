@@ -14,7 +14,7 @@ struct ToolActivityList: View {
             case .live(let steps):
                 if steps.count > visibleLimit {
                     let earlier = steps.count - visibleLimit
-                    let label = earlier == 1 ? "1 earlier activity" : "\(earlier) earlier activities"
+                    let label = String(localized: "\(earlier) earlier activities", bundle: .module)
                     activityLine(label, detail: nil, icon: .list)
                 }
                 ForEach(steps.suffix(visibleLimit)) { step in
@@ -37,9 +37,9 @@ struct ToolActivityList: View {
                 .frame(width: 14, height: 14)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
-            MaxTheme.text(title, style: .caption, color: .textSecondary)
+            MaxTheme.verbatim(title, style: .caption, color: .textSecondary)
             if let detail {
-                MaxTheme.text(detail, style: .caption, color: .textSecondary)
+                MaxTheme.verbatim(detail, style: .caption, color: .textSecondary)
             }
         }
         .accessibilityElement(children: .combine)

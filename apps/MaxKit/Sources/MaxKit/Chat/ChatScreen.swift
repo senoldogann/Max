@@ -55,14 +55,16 @@ public struct ChatScreen: View {
     @ViewBuilder
     private var readOnlyStatus: some View {
         if session.isReadOnly, let savedAt = session.cacheSavedAt {
-            let saved = relativeTimeText(savedAt, now: .now, calendar: .current)
+            let saved = relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale)
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.text(
-                    "Max is not reachable. Showing history from \(saved).",
+                    localized("Max is not reachable. Showing history from \(saved)."),
                     style: .caption, color: .textSecondary
                 )
-                Button("Try again") {
+                Button {
                     Task { await session.start() }
+                } label: {
+                    Text("Try again", bundle: .module)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,12 +77,12 @@ public struct ChatScreen: View {
     @ViewBuilder
     private var dictationStatus: some View {
         if session.dictation.state == .downloading {
-            MaxTheme.text("Downloading the dictation model…", style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Downloading the dictation model…"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 .padding(.bottom, 8)
         } else if let error = session.dictationError {
-            MaxTheme.text(error.localizedDescription, style: .caption, color: .destructive)
+            MaxTheme.verbatim(error.localizedDescription, style: .caption, color: .destructive)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 .padding(.bottom, 8)
@@ -175,11 +177,11 @@ public struct ChatScreen: View {
             .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Max is typing")
+        .accessibilityLabel(Text(localized("Max is typing")))
     }
 
     private func failureLine(_ text: String) -> some View {
-        MaxTheme.text(text, style: .caption, color: .destructive)
+        MaxTheme.verbatim(text, style: .caption, color: .destructive)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
     }

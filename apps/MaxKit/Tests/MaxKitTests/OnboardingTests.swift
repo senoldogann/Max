@@ -33,9 +33,11 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(
             steps.map(\.title),
             [
-                "Accessibility", "Screen Recording",
-                "Automation: com.apple.Terminal", "Automation: com.apple.Safari",
-                "Dictation model",
+                String(localized: "Accessibility", bundle: .module),
+                String(localized: "Screen Recording", bundle: .module),
+                String(localized: "Automation: \("com.apple.Terminal")", bundle: .module),
+                String(localized: "Automation: \("com.apple.Safari")", bundle: .module),
+                String(localized: "Dictation model", bundle: .module),
             ]
         )
         XCTAssertEqual(steps.map(\.state), [.done, .missing, .done, .notAsked, .missing])
@@ -48,9 +50,9 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(onboardingStepState(for: .granted), .done)
         XCTAssertEqual(onboardingStepState(for: .denied), .missing)
         XCTAssertEqual(onboardingStepState(for: .notAsked), .notAsked)
-        XCTAssertEqual(onboardingStepState(for: .granted).label, "Done")
-        XCTAssertEqual(onboardingStepState(for: .denied).label, "Missing")
-        XCTAssertEqual(onboardingStepState(for: .notAsked).label, "Not asked")
+        XCTAssertEqual(onboardingStepState(for: .granted).label, String(localized: "Done", bundle: .module))
+        XCTAssertEqual(onboardingStepState(for: .denied).label, String(localized: "Missing", bundle: .module))
+        XCTAssertEqual(onboardingStepState(for: .notAsked).label, String(localized: "Not asked", bundle: .module))
     }
 
     func testDictationStepDependsOnlyOnTheModel() {
@@ -101,18 +103,42 @@ final class OnboardingTests: XCTestCase {
     // MARK: - Dictation model states
 
     func testDictationModelStatusText() {
-        XCTAssertEqual(dictationModelStatusText(.unknown), "Checking…")
-        XCTAssertEqual(dictationModelStatusText(.installed), "Installed")
-        XCTAssertEqual(dictationModelStatusText(.missing), "Not installed")
-        XCTAssertEqual(dictationModelStatusText(.downloading), "Downloading…")
+        XCTAssertEqual(dictationModelStatusText(.unknown), String(localized: "Checking…", bundle: .module))
+        XCTAssertEqual(dictationModelStatusText(.installed), String(localized: "Installed", bundle: .module))
+        XCTAssertEqual(dictationModelStatusText(.missing), String(localized: "Not installed", bundle: .module))
+        XCTAssertEqual(dictationModelStatusText(.downloading), String(localized: "Downloading…", bundle: .module))
         XCTAssertEqual(
             dictationModelStatusText(.failed("no connection")),
-            "Could not download. no connection"
+            String(localized: "Could not download. \("no connection")", bundle: .module)
+        )
+    }
+
+    /// The onboarding copy's English values, resolved from the catalog in
+    /// en_US: the titles, labels and status lines above compare against
+    /// the catalog in the machine's locale, so this test pins the keys'
+    /// English values. (The dictation language name is verbatim — a
+    /// language's own name — and needs no catalog pin.)
+    func testOnboardingCopyIsEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Accessibility"), "Accessibility")
+        XCTAssertEqual(englishString("Screen Recording"), "Screen Recording")
+        XCTAssertEqual(
+            englishString("Automation: \("com.apple.Terminal")"), "Automation: com.apple.Terminal"
+        )
+        XCTAssertEqual(englishString("Dictation model"), "Dictation model")
+        XCTAssertEqual(englishString("Done"), "Done")
+        XCTAssertEqual(englishString("Missing"), "Missing")
+        XCTAssertEqual(englishString("Not asked"), "Not asked")
+        XCTAssertEqual(englishString("Checking…"), "Checking…")
+        XCTAssertEqual(englishString("Installed"), "Installed")
+        XCTAssertEqual(englishString("Not installed"), "Not installed")
+        XCTAssertEqual(englishString("Downloading…"), "Downloading…")
+        XCTAssertEqual(
+            englishString("Could not download. \("no connection")"), "Could not download. no connection"
         )
     }
 
     func testDictationLanguageName() {
-        XCTAssertEqual(dictationLanguageName(stored: "tr-TR"), "Turkish")
+        XCTAssertEqual(dictationLanguageName(stored: "tr-TR"), "Türkçe")
         XCTAssertEqual(dictationLanguageName(stored: "en-US"), "English")
         XCTAssertEqual(dictationLanguageName(stored: "de-DE"), "de-DE")
     }
@@ -131,4 +157,10 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(rgb.green, 0.282, accuracy: 0.001)
         XCTAssertEqual(rgb.blue, 0.302, accuracy: 0.001)
     }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

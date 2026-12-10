@@ -31,8 +31,14 @@ public struct ActivityScreen: View {
         }
         .background(MaxTheme.ColorToken.background.color)
         .toolbar {
-            Button("Refresh", systemImage: "arrow.clockwise") {
+            Button {
                 Task { await session.load() }
+            } label: {
+                Label {
+                    Text("Refresh", bundle: .module)
+                } icon: {
+                    Image(systemName: "arrow.clockwise")
+                }
             }
             .disabled(session.isLoading)
         }
@@ -44,14 +50,14 @@ public struct ActivityScreen: View {
     }
 
     private func errorLine(_ text: String) -> some View {
-        MaxTheme.text(text, style: .caption, color: .destructive)
+        MaxTheme.verbatim(text, style: .caption, color: .destructive)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, MaxTheme.Spacing.listRowVertical)
             .textSelection(.enabled)
     }
 
     private var emptyLine: some View {
-        MaxTheme.text("Nothing yet. Ask Max something.", style: .rowSubtitle)
+        MaxTheme.text(localized("Nothing yet. Ask Max something."), style: .rowSubtitle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
     }
@@ -63,7 +69,7 @@ private struct ActivityRow: View {
 
     var body: some View {
         let style = activityRowStyle(for: item.kind)
-        let timeText = relativeTimeText(item.time, now: .now, calendar: .current)
+        let timeText = relativeTimeText(item.time, now: .now, calendar: .current, locale: .current)
         HStack(alignment: .top, spacing: 12) {
             ZStack {
                 Circle()
@@ -76,11 +82,11 @@ private struct ActivityRow: View {
                 height: MaxTheme.Spacing.leadingAvatarSize
             )
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(item.title, style: .rowTitle)
+                MaxTheme.verbatim(item.title, style: .rowTitle)
                 if !item.detail.isEmpty {
-                    MaxTheme.text(item.detail, style: .rowSubtitle)
+                    MaxTheme.verbatim(item.detail, style: .rowSubtitle)
                 }
-                MaxTheme.text(timeText, style: .caption)
+                MaxTheme.verbatim(timeText, style: .caption)
             }
             Spacer(minLength: 0)
         }
@@ -90,17 +96,18 @@ private struct ActivityRow: View {
     }
 
     /// The row read as one sentence, so a screen reader does not stop on the glyph.
+    /// The parts are already localized or dynamic, so the sentence itself is verbatim.
     private func accessibilityText(timeText: String) -> Text {
         let detail = item.detail.isEmpty ? "" : ", \(item.detail)"
-        return Text("\(kindLabel(item.kind)), \(item.title)\(detail), \(timeText)")
+        return Text(verbatim: "\(kindLabel(item.kind)), \(item.title)\(detail), \(timeText)")
     }
 
     private func kindLabel(_ kind: ActivityKind) -> String {
         switch kind {
-        case .chat: return "Chat"
-        case .scheduled: return "Scheduled work"
-        case .interrupted: return "Interrupted"
-        case .failed: return "Failed"
+        case .chat: return String(localized: "Chat", bundle: .module)
+        case .scheduled: return String(localized: "Scheduled work", bundle: .module)
+        case .interrupted: return String(localized: "Interrupted", bundle: .module)
+        case .failed: return String(localized: "Failed", bundle: .module)
         }
     }
 }

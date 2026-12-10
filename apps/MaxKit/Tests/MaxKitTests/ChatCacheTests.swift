@@ -134,7 +134,16 @@ final class ChatCacheTests: XCTestCase {
         cache.messages[0].role = "system"
         XCTAssertEqual(
             resolveChatStart(connection: .unreachable("Connection refused"), cache: .cache(cache)),
-            .failed(error: "Unknown message role: system.")
+            .failed(error: String(localized: "Unknown message role: \("system").", bundle: .module))
+        )
+    }
+
+    /// The unknown-role error's English copy, resolved from the catalog in
+    /// en_US: the error above compares against the catalog in the
+    /// machine's locale, so this test pins the key's English value.
+    func testUnknownRoleErrorIsEnglishInEnglishLocale() {
+        XCTAssertEqual(
+            englishString("Unknown message role: \("system")."), "Unknown message role: system."
         )
     }
 
@@ -153,4 +162,10 @@ final class ChatCacheTests: XCTestCase {
         try Data("not json".utf8).write(to: directory.appendingPathComponent(ChatCacheStore.fileName))
         XCTAssertThrowsError(try ChatCacheStore(directory: directory).load())
     }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

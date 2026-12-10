@@ -74,8 +74,27 @@ final class ChatTranscriptTests: XCTestCase {
         var refused = owner
         refused.failure = MessageFailureOut(code: .quota, message: "limit used up")
 
-        XCTAssertEqual(try chatMessage(from: owner).failure, "Max stopped before this reply finished.")
+        XCTAssertEqual(
+            try chatMessage(from: owner).failure,
+            String(localized: "Max stopped before this reply finished.", bundle: .module)
+        )
         XCTAssertNil(try chatMessage(from: replied).failure)
         XCTAssertEqual(try chatMessage(from: refused).failure, "limit used up")
     }
+
+    /// The interrupted caption's English copy, resolved from the catalog in
+    /// en_US: the caption above compares against the catalog in the
+    /// machine's locale, so this test pins the key's English value.
+    func testInterruptedCaptionIsEnglishInEnglishLocale() {
+        XCTAssertEqual(
+            englishString("Max stopped before this reply finished."),
+            "Max stopped before this reply finished."
+        )
+    }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

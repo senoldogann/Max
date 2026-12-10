@@ -18,11 +18,11 @@ struct IOSRootView: View {
 
         var title: String {
             switch self {
-            case .chat: return "Chat"
-            case .feed: return "Feed"
-            case .ideas: return "Ideas"
-            case .goals: return "Goals"
-            case .library: return "Library"
+            case .chat: return String(localized: "Chat")
+            case .feed: return String(localized: "Feed")
+            case .ideas: return String(localized: "Ideas")
+            case .goals: return String(localized: "Goals")
+            case .library: return String(localized: "Library")
             }
         }
 
@@ -162,7 +162,7 @@ struct IOSRootView: View {
                 .mainScreenChrome(
                     avatarState: avatarState,
                     contextIcon: .more,
-                    contextLabel: "Open the profile",
+                    contextLabel: String(localized: "Open the profile"),
                     onMenu: openDrawer,
                     onContext: openProfile
                 )

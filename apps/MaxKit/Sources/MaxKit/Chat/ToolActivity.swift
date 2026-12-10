@@ -45,16 +45,21 @@ public func toolActivity(name: String, argumentsJSON: String?) -> ToolActivity? 
     case "browser_navigate":
         let target = decoded(Destination.self, from: argumentsJSON)
         let host = webHost(target?.url)
-        return caption(host.map { "Opening \($0)" } ?? "Opening a page", .browser, steps: 1)
+        return caption(
+            host.map { String(localized: "Opening \($0)", bundle: .module) }
+                ?? String(localized: "Opening a page", bundle: .module),
+            .browser, steps: 1
+        )
     case "browser_look":
-        return caption("Reading the page", .browser, steps: 1)
+        return caption(String(localized: "Reading the page", bundle: .module), .browser, steps: 1)
     case "browser_act":
         let steps = decoded(Act.self, from: argumentsJSON)?.steps.prefix(10) ?? []
         let label = steps.lazy
             .filter { $0.action == "click" }
             .compactMap { displayLabel($0.name) ?? displayLabel($0.label) }
             .first
-        let title = label.map { "Clicking “\($0)”" } ?? "Working in the browser"
+        let title = label.map { String(localized: "Clicking “\($0)”", bundle: .module) }
+            ?? String(localized: "Working in the browser", bundle: .module)
         return caption(title, .browser, steps: max(1, steps.count))
     case "desktop_look":
         let app = decoded(Destination.self, from: argumentsJSON)?.app
@@ -74,9 +79,11 @@ public func toolActivitySummary(_ steps: [ChatToolStep], isRunning: Bool) -> Str
     let surfaces = Set(steps.map(\.activity.surface))
     let used: String
     if surfaces.contains(.browser) && surfaces.contains(.desktop) {
-        used = "Used the browser and Mac"
+        used = String(localized: "Used the browser and Mac", bundle: .module)
     } else {
-        used = surfaces.contains(.browser) ? "Used the browser" : "Used the Mac"
+        used = surfaces.contains(.browser)
+            ? String(localized: "Used the browser", bundle: .module)
+            : String(localized: "Used the Mac", bundle: .module)
     }
     let count = steps.reduce(0) { $0 + $1.activity.stepCount }
     return "\(used) · \(stepLabel(count))"
@@ -87,7 +94,7 @@ private func caption(_ title: String, _ surface: ToolActivity.Surface, steps: In
 }
 
 private func stepLabel(_ count: Int) -> String {
-    count == 1 ? "1 step" : "\(count) steps"
+    String(localized: "\(count) steps", bundle: .module)
 }
 
 private func webHost(_ raw: String?) -> String? {
@@ -103,14 +110,16 @@ private func webHost(_ raw: String?) -> String? {
 
 private func appLabel(_ raw: String?) -> String {
     guard let raw, !raw.contains("/"), !raw.contains("\\"), !raw.contains(":") else {
-        return "Using the Mac"
+        return String(localized: "Using the Mac", bundle: .module)
     }
     let components = raw.split(separator: ".")
     let prefixes = ["com", "org", "net", "io", "dev"]
     let isBundle = components.count >= 3 && components.first.map { prefixes.contains(String($0)) } == true
     let name = isBundle ? String(components.last ?? "") : raw
-    let label = name == "finder" && isBundle ? "Finder" : displayLabel(name)
-    return label.map { "Using \($0)" } ?? "Using the Mac"
+    let label = name == "finder" && isBundle
+        ? String(localized: "Finder", bundle: .module) : displayLabel(name)
+    return label.map { String(localized: "Using \($0)", bundle: .module) }
+        ?? String(localized: "Using the Mac", bundle: .module)
 }
 
 private func displayLabel(_ raw: String?) -> String? {

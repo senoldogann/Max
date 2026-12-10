@@ -83,8 +83,8 @@ final class SideChatTests: XCTestCase {
             drawerSideChat(from: conversation("b", title: "Stored", displayTitle: nil)).title,
             "Stored"
         )
-        XCTAssertEqual(drawerSideChat(from: conversation("c", title: nil)).title, "New chat")
-        XCTAssertEqual(drawerSideChat(from: conversation("d", displayTitle: "  ")).title, "New chat")
+        XCTAssertEqual(drawerSideChat(from: conversation("c", title: nil)).title, String(localized: "New chat", bundle: .module))
+        XCTAssertEqual(drawerSideChat(from: conversation("d", displayTitle: "  ")).title, String(localized: "New chat", bundle: .module))
     }
 
     func testThePreviewIsOneLine() {
@@ -124,7 +124,7 @@ final class SideChatTests: XCTestCase {
         XCTAssertNil(conversation.lastMessageAt)
         XCTAssertNil(conversation.preview)
         XCTAssertNil(conversation.approvalMode)
-        XCTAssertEqual(drawerSideChat(from: conversation).title, "New chat")
+        XCTAssertEqual(drawerSideChat(from: conversation).title, String(localized: "New chat", bundle: .module))
     }
 
     func testAConversationWithTheNewFieldsDecodes() throws {
@@ -164,4 +164,15 @@ final class SideChatTests: XCTestCase {
             approvalMode: approvalMode
         )
     }
+
+    /// The fallback title's English copy, pinned in en_US.
+    func testTheFallbackTitleIsEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("New chat"), "New chat")
+    }
+}
+
+/// The catalog's English value for a key, so a test can pin the key's
+/// English copy without depending on the machine's locale.
+private func englishString(_ key: String.LocalizationValue) -> String {
+    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
 }

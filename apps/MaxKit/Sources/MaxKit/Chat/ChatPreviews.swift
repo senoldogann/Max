@@ -94,7 +94,7 @@ private struct ChatTranscriptPreview: View {
                     action: {}
                 )
                 ChatDateSeparator(date: Date.now.addingTimeInterval(-86_400))
-                MaxTheme.text("No messages on this day.", style: .caption)
+                MaxTheme.text(localized("No messages on this day."), style: .caption)
                     .frame(maxWidth: .infinity)
             }
             .padding(MaxTheme.Spacing.screenMargin)

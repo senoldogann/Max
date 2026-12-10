@@ -27,11 +27,11 @@ struct SoulAndMemorySegment: View {
                 editButton
                 HStack(alignment: .top, spacing: 12) {
                     card(
-                        session: soul, subtitle: "Who Max is", icon: .heartFilled,
+                        session: soul, subtitle: String(localized: "Who Max is"), icon: .heartFilled,
                         gradient: Self.soulGradient, grainSeed: 0x9E3779B97F4A7C15
                     )
                     card(
-                        session: memory, subtitle: "What Max knows", icon: .chatFilled,
+                        session: memory, subtitle: String(localized: "What Max knows"), icon: .chatFilled,
                         gradient: Self.memoryGradient, grainSeed: 0xC2B2AE3D27D4EB4F
                     )
                 }
@@ -102,12 +102,12 @@ struct SoulAndMemorySegment: View {
             selected = session
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(session.file.title.uppercased(), style: .cardTitle)
-                MaxTheme.text(subtitle, style: .cardMeta)
+                MaxTheme.verbatim(session.file.title, style: .cardTitle)
+                MaxTheme.verbatim(subtitle, style: .cardMeta)
                     .opacity(0.7)
                 Spacer(minLength: 8)
                 HStack(alignment: .bottom) {
-                    MaxTheme.text(cardDate(session: session), style: .cardMeta)
+                    MaxTheme.verbatim(cardDate(session: session), style: .cardMeta)
                         .opacity(0.7)
                     Spacer(minLength: 8)
                     icon.image
@@ -158,13 +158,14 @@ struct SoulAndMemorySegment: View {
                 updatedAt: document.updatedAt, calendar: .current
             ) ?? ""
         }
-        return session.issue == nil ? "Loading" : "Unavailable"
+        return session.issue == nil
+            ? String(localized: "Loading") : String(localized: "Unavailable")
     }
 
     private func updatedText(session: MemoryDocumentSession) -> String? {
         guard let document = session.document else { return nil }
         return memoryUpdatedText(
-            updatedAt: document.updatedAt, now: Date(), calendar: .current
+            updatedAt: document.updatedAt, now: Date(), calendar: .current, locale: .current
         )
     }
 

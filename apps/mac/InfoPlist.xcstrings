@@ -1,0 +1,22 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max listens only after you tap the mic button."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max yalnızca mikrofon düğmesine dokunduktan sonra dinler."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -16,15 +16,18 @@ extension MaxClientError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .http(let statusCode, let body):
-            return "maxd returned HTTP \(statusCode): \(body)"
+            return String(localized: "maxd returned HTTP \(statusCode): \(body)", bundle: .module)
         case .invalidResponse:
-            return "maxd returned a response that was not HTTP"
+            return String(localized: "maxd returned a response that was not HTTP", bundle: .module)
         case .invalidURL(let path):
-            return "could not build the maxd request URL for \(path)"
+            return String(localized: "could not build the maxd request URL for \(path)", bundle: .module)
         case .decodingFailed(let detail):
-            return "could not decode the maxd response: \(detail)"
+            return String(localized: "could not decode the maxd response: \(detail)", bundle: .module)
         case .streamEndedEarly(let runID, let lastEventID):
-            return "the event stream of run \(runID) ended early after event \(lastEventID ?? "none")"
+            if let lastEventID {
+                return String(localized: "the event stream of run \(runID) ended early after event \(lastEventID)", bundle: .module)
+            }
+            return String(localized: "the event stream of run \(runID) ended early", bundle: .module)
         }
     }
 }

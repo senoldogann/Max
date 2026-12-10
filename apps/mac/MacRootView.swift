@@ -22,13 +22,13 @@ struct MacRootView: View {
 
         var title: String {
             switch self {
-            case .chat: return "Chat"
-            case .activity: return "Activity"
-            case .feed: return "Feed"
-            case .ideas: return "Ideas"
-            case .goals: return "Goals"
-            case .schedules: return "Schedules"
-            case .library: return "Library"
+            case .chat: return String(localized: "Chat")
+            case .activity: return String(localized: "Activity")
+            case .feed: return String(localized: "Feed")
+            case .ideas: return String(localized: "Ideas")
+            case .goals: return String(localized: "Goals")
+            case .schedules: return String(localized: "Schedules")
+            case .library: return String(localized: "Library")
             }
         }
 
@@ -46,7 +46,7 @@ struct MacRootView: View {
     }
 
     @State private var selection: Destination? = .chat
-    @State private var connection: MacConnection = .unavailable("Starting Max…")
+    @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     /// The sidebar's side chats; nil while offline, which hides the section.
@@ -352,13 +352,15 @@ enum MacConnection {
             )
         case .updateMac:
             return .needsUpdate(
-                "Update Max on the Mac. The engine speaks API version "
-                    + "\(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                String(
+                    localized: "Update Max on the Mac. The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                )
             )
         case .updateApp:
             return .needsUpdate(
-                "Update this app. This app speaks API version "
-                    + "\(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                String(
+                    localized: "Update this app. This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                )
             )
         }
     }

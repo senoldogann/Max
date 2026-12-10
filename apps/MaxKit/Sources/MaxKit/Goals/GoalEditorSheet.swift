@@ -8,8 +8,8 @@ struct CreateGoalSheet: View {
     var body: some View {
         GoalEditorSheet(
             session: session,
-            heading: "Create a goal",
-            saveTitle: "Create goal",
+            heading: localized("Create a goal"),
+            saveTitle: localized("Create goal"),
             title: "",
             category: category.rawValue,
             tracking: true
@@ -27,8 +27,8 @@ struct EditGoalSheet: View {
     var body: some View {
         GoalEditorSheet(
             session: session,
-            heading: "Edit goal",
-            saveTitle: "Save",
+            heading: localized("Edit goal"),
+            saveTitle: localized("Save"),
             title: goal.title,
             category: goal.category,
             tracking: goal.status == .tracking
@@ -41,8 +41,8 @@ struct EditGoalSheet: View {
 /// The shared goal form. Saving returns true when the sheet can close.
 private struct GoalEditorSheet: View {
     let session: GoalsSession
-    let heading: String
-    let saveTitle: String
+    let heading: LocalizedStringResource
+    let saveTitle: LocalizedStringResource
     let onSave: (String, String, Bool) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
@@ -52,8 +52,8 @@ private struct GoalEditorSheet: View {
 
     init(
         session: GoalsSession,
-        heading: String,
-        saveTitle: String,
+        heading: LocalizedStringResource,
+        saveTitle: LocalizedStringResource,
         title: String,
         category: String,
         tracking: Bool,
@@ -73,15 +73,15 @@ private struct GoalEditorSheet: View {
             MaxTheme.text(heading, style: .sheetTitle)
                 .frame(maxWidth: .infinity, alignment: .center)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text("Title", style: .caption)
-                TextField("Goal title", text: $title)
+                MaxTheme.text(localized("Title"), style: .caption)
+                TextField(localized("Goal title"), text: $title)
             }
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text("Category", style: .caption)
-                Picker("Category", selection: $category) {
+                MaxTheme.text(localized("Category"), style: .caption)
+                Picker(localized("Category"), selection: $category) {
                     ForEach(categoryOptions, id: \.self) { item in
                         Label {
-                            Text(item)
+                            Text(GoalCategory(rawValue: item)?.label ?? item)
                         } icon: {
                             (GoalCategory(rawValue: item)?.icon ?? .circleDot).image
                                 .renderingMode(.template)
@@ -95,16 +95,18 @@ private struct GoalEditorSheet: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
             }
-            Toggle("Track this goal", isOn: $tracking)
+            Toggle(isOn: $tracking) {
+                    MaxTheme.text(localized("Track this goal"), style: .body)
+                }
             if let failure = session.failure {
-                MaxTheme.text(failure, style: .caption, color: .destructive)
+                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
                     .textSelection(.enabled)
             }
             HStack(spacing: 12) {
-                Button("Cancel") { dismiss() }
+                Button { dismiss() } label: { Text("Cancel", bundle: .module) }
                     .buttonStyle(.bordered)
                     .frame(maxWidth: .infinity)
-                Button(saveTitle) {
+                Button {
                     Task {
                         let saved = await onSave(
                             title.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -113,6 +115,8 @@ private struct GoalEditorSheet: View {
                         )
                         if saved { dismiss() }
                     }
+                } label: {
+                    Text(saveTitle)
                 }
                 .buttonStyle(.borderedProminent)
                 .frame(maxWidth: .infinity)

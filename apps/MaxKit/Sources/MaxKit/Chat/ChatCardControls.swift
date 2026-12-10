@@ -22,13 +22,13 @@ public struct ChatCardIcon: View {
 }
 
 public struct ChatCardButton: View {
-    let title: String
+    let title: LocalizedStringResource
     let fill: MaxTheme.ColorToken
     let ink: MaxTheme.ColorToken?
     let action: () -> Void
 
     public init(
-        title: String, fill: MaxTheme.ColorToken, ink: MaxTheme.ColorToken?,
+        title: LocalizedStringResource, fill: MaxTheme.ColorToken, ink: MaxTheme.ColorToken?,
         action: @escaping () -> Void
     ) {
         self.title = title

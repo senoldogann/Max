@@ -42,7 +42,7 @@ public func sideChatRows(
 public func drawerSideChat(from conversation: ConversationOut) -> DrawerSideChat {
     let title = [conversation.displayTitle, conversation.title]
         .compactMap { $0.flatMap(oneLineText) }
-        .first ?? "New chat"
+        .first ?? String(localized: "New chat", bundle: .module)
     return DrawerSideChat(
         id: conversation.id,
         title: title,

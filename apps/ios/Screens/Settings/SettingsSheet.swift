@@ -45,7 +45,7 @@ struct SettingsSheet: View {
             MaxTheme.text("Settings", style: .sheetTitle)
             HStack {
                 Spacer()
-                CircleIconButton(icon: .close, label: "Close settings", diameter: 44) {
+                CircleIconButton(icon: .close, label: String(localized: "Close settings"), diameter: 44) {
                     dismiss()
                 }
             }
@@ -80,7 +80,7 @@ struct SettingsSheet: View {
                 .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
-            MaxTheme.text(row.title, style: .body)
+            MaxTheme.verbatim(row.title, style: .body)
             Spacer(minLength: 8)
             MaxIcon.disclosure.image
                 .renderingMode(.template)
@@ -103,7 +103,7 @@ struct SettingsPlaceholderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            MaxTheme.text(item.title, style: .screenTitle)
+            MaxTheme.verbatim(item.title, style: .screenTitle)
             MaxTheme.text(
                 "This screen is not built yet.",
                 style: .body,

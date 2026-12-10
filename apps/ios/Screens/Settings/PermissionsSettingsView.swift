@@ -33,8 +33,7 @@ struct PermissionsSettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         card(rows: rows(for: permissions))
                         MaxTheme.text(
-                            "Grants are changed on the Mac, in System Settings"
-                                + " → Privacy & Security.",
+                            "Grants are changed on the Mac, in System Settings → Privacy & Security.",
                             style: .caption
                         )
                     }
@@ -53,7 +52,7 @@ struct PermissionsSettingsView: View {
 
     private func errorView(_ failure: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            MaxTheme.text(failure, style: .body, color: .destructive)
+            MaxTheme.verbatim(failure, style: .body, color: .destructive)
                 .textSelection(.enabled)
             Button {
                 Task { await load() }
@@ -95,16 +94,16 @@ struct PermissionsSettingsView: View {
     private func rows(for permissions: Permissions) -> [Row] {
         [
             Row(
-                id: "accessibility", title: "Accessibility", subtitle: nil,
+                id: "accessibility", title: String(localized: "Accessibility"), subtitle: nil,
                 icon: .hand, status: permissions.accessibility
             ),
             Row(
-                id: "screen-recording", title: "Screen Recording", subtitle: nil,
+                id: "screen-recording", title: String(localized: "Screen Recording"), subtitle: nil,
                 icon: .monitor, status: permissions.screenRecording
             ),
         ] + permissions.automation.map { item in
             Row(
-                id: "automation:\(item.bundleID)", title: "Automation",
+                id: "automation:\(item.bundleID)", title: String(localized: "Automation"),
                 subtitle: item.bundleID, icon: .zap, status: item.status
             )
         }
@@ -137,9 +136,9 @@ struct PermissionsSettingsView: View {
                 .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(row.title, style: .body)
+                MaxTheme.verbatim(row.title, style: .body)
                 if let subtitle = row.subtitle {
-                    MaxTheme.text(subtitle, style: .rowSubtitle)
+                    MaxTheme.verbatim(subtitle, style: .rowSubtitle)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -155,7 +154,7 @@ struct PermissionsSettingsView: View {
                         )
                         .accessibilityHidden(true)
                 }
-                MaxTheme.text(presentation.text, style: .body, color: presentation.colorToken)
+                MaxTheme.verbatim(presentation.text, style: .body, color: presentation.colorToken)
             }
         }
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)

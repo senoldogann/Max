@@ -186,21 +186,56 @@ public enum MaxTheme {
         public static let imageCard: CGFloat = 24
     }
 
-    /// Text in one style, with its color, case and tracking applied.
-    public static func text(_ string: String, style: TextStyle) -> Text {
-        text(string, style: style, color: style.colorToken)
+    /// Text from a localized resource, in one style, with its color, case and tracking applied.
+    ///
+    /// The resource carries its bundle: MaxKit call sites build it with `localized(_:)`,
+    /// so MaxKit strings resolve from the MaxKit catalog, while app targets pass
+    /// literals that resolve from the app catalog.
+    public static func text(_ resource: LocalizedStringResource, style: TextStyle) -> Text {
+        text(resource, style: style, color: style.colorToken)
     }
 
-    /// Text in one style drawn in another color token, such as a label on a filled capsule.
+    /// Text from a localized resource drawn in another color token, such as a label on a
+    /// filled capsule.
     ///
     /// A `foregroundStyle` applied to the result of `text(_:style:)` does not win over the style's own
     /// color, so callers that need a different color pass it here.
-    public static func text(_ string: String, style: TextStyle, color: ColorToken) -> Text {
-        let content = Text(style.isUppercase ? string.uppercased() : string)
+    public static func text(_ resource: LocalizedStringResource, style: TextStyle, color: ColorToken) -> Text {
+        // Uppercase styles need the resolved string first, uppercased with the resource's
+        // locale so Turkish keeps its dotted İ; other styles keep the resource so the text
+        // follows the locale while the view is alive.
+        let content = style.isUppercase
+            ? Text(verbatim: String(localized: resource).uppercased(with: resource.locale))
+            : Text(resource)
+        return styled(content, style: style, color: color)
+    }
+
+    /// Text shown exactly as it arrived, in one style: message bodies, goal titles,
+    /// engine errors and other dynamic text that must never go through a catalog.
+    public static func verbatim(_ string: String, style: TextStyle) -> Text {
+        verbatim(string, style: style, color: style.colorToken)
+    }
+
+    /// Verbatim text drawn in another color token.
+    public static func verbatim(_ string: String, style: TextStyle, color: ColorToken) -> Text {
+        styled(
+            Text(verbatim: style.isUppercase ? string.uppercased(with: .current) : string),
+            style: style,
+            color: color
+        )
+    }
+
+    /// The string the verbatim path renders, unchanged: a dynamic text is never looked up.
+    public static func verbatimString(_ string: String) -> String {
+        string
+    }
+
+    private static func styled(_ content: Text, style: TextStyle, color: ColorToken) -> Text {
+        let styled = content
             .font(style.font)
             .foregroundStyle(color.color)
-        guard let tracking = style.tracking else { return content }
-        return content.tracking(tracking)
+        guard let tracking = style.tracking else { return styled }
+        return styled.tracking(tracking)
     }
 }
 

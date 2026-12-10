@@ -30,7 +30,7 @@ struct MainScreenChrome: ViewModifier {
             HStack(spacing: 0) {
                 CircleIconButton(
                     icon: .menu,
-                    label: "Open the menu",
+                    label: String(localized: "Open the menu"),
                     diameter: MaxTheme.Spacing.chromeButtonSize,
                     action: onMenu
                 )
