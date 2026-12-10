@@ -122,20 +122,29 @@ async def _stream_run(
     return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
 
 
+@dataclass(frozen=True, slots=True)
+class RunFailure:
+    """Why a run could not start; ``desktop`` marks the desktop-readiness cause."""
+
+    message: str
+    desktop: bool
+
+
 async def _execute_run(
     settings: Settings,
     provider: Provider | None,
     broker: ApprovalBroker,
     record: Run,
     plan: RunPlan,
-    failure: str | None,
+    failure: RunFailure | None,
     notify: "PushNotifier | None",
     owner_visible: bool,
 ) -> None:
     run = RunContext(record.id, record.approval_mode, record.schedule_id)
     store = RunStore(settings.database_path)
     if provider is None or failure is not None:
-        outcome = _Outcome(Error("unavailable", failure or "no provider is configured"), "")
+        reason = failure.message if failure is not None else "no provider is configured"
+        outcome = _Outcome(Error("unavailable", reason), "")
     else:
         try:
             lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
@@ -164,8 +173,12 @@ async def _execute_run(
     store.append_event(run.run_id, outcome.event)
     store.finish_run(run.run_id, "done" if isinstance(outcome.event, Done) else "error")
     if notify is not None:
+        event = outcome.event
         try:
-            await notify.run_ended(record, outcome.event, outcome.reply, owner_visible)
+            if isinstance(event, Error) and failure is not None and failure.desktop:
+                await notify.desktop_blocked(record, event.message, owner_visible)
+            else:
+                await notify.run_ended(record, event, outcome.reply, owner_visible)
         except Exception as error:
             # Nothing about a push may touch the run's own outcome.
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
@@ -234,7 +247,7 @@ class RunLauncher:
     def _start(
         self,
         message: MessageRun,
-        failure: str | None,
+        failure: RunFailure | None,
         plan: Callable[[list[ChatMessage]], RunPlan],
         owner_visible: bool,
     ) -> tuple[str, asyncio.Task[None]] | None:
@@ -269,7 +282,7 @@ class RunLauncher:
             history, partial(owner_system_prompt, self.settings.data_dir), self._access, keep_event
         )
 
-    def _launch(self, message: MessageRun, failure: str | None) -> str | None:
+    def _launch(self, message: MessageRun, failure: RunFailure | None) -> str | None:
         # A chat or scheduled run is one the owner can open, so its pushes go out.
         started = self._start(message, failure, self._chat_plan, True)
         return started[0] if started is not None else None
@@ -316,24 +329,25 @@ class RunLauncher:
             MessageRun(conversation_id, text, self.settings.provider, "full_auto", None), None
         )
 
-    def _scheduled_error(self, due: DueSlot) -> str | None:
+    def _scheduled_failure(self, due: DueSlot) -> RunFailure | None:
         schedule = due.schedule
         if schedule.provider != self.settings.provider:
-            return (
+            return RunFailure(
                 f"Schedule requires {schedule.provider}; "
-                f"Max is configured for {self.settings.provider}."
+                f"Max is configured for {self.settings.provider}.",
+                False,
             )
         if schedule.needs_desktop:
             try:
                 self._desktop_ready()
             except DesktopError as error:
-                return str(error)
+                return RunFailure(str(error), True)
         return None
 
     def scheduled(self, due: DueSlot) -> None:
         schedule = due.schedule
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        self._launch(message, self._scheduled_error(due))
+        self._launch(message, self._scheduled_failure(due))
 
     async def close(self) -> None:
         active = tuple(self.tasks)
