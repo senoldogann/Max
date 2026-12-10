@@ -1637,18 +1637,18 @@
         }
       }
     },
-    "Update Max" : {
+    "Update Max on the Mac" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max"
+            "value" : "Update Max on the Mac"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'i güncelle"
+            "value" : "Mac'teki Max'i güncelle"
           }
         }
       }
@@ -1665,6 +1665,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
+          }
+        }
+      }
+    },
+    "Update this app" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update this app"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamayı güncelle"
           }
         }
       }
