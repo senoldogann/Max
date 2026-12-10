@@ -100,3 +100,22 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             ),
         )
     return run
+
+
+def latest_finished_for_prompt(path: Path, title: str, prompt: str) -> datetime | None:
+    """Find the last finish of the dedicated conversation used for memory maintenance."""
+    with closing(connect(path)) as db:
+        row = cast(
+            tuple[str | None] | None,
+            db.execute(
+                "SELECT MAX(r.finished_at) FROM runs r"
+                " JOIN conversations c ON c.id = r.conversation_id"
+                " WHERE c.title = ? AND r.schedule_id IS NULL AND EXISTS ("
+                " SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user'"
+                " AND m.id = (SELECT u.id FROM messages u WHERE u.conversation_id = c.id"
+                " AND u.role = 'user' ORDER BY u.rowid LIMIT 1) AND m.text = ?)",
+                (title, prompt),
+            ).fetchone(),
+        )
+    stamp = row[0] if row is not None else None
+    return datetime.fromisoformat(stamp) if stamp is not None else None

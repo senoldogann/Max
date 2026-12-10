@@ -5,6 +5,8 @@ import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from typing import Literal
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
@@ -13,7 +15,16 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.providers.base import ChatMessage, Done, Error, McpConnection, Provider, TextDelta
+from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    Error,
+    McpConnection,
+    Provider,
+    StreamEvent,
+    TextDelta,
+)
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
@@ -43,6 +54,31 @@ class RunToolAccess:
 
 
 @dataclass(frozen=True, slots=True)
+class RunPlan:
+    """What one run sends its provider, which tools it may reach, and which events it keeps."""
+
+    history: list[ChatMessage]
+    system_prompt: Callable[[], str]
+    access: RunToolAccess | None
+    keep: Callable[[StreamEvent], StreamEvent | None]
+
+
+def owner_system_prompt(data_dir: Path) -> str:
+    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs."""
+    contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
+    return build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
+
+
+def keep_event(event: StreamEvent) -> StreamEvent | None:
+    """A chat or scheduled run records every provider event as it came."""
+    return event
+
+
+def tidy_system_prompt() -> str:
+    return SYSTEM_PROMPT
+
+
+@dataclass(frozen=True, slots=True)
 class _Outcome:
     event: Done | Error
     reply: str = ""
@@ -52,32 +88,31 @@ async def _stream_run(
     settings: Settings,
     provider: Provider,
     run: RunContext,
-    history: list[ChatMessage],
+    plan: RunPlan,
     mcp: McpConnection | None,
 ) -> _Outcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
-    # Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
-    contents = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).read()
-    system_prompt = build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
-    async for event in provider.stream(history, system_prompt, mcp):
+    async for event in provider.stream(plan.history, plan.system_prompt(), mcp):
         if isinstance(event, Done):
             return _Outcome(event, "".join(text))
         if isinstance(event, Error):
             return _Outcome(event, "")
-        store.append_event(run.run_id, event)
-        if isinstance(event, TextDelta):
-            text.append(event.text)
+        kept = plan.keep(event)
+        if kept is None:
+            continue
+        store.append_event(run.run_id, kept)
+        if isinstance(kept, TextDelta):
+            text.append(kept.text)
     return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
 
 
 async def _execute_run(
     settings: Settings,
     provider: Provider | None,
-    access: RunToolAccess | None,
     broker: ApprovalBroker,
     record: Run,
-    history: list[ChatMessage],
+    plan: RunPlan,
     failure: str | None,
 ) -> None:
     run = RunContext(record.id, record.approval_mode, record.schedule_id)
@@ -86,8 +121,9 @@ async def _execute_run(
         outcome = _Outcome(Error("unavailable", failure or "no provider is configured"), "")
     else:
         try:
-            with access.lease(run) if access is not None else nullcontext(None) as connection:
-                outcome = await _stream_run(settings, provider, run, history, connection)
+            lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
+            with lease as connection:
+                outcome = await _stream_run(settings, provider, run, plan, connection)
         except Exception as error:
             # Provider failures may include prompt data or credentials in their text.
             kind = type(error).__name__
@@ -169,7 +205,12 @@ class RunLauncher:
                 stopped.append(run.id)
         return stopped
 
-    def _launch(self, message: MessageRun, failure: str | None) -> str | None:
+    def _start(
+        self,
+        message: MessageRun,
+        failure: str | None,
+        plan: Callable[[list[ChatMessage]], RunPlan],
+    ) -> tuple[str, asyncio.Task[None]] | None:
         run = enqueue(self.settings.database_path, message)
         if run is None:
             return None
@@ -180,20 +221,40 @@ class RunLauncher:
             )
         ]
         task = asyncio.create_task(
-            _execute_run(
-                self.settings,
-                self.provider,
-                self._access,
-                self._broker,
-                run,
-                history,
-                failure,
-            )
+            _execute_run(self.settings, self.provider, self._broker, run, plan(history), failure)
         )
         self.tasks.add(task)
         self._run_tasks[run.id] = task
         task.add_done_callback(self._task_done)
-        return run.id
+        return run.id, task
+
+    def _chat_plan(self, history: list[ChatMessage]) -> RunPlan:
+        return RunPlan(
+            history, partial(owner_system_prompt, self.settings.data_dir), self._access, keep_event
+        )
+
+    def _launch(self, message: MessageRun, failure: str | None) -> str | None:
+        started = self._start(message, failure, self._chat_plan)
+        return started[0] if started is not None else None
+
+    def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
+        """Start the memory tidy run on its own conversation and its own tool endpoint.
+
+        A fresh conversation keeps earlier assistant turns from becoming instructions; the
+        run sees only the snapshot and records no memory text in its events or reply.
+        """
+        conversation = ConversationStore(self.settings.database_path).create_conversation(TITLE)
+        message = MessageRun(conversation.id, PROMPT, self.settings.provider, "full_auto", None)
+        started = self._start(
+            message,
+            None,
+            lambda _history: RunPlan(
+                tidy_history(snapshot), tidy_system_prompt, access, tidy_event
+            ),
+        )
+        if started is None:
+            raise RuntimeError("The memory consolidation conversation is unavailable")
+        return started[1]
 
     def interactive(self, conversation_id: str, text: str) -> str | None:
         return self._launch(

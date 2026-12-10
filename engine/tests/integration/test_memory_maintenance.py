@@ -1,0 +1,250 @@
+"""Consolidation through the same run launcher as interactive work, on its own tool tokens."""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import cast
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.gate import FullAutoGate
+from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.agent.tools.registry import ToolRegistry
+from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
+from maxd.json_types import JsonObject
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
+from maxd.memory.consolidation import MemoryConsolidation
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    McpConnection,
+    StreamEvent,
+    TextDelta,
+    ToolCall,
+)
+from maxd.settings import Settings
+from maxd.store import DeviceTokenStore
+from maxd.store.approvals import ApprovalStore
+
+_RUN = RunContext("owner-chat", "full_auto", None)
+
+
+class WaitingProvider:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+        self.connections: list[McpConnection | None] = []
+        self.started = asyncio.Event()
+        self.finish = asyncio.Event()
+
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        self.prompts.append(messages[-1].text)
+        self.connections.append(mcp)
+        self.started.set()
+        await self.finish.wait()
+        yield ToolCall("tidy", "memory_write", '{"content":"private fixture"}')
+        yield TextDelta("private fixture")
+        yield Done()
+
+
+class _Setup:
+    def __init__(self, tmp_path: Path, provider: WaitingProvider) -> None:
+        settings = Settings(data_dir=tmp_path)
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        self.memory = MemoryTools(files, FullAutoGate())
+        browser = BrowserService(BrowserConfig.from_settings(settings))
+        self.mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
+        consolidation = MemoryConsolidation(tmp_path, files)
+        self.memory.on_memory_change(consolidation.changed)
+        self.restricted: ToolRegistry = consolidation_registry(consolidation)
+        self.tidy = LocalMcp(browser, self.restricted, RunTokens())
+        broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
+        self.app: FastAPI = create_app_with_maintenance(
+            settings, provider, self.mcp, broker, MemoryMaintenance(consolidation, self.tidy)
+        )
+
+    async def write(self, content: str) -> None:
+        result = await self.memory.memory_write(_RUN, {"file": "memory", "content": content})
+        assert not result.is_error
+
+    async def append(self, text: str) -> None:
+        assert not (await self.memory.memory_append(_RUN, {"text": text})).is_error
+
+
+async def _scenario(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    provider = WaitingProvider()
+    setup = _Setup(tmp_path, provider)
+    app = setup.app
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://max"
+    ) as client:
+        await setup.write("a" * 16000)
+        soul = await setup.memory.memory_write(_RUN, {"file": "soul", "content": "s" * 17000})
+        assert not soul.is_error
+        assert not app.state.run_tasks
+        await setup.append("b" * 500)
+        assert len(app.state.run_tasks) == 1
+        async with asyncio.timeout(2):
+            await provider.started.wait()
+        backups = list((tmp_path / "memory-backups").glob("MEMORY-*.md"))
+        assert len(backups) == 1
+        assert backups[0].read_bytes() == (tmp_path / "MEMORY.md").read_bytes()
+        assert backups[0].stat().st_size > MEMORY_BUDGET_BYTES
+        assert 'memory_write(file="memory")' in provider.prompts[0]
+        assert "every distinct fact" in provider.prompts[0]
+        connection = provider.connections[0]
+        assert connection is not None and connection.url.endswith(MEMORY_MCP_PATH)
+        await setup.append("one more fact")
+        assert len(app.state.run_tasks) == 1
+        edit = await setup.restricted.call(
+            _RUN, "memory_write", {"file": "memory", "content": "stale rewrite"}
+        )
+        assert edit.is_error and "changed during" in edit.text
+        assert "one more fact" in (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+        provider.finish.set()
+        await asyncio.gather(*app.state.run_tasks)
+        await setup.append("within cooldown")
+        assert not app.state.run_tasks
+        response = await client.get("/v1/activity", headers=headers, params={"limit": 10})
+        assert response.status_code == 200
+        rows = cast(list[JsonObject], response.json())
+        assert [row["title"] for row in rows] == ["Tidy up memory"]
+        chat = await client.get(
+            f"/v1/conversations/{rows[0]['conversation_id']}/messages", headers=headers
+        )
+        assert chat.status_code == 200 and "private fixture" not in chat.text
+        events = await client.get(f"/v1/runs/{rows[0]['id']}/events", headers=headers)
+        assert events.status_code == 200 and "private fixture" not in events.text
+        assert "memory_write" in events.text
+
+    restarted = _Setup(tmp_path, WaitingProvider())
+    await restarted.append("still within cooldown")
+    assert not restarted.app.state.run_tasks
+    assert len(list((tmp_path / "memory-backups").glob("MEMORY-*.md"))) == 1
+
+
+def test_crossing_memory_budget_starts_one_visible_run(tmp_path: Path) -> None:
+    asyncio.run(_scenario(tmp_path))
+
+
+def _call(content: str) -> JsonObject:
+    return {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "memory_write", "arguments": {"file": "memory", "content": content}},
+    }
+
+
+async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> None:
+    app = setup.app
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 12345)),
+            base_url="http://127.0.0.1",
+            headers={"Accept": "application/json, text/event-stream"},
+        ) as client,
+    ):
+        listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        connection = provider.connections[0]
+        assert connection is not None
+        limited = {"Authorization": f"Bearer {connection.token}"}
+        chat_token = setup.mcp.tokens.mint(RunContext("chat-run", "full_auto", None))
+        broad = {"Authorization": f"Bearer {chat_token}"}
+        assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
+        assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401
+        assert (await client.post(MCP_PATH, json=listing, headers=limited)).status_code == 401
+        assert (await client.post(MCP_PATH, json=listing, headers=broad)).status_code == 200
+        response = await client.post(MEMORY_MCP_PATH, json=listing, headers=limited)
+        assert response.status_code == 200
+        assert [tool["name"] for tool in response.json()["result"]["tools"]] == ["memory_write"]
+        response = await client.post(MEMORY_MCP_PATH, headers=limited, json=_call("tidier"))
+        assert response.status_code == 200
+        assert response.json()["result"]["isError"] is False
+        twice = await setup.restricted.call(
+            _RUN, "memory_write", {"file": "memory", "content": "twice"}
+        )
+        assert twice.is_error
+        provider.finish.set()
+        await asyncio.gather(*app.state.run_tasks)
+        # The tidy token died with its run.
+        after = await client.post(MEMORY_MCP_PATH, json=listing, headers=limited)
+        assert after.status_code == 401
+
+
+async def _restricted_scenario(tmp_path: Path) -> None:
+    provider = WaitingProvider()
+    setup = _Setup(tmp_path, provider)
+    restricted = setup.restricted
+    assert [spec.name for spec in restricted.specs] == ["memory_write"]
+    await setup.write("a" * 17000)
+    async with asyncio.timeout(2):
+        await provider.started.wait()
+    soul = await restricted.call(_RUN, "memory_write", {"file": "soul", "content": "no"})
+    assert soul.is_error
+    browse = await restricted.call(_RUN, "browser_navigate", {"url": "http://example.test/"})
+    assert browse.is_error
+    oversized = await restricted.call(
+        _RUN, "memory_write", {"file": "memory", "content": "x" * 18000}
+    )
+    assert oversized.is_error
+    await _exercise_mcp_boundary(setup, provider)
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidier\n"
+
+
+def test_tidy_run_can_only_write_memory_once(tmp_path: Path) -> None:
+    asyncio.run(_restricted_scenario(tmp_path))
+
+
+def test_growth_during_tidy_warns_without_undoing_owner_edit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def scenario() -> None:
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        await setup.write("a" * 17000)
+        original = (tmp_path / "MEMORY.md").stat().st_size
+        await setup.append("do not lose this edit")
+        final = (tmp_path / "MEMORY.md").stat().st_size
+        provider.finish.set()
+        await asyncio.gather(*setup.app.state.run_tasks)
+        assert (tmp_path / "MEMORY.md").stat().st_size == final
+        assert any(
+            record.message == "memory_consolidation_grew"
+            and vars(record)["before_bytes"] == original
+            and vars(record)["after_bytes"] == final
+            for record in caplog.records
+        )
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(scenario())
+
+
+def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    browser = BrowserService(BrowserConfig.from_settings(settings))
+    tokens = RunTokens()
+    consolidation = MemoryConsolidation(tmp_path, files)
+    mcp = LocalMcp(browser, MemoryTools(files, FullAutoGate()).registry(), tokens)
+    shared = LocalMcp(browser, consolidation_registry(consolidation), tokens)
+    broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
+    with pytest.raises(ValueError, match="own run tokens"):
+        _ = create_app_with_maintenance(
+            settings, WaitingProvider(), mcp, broker, MemoryMaintenance(consolidation, shared)
+        )
