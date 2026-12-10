@@ -176,7 +176,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
-  from the original schedule prompt and summaries from that run, not later messages in the same chat.
+  from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
+  earlier narrated steps or later messages in the same chat. The Claude CLI stream puts a blank line
+  between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
+  recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
   check can start one visible Activity run per UTC day after 09:00; it skips a fresh install with no goals
   or personal memory. `POST /v1/ideas/refresh` starts or joins one run and returns its id. The Ideas list
