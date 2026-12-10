@@ -34,7 +34,7 @@ struct MacRootView: View {
     }
 
     @State private var selection: Destination? = .chat
-    @State private var connection = MacConnection.connect()
+    @State private var connection: MacConnection = .unavailable("Starting Max…")
 
     var body: some View {
         NavigationSplitView {
@@ -57,11 +57,17 @@ struct MacRootView: View {
             detail
                 .background(MaxTheme.ColorToken.background.color)
         }
-        .task { await connection.session?.start() }
+        .task { await connect() }
     }
 
     private var avatarState: AvatarState {
         connection.session?.avatarState ?? .sleeping
+    }
+
+    /// Opens maxd, checks its API version, and starts the chat only when they agree.
+    private func connect() async {
+        connection = await MacConnection.connect()
+        await connection.session?.start()
     }
 
     @ViewBuilder
@@ -71,10 +77,16 @@ struct MacRootView: View {
             ChatScreen(session: session)
                 .toolbar {
                     Button("Reconnect", systemImage: "arrow.clockwise") {
-                        Task { await session.start() }
+                        Task { await connect() }
                     }
                     .disabled(session.transcript.isRunning)
                 }
+        case (.chat, .needsUpdate(let message)):
+            ContentUnavailableView(
+                "Update Max",
+                systemImage: "arrow.down.circle",
+                description: Text(message)
+            )
         case (.chat, .unavailable(let reason)):
             ContentUnavailableView(
                 "Max is not running",
@@ -94,18 +106,35 @@ struct MacRootView: View {
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
     case ready(ChatSession)
+    /// The engine's API version does not match this app; the message says which side to update.
+    case needsUpdate(String)
     case unavailable(String)
 
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
     static let engineURL = URL(string: "http://127.0.0.1:8770")
 
+    /// Reads the device token, then checks the engine's API version before the chat opens.
     @MainActor
-    static func connect() -> MacConnection {
+    static func connect() async -> MacConnection {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
-            return .ready(ChatSession(client: client))
+            let server = try await client.serverInfo()
+            switch compatibility(server: server, client: .current) {
+            case .ok:
+                return .ready(ChatSession(client: client))
+            case .updateMac:
+                return .needsUpdate(
+                    "Update Max on the Mac. The engine speaks API version "
+                        + "\(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                )
+            case .updateApp:
+                return .needsUpdate(
+                    "Update this app. This app speaks API version "
+                        + "\(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                )
+            }
         } catch {
             return .unavailable(error.localizedDescription)
         }
