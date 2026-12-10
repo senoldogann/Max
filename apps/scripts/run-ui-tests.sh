@@ -191,25 +191,69 @@ offline_mac() {
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" offline_mac
 
-# The live-offline phase (task 111, Mac only, last): prime the chat
-# against the live maxd and leave the app running, kill maxd here --
-# the Mac test runner may not be allowed to signal another process --
-# then attach to the still-running app and watch the not-reachable
-# line appear while the chat is open. The pid file names the
-# e2e-maxd.sh this phase started; its trap stops maxd and keeps the
-# data directory, and run_phase's stop_maxd then only removes the
-# directory. The attach test never launches, so it never terminates
-# the prime test's app; a launch there would hide the live loss
-# behind a relaunch onto the cached history.
-offline_live_mac() {
-  TEST_RUNNER_MAX_E2E_OFFLINE_LIVE_PRIME=1 xcodebuild test \
+# run_signalled_test <signal-file> <only-testing> <on-signal command...>:
+# run one Mac XCUITest in the background, wait for the signal file it
+# writes into the data directory, run the on-signal command (kill or
+# start maxd), then wait for the test. The caller exports the phase's
+# TEST_RUNNER_MAX_E2E_* flag before calling, so the test runs in its
+# own phase. A test that exits before signalling, or never signals
+# within 240 s, fails here rather than passing without the scripted
+# step. Shared with the stopped phase (task 112, #134) once it merges:
+# its on-signal command starts maxd on the same data directory
+# instead of killing it.
+run_signalled_test() {
+  signal_file=$1
+  only_testing=$2
+  shift 2
+  xcodebuild test \
     -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineLivePrime
+    -only-testing:"$only_testing" &
+  signalled_test=$!
+  attempt=0
+  while [ ! -e "$signal_file" ]; do
+    if ! kill -0 "$signalled_test" 2>/dev/null; then
+      wait "$signalled_test" || true
+      echo "signalled test exited before writing $signal_file" >&2
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+    if [ "$attempt" -gt 480 ]; then
+      kill "$signalled_test" 2>/dev/null || true
+      echo "signalled test did not write $signal_file after 240 s" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+  "$@"
+  wait "$signalled_test"
+  signalled_test=""
+}
+
+# Kill the e2e maxd this phase started, through the pid file
+# e2e-maxd.sh wrote in the data directory; its trap stops maxd and
+# keeps the data directory, and run_phase's stop_maxd then only
+# removes the directory.
+kill_live_maxd() {
   kill "$(cat "$data_dir/e2e-maxd.pid")"
   wait "$maxd_script" 2>/dev/null || true
   maxd_script=""
-  TEST_RUNNER_MAX_E2E_OFFLINE_LIVE=1 xcodebuild test \
-    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineLiveNoticesKilledMaxd
+}
+
+# The live-offline phase (task 111, Mac only, last): one test, one
+# xcodebuild invocation. The test sends one turn against the live
+# maxd, writes offline-live-ready into the data directory, and this
+# script kills maxd through the pid file -- the Mac test runner may
+# not be allowed to signal another process -- while the same test,
+# in the same app instance, watches the not-reachable line appear
+# within 10 s of the signal. Two invocations cannot work: CI on #133
+# showed the XCUITest session ends the app when the first invocation
+# ends, so an attach test in a second invocation never finds the
+# primed app.
+offline_live_mac() {
+  export TEST_RUNNER_MAX_E2E_OFFLINE_LIVE=1
+  run_signalled_test "$data_dir/offline-live-ready" \
+    "MaxMacUITests/MaxMacApprovalUITests/testOfflineLiveNoticesKilledMaxd" \
+    kill_live_maxd
+  unset TEST_RUNNER_MAX_E2E_OFFLINE_LIVE
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" offline_live_mac

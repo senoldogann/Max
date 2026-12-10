@@ -11,11 +11,14 @@ import XCTest
 /// prime test (`MAX_E2E_OFFLINE_PRIME=1`), then run-ui-tests.sh kills
 /// maxd through its pid file and runs the read-only test
 /// (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
-/// allowed to signal another process. The live-offline pair (task 111)
-/// runs in its own phase on the chat fixture: the prime test sends one
-/// turn and leaves the app running, the script kills maxd, and the
-/// attach test watches the not-reachable line appear while the chat is
-/// open. In the shared chat phase every test here skips. See
+/// allowed to signal another process. The live-offline test (task 111)
+/// runs in its own phase on the chat fixture, in one xcodebuild
+/// invocation: it sends one turn, writes `offline-live-ready` into
+/// the data directory, and the script kills maxd through the same pid
+/// file; the same test then watches the not-reachable line appear
+/// while the chat is open. A second invocation cannot attach: CI on
+/// #133 showed the XCUITest session ends the app when the first
+/// invocation ends. In the shared chat phase every test here skips. See
 /// `apps/uitests/README.md`.
 final class MaxMacApprovalUITests: XCTestCase {
 
@@ -36,8 +39,6 @@ final class MaxMacApprovalUITests: XCTestCase {
     /// The fixture's allowed text; the denied text is its counterpart.
     private static let allowedText = "İzin verildi, devam ediyorum."
     private static let deniedText = "E2E reddedildi: izin verilmedi, duruyorum."
-    /// The Mac app's bundle id, for attaching to the prime test's app.
-    private static let macBundleIdentifier = "dev.senoldogan.max"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -126,13 +127,19 @@ final class MaxMacApprovalUITests: XCTestCase {
         XCTAssertFalse(composer.isEnabled, "composer is editable on cached history")
     }
 
-    /// Live-offline prime (task 111): one chat turn against the live
-    /// maxd, then leave the app running: run-ui-tests.sh kills maxd
-    /// next, and the attach test joins this same app instead of
-    /// relaunching, so it watches the loss happen while the chat is open.
+    /// Live-offline (task 111): one chat turn against the live maxd,
+    /// then signal run-ui-tests.sh to kill maxd and watch the
+    /// not-reachable line appear while the chat is still open, in the
+    /// same test and the same app instance. One invocation: the
+    /// XCUITest session ends the app when the xcodebuild call ends
+    /// (CI on #133: the attach test found no running app), so no
+    /// second invocation can join the primed app. The script kills
+    /// maxd through its pid file -- the test runner may not be allowed
+    /// to signal another process -- and fails the phase if this test
+    /// exits before writing the signal file.
     @MainActor
-    func testOfflineLivePrime() throws {
-        let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_LIVE_PRIME")
+    func testOfflineLiveNoticesKilledMaxd() throws {
+        let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_LIVE")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
         E2EHarness.sendMessageAndAwaitReply(in: app)
         // The mic control returns only when the run ended, so the chat
@@ -141,26 +148,12 @@ final class MaxMacApprovalUITests: XCTestCase {
             app.buttons[Label.record].waitForExistence(timeout: 15),
             "run did not finish before going offline"
         )
-        // No terminate: the app stays up for the attach test. The next
-        // launch() would terminate it, and this test never launches again.
-    }
-
-    /// Live-offline (task 111): maxd is already dead (run-ui-tests.sh
-    /// killed it through its pid file after the prime test), and the
-    /// chat is still open, so the watch's lost transition must put the
-    /// not-reachable line under the composer and disable it, within
-    /// 10 s. The app is the prime test's app, attached to, not
-    /// relaunched: a relaunch would show the cached history instead of
-    /// the live loss.
-    @MainActor
-    func testOfflineLiveNoticesKilledMaxd() throws {
-        try requireFlag("MAX_E2E_OFFLINE_LIVE")
-        // Attach to the running app: this initializer never launches,
-        // so the prime test's app keeps running under it.
-        let app = XCUIApplication(bundleIdentifier: Self.macBundleIdentifier)
-        XCTAssertTrue(
-            app.waitForExistence(timeout: 10),
-            "the prime test's app is not running; it quit when the first invocation ended?"
+        // Signal run-ui-tests.sh to kill maxd, then the watch's lost
+        // transition must put the not-reachable line under the composer
+        // and disable it, within 10 s of the signal.
+        let signalled = Date()
+        try "".write(
+            toFile: dataDirectory + "/offline-live-ready", atomically: true, encoding: .utf8
         )
         // The caption carries its text as the value only (see the
         // read-only test); no sidebar row in this phase can hold it,
@@ -169,7 +162,11 @@ final class MaxMacApprovalUITests: XCTestCase {
             .matching(NSPredicate(format: "value CONTAINS %@", Label.notReachable)).firstMatch
         XCTAssertTrue(
             notReachable.waitForExistence(timeout: 10),
-            "'\(Label.notReachable)' did not appear within 10 s of the kill. Accessibility tree:\n\(app.debugDescription)"
+            "'\(Label.notReachable)' did not appear within 10 s of the signal. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertLessThan(
+            Date().timeIntervalSince(signalled), 10,
+            "not-reachable line appeared later than 10 s after the signal"
         )
         // The loss must not wipe the transcript the chat was showing.
         assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
