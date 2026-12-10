@@ -92,46 +92,45 @@ def test_desktop_live_starts_key_then_deltas_and_can_refresh_key(tmp_path: Path)
     asyncio.run(verify())
 
 
-def test_desktop_capture_released_between_processes_after_disconnect(
+def test_desktop_capture_restarts_after_each_last_disconnect(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Hold the first daemon open; a separate process must be able to capture."""
+    """The same daemon can serve a fresh viewer after releasing the native capture."""
     caplog.set_level("INFO", logger="maxd.live.desktop")
 
     async def verify() -> None:
-        async with _serve(tmp_path) as (endpoint, token), asyncio.timeout(24):
-            async with connect(endpoint, proxy=None) as viewer:
-                await viewer.send(json.dumps({"token": token}))
-                await viewer.send(json.dumps({"watch": "desktop"}))
-                for _ in range(45):
-                    wire = await viewer.recv()
+        async with _serve(tmp_path) as (endpoint, token), asyncio.timeout(25):
+            previous = 0
+            for cycle in range(1, 4):
+                async with connect(endpoint, proxy=None) as viewer:
+                    await viewer.send(json.dumps({"token": token}))
+                    await viewer.send(json.dumps({"watch": "desktop"}))
+                    wire = await asyncio.wait_for(viewer.recv(), timeout=1)
                     assert isinstance(wire, bytes), wire
                     frame = decode_frame(wire)
-                    await viewer.send(json.dumps({"desktop_ack": frame.sequence}))
-            async with asyncio.timeout(7):
-                while not any(r.message == "desktop_capture_stopped" for r in caplog.records):
-                    assert not any(
-                        r.message.startswith("desktop_capture_stop_") and r.levelname == "WARNING"
-                        for r in caplog.records
-                    ), caplog.text
-                    await asyncio.sleep(0.01)
-
-            engine = Path(__file__).resolve().parents[2]
-            bench = await asyncio.create_subprocess_exec(
-                sys.executable,
-                str(engine / "bench/live_desktop.py"),
-                "--seconds",
-                "2",
-                cwd=engine,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-            try:
-                output, _ = await asyncio.wait_for(bench.communicate(), 12)
-                assert bench.returncode == 0, output.decode(errors="replace")
-            finally:
-                if bench.returncode is None:
-                    bench.kill()
-                    await bench.wait()
+                    assert frame.stream is StreamKind.DESKTOP
+                    assert frame.frame_type is FrameType.H264_KEY
+                    assert frame.sequence > previous
+                    previous = frame.sequence
+                    await viewer.send(json.dumps({"desktop_ack": previous}))
+                await _wait_for_capture_stop(caplog, cycle)
 
     asyncio.run(verify())
+    starts = [row for row in caplog.records if row.message == "desktop_capture_started"]
+    assert len(starts) == 3
+    assert all(getattr(row, "viewer_count", None) == 1 for row in starts)
+
+
+async def _wait_for_capture_stop(caplog: pytest.LogCaptureFixture, cycle: int) -> None:
+    async with asyncio.timeout(7):
+        while True:
+            stopped = [row for row in caplog.records if row.message == "desktop_capture_stopped"]
+            if len(stopped) == cycle:
+                assert getattr(stopped[-1], "viewer_count", None) == 0
+                assert getattr(stopped[-1], "duration_ms", -1) >= 0
+                return
+            assert not any(
+                row.message.startswith("desktop_capture_stop_") and row.levelname == "WARNING"
+                for row in caplog.records
+            ), caplog.text
+            await asyncio.sleep(0.01)
