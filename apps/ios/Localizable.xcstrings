@@ -379,6 +379,22 @@
         }
       }
     },
+    "Dismiss notifications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss notifications"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimleri kapat"
+          }
+        }
+      }
+    },
     "Dismiss: %@" : {
       "localizations" : {
         "tr" : {
@@ -665,6 +681,44 @@
         }
       }
     },
+    "Max can notify you when it needs your approval or finishes work." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max can notify you when it needs your approval or finishes work."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, onayına ihtiyaç duyduğunda veya işini bitirdiğinde sana bildirim gönderebilir."
+          }
+        }
+      }
+    },
+    "Max is blocked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max engellendi"
+          }
+        }
+      }
+    },
+    "Max is waiting for you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max sizi bekliyor"
+          }
+        }
+      }
+    },
     "Max suggests work here from your goals." : {
       "localizations" : {
         "tr" : {
@@ -717,6 +771,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aramanla eşleşen sohbet yok."
+          }
+        }
+      }
+    },
+    "Notifications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler"
           }
         }
       }
@@ -1137,6 +1207,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tekrar dene"
+          }
+        }
+      }
+    },
+    "Turn on" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aç"
           }
         }
       }

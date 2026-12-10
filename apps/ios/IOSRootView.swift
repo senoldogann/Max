@@ -41,6 +41,8 @@ struct IOSRootView: View {
         }
     }
 
+    /// Push registration and notification taps, owned by the app delegate.
+    let push: PushRegistrar
     @State private var connection: IOSConnection
     @State private var chatSession: ChatSession?
     @State private var sideChatList: SideChatList?
@@ -59,11 +61,12 @@ struct IOSRootView: View {
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
 
-    init() {
-        self.init(connection: IOSConnection.connect())
+    init(push: PushRegistrar) {
+        self.init(connection: IOSConnection.connect(), push: push)
     }
 
-    init(connection: IOSConnection) {
+    init(connection: IOSConnection, push: PushRegistrar) {
+        self.push = push
         _connection = State(initialValue: connection)
         if case .connected(let client) = connection {
             _chatSession = State(initialValue: ChatSession(
@@ -91,10 +94,12 @@ struct IOSRootView: View {
         sideChatList = SideChatList(client: client)
         goalsSession = GoalsSession(client: client)
         Task { await chatSession?.start() }
+        Task { await push.start(client: client, isPaired: true) }
     }
 
     /// This iPhone unpaired itself: drop the sessions, show pairing again.
     private func unpaired() {
+        push.stop()
         isSettingsPresented = false
         connection = .unpaired
         chatSession = nil
@@ -116,15 +121,30 @@ struct IOSRootView: View {
     }
 
     private var connectedBody: some View {
-        ZStack(alignment: .leading) {
-            mainScreen
-            if isDrawerPresented {
-                drawerScrim
-                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+        VStack(spacing: 0) {
+            if push.showsExplanation {
+                PushExplanationRow(
+                    onTurnOn: { Task { await push.requestPermission() } },
+                    onDismiss: { push.dismissExplanation() }
+                )
+            }
+            ZStack(alignment: .leading) {
+                mainScreen
+                if isDrawerPresented {
+                    drawerScrim
+                    drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+                }
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
-        .task { await chatSession?.start() }
+        .task {
+            await chatSession?.start()
+            if case .connected(let client) = connection {
+                await push.start(client: client, isPaired: PairedDeviceStore.load() != nil)
+            }
+            openPushedDestination()
+        }
+        .onChange(of: push.navigationCount) { _, _ in openPushedDestination() }
         .sheet(item: $profileSheetSegment) { segment in
             ProfileSheet(
                 avatarState: avatarState,
@@ -332,6 +352,24 @@ struct IOSRootView: View {
         profileSheetSegment = .activity
     }
 
+    /// Opens the screen a tapped push asked for, if one is waiting: an
+    /// approval opens the profile sheet on Approvals, a finished run the
+    /// Feed tab, a blocked run the profile sheet on Activity.
+    private func openPushedDestination() {
+        guard let destination = push.consumeDestination() else { return }
+        closeDrawer()
+        switch destination {
+        case .approvals:
+            isSettingsPresented = false
+            profileSheetSegment = .approvals
+        case .feed:
+            selection = .feed
+        case .activity:
+            isSettingsPresented = false
+            profileSheetSegment = .activity
+        }
+    }
+
     /// Opens one conversation in the Chat tab, from a feed row or an
     /// accepted chat idea.
     private func openConversation(_ id: String) {
@@ -353,25 +391,8 @@ struct IOSRootView: View {
 }
 
 #Preview {
-    IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."))
-}
-
-/// Rounds the live screen while the drawer is open. Closed, the screen is left alone:
-/// a clip at its own bounds would slice the tab bar at the bottom.
-private struct MainScreenClip: ViewModifier {
-
-    let isOpen: Bool
-
-    func body(content: Content) -> some View {
-        if isOpen {
-            content.clipShape(
-                RoundedRectangle(
-                    cornerRadius: DrawerLayout.mainScreenCornerRadius(isDrawerOpen: isOpen),
-                    style: .continuous
-                )
-            )
-        } else {
-            content
-        }
-    }
+    IOSRootView(
+        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        push: PushRegistrar(defaults: .standard)
+    )
 }

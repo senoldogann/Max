@@ -31,6 +31,13 @@ targets:
     platform: iOS
     sources:
       - path: ios
+    # Push notifications: development-signed builds register against the
+    # APNs sandbox. A signed build still passes the team through
+    # MAX_DEVELOPMENT_TEAM; nothing about signing lives in the repo.
+    entitlements:
+      path: ios/MaxIOS.entitlements
+      properties:
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
