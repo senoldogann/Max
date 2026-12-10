@@ -7,7 +7,7 @@ from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.agent.run_context import RunContext
@@ -30,6 +30,9 @@ from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.run_queue import MessageRun, enqueue
+
+if TYPE_CHECKING:
+    from maxd.notify.notifier import PushNotifier
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +129,7 @@ async def _execute_run(
     record: Run,
     plan: RunPlan,
     failure: str | None,
+    notify: "PushNotifier | None",
 ) -> None:
     run = RunContext(record.id, record.approval_mode, record.schedule_id)
     store = RunStore(settings.database_path)
@@ -158,6 +162,8 @@ async def _execute_run(
         )
     store.append_event(run.run_id, outcome.event)
     store.finish_run(run.run_id, "done" if isinstance(outcome.event, Done) else "error")
+    if notify is not None:
+        await notify.run_ended(record, outcome.event, outcome.reply)
 
 
 class RunLauncher:
@@ -236,7 +242,15 @@ class RunLauncher:
             )
         ]
         task = asyncio.create_task(
-            _execute_run(self.settings, self.provider, self._broker, run, plan(history), failure)
+            _execute_run(
+                self.settings,
+                self.provider,
+                self._broker,
+                run,
+                plan(history),
+                failure,
+                self._broker.notify,
+            )
         )
         self.tasks.add(task)
         self._run_tasks[run.id] = task
