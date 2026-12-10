@@ -1,9 +1,7 @@
 import MaxKit
 import SwiftUI
 
-/// The five icon-only tabs from `docs/design.md`.
-///
-/// Every tab is a placeholder until the screens and the API client land; chat shows the avatar.
+/// The five icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
 struct IOSRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
@@ -36,13 +34,14 @@ struct IOSRootView: View {
     }
 
     @State private var selection: Destination = .chat
-    /// Sleeping until the API client feeds `resolveAvatarState(_:)` a live snapshot.
-    @State private var avatarState: AvatarState = .sleeping
+    @State private var isDrawerPresented = false
+    @State private var isProfilePresented = false
+    @State private var isSettingsPresented = false
 
     var body: some View {
         TabView(selection: $selection) {
             ForEach(Destination.allCases) { destination in
-                content(for: destination)
+                screen(for: destination)
                     .tag(destination)
                     .tabItem {
                         destination.icon.image
@@ -51,20 +50,59 @@ struct IOSRootView: View {
             }
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
+        .sheet(isPresented: $isDrawerPresented) {
+            DrawerView(
+                onClose: { isDrawerPresented = false },
+                onSettings: {
+                    isDrawerPresented = false
+                    isSettingsPresented = true
+                }
+            )
+            .presentationDetents([.large])
+        }
+        .sheet(isPresented: $isProfilePresented) {
+            ProfileSheet()
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: $isSettingsPresented) {
+            SettingsSheet()
+                .presentationDetents([.large])
+        }
     }
 
     @ViewBuilder
-    private func content(for destination: Destination) -> some View {
-        if destination == .chat {
-            VStack {
-                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
-                    .padding(.top, 8)
-                Spacer()
+    private func screen(for destination: Destination) -> some View {
+        switch destination {
+        case .chat:
+            // The chat screen lands with the API client; the components are in MaxKit.
+            ScreenChrome(
+                contextLabel: "Open the profile",
+                onMenu: { isDrawerPresented = true },
+                onContext: { isProfilePresented = true }
+            ) {
+                MaxTheme.text("Chat", style: .screenTitle)
+                MaxTheme.text("The chat screen lands with the API client.", style: .rowSubtitle)
             }
-            .frame(maxWidth: .infinity)
-            .background(MaxTheme.ColorToken.background.color)
-        } else {
-            Color.clear
+        case .feed:
+            FeedScreen(
+                onMenu: { isDrawerPresented = true },
+                onContext: { isProfilePresented = true }
+            )
+        case .ideas:
+            FeedScreen(
+                onMenu: { isDrawerPresented = true },
+                onContext: { isProfilePresented = true }
+            )
+        case .goals:
+            GoalsScreen(
+                onMenu: { isDrawerPresented = true },
+                onContext: { isProfilePresented = true }
+            )
+        case .library:
+            LibraryScreen(
+                onMenu: { isDrawerPresented = true },
+                onContext: { isProfilePresented = true }
+            )
         }
     }
 }
