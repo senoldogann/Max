@@ -86,6 +86,32 @@ public actor MaxClient {
         )
     }
 
+    // MARK: - Goals and schedules
+
+    public func listGoals() async throws -> [Goal] {
+        try await perform(.get, path: "v1/goals")
+    }
+
+    public func createGoal(_ spec: GoalSpec) async throws -> Goal {
+        try await perform(.post, path: "v1/goals", body: spec)
+    }
+
+    public func updateGoal(id: String, _ patch: GoalPatch) async throws -> Goal {
+        try await perform(.patch, path: "v1/goals/\(id)", body: patch)
+    }
+
+    /// Deletes a goal. maxd answers 204 with no body; a goal with schedules
+    /// fails with 409 until its schedules are unlinked or removed.
+    public func deleteGoal(id: String) async throws {
+        let request = authorizedRequest(method: .delete, path: "v1/goals/\(id)")
+        let (data, response) = try await session.data(for: request)
+        try check(response: response, body: data)
+    }
+
+    public func listSchedules() async throws -> [Schedule] {
+        try await perform(.get, path: "v1/schedules")
+    }
+
     // MARK: - Run events (SSE)
 
     /// Streams the events of a run, resuming from `Last-Event-ID` when the
@@ -110,6 +136,8 @@ public actor MaxClient {
     private enum Method: String {
         case get = "GET"
         case post = "POST"
+        case patch = "PATCH"
+        case delete = "DELETE"
     }
 
     private func perform<T: Decodable>(_ method: Method, path: String) async throws -> T {

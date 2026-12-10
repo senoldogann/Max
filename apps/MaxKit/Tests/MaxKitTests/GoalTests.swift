@@ -1,0 +1,142 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+/// Goal and schedule decoding against responses copied from a real maxd
+/// (the app's own FastAPI app with its SQLite store, via TestClient), plus
+/// the pure `goalSections` grouping.
+final class GoalTests: XCTestCase {
+
+    private func decode<T: Decodable>(_ type: T.Type, from json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    // MARK: - Decoding real maxd responses
+
+    func testGoalDecodesFromRealMaxd() throws {
+        let goal = try decode(
+            Goal.self,
+            from: #"{"category":"Learning","created_at":"2026-12-10T03:30:15.415047Z","id":"aa66ededbfd14e8d8b955c1c7f5101fe","progress_note":"From 42 messages","status":"active","title":"Learn the owner's writing style"}"#
+        )
+        XCTAssertEqual(goal.id, "aa66ededbfd14e8d8b955c1c7f5101fe")
+        XCTAssertEqual(goal.title, "Learn the owner's writing style")
+        XCTAssertEqual(goal.category, "Learning")
+        XCTAssertEqual(goal.status, .active)
+        XCTAssertEqual(goal.progressNote, "From 42 messages")
+        XCTAssertEqual(goal.createdAt, "2026-12-10T03:30:15.415047Z")
+    }
+
+    func testGoalListDecodesFromRealMaxd() throws {
+        let goals = try decode(
+            [Goal].self,
+            from: #"[{"category":"Work","created_at":"2026-12-10T03:30:15.427577Z","id":"a85ae64bf01e4a9db1edb0cef982aa97","progress_note":"Fridays at 17:00","status":"done","title":"Set up the weekly review"},{"category":"Work","created_at":"2026-12-10T03:30:15.422988Z","id":"b7e2080c7bce438889619b31c588824b","progress_note":"Checking every hour","status":"tracking","title":"Keep the inbox under 20 unread"},{"category":"Learning","created_at":"2026-12-10T03:30:15.415047Z","id":"aa66ededbfd14e8d8b955c1c7f5101fe","progress_note":"From 42 messages","status":"active","title":"Learn the owner's writing style"}]"#
+        )
+        XCTAssertEqual(goals.count, 3)
+        XCTAssertEqual(goals.map(\.status), [.done, .tracking, .active])
+    }
+
+    func testCronScheduleDecodesFromRealMaxd() throws {
+        let schedule = try decode(
+            Schedule.self,
+            from: #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.434407Z","cron":"0 9 * * 1-5","enabled":true,"goal_id":"b7e2080c7bce438889619b31c588824b","id":"0dbfd7266bc042a5a959b0827d675ad4","kind":"cron","last_slot":null,"needs_desktop":false,"prompt":"Check the inbox","provider":"claude-subscription","run_at":null,"timezone":"Europe/Istanbul"}"#
+        )
+        XCTAssertEqual(schedule.id, "0dbfd7266bc042a5a959b0827d675ad4")
+        XCTAssertEqual(schedule.goalID, "b7e2080c7bce438889619b31c588824b")
+        XCTAssertEqual(schedule.prompt, "Check the inbox")
+        XCTAssertEqual(schedule.kind, .cron)
+        XCTAssertEqual(schedule.cron, "0 9 * * 1-5")
+        XCTAssertNil(schedule.runAt)
+        XCTAssertEqual(schedule.timezone, "Europe/Istanbul")
+        XCTAssertFalse(schedule.needsDesktop)
+        XCTAssertEqual(schedule.approvalMode, .askRisky)
+        XCTAssertEqual(schedule.provider, .claudeSubscription)
+        XCTAssertTrue(schedule.enabled)
+        XCTAssertNil(schedule.lastSlot)
+    }
+
+    func testOnceScheduleDecodesFromRealMaxd() throws {
+        let schedule = try decode(
+            Schedule.self,
+            from: #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.438988Z","cron":null,"enabled":true,"goal_id":null,"id":"901cea2873124360866bd3a081619945","kind":"once","last_slot":null,"needs_desktop":false,"prompt":"Plan the week","provider":"claude-subscription","run_at":"2026-12-31T10:00:00Z","timezone":"Europe/Istanbul"}"#
+        )
+        XCTAssertEqual(schedule.kind, .once)
+        XCTAssertNil(schedule.cron)
+        XCTAssertNil(schedule.goalID)
+        // maxd stores one-off times in UTC: +02:00 became Z.
+        XCTAssertEqual(schedule.runAt, "2026-12-31T10:00:00Z")
+    }
+
+    func testScheduleListDecodesFromRealMaxd() throws {
+        let schedules = try decode(
+            [Schedule].self,
+            from: #"[{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.438988Z","cron":null,"enabled":true,"goal_id":null,"id":"901cea2873124360866bd3a081619945","kind":"once","last_slot":null,"needs_desktop":false,"prompt":"Plan the week","provider":"claude-subscription","run_at":"2026-12-31T10:00:00Z","timezone":"Europe/Istanbul"},{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.434407Z","cron":"0 9 * * 1-5","enabled":true,"goal_id":"b7e2080c7bce438889619b31c588824b","id":"0dbfd7266bc042a5a959b0827d675ad4","kind":"cron","last_slot":null,"needs_desktop":false,"prompt":"Check the inbox","provider":"claude-subscription","run_at":null,"timezone":"Europe/Istanbul"}]"#
+        )
+        XCTAssertEqual(schedules.count, 2)
+        XCTAssertEqual(schedules.map(\.kind), [.once, .cron])
+    }
+
+    // MARK: - Encoding requests
+
+    func testGoalSpecEncodesSnakeCase() throws {
+        let data = try JSONEncoder().encode(
+            GoalSpec(title: "Plan week", category: "Life", status: .tracking, progressNote: "")
+        )
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: String]
+        XCTAssertEqual(
+            object,
+            ["title": "Plan week", "category": "Life", "status": "tracking", "progress_note": ""]
+        )
+    }
+
+    func testGoalPatchSendsOnlySetFields() throws {
+        let data = try JSONEncoder().encode(GoalPatch(title: nil, category: nil, status: .done, progressNote: nil))
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: String]
+        XCTAssertEqual(object, ["status": "done"])
+    }
+
+    func testGoalPatchWithNoteSendsOnlyNote() throws {
+        let data = try JSONEncoder().encode(GoalPatch(title: nil, category: nil, status: nil, progressNote: "Booked"))
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: String]
+        XCTAssertEqual(object, ["progress_note": "Booked"])
+    }
+
+    // MARK: - Sections
+
+    private func goal(_ title: String, _ status: GoalStatus) -> Goal {
+        Goal(
+            id: title, title: title, category: "Work", status: status,
+            progressNote: "", createdAt: "2026-12-10T03:30:15Z"
+        )
+    }
+
+    func testSectionsSplitTrackingFromGoalsAndPutDoneLast() {
+        let sections = goalSections([
+            goal("active-a", .active),
+            goal("done-a", .done),
+            goal("tracking-a", .tracking),
+            goal("active-b", .active),
+            goal("done-b", .done),
+            goal("tracking-b", .tracking),
+        ])
+        XCTAssertEqual(sections.map(\.title), ["Tracking", "Goals"])
+        XCTAssertEqual(sections[0].dot, .statusGreen)
+        XCTAssertEqual(sections[0].goals.map(\.title), ["tracking-a", "tracking-b"])
+        XCTAssertEqual(sections[1].dot, .statusBlue)
+        XCTAssertEqual(
+            sections[1].goals.map(\.title),
+            ["active-a", "active-b", "done-a", "done-b"]
+        )
+    }
+
+    func testSectionsOmitEmptyGroups() {
+        XCTAssertEqual(goalSections([]), [])
+        XCTAssertEqual(
+            goalSections([goal("only-tracking", .tracking)]).map(\.title),
+            ["Tracking"]
+        )
+        XCTAssertEqual(
+            goalSections([goal("only-done", .done)]).map(\.title),
+            ["Goals"]
+        )
+    }
+}
