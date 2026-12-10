@@ -200,7 +200,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.
-  Other reads, including rejected polls, do not log an access line.
+  Other reads, including rejected polls, do not log an access line. Local MCP transport records only 5xx responses.
 
 ## Apps
 

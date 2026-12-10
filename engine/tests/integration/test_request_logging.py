@@ -8,13 +8,26 @@ from typing import cast
 
 import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
+from starlette.types import Receive, Scope, Send
 
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
+from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.api.listeners import Listeners
+from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
 from maxd.json_logging import configure_logging
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.consolidation import MemoryConsolidation
+from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
+from maxd.store.approvals import ApprovalStore
 
 
 def _snapshot(path: Path) -> list[dict[str, object]]:
@@ -117,3 +130,63 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
 
 
 _WRONG = {"Authorization": "Bearer private-wrong-token"}
+
+
+def test_only_mcp_server_errors_write_access_records(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    browser = BrowserService(BrowserConfig(tmp_path / "profile"))
+    tools = LocalMcp(browser, ToolRegistry(()), RunTokens())
+    tidy = LocalMcp(browser, ToolRegistry(()), RunTokens())
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    app = create_app_with_maintenance(
+        settings,
+        ClaudeSubscriptionProvider(tmp_path / "not-started", tmp_path),
+        tools,
+        ApprovalBroker(ApprovalStore(settings.database_path), 10),
+        MemoryMaintenance(MemoryConsolidation(tmp_path, files), tidy),
+    )
+    listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
+    caplog.set_level(logging.INFO, logger="maxd.api.listeners")
+
+    async def unavailable(scope: Scope, receive: Receive, send: Send) -> None:
+        await Response(status_code=503)(scope, receive, send)
+
+    async def scenario() -> None:
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=listener),
+                base_url=f"http://127.0.0.1:{settings.port}",
+            ) as client,
+        ):
+            for path, endpoint in ((MCP_PATH, tools), (MEMORY_MCP_PATH, tidy)):
+                token = endpoint.tokens.mint(RunContext("fixture", "full_auto", None))
+                headers = {
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json, text/event-stream",
+                }
+                ready = await client.post(
+                    path, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=headers
+                )
+                assert ready.status_code == 200 and ready.json()["result"]["tools"] == []
+                assert (await client.post(path, headers=_WRONG)).status_code == 401
+                monkeypatch.setattr(endpoint.sessions, "handle_request", unavailable)
+                assert (await client.post(path, headers=headers)).status_code == 503
+                # A path only logs as a transport on the listener where it is registered.
+                absent = await client.post(f"http://127.0.0.1:{settings.tailnet_port}{path}")
+                assert absent.status_code == 404
+
+    asyncio.run(scenario())
+    requests = [
+        cast("dict[str, object]", record.__dict__)
+        for record in caplog.records
+        if record.msg == "http_request"
+    ]
+    assert [(r["levelname"], r["path"], r["status"]) for r in requests] == [
+        ("WARNING", MCP_PATH, 503),
+        ("INFO", "<unmatched>", 404),
+        ("WARNING", MEMORY_MCP_PATH, 503),
+        ("INFO", "<unmatched>", 404),
+    ]

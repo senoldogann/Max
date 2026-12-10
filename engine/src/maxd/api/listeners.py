@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from time import perf_counter
 
 import uvicorn
-from starlette.routing import Route
+from starlette.routing import Match, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from maxd.settings import DEFAULT_HOST, Settings
@@ -17,17 +17,33 @@ _MUTATIONS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _KNOWN_METHODS = _MUTATIONS | {"GET", "HEAD", "OPTIONS", "TRACE", "CONNECT"}
 
 
+class McpTransportRoute(Route):
+    """Expose the matched ASGI route to logging; transport is not an owner action."""
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        match, child_scope = super().matches(scope)
+        if match is not Match.NONE:
+            child_scope["route"] = self
+        return match, child_scope
+
+
+def _route_template(route: object, status: int) -> str:
+    if isinstance(route, Route):
+        return route.path
+    return "<unmatched>" if status == 404 else "<unrouted>"
+
+
 def _log_response(scope: Scope, status: int, started: float) -> None:
     method = scope["method"]
-    if status < 500 and method not in _MUTATIONS:
-        return
     route = scope.get("route")
+    if status < 500 and (method not in _MUTATIONS or isinstance(route, McpTransportRoute)):
+        return
     logger.log(
         logging.WARNING if status >= 500 else logging.INFO,
         "http_request",
         extra={
             "method": method if method in _KNOWN_METHODS else "OTHER",
-            "path": route.path if isinstance(route, Route) else "<unmatched>",
+            "path": _route_template(route, status),
             "status": status,
             "duration_ms": round((perf_counter() - started) * 1000, 3),
         },
