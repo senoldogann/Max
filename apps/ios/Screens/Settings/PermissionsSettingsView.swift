@@ -27,6 +27,10 @@ struct PermissionsSettingsView: View {
         switch connection {
         case .offline(_, let reason), .unavailable(let reason):
             IOSUnavailableView(reason: reason)
+        case .unpaired:
+            IOSUnavailableView(
+                reason: String(localized: "Pair this iPhone with Max on your Mac.")
+            )
         case .connected:
             if let permissions {
                 ScrollView {

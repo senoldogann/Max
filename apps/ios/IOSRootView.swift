@@ -7,6 +7,8 @@ import SwiftUI
 /// connection they show why. Library still shows sample content.
 struct IOSRootView: View {
     @State private var connection: IOSConnection
+    /// Hands the app back to pairing once this iPhone is no longer paired.
+    let onUnpaired: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     /// Guards `reconnect()` against a second run while one is in flight.
     @State private var isConnecting = false
@@ -27,12 +29,9 @@ struct IOSRootView: View {
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
 
-    init() {
-        self.init(connection: IOSConnection.connect())
-    }
-
-    init(connection: IOSConnection) {
+    init(connection: IOSConnection, onUnpaired: @escaping () -> Void) {
         _connection = State(initialValue: connection)
+        self.onUnpaired = onUnpaired
         switch connection {
         case .connected(let client):
             _chatSession = State(initialValue: ChatSession(
@@ -48,7 +47,7 @@ struct IOSRootView: View {
             _goalsSession = State(initialValue: nil)
             _feedSession = State(initialValue: nil)
             _ideasSession = State(initialValue: nil)
-        case .unavailable:
+        case .unpaired, .unavailable:
             _chatSession = State(initialValue: nil)
             _sideChatList = State(initialValue: nil)
             _goalsSession = State(initialValue: nil)
@@ -102,6 +101,9 @@ struct IOSRootView: View {
         case .offline:
             // connect() never returns offline; the chat keeps its session.
             break
+        case .unpaired:
+            onUnpaired()
+            return
         case .unavailable(let reason):
             chatSession = nil
             sideChatList = nil
@@ -151,7 +153,11 @@ struct IOSRootView: View {
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheet(connection: connection)
+            SettingsSheet(connection: connection, onUnpaired: {
+                isSettingsPresented = false
+                chatSession?.stopWatching()
+                onUnpaired()
+            })
                 .presentationDetents([.large])
         }
     }
@@ -387,5 +393,5 @@ struct IOSRootView: View {
 }
 
 #Preview {
-    IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+    IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."), onUnpaired: {})
 }

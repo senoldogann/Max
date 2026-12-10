@@ -43,6 +43,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Max scans the pairing code on your Mac."
     dependencies:
       - package: MaxKit
         product: MaxKit

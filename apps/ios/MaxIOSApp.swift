@@ -7,7 +7,7 @@ struct MaxIOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            IOSRootView()
+            IOSAppRoot(connection: IOSConnection.connect())
                 .preferredColorScheme(colorScheme(for: appearance))
         }
     }
