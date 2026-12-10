@@ -35,6 +35,7 @@ public struct LivePanelView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            MaxTheme.text(localized("Live view"), style: .sheetTitle)
             Picker(localized("Live view"), selection: $choice) {
                 MaxTheme.text(localized("Browser"), style: .body)
                     .tag(LiveStreamChoice.browser)
@@ -46,10 +47,14 @@ public struct LivePanelView: View {
             switch choice {
             case .browser:
                 LiveBrowserView(model: browser)
+                    .frame(maxWidth: .infinity)
             case .desktop:
                 LiveDesktopView(model: desktop)
             }
         }
+        // The inspector proposes its full height: fill it so the picker
+        // and the frame sit at the top instead of floating in the middle.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
