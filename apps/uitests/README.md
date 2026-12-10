@@ -18,12 +18,24 @@ apps/scripts/run-ui-tests.sh
 
 It runs in phases, each with its own throwaway maxd and data directory,
 because the scripted provider's turns are consumed in order and some flows
-mutate engine state: first the chat fixture with the full Mac suite and
-then the full iOS suite on the newest available iPhone simulator, then the
-ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only the Mac
-ideas tests, then the ideas fixture again, fresh, with only the iOS ideas
-tests. CI runs the same script. The Mac suite needs Automation Mode; on a
-personal Mac the first run asks for the owner's password.
+mutate engine state:
+
+1. The chat fixture with the full Mac suite, then the full iOS suite on the
+   newest available iPhone simulator.
+2. The approvals fixture with the approval class per platform
+   (`MAX_E2E_APPROVALS=1`, `MAX_APPROVAL_TIMEOUT_SECONDS=12`).
+3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
+   the Mac ideas tests, then the ideas fixture again, fresh, with only the
+   iOS ideas tests.
+4. The pairing phase (see below).
+5. Last, the Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+   caches the history, the script kills maxd through the pid file
+   `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
+   be allowed to signal another process), and the read-only test
+   (`MAX_E2E_OFFLINE=1`) relaunches onto the cache.
+
+CI runs the same script. The Mac suite needs Automation Mode; on a personal
+Mac the first run asks for the owner's password.
 
 To run one scheme by hand, start maxd yourself and pass the data directory
 through the `TEST_RUNNER_` prefix, which `xcodebuild` strips before handing
@@ -62,6 +74,22 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 - `testWaitingScheduledRunRowOpensApprovals` — taps a waiting scheduled
   run's activity row and asserts the Onaylar panel opens on its pending
   section. Guarded, see below.
+
+Mac approvals (`MaxMacApprovalUITests`, task 102; fixture
+`fixtures/approvals.json`, every turn asks through the real approval
+gate, so turn order does not matter). Each test first creates a
+conversation through the API and PATCHes it to `approval_mode ask_risky`
+(a new conversation is `full_auto`); the app opens it as the newest chat:
+
+- `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
+- `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
+- `testApprovalExpireEndsRunAsDenied` — nobody answers within the phase's
+  12 s timeout; the card's buttons go away, denied text.
+- `testOfflineHistoryPrime` + `testOfflineHistoryIsReadOnly` — chat
+  fixture phase of their own: prime sends one turn and terminates, the
+  script kills maxd via `<data-dir>/e2e-maxd.pid`, then the read-only
+  test relaunches; cached history shows under the not-reachable line,
+  composer disabled.
 
 Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
@@ -119,6 +147,9 @@ iOS (`MaxIOSUITests`, sources in `ios/`):
 - `testChatLaunchesInDarkMode` — the same dark launch. This pins the app's
   appearance choice; it does not change the simulator's appearance.
 
+iOS approvals (`MaxIOSApprovalUITests`, task 102): the same allow, deny,
+expire flows as the Mac class. Offline is Mac-only.
+
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — row buttons are labelled
 per idea ("Yap: …" / "Kapat: …"), dismiss persistence is checked by
@@ -152,7 +183,11 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
   tests with a real provider configured.
 - A new conversation is `full_auto`, so an approval flow must first set
   `approval_mode` to `ask_risky` with `PATCH /v1/conversations/{id}`;
-  otherwise a risky step never asks and the flow waits in vain.
+  otherwise a risky step never asks and the flow waits in vain. The
+  approval classes do this through the API before launching the app.
+- The offline flow covers the relaunch path: maxd dying under a running
+  app shows no live banner today, so the phase kills maxd between the
+  prime and read-only tests and relaunches onto the cached history.
 - Dark mode is asserted by launch only, not by screenshot.
 - On the Mac, the first pending approval also triggers the system
   notification-permission prompt; the waiting-approval test may need that

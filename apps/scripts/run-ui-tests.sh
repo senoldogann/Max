@@ -123,6 +123,27 @@ chat_suites() {
 }
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" chat_suites
 
+# The approvals phases (task 102): the approval class per platform on
+# the approvals fixture, where every turn asks. The 12 s approval
+# timeout (test mode only) leaves allow/deny time to act -- they assert
+# within 8 s -- and lets the expire flow finish.
+approvals_mac() {
+  TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests
+}
+approvals_ios() {
+  TEST_RUNNER_MAX_E2E_APPROVALS=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxIOS \
+    -destination "platform=iOS Simulator,id=$iphone" \
+    -only-testing:MaxIOSUITests/MaxIOSApprovalUITests
+}
+MAX_APPROVAL_TIMEOUT_SECONDS=12
+export MAX_APPROVAL_TIMEOUT_SECONDS
+run_phase "$apps_dir/uitests/fixtures/approvals.json" approvals_mac
+run_phase "$apps_dir/uitests/fixtures/approvals.json" approvals_ios
+unset MAX_APPROVAL_TIMEOUT_SECONDS
+
 # The ideas phases (task 104): one fresh ideas-fixture maxd per platform,
 # because the fixture's scripted turns are consumed in order and
 # accept/dismiss mutate the open ideas.
@@ -139,8 +160,8 @@ run_phase "$apps_dir/uitests/fixtures/ideas.json" \
 # pairing windows (test mode only), so the expired-code and unanswered
 # flows finish in seconds; codes are one-time and the flows change device
 # state, so it cannot share the chat phase's maxd. start_maxd hands the
-# exported windows to maxd; the test reads the same values. Last phase,
-# so the exports need no undoing.
+# exported windows to maxd; the test reads the same values, and the
+# exports are undone before the offline phase.
 export MAX_PAIRING_CODE_SECONDS=10 MAX_PAIRING_CONFIRM_SECONDS=30
 run_phase "$apps_dir/uitests/fixtures/chat-reply.json" \
   env TEST_RUNNER_MAX_E2E_PAIRING=1 \
@@ -149,3 +170,23 @@ run_phase "$apps_dir/uitests/fixtures/chat-reply.json" \
   xcodebuild test \
   -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
   -only-testing:MaxMacUITests/MaxMacPairingUITests
+unset MAX_PAIRING_CODE_SECONDS MAX_PAIRING_CONFIRM_SECONDS
+
+# The offline phase (task 102, Mac only, last): prime the cached
+# history against the live maxd, kill maxd here -- the Mac test runner
+# may not be allowed to signal another process -- then relaunch onto
+# the read-only cache. The pid file names the e2e-maxd.sh this phase
+# started; its trap stops maxd and keeps the data directory, and
+# run_phase's stop_maxd then only removes the directory.
+offline_mac() {
+  TEST_RUNNER_MAX_E2E_OFFLINE_PRIME=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryPrime
+  kill "$(cat "$data_dir/e2e-maxd.pid")"
+  wait "$maxd_script" 2>/dev/null || true
+  maxd_script=""
+  TEST_RUNNER_MAX_E2E_OFFLINE=1 xcodebuild test \
+    -project Max.xcodeproj -scheme MaxMac -destination 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryIsReadOnly
+}
+run_phase "$apps_dir/uitests/fixtures/chat-reply.json" offline_mac
