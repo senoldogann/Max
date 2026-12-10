@@ -97,12 +97,12 @@ struct IOSRootView: View {
     /// app does. Only a mismatch changes anything: a Mac that does not answer
     /// and a refused token leave today's behaviour alone.
     private func checkVersion(_ client: MaxClient) async {
-        guard case .needsUpdate(let message) = await IOSConnection.checked(client) else { return }
+        guard case .unavailable(let message) = await IOSConnection.checked(client) else { return }
         isSettingsPresented = false
         chatSession = nil
         sideChatList = nil
         goalsSession = nil
-        connection = .needsUpdate(message)
+        connection = .unavailable(message)
     }
 
     /// This iPhone unpaired itself: drop the sessions, show pairing again.
@@ -123,10 +123,10 @@ struct IOSRootView: View {
         switch connection {
         case .unpaired:
             PairingScreen(onPaired: paired)
-        case .needsUpdate(let message):
-            IOSUnavailableView(reason: message)
-        case .connected, .unavailable:
+        case .connected:
             connectedBody
+        case .unavailable(let reason):
+            IOSUnavailableView(reason: reason)
         }
     }
 
