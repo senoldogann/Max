@@ -23,8 +23,27 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(item.title, "do the thing")
         XCTAssertEqual(item.detail, "provider is down")
         XCTAssertEqual(item.icon, .alert)
+        XCTAssertEqual(item.state, .failed)
+        XCTAssertNil(item.approvalSummary)
         XCTAssertEqual(item.time, try isoDate("2026-12-10T04:02:37.002134+00:00"))
         XCTAssertNil(item.approvalID)
+    }
+
+    func testWaitingRowDecodesItsStateAndSummary() throws {
+        let json = Self.oneRowJSON
+            .replacingOccurrences(of: "\"kind\": \"failed\"", with: "\"kind\": \"scheduled\"")
+            .replacingOccurrences(of: "\"state\": \"failed\"", with: "\"state\": \"waiting\"")
+            .replacingOccurrences(
+                of: "\"icon\": \"alert\"",
+                with: "\"icon\": \"clock\", \"approval_id\": \"ap-1\", \"approval_summary\": \"Send: \\\"click\\\", host \\\"mail.example\\\"\""
+            )
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(item.kind, .scheduled)
+        XCTAssertEqual(item.state, .waiting)
+        XCTAssertEqual(item.icon, .clock)
+        XCTAssertEqual(item.approvalID, "ap-1")
+        XCTAssertEqual(item.approvalSummary, "Send: \"click\", host \"mail.example\"")
     }
 
     func testWaitingRowDecodesItsApprovalID() throws {
@@ -55,6 +74,8 @@ final class ActivityTests: XCTestCase {
         )
         XCTAssertEqual(items.map(\.kind), [.interrupted, .failed, .chat])
         XCTAssertEqual(items.map(\.icon), [.alert, .alert, .chat])
+        XCTAssertEqual(items.map(\.state), [.interrupted, .failed, .finished])
+        XCTAssertTrue(items.allSatisfy { $0.approvalSummary == nil })
         XCTAssertEqual(items.map(\.title), ["long task", "do the thing", "browse the news"])
         XCTAssertEqual(
             items.map(\.detail),
@@ -107,6 +128,21 @@ final class ActivityTests: XCTestCase {
         }
     }
 
+    func testAnUnknownStateFailsWithAClearError() {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"state\": \"failed\"", with: "\"state\": \"running\""
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertEqual(error as? ActivityMappingError, .unknownState("running"))
+            XCTAssertEqual(
+                (error as? ActivityMappingError)?.errorDescription,
+                String(localized: "the activity feed returned an unknown state: \("running")", bundle: .module)
+            )
+        }
+    }
+
     func testAnUnreadableTimeFailsWithAClearError() {
         let json = Self.oneRowJSON.replacingOccurrences(
             of: "2026-12-10T04:02:37.002134+00:00", with: "yesterday"
@@ -135,6 +171,47 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(
             activityRowStyle(for: .failed), ActivityRowStyle(icon: .alert, tint: .destructive)
         )
+    }
+
+    // MARK: - Row detail text
+
+    func testWaitingRowDetailFormatsTheLocalizedPrefix() {
+        let item = Self.waitingItem(summary: "Send: \"click\", host \"mail.example\"")
+        XCTAssertEqual(
+            activityDetailText(for: item, locale: Locale(identifier: "tr")),
+            "Onayınızı bekliyor: Send: \"click\", host \"mail.example\""
+        )
+        XCTAssertEqual(
+            activityDetailText(for: item, locale: Locale(identifier: "en_US")),
+            "Waiting for your approval: Send: \"click\", host \"mail.example\""
+        )
+    }
+
+    func testFinishedRowDetailShowsTheEngineText() {
+        let item = ActivityItem(
+            id: "a", conversationID: "c", kind: .chat,
+            title: "browse the news", detail: "browser_navigate, browser_act",
+            icon: .chat, time: Date(timeIntervalSince1970: 0), approvalID: nil,
+            state: .finished, approvalSummary: nil
+        )
+        XCTAssertEqual(
+            activityDetailText(for: item, locale: Locale(identifier: "tr")),
+            "browser_navigate, browser_act"
+        )
+    }
+
+    func testAWaitingRowWithoutItsSummaryFailsWithAClearError() {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"state\": \"failed\"", with: "\"state\": \"waiting\""
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        ) { error in
+            XCTAssertEqual(
+                error as? ActivityMappingError,
+                .missingApprovalSummary("7bb8202cb28c467f8fecab7b3c0eed37")
+            )
+        }
     }
 
     // MARK: - Time text
@@ -167,6 +244,16 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(
             englishString("the activity feed returned an unknown icon: \("sparkles")"),
             "the activity feed returned an unknown icon: sparkles"
+        )
+        XCTAssertEqual(
+            englishString("the activity feed returned an unknown state: \("running")"),
+            "the activity feed returned an unknown state: running"
+        )
+        XCTAssertEqual(
+            englishString(
+                "the activity feed returned a waiting row without its approval summary: \("r1")"
+            ),
+            "the activity feed returned a waiting row without its approval summary: r1"
         )
         XCTAssertEqual(
             englishString("the activity feed returned an invalid time: \("yesterday")"),
@@ -213,10 +300,28 @@ final class ActivityTests: XCTestCase {
         "title": "do the thing",
         "detail": "provider is down",
         "icon": "alert",
+        "state": "failed",
+        "approval_summary": null,
         "time": "2026-12-10T04:02:37.002134+00:00"
       }
     ]
     """#
+
+    /// A waiting row: a scheduled run whose approval is still pending.
+    private static func waitingItem(summary: String?) -> ActivityItem {
+        ActivityItem(
+            id: "s",
+            conversationID: "c",
+            kind: .scheduled,
+            title: "Check the inbox",
+            detail: "Waiting for your approval: Send: \"click\", host \"mail.example\"",
+            icon: .clock,
+            time: Date(timeIntervalSince1970: 0),
+            approvalID: "ap-1",
+            state: .waiting,
+            approvalSummary: summary
+        )
+    }
 
     private static let realFeedJSON = #"""
     [
@@ -227,6 +332,8 @@ final class ActivityTests: XCTestCase {
         "title": "long task",
         "detail": "maxd stopped before this run finished",
         "icon": "alert",
+        "state": "interrupted",
+        "approval_summary": null,
         "time": "2026-12-10T04:02:37.143561+00:00"
       },
       {
@@ -236,6 +343,8 @@ final class ActivityTests: XCTestCase {
         "title": "do the thing",
         "detail": "provider is down",
         "icon": "alert",
+        "state": "failed",
+        "approval_summary": null,
         "time": "2026-12-10T04:02:37.002134+00:00"
       },
       {
@@ -245,6 +354,8 @@ final class ActivityTests: XCTestCase {
         "title": "browse the news",
         "detail": "browser_navigate",
         "icon": "chat",
+        "state": "finished",
+        "approval_summary": null,
         "time": "2026-12-10T04:02:36.828053+00:00"
       }
     ]

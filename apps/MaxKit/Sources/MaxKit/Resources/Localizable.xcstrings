@@ -3203,6 +3203,22 @@
         }
       }
     },
+    "Waiting for your approval: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your approval: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayınızı bekliyor: %@"
+          }
+        }
+      }
+    },
     "Wallet" : {
       "localizations" : {
         "en" : {
@@ -3667,6 +3683,22 @@
         }
       }
     },
+    "the activity feed returned a waiting row without its approval summary: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned a waiting row without its approval summary: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı onay özeti olmayan bekleyen bir satır döndürdü: %@"
+          }
+        }
+      }
+    },
     "the activity feed returned an invalid time: %@" : {
       "localizations" : {
         "en" : {
@@ -3711,6 +3743,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "etkinlik akışı bilinmeyen bir tür döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the activity feed returned an unknown state: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned an unknown state: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı bilinmeyen bir durum döndürdü: %@"
           }
         }
       }

@@ -15,10 +15,21 @@ public enum ActivityIcon: String, Codable, CaseIterable, Sendable {
     case alert
 }
 
+/// What state a row is in: waiting for the owner's decision, or the run's
+/// outcome once it ends. Mirrors the engine's `ActivityState`.
+public enum ActivityState: String, Codable, CaseIterable, Sendable {
+    case waiting
+    case finished
+    case failed
+    case interrupted
+}
+
 /// Why an activity row could not be read.
 public enum ActivityMappingError: Error, Equatable {
     case unknownKind(String)
     case unknownIcon(String)
+    case unknownState(String)
+    case missingApprovalSummary(String)
     case invalidDate(String)
 }
 
@@ -29,6 +40,13 @@ extension ActivityMappingError: LocalizedError {
             return String(localized: "the activity feed returned an unknown kind: \(kind)", bundle: .module)
         case .unknownIcon(let icon):
             return String(localized: "the activity feed returned an unknown icon: \(icon)", bundle: .module)
+        case .unknownState(let state):
+            return String(localized: "the activity feed returned an unknown state: \(state)", bundle: .module)
+        case .missingApprovalSummary(let id):
+            return String(
+                localized: "the activity feed returned a waiting row without its approval summary: \(id)",
+                bundle: .module
+            )
         case .invalidDate(let time):
             return String(localized: "the activity feed returned an invalid time: \(time)", bundle: .module)
         }
@@ -38,10 +56,14 @@ extension ActivityMappingError: LocalizedError {
 /// One activity timeline row: what Max did in one finished run.
 ///
 /// Mirrors the engine's `ActivityItemOut` exactly. The wire names are snake case,
-/// and a kind or icon this app does not know fails decoding with
+/// and a kind, icon or state this app does not know fails decoding with
 /// `ActivityMappingError` instead of falling back to a guess. `approvalID`
 /// names the approval a waiting run asked for, so the row can open it; every
-/// other row carries nil, and an older maxd sends no key at all.
+/// other row carries nil, and an older maxd sends no key at all. `state`
+/// says what the row is, so a waiting row is told from a finished one of
+/// the same kind, and `approvalSummary` carries the raw approval summary
+/// without the English prefix in `detail`, so the row can format its own
+/// localized prefix around it; every other row carries nil.
 public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -51,6 +73,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var icon: ActivityIcon
     public var time: Date
     public var approvalID: String?
+    public var state: ActivityState
+    public var approvalSummary: String?
 
     public init(
         id: String,
@@ -60,7 +84,9 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         detail: String,
         icon: ActivityIcon,
         time: Date,
-        approvalID: String?
+        approvalID: String?,
+        state: ActivityState,
+        approvalSummary: String?
     ) {
         self.id = id
         self.conversationID = conversationID
@@ -70,6 +96,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         self.icon = icon
         self.time = time
         self.approvalID = approvalID
+        self.state = state
+        self.approvalSummary = approvalSummary
     }
 
     enum CodingKeys: String, CodingKey {
@@ -81,6 +109,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case icon
         case time
         case approvalID = "approval_id"
+        case state
+        case approvalSummary = "approval_summary"
     }
 }
 
@@ -95,6 +125,16 @@ extension ActivityItem: Decodable {
         guard let icon = ActivityIcon(rawValue: rawIcon) else {
             throw ActivityMappingError.unknownIcon(rawIcon)
         }
+        let rawState = try container.decode(String.self, forKey: .state)
+        guard let state = ActivityState(rawValue: rawState) else {
+            throw ActivityMappingError.unknownState(rawState)
+        }
+        let id = try container.decode(String.self, forKey: .id)
+        let approvalSummary = try container.decodeIfPresent(String.self, forKey: .approvalSummary)
+        if state == .waiting && approvalSummary == nil {
+            // The row would otherwise show the engine's English sentence.
+            throw ActivityMappingError.missingApprovalSummary(id)
+        }
         let rawTime = try container.decode(String.self, forKey: .time)
         let time: Date
         do {
@@ -103,14 +143,33 @@ extension ActivityItem: Decodable {
             throw ActivityMappingError.invalidDate(rawTime)
         }
         self.init(
-            id: try container.decode(String.self, forKey: .id),
+            id: id,
             conversationID: try container.decode(String.self, forKey: .conversationID),
             kind: kind,
             title: try container.decode(String.self, forKey: .title),
             detail: try container.decode(String.self, forKey: .detail),
             icon: icon,
             time: time,
-            approvalID: try container.decodeIfPresent(String.self, forKey: .approvalID)
+            approvalID: try container.decodeIfPresent(String.self, forKey: .approvalID),
+            state: state,
+            approvalSummary: approvalSummary
         )
     }
+}
+
+/// The detail a row shows, in the given locale.
+///
+/// A waiting row formats the localized prefix around the raw approval
+/// summary the engine sent; every other row shows the engine's detail as
+/// it arrived. Decoding refuses a waiting row without a summary, so a
+/// decoded waiting row always reads in the owner's language.
+public func activityDetailText(for item: ActivityItem, locale: Locale) -> String {
+    if item.state == .waiting, let summary = item.approvalSummary {
+        return String(
+            localized: LocalizedStringResource(
+                "Waiting for your approval: \(summary)", locale: locale, bundle: .module
+            )
+        )
+    }
+    return item.detail
 }

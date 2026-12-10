@@ -196,6 +196,11 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             assert waiting.title == "Check the inbox"
             assert waiting.detail.startswith(WAITING_PREFIX)
             assert "Send reply" in waiting.detail
+            assert waiting.state == "waiting"
+            assert (
+                waiting.approval_summary
+                == 'Send: "click", host "mail.example", role "button", name "Send reply"'
+            )
             assert waiting.approval_id == pending.id
 
             decided = scheduled.broker.decide(pending.id, True, scheduled.device_id)
@@ -221,6 +226,8 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             assert finished_row.title == "Check the inbox"
             assert finished_row.detail == ""
             assert finished_row.approval_id is None
+            assert finished_row.state == "finished"
+            assert finished_row.approval_summary is None
 
     asyncio.run(scenario())
 
@@ -333,6 +340,8 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
         assert item["kind"] == "scheduled" and item["icon"] == "clock"
         assert item["title"] == "Check the inbox"
         assert str(item["detail"]).startswith(WAITING_PREFIX)
+        assert item["state"] == "waiting"
+        assert item["approval_summary"] == "Send: Send reply"
         assert item["approval_id"] == pending.id
 
         # Once it ends, the same row carries the outcome; the wait is not a second row.
@@ -344,4 +353,6 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
         assert item["id"] == run_id
         assert item["kind"] == "scheduled"
         assert item["detail"] == ""
+        assert item["state"] == "finished"
+        assert item["approval_summary"] is None
         assert item["approval_id"] is None
