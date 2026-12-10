@@ -21,7 +21,9 @@ public struct ChatDateSeparator: View {
     }
 
     /// "Today", "Yesterday", or the date; the formatter stays out of the view body.
-    public static func title(
+    ///
+    /// Pure and `nonisolated`, so the tests can call it without hopping to the main actor.
+    public nonisolated static func title(
         for date: Date,
         calendar: Calendar = .current,
         locale: Locale = .current,
