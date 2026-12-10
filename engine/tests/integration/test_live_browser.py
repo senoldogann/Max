@@ -5,17 +5,18 @@ import json
 import socket
 import threading
 import time
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
 import pytest
 import uvicorn
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 
 from maxd.api import create_app, create_app_with_browser
 from maxd.browser.driver import BrowserConfig
@@ -87,6 +88,57 @@ def test_live_rejects_a_binary_first_message(tmp_path: Path) -> None:
     assert caught.value.code == 4401
 
 
+@asynccontextmanager
+async def running_server(app: FastAPI) -> AsyncGenerator[int]:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = cast(tuple[str, int], sock.getsockname())[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    server_task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started:
+            if time.monotonic() > deadline:
+                raise AssertionError("server did not start")
+            await asyncio.sleep(0.02)
+        yield port
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(server_task, timeout=5)
+
+
+async def collect_sequences(websocket: ClientConnection, count: int, seconds: float) -> list[int]:
+    """Receive ``count`` frames within ``seconds``, checking each header."""
+    started = time.monotonic()
+    sequences: list[int] = []
+    while len(sequences) < count:
+        remaining = started + seconds - time.monotonic()
+        if remaining <= 0:
+            break
+        message = await asyncio.wait_for(websocket.recv(), timeout=remaining)
+        assert isinstance(message, bytes)
+        frame = decode_frame(message)
+        assert frame.stream is StreamKind.BROWSER
+        assert frame.frame_type is FrameType.JPEG
+        assert frame.payload.startswith(b"\xff\xd8")
+        assert 0 < frame.width <= 640
+        assert 0 < frame.height <= 400
+        assert frame.capture_timestamp_ms > 0
+        sequences.append(frame.sequence)
+    elapsed = time.monotonic() - started
+    assert len(sequences) >= count, f"only {len(sequences)} frames in {elapsed:.2f} s"
+    assert elapsed <= seconds
+    return sequences
+
+
+async def wait_capture_stopped(hub: BrowserLiveHub) -> None:
+    deadline = time.monotonic() + 2
+    while hub.is_capturing and time.monotonic() < deadline:
+        await asyncio.sleep(0.02)
+    assert not hub.is_capturing
+    assert hub.watcher_count == 0
+
+
 def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
@@ -97,58 +149,69 @@ def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> Non
     hub = cast(BrowserLiveHub, app.state.live_browser)
 
     async def run(url: str) -> None:
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        port = cast(tuple[str, int], sock.getsockname())[1]
-        server = uvicorn.Server(
-            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-        )
-        server_task = asyncio.create_task(server.serve(sockets=[sock]))
         try:
-            deadline = time.monotonic() + 10
-            while not server.started:
-                if time.monotonic() > deadline:
-                    raise AssertionError("server did not start")
-                await asyncio.sleep(0.02)
-            session = await browser.session()
-            await session.navigate(url)
-            assert not hub.is_capturing
-            sequences: list[int] = []
-            async with connect(f"ws://127.0.0.1:{port}/v1/live") as websocket:
-                await websocket.send(json.dumps({"token": token}))
-                started = time.monotonic()
-                await websocket.send(
-                    json.dumps({"watch": "browser", "max_width": 640, "max_height": 400})
-                )
-                while len(sequences) < 20:
-                    remaining = started + 2 - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    message = await asyncio.wait_for(websocket.recv(), timeout=remaining)
-                    assert isinstance(message, bytes)
-                    frame = decode_frame(message)
-                    assert frame.stream is StreamKind.BROWSER
-                    assert frame.frame_type is FrameType.JPEG
-                    assert frame.payload.startswith(b"\xff\xd8")
-                    assert 0 < frame.width <= 640
-                    assert 0 < frame.height <= 400
-                    assert frame.capture_timestamp_ms > 0
-                    sequences.append(frame.sequence)
-                elapsed = time.monotonic() - started
-                assert len(sequences) >= 20, f"only {len(sequences)} frames in {elapsed:.2f} s"
-                assert elapsed <= 2
-                assert sequences == sorted(sequences)
-                assert len(set(sequences)) == len(sequences)
-                assert hub.is_capturing
-            deadline = time.monotonic() + 2
-            while hub.is_capturing and time.monotonic() < deadline:
-                await asyncio.sleep(0.02)
-            assert not hub.is_capturing
-            assert hub.watcher_count == 0
+            async with running_server(app) as port:
+                session = await browser.session()
+                await session.navigate(url)
+                assert not hub.is_capturing
+                async with connect(f"ws://127.0.0.1:{port}/v1/live") as websocket:
+                    await websocket.send(json.dumps({"token": token}))
+                    await websocket.send(
+                        json.dumps({"watch": "browser", "max_width": 640, "max_height": 400})
+                    )
+                    sequences = await collect_sequences(websocket, 20, 2)
+                    assert sequences == sorted(sequences)
+                    assert len(set(sequences)) == len(sequences)
+                    assert hub.is_capturing
+                await wait_capture_stopped(hub)
         finally:
-            server.should_exit = True
-            await asyncio.wait_for(server_task, timeout=5)
             await browser.close()
 
     with serve_page() as url:
         asyncio.run(run(url))
+
+
+def test_live_subscribe_failure_sends_json_error_and_closes_4500(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    hub = cast(BrowserLiveHub, app.state.live_browser)
+
+    async def cannot_start(max_width: int, max_height: int) -> None:
+        raise RuntimeError("chrome cannot start")
+
+    monkeypatch.setattr(hub, "subscribe", cannot_start)
+    client = TestClient(app)
+    with client.websocket_connect("/v1/live") as websocket:
+        websocket.send_text(json.dumps({"token": token}))
+        websocket.send_text(json.dumps({"watch": "browser", "max_width": 640, "max_height": 400}))
+        assert json.loads(websocket.receive_text()) == {"error": "browser unavailable"}
+        with pytest.raises(WebSocketDisconnect) as caught:
+            websocket.receive_text()
+    assert caught.value.code == 4500
+
+
+def test_lifespan_closes_hub_before_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    browser = BrowserService(
+        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+    )
+    app = create_app_with_browser(settings, None, browser)
+    hub = cast(BrowserLiveHub, app.state.live_browser)
+    order: list[str] = []
+
+    async def close_hub() -> None:
+        order.append("hub")
+
+    async def close_browser() -> None:
+        order.append("browser")
+
+    monkeypatch.setattr(hub, "close", close_hub)
+    monkeypatch.setattr(browser, "close", close_browser)
+    with TestClient(app):
+        pass
+    assert order == ["hub", "browser"]

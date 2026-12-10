@@ -1,6 +1,6 @@
 """Live view: binary frames and the browser screencast adapter."""
 
-from maxd.live.browser import BrowserLiveHub, LiveSubscription
+from maxd.live.browser import BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
 from maxd.live.frames import (
     HEADER_SIZE,
     MAGIC_VERSION,
@@ -18,6 +18,7 @@ __all__ = [
     "FrameType",
     "LiveFrame",
     "LiveSubscription",
+    "LiveSubscriptionClosed",
     "StreamKind",
     "decode_frame",
     "encode_frame",

@@ -317,6 +317,8 @@ def _create_app(
     browser: BrowserService,
     mcp: LocalMcp | None,
 ) -> FastAPI:
+    live_hub = BrowserLiveHub(browser.session)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         try:
@@ -326,6 +328,8 @@ def _create_app(
                 async with mcp.sessions.run():
                     yield
         finally:
+            # Capture detaches from the shared session before it closes.
+            await live_hub.close()
             await browser.close()
 
     token_store = DeviceTokenStore(settings.database_path)
@@ -349,7 +353,6 @@ def _create_app(
     app.state.settings = settings
     app.state.token_store = token_store
     app.state.provider = provider
-    live_hub = BrowserLiveHub(browser.session)
     app.state.live_browser = live_hub
     run_tasks: set[asyncio.Task[None]] = set()
     app.state.run_tasks = run_tasks

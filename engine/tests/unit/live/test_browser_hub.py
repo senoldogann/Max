@@ -5,10 +5,13 @@ import base64
 from collections.abc import Callable
 from typing import cast
 
+import pytest
 from playwright.async_api import CDPSession
+from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver import ChromeSession
-from maxd.live import BrowserLiveHub, LiveSubscription, decode_frame
+from maxd.live import BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed, decode_frame
+from maxd.live import browser as live_browser
 from maxd.live.browser import next_send_time
 
 
@@ -18,6 +21,7 @@ class FakeCdp:
     def __init__(self) -> None:
         self.commands: list[tuple[str, dict[str, object]]] = []
         self.detached = False
+        self.dead = False
         self._handler: Callable[[dict[str, object]], None] | None = None
 
     def on(self, event: str, handler: Callable[[dict[str, object]], None]) -> None:
@@ -25,6 +29,8 @@ class FakeCdp:
         self._handler = handler
 
     async def send(self, method: str, params: dict[str, object] | None = None) -> None:
+        if self.dead:
+            raise PlaywrightError("Target page, context or browser has been closed")
         self.commands.append((method, params or {}))
 
     async def detach(self) -> None:
@@ -119,3 +125,95 @@ def test_pacing_holds_a_steady_rate_from_a_faster_jittery_source() -> None:
             next_due = due
             sent += 1
     assert 298 <= sent <= 302
+
+
+def test_close_stops_capture_and_ends_watchers() -> None:
+    async def run() -> None:
+        cdp = FakeCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        subscription = await hub.subscribe(640, 400)
+        await hub.close()
+        await hub.close()
+        assert not hub.is_capturing
+        assert hub.watcher_count == 0
+        assert ("Page.stopScreencast", {}) in cdp.commands
+        assert cdp.detached
+        with pytest.raises(LiveSubscriptionClosed) as caught:
+            await subscription.get()
+        assert caught.value.error is None
+        with pytest.raises(RuntimeError, match="live hub is closed"):
+            await hub.subscribe(640, 400)
+
+    asyncio.run(run())
+
+
+def test_stale_session_restarts_capture_for_remaining_watchers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        first, second = FakeCdp(), FakeCdp()
+        sessions = [FakeSession(first), FakeSession(second)]
+        current = 0
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, sessions[current])
+
+        hub = BrowserLiveHub(provide_session)
+        subscription = await hub.subscribe(640, 400)
+        # The browser closes and restarts: the old CDP session is dead and
+        # the provider now hands out the new session.
+        first.dead = True
+        current = 1
+        for _ in range(200):
+            if second.commands:
+                break
+            await asyncio.sleep(0.01)
+        assert hub.is_capturing
+        assert hub.watcher_count == 1
+        assert first.detached
+        assert second.commands[0][0] == "Page.startScreencast"
+        second.emit(7)
+        frame = decode_frame(await asyncio.wait_for(subscription.get(), timeout=1))
+        assert frame.sequence == 1
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_stale_session_that_cannot_restart_ends_watchers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        cdp = FakeCdp()
+        session = FakeSession(cdp)
+        broken = False
+
+        async def provide_session() -> ChromeSession:
+            if broken:
+                raise RuntimeError("Max browser service is closed")
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        subscription = await hub.subscribe(640, 400)
+        cdp.dead = True
+        broken = True
+        for _ in range(200):
+            if hub.watcher_count == 0:
+                break
+            await asyncio.sleep(0.01)
+        assert not hub.is_capturing
+        assert hub.watcher_count == 0
+        with pytest.raises(LiveSubscriptionClosed) as caught:
+            await subscription.get()
+        assert caught.value.error == "browser unavailable"
+
+    asyncio.run(run())
