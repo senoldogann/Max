@@ -9,7 +9,8 @@ struct FeedScreen: View {
 
     var body: some View {
         ScreenChrome(onMenu: onMenu, onContext: onContext) {
-            ForEach(SampleData.feedSections, id: \.title) { section in
+            ForEach(SampleData.feedSections.indices, id: \.self) { index in
+                let section = SampleData.feedSections[index]
                 VStack(alignment: .leading, spacing: 12) {
                     MaxTheme.text(section.title, style: .screenTitle)
                     VStack(spacing: 0) {
