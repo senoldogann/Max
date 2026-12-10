@@ -85,9 +85,8 @@ enum RecoverFlow {
     /// The draft the loss must not wipe: it lives in the session, not in
     /// the transcript the return reloads, so it survives both transitions.
     private static func assertDraft(_ text: String, in app: XCUIApplication) {
-        let composer = E2EHarness.composer(in: app)
         XCTAssertEqual(
-            composer.value as? String ?? "", text,
+            E2EHarness.composerText(in: app), text,
             "draft did not survive maxd going away and coming back"
         )
     }
@@ -102,9 +101,8 @@ enum RecoverFlow {
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
         awaitRunFinished(in: app)
-        let composer = E2EHarness.composer(in: app)
         XCTAssertEqual(
-            composer.value as? String ?? "", "",
+            E2EHarness.composerText(in: app), "",
             "draft came back into the composer; the send did not reach maxd"
         )
         let reply = E2EHarness.element(containingLabel: E2EHarness.expectedReplyText, in: app)

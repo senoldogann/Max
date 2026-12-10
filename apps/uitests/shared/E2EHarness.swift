@@ -109,6 +109,15 @@ enum E2EHarness {
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
+    /// The text typed into the composer. An empty iOS text field reports
+    /// its placeholder as its value (CI run of the recover test on the
+    /// iOS Simulator), so a value equal to the placeholder reads as empty.
+    static func composerText(in app: XCUIApplication) -> String {
+        let field = composer(in: app)
+        let value = field.value as? String ?? ""
+        return value == field.placeholderValue || value == Label.composer ? "" : value
+    }
+
     /// The first element whose accessibility label contains `text`.
     ///
     /// Message bubbles label themselves with their text (assistant bubbles
