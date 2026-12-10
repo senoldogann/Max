@@ -1,32 +1,22 @@
 import SwiftUI
 import MaxKit
 
-/// Ideas and the feed: the screen title, then sections of 56 pt illustration tiles with a two-line
-/// title, a four-line subtitle and full-width dividers, under 28 pt semibold section titles.
+/// The feed: finished scheduled work, newest first, as 56 pt clock tiles
+/// tinted by status with a two-line title, the summary and the relative
+/// finish time, separated by full-width dividers. Tapping a row opens its
+/// conversation in Chat; pulling refreshes.
 ///
-/// The top chrome comes from the root view, as toolbar items.
+/// The top chrome comes from the root view.
 struct FeedScreen: View {
 
-    let title: String
-    let sections: [SampleData.FeedSection]
+    @Bindable var session: FeedSession
+    let onOpenConversation: (String) -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-                MaxTheme.verbatim(title, style: .screenTitle)
-                ForEach(sections) { section in
-                    VStack(alignment: .leading, spacing: 12) {
-                        MaxTheme.verbatim(section.title, style: .screenTitle)
-                        VStack(spacing: 0) {
-                            ForEach(section.items) { item in
-                                FeedRow(item: item)
-                                if item.id != section.items.last?.id {
-                                    RowDivider()
-                                }
-                            }
-                        }
-                    }
-                }
+                MaxTheme.text("Feed", style: .screenTitle)
+                content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -34,25 +24,69 @@ struct FeedScreen: View {
         }
         .scrollIndicators(.hidden)
         .background(MaxTheme.ColorToken.background.color)
+        .refreshable { await session.load() }
+        .task { await session.load() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if session.isLoading && !session.hasLoaded {
+            ProgressView()
+                .frame(maxWidth: .infinity, alignment: .center)
+                .accessibilityLabel("Loading the feed")
+        } else if let failure = session.failure, session.items.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                MaxTheme.verbatim(failure, style: .body, color: .destructive)
+                    .textSelection(.enabled)
+                Button("Try again") {
+                    Task { await session.load() }
+                }
+            }
+        } else if session.items.isEmpty {
+            MaxTheme.text(
+                "Finished scheduled work shows up here.",
+                style: .rowSubtitle,
+                color: .textSecondary
+            )
+        } else {
+            VStack(spacing: 0) {
+                ForEach(session.items) { item in
+                    FeedRow(
+                        row: feedRowModel(item, now: .now, calendar: .current, locale: .current),
+                        onOpen: { onOpenConversation(item.conversationID) }
+                    )
+                    if item.id != session.items.last?.id {
+                        RowDivider()
+                    }
+                }
+            }
+            if let failure = session.failure {
+                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                    .textSelection(.enabled)
+            }
+        }
     }
 }
 
-/// One feed row: the illustration tile, the title and the subtitle.
+/// One feed row: the status-tinted clock tile, the title, the summary and
+/// the relative finish time.
 struct FeedRow: View {
 
-    let item: SampleData.FeedItem
+    let row: FeedRowModel
+    let onOpen: () -> Void
 
     var body: some View {
-        Button {
-            // The reader lands with the feed API.
-        } label: {
+        Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                FeedIllustration(icon: item.icon)
+                RowTile(icon: row.icon, tint: row.tint)
                 VStack(alignment: .leading, spacing: 6) {
-                    MaxTheme.verbatim(item.title, style: .rowTitle)
+                    MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)
-                    MaxTheme.verbatim(item.subtitle, style: .rowSubtitle)
-                        .lineLimit(4)
+                    if !row.subtitle.isEmpty {
+                        MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
+                            .lineLimit(4)
+                    }
+                    MaxTheme.verbatim(row.meta, style: .caption)
                 }
                 Spacer(minLength: 0)
             }
@@ -60,27 +94,11 @@ struct FeedRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(item.title). \(item.subtitle)")
+        .accessibilityLabel(accessibilityLabel)
     }
-}
 
-/// The 56 pt illustration placeholder until the real illustrations land.
-struct FeedIllustration: View {
-
-    let icon: MaxIcon
-
-    var body: some View {
-        icon.image
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-            .frame(width: MaxTheme.Spacing.leadingAvatarSize, height: MaxTheme.Spacing.leadingAvatarSize)
-            .background(
-                MaxTheme.ColorToken.surfaceMuted.color,
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .accessibilityHidden(true)
+    private var accessibilityLabel: String {
+        let summary = row.subtitle.isEmpty ? "" : ". \(row.subtitle)"
+        return "\(row.title)\(summary). \(row.meta)"
     }
 }

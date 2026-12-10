@@ -2,47 +2,7 @@
 import SwiftUI
 import MaxKit
 
-/// The sample iOS screens in light and dark, plus the profile without a connection.
-
-#Preview("Feed, light") {
-    NavigationStack {
-        FeedScreen(title: "Feed", sections: SampleData.feedSections)
-            .mainScreenChrome(
-                avatarState: .sleeping,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: {},
-                onContext: {}
-            )
-    }
-}
-
-#Preview("Feed, dark") {
-    NavigationStack {
-        FeedScreen(title: "Feed", sections: SampleData.feedSections)
-            .mainScreenChrome(
-                avatarState: .sleeping,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: {},
-                onContext: {}
-            )
-    }
-    .preferredColorScheme(.dark)
-}
-
-#Preview("Ideas, light") {
-    NavigationStack {
-        FeedScreen(title: "Ideas", sections: SampleData.ideaSections)
-            .mainScreenChrome(
-                avatarState: .sleeping,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: {},
-                onContext: {}
-            )
-    }
-}
+/// The sample Library screen in light and dark, plus the profile without a connection.
 
 #Preview("Library, light") {
     NavigationStack {
@@ -116,7 +76,8 @@ private struct DrawerViewPreview: View {
     ProfileSheet(
         avatarState: .sleeping,
         connection: .unavailable("Pair this iPhone with Max on your Mac."),
-        chatSession: nil
+        chatSession: nil,
+        initialSegment: .activity
     )
 }
 
@@ -124,7 +85,8 @@ private struct DrawerViewPreview: View {
     ProfileSheet(
         avatarState: .sleeping,
         connection: .unavailable("Pair this iPhone with Max on your Mac."),
-        chatSession: nil
+        chatSession: nil,
+        initialSegment: .activity
     )
         .preferredColorScheme(.dark)
 }

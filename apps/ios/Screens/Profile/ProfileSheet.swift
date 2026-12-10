@@ -14,15 +14,21 @@ struct ProfileSheet: View {
     let chatSession: ChatSession?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var segment: ProfileSegmentedBar.Segment = .activity
+    @State private var segment: ProfileSegmentedBar.Segment
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
 
-    init(avatarState: AvatarState, connection: IOSConnection, chatSession: ChatSession?) {
+    init(
+        avatarState: AvatarState,
+        connection: IOSConnection,
+        chatSession: ChatSession?,
+        initialSegment: ProfileSegmentedBar.Segment
+    ) {
         self.avatarState = avatarState
         self.connection = connection
         self.chatSession = chatSession
+        _segment = State(initialValue: initialSegment)
         if case .connected(let client) = connection {
             _activitySession = State(initialValue: ActivitySession(client: client, limit: 50))
             _schedulesSession = State(initialValue: SchedulesSession(client: client))

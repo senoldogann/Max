@@ -3,9 +3,8 @@ import SwiftUI
 
 /// The five icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
 ///
-/// Chat and Goals run the shared MaxKit screens on the connection's client;
-/// without a connection they show why. Feed, Ideas and Library still show
-/// sample content until the owner decides what they hold.
+/// Chat, Feed, Ideas and Goals run on the connection's client; without a
+/// connection they show why. Library still shows sample content.
 struct IOSRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
@@ -46,11 +45,16 @@ struct IOSRootView: View {
     @State private var chatSession: ChatSession?
     @State private var sideChatList: SideChatList?
     @State private var goalsSession: GoalsSession?
+    @State private var feedSession: FeedSession?
+    @State private var ideasSession: IdeasSession?
     @State private var selection: Destination = .chat
     /// The drawer's search text, kept here so it survives the drawer closing.
     @State private var drawerSearchText = ""
     @State private var isDrawerPresented = false
-    @State private var isProfilePresented = false
+    /// The profile sheet while it is shown, keyed by the segment it opens on: activity, or
+    /// schedules after an accepted schedule idea. The sheet reads the segment from the item,
+    /// so it never opens on a stale one.
+    @State private var profileSheetSegment: ProfileSegmentedBar.Segment?
     @State private var isSettingsPresented = false
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
@@ -67,10 +71,14 @@ struct IOSRootView: View {
             ))
             _sideChatList = State(initialValue: SideChatList(client: client))
             _goalsSession = State(initialValue: GoalsSession(client: client))
+            _feedSession = State(initialValue: FeedSession(client: client, limit: 50))
+            _ideasSession = State(initialValue: IdeasSession(client: client))
         } else {
             _chatSession = State(initialValue: nil)
             _sideChatList = State(initialValue: nil)
             _goalsSession = State(initialValue: nil)
+            _feedSession = State(initialValue: nil)
+            _ideasSession = State(initialValue: nil)
         }
     }
 
@@ -89,8 +97,13 @@ struct IOSRootView: View {
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .task { await chatSession?.start() }
-        .sheet(isPresented: $isProfilePresented) {
-            ProfileSheet(avatarState: avatarState, connection: connection, chatSession: chatSession)
+        .sheet(item: $profileSheetSegment) { segment in
+            ProfileSheet(
+                avatarState: avatarState,
+                connection: connection,
+                chatSession: chatSession,
+                initialSegment: segment
+            )
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isSettingsPresented) {
@@ -179,9 +192,17 @@ struct IOSRootView: View {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .feed:
-            FeedScreen(title: "Feed", sections: SampleData.feedSections)
+            if let feedSession {
+                FeedScreen(session: feedSession, onOpenConversation: openConversation)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+            }
         case .ideas:
-            FeedScreen(title: "Ideas", sections: SampleData.ideaSections)
+            if let ideasSession {
+                IdeasScreen(session: ideasSession, onAccepted: openAcceptedIdea)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+            }
         case .goals:
             if let goalsSession {
                 MaxKit.GoalsScreen(session: goalsSession)
@@ -280,7 +301,26 @@ struct IOSRootView: View {
     }
 
     private func openProfile() {
-        isProfilePresented = true
+        profileSheetSegment = .activity
+    }
+
+    /// Opens one conversation in the Chat tab, from a feed row or an
+    /// accepted chat idea.
+    private func openConversation(_ id: String) {
+        selection = .chat
+        Task { await chatSession?.open(conversationID: id) }
+    }
+
+    /// Switches to what an accepted idea created: its chat, or Schedules
+    /// in the profile sheet, where the saved schedule waits paused for
+    /// review.
+    private func openAcceptedIdea(_ accepted: AcceptedIdea) {
+        switch accepted {
+        case .chat(let conversationID, _):
+            openConversation(conversationID)
+        case .schedule:
+            profileSheetSegment = .schedules
+        }
     }
 }
 

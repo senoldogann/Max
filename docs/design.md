@@ -87,6 +87,8 @@ Line height: system default; chat bubbles use 1.3x.
     `fingerprint` (soul and memory).
   - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
     interrupted runs). On the Mac, Activity is its own sidebar row with the `list` icon.
+  - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
+    Ideas rows: `lightbulb`.
   - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running).
   - Settings: `plug` (connectors), `smartphone` (devices), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
