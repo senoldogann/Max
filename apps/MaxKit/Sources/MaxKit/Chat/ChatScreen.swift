@@ -7,8 +7,6 @@ import SwiftUI
 public struct ChatScreen: View {
     @Bindable private var session: ChatSession
 
-    private enum ScrollTarget: Hashable { case toolActivity }
-
     public init(session: ChatSession) {
         self.session = session
     }
@@ -31,22 +29,9 @@ public struct ChatScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    approvalCards(after: nil)
-                    ForEach(session.transcript.messages) { message in
-                        if message.id == activityReplyID {
-                            activityBlock
-                        }
-                        VStack(spacing: 6) {
-                            MessageBubble(message)
-                            if let failure = message.failure {
-                                failureLine(failure)
-                            }
-                        }
-                        .id(message.id)
-                        approvalCards(after: message.id)
-                    }
-                    if activityReplyID == nil {
-                        activityBlock
+                    ForEach(chatTimelineRows(session.transcript)) { row in
+                        timelineRow(row)
+                            .id(row.id)
                     }
                     if let failure = session.transcript.failure {
                         failureLine(failure)
@@ -57,44 +42,35 @@ public struct ChatScreen: View {
             .defaultScrollAnchor(.bottom)
             .onChange(of: session.transcript.messages.last) { _, last in
                 guard let last else { return }
-                proxy.scrollTo(last.id, anchor: .bottom)
+                proxy.scrollTo(ChatTimelineRow.ID.message(last.id), anchor: .bottom)
             }
             .onChange(of: session.transcript.activities.last?.id) { _, last in
                 guard last != nil else { return }
-                proxy.scrollTo(ScrollTarget.toolActivity, anchor: .bottom)
+                proxy.scrollTo(ChatTimelineRow.ID.liveActivity, anchor: .bottom)
             }
             .onChange(of: session.transcript.approvals.last?.id) { _, last in
                 guard let last else { return }
-                proxy.scrollTo(last, anchor: .bottom)
+                proxy.scrollTo(ChatTimelineRow.ID.approval(last), anchor: .bottom)
             }
         }
-    }
-
-    private var activityReplyID: UUID? {
-        let transcript = session.transcript
-        if transcript.isRunning { return transcript.streamingMessageID }
-        guard let message = transcript.messages.last, message.role == .assistant else { return nil }
-        return message.id
     }
 
     @ViewBuilder
-    private var activityBlock: some View {
-        let transcript = session.transcript
-        if !transcript.activities.isEmpty {
-            ToolActivityList(steps: transcript.activities, isRunning: transcript.isRunning)
-                .id(ScrollTarget.toolActivity)
-        }
-    }
-
-    /// The approval cards asked after one message, or before every message
-    /// when `messageID` is nil.
-    private func approvalCards(after messageID: UUID?) -> some View {
-        let cards = session.transcript.approvals.filter { $0.afterMessageID == messageID }
-        return ForEach(cards) { approval in
+    private func timelineRow(_ row: ChatTimelineRow) -> some View {
+        switch row {
+        case .message(let message):
+            VStack(spacing: 6) {
+                MessageBubble(message)
+                if let failure = message.failure {
+                    failureLine(failure)
+                }
+            }
+        case .approval(let approval):
             ApprovalCard(approval: approval) { allow in
                 Task { await session.decideApproval(id: approval.id, allow: allow) }
             }
-            .id(approval.id)
+        case .activity(let presentation):
+            ToolActivityList(presentation: presentation)
         }
     }
 

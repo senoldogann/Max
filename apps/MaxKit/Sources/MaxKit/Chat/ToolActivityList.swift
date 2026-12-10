@@ -2,16 +2,16 @@ import SwiftUI
 
 /// A few useful live captions near the reply, then one line when the run ends.
 struct ToolActivityList: View {
-    let steps: [ChatToolStep]
-    let isRunning: Bool
+    let presentation: ChatActivityPresentation
 
     private let visibleLimit = 5
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let summary = toolActivitySummary(steps, isRunning: isRunning) {
+            switch presentation {
+            case .summary(let summary):
                 activityLine(summary, detail: nil, icon: .check)
-            } else if isRunning {
+            case .live(let steps):
                 if steps.count > visibleLimit {
                     let earlier = steps.count - visibleLimit
                     let label = earlier == 1 ? "1 earlier activity" : "\(earlier) earlier activities"
