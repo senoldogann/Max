@@ -283,8 +283,8 @@ struct MacRootView: View {
             schedulesColumn
         case (.chat, .offline(let session, _)):
             offlineChat(session: session)
-        case (_, .needsUpdate(let message)):
-            MacUpdateScreen(message: message, isRetrying: isRetrying, onTryAgain: retry)
+        case (_, .needsUpdate(let update)):
+            MacUpdateScreen(update: update, isRetrying: isRetrying, onTryAgain: retry)
         case (_, .unavailable(let reason)), (_, .offline(_, let reason)):
             MacNotRunningScreen(reason: reason, isRetrying: isRetrying, onTryAgain: retry)
         default:
