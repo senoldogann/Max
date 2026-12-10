@@ -81,9 +81,12 @@ def test_open_code_selection_does_not_require_claude_cli(
     async def serve(_settings: Settings, app: FastAPI) -> None:
         providers.append(cast(Provider, app.state.provider))
 
+    def no_logging(_level: int, _log_dir: Path) -> None:
+        return None
+
     monkeypatch.setattr(main_module, "_claude_executable", unexpected_claude_lookup)
     monkeypatch.setattr(main_module, "_serve", serve)
-    monkeypatch.setattr(main_module, "configure_logging", lambda: None)
+    monkeypatch.setattr(main_module, "configure_logging", no_logging)
     monkeypatch.setenv("MAX_PROVIDER", "opencode-go")
     monkeypatch.setenv("MAX_DATA_DIR", str(tmp_path))
     main_module.main()
