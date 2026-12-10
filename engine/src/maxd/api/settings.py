@@ -1,0 +1,153 @@
+"""Settings routes: read the running values, save the file, restart the engine.
+
+Only the Mac listener mounts these routes; the phone listener answers 404.
+Only maxd writes ``<data_dir>/settings.json``, so the app never has to
+validate or serialize anything itself.
+"""
+
+import logging
+from collections.abc import Callable
+from typing import Annotated, cast
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
+
+from maxd.api.auth import require_local_device
+from maxd.settings import (
+    SETTINGS,
+    SETTINGS_FILE_VERSION,
+    BadValue,
+    Settings,
+    check_value,
+    masked,
+    read_settings_file,
+    write_settings_file,
+)
+from maxd.store import RunStore
+from maxd.store.tokens import Device
+
+logger = logging.getLogger(__name__)
+_LOCAL = Annotated[Device, Depends(require_local_device)]
+
+
+class RestartSignal:
+    """Stops this engine so launchd starts it again with the saved settings."""
+
+    def __init__(self) -> None:
+        self._stop: Callable[[], None] | None = None
+
+    def attach(self, stop: Callable[[], None]) -> None:
+        """Give the signal the running server's stop call; tests attach a spy."""
+        self._stop = stop
+
+    def request(self) -> None:
+        if self._stop is None:
+            logger.warning("restart_requested_without_a_server")
+            return
+        logger.info("restart_requested")
+        self._stop()
+
+
+class SettingsOut(BaseModel):
+    """Every setting that may come from the file, its value and its source."""
+
+    values: dict[str, str | int | None]
+    sources: dict[str, str]
+
+
+class SettingsPutOut(BaseModel):
+    """The saved file. The engine stops after this response and starts again."""
+
+    restart_follows: bool
+    path: str
+
+
+class SettingsBody(BaseModel):
+    """A partial update: only the keys in the body change in the file."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int | None = None
+    provider: str | None = None
+    opencode_go_model: str | None = None
+    public_url: str | None = None
+    tailnet_port: int | None = None
+    apns_key_id: str | None = None
+    apns_team_id: str | None = None
+    apns_topic: str | None = None
+    restart_now: bool = False
+
+
+def _values(settings: Settings) -> dict[str, str | int | None]:
+    """The running values; a masked setting never leaves the Mac in full."""
+    values: dict[str, str | int | None] = {}
+    for spec in SETTINGS:
+        value = cast("str | int | None", getattr(settings, spec.key))
+        values[spec.key] = masked(value) if spec.masked and isinstance(value, str) else value
+    return values
+
+
+def _sent(body: SettingsBody) -> dict[str, object]:
+    """The values the body sets; a JSON null clears a text setting."""
+    sent: dict[str, object] = {}
+    for key in body.model_fields_set:
+        if key == "version" or key == "restart_now":
+            continue
+        raw: object = getattr(body, key)
+        sent[key] = "" if raw is None and key != "tailnet_port" else raw
+    return sent
+
+
+def _checked(sent: dict[str, object]) -> dict[str, str | int]:
+    """Validate the body with the schema startup uses; 422 lists every bad key."""
+    values: dict[str, str | int] = {}
+    problems: list[dict[str, str]] = []
+    for key, raw in sent.items():
+        try:
+            values[key] = check_value(key, raw)
+        except BadValue as error:
+            problems.append({"key": key, "reason": str(error)})
+    if problems:
+        raise HTTPException(status_code=422, detail={"problems": problems})
+    return values
+
+
+def register_settings(
+    router: APIRouter, settings: Settings, runs: RunStore, restart: RestartSignal
+) -> None:
+    """Mount the settings routes on the Mac listener only."""
+
+    @router.get("/v1/settings")
+    async def get_settings(_local: _LOCAL) -> SettingsOut:
+        return SettingsOut(values=_values(settings), sources=dict(settings.sources))
+
+    @router.put("/v1/settings")
+    async def put_settings(body: SettingsBody, _local: _LOCAL) -> SettingsPutOut:
+        if "version" in body.model_fields_set and body.version != SETTINGS_FILE_VERSION:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "problems": [{"key": "version", "reason": f"must be {SETTINGS_FILE_VERSION}"}]
+                },
+            )
+        values = _checked(_sent(body))
+        path = settings.settings_path
+        current = read_settings_file(path)
+        for problem in current.problems:
+            logger.warning(
+                "settings_file_problem",
+                extra={"path": str(problem.path), "key": problem.key, "reason": problem.reason},
+            )
+        if not body.restart_now and runs.list_in_flight():
+            raise HTTPException(
+                status_code=409,
+                detail="A run is active. Send restart_now to restart the engine now.",
+            )
+        try:
+            write_settings_file(path, {**current.values, **values})
+        except OSError as error:
+            raise HTTPException(
+                status_code=500, detail=f"The settings file could not be written: {error}"
+            ) from None
+        restart.request()
+        return SettingsPutOut(restart_follows=True, path=str(path))
