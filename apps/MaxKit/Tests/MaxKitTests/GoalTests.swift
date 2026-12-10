@@ -89,13 +89,13 @@ final class GoalTests: XCTestCase {
     }
 
     func testGoalPatchSendsOnlySetFields() throws {
-        let data = try JSONEncoder().encode(GoalPatch(status: .done))
+        let data = try JSONEncoder().encode(GoalPatch(title: nil, category: nil, status: .done, progressNote: nil))
         let object = try JSONSerialization.jsonObject(with: data) as? [String: String]
         XCTAssertEqual(object, ["status": "done"])
     }
 
     func testGoalPatchWithNoteSendsOnlyNote() throws {
-        let data = try JSONEncoder().encode(GoalPatch(progressNote: "Booked"))
+        let data = try JSONEncoder().encode(GoalPatch(title: nil, category: nil, status: nil, progressNote: "Booked"))
         let object = try JSONSerialization.jsonObject(with: data) as? [String: String]
         XCTAssertEqual(object, ["progress_note": "Booked"])
     }

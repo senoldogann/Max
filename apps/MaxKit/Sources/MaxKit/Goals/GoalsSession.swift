@@ -40,7 +40,7 @@ public final class GoalsSession {
     public func toggle(_ goal: Goal) async {
         let next: GoalStatus = goal.status == .done ? .active : .done
         do {
-            replace(try await client.updateGoal(id: goal.id, GoalPatch(status: next)))
+            replace(try await client.updateGoal(id: goal.id, GoalPatch(title: nil, category: nil, status: next, progressNote: nil)))
         } catch {
             failure = error.localizedDescription
         }

@@ -74,8 +74,7 @@ public struct GoalPatch: Codable, Equatable, Sendable {
     public var progressNote: String?
 
     public init(
-        title: String? = nil, category: String? = nil, status: GoalStatus? = nil,
-        progressNote: String? = nil
+        title: String?, category: String?, status: GoalStatus?, progressNote: String?
     ) {
         self.title = title
         self.category = category

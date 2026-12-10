@@ -37,7 +37,8 @@ final class GoalIntegrationTests: XCTestCase {
         XCTAssertTrue(listed.contains(created))
 
         let updated = try await client.updateGoal(
-            id: created.id, GoalPatch(status: .done, progressNote: "finished")
+            id: created.id,
+            GoalPatch(title: nil, category: nil, status: .done, progressNote: "finished")
         )
         XCTAssertEqual(updated.id, created.id)
         XCTAssertEqual(updated.status, .done)
