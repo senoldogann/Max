@@ -1,0 +1,202 @@
+"""Build a view from an accessibility tree: the bounded walk and its pruning rules.
+
+Ported from Dot's ``desktop/ax.py`` walk, with the ``AXUIElement`` reads left behind: the
+adapter hands over the whole tree as :class:`AxNode` values (for a virtual list, the visible
+children, as Dot read ``AXVisibleChildren``), and this module decides what the model is shown.
+A subtree that is clipped away, empty or decorative is skipped whole; passthrough containers
+emit no line of their own but their children keep the parent's indent.
+"""
+
+from dataclasses import dataclass
+
+from maxd.desktop.view.nodes import INTERACTIVE_ROLES, AxNode, DesktopView, ViewLimits, ViewNode
+
+_TEXT_ROLES: frozenset[str] = frozenset(
+    {
+        "AXTextField",
+        "AXTextArea",
+        "AXComboBox",
+        "AXSearchField",
+        "AXStaticText",
+        "AXPopUpButton",
+        "AXMenuButton",
+    }
+)
+_TOGGLE_NAMES: dict[str, tuple[str, str, str]] = {
+    "AXCheckBox": ("off", "on", "mixed"),
+    "AXRadioButton": ("off", "on", "mixed"),
+    "AXSwitch": ("off", "on", "mixed"),
+    "AXDisclosureTriangle": ("collapsed", "expanded", "mixed"),
+}
+_NUMBER_ROLES: frozenset[str] = frozenset(
+    {"AXSlider", "AXIncrementor", "AXProgressIndicator", "AXLevelIndicator"}
+)
+_PASSTHROUGH_ROLES: frozenset[str] = frozenset(
+    {
+        "AXGroup",
+        "AXSplitGroup",
+        "AXScrollArea",
+        "AXLayoutArea",
+        "AXLayoutItem",
+        "AXUnknown",
+        "AXGenericElement",
+    }
+)
+_DECORATIVE_ROLES: frozenset[str] = frozenset(
+    {"AXImage", "AXSplitter", "AXHandle", "AXRuler", "AXWindow", "AXApplication"}
+)
+_PRUNED_ROLES: frozenset[str] = frozenset(
+    {"AXScrollBar", "AXValueIndicator", "AXGrowArea", "AXMatte"}
+)
+# Menus, popovers and sheets float outside the window's clip and are never clipped away.
+_FREE_ROLES: frozenset[str] = frozenset(
+    {"AXMenu", "AXMenuItem", "AXPopover", "AXSheet", "AXDrawer"}
+)
+_VALUE_CLIP: int = 80
+_STATIC_TEXT_CLIP: int = 120
+_LARGE_TEXT_CHARS: int = 4000
+_INVISIBLE: dict[int, None] = {
+    code: None
+    for code in (
+        0x200B,
+        0x200E,
+        0x200F,
+        0x2028,
+        0x2029,
+        0x202A,
+        0x202B,
+        0x202C,
+        0x202D,
+        0x202E,
+        0x2066,
+        0x2067,
+        0x2068,
+        0x2069,
+        0xFEFF,
+    )
+}  # zero-width space, separators, bidi marks and the byte order mark show up in many labels
+_SUBROLE_LABELS: dict[str, str] = {
+    "AXCloseButton": "close window",
+    "AXMinimizeButton": "minimize window",
+    "AXZoomButton": "zoom window",
+    "AXFullScreenButton": "full screen",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class _Pending:
+    node: AxNode
+    depth: int
+    indent: int
+    strict: bool
+
+
+def clean(text: str) -> str:
+    """One flat line: invisible marks dropped, whitespace folded, so screen text cannot fake
+    structure lines in the rendered view."""
+    return " ".join(text.translate(_INVISIBLE).split())
+
+
+def label_of(node: AxNode) -> str:
+    """What the element is called: its title, else its description, else what its subrole
+    means (the window buttons have no title)."""
+    return clean(node.title) or clean(node.description) or _SUBROLE_LABELS.get(node.subrole, "")
+
+
+def _toggle_value(node: AxNode) -> str:
+    names: tuple[str, str, str] = _TOGGLE_NAMES[node.role]
+    if isinstance(node.value, str):
+        return clean(node.value) if clean(node.value) in names else ""
+    if isinstance(node.value, float) and 0 <= int(node.value) <= 2:
+        return names[int(node.value)]
+    return ""
+
+
+def value_of(node: AxNode) -> str:
+    """The value the model reads, by role: a toggle's state word, a number, a field's text
+    clipped, a menu item's mark and shortcut as the adapter composed them. A secure field's
+    value is never read into a view, and a huge text area is counted, not carried."""
+    if node.secure():
+        return ""
+    if node.role in _TOGGLE_NAMES:
+        return _toggle_value(node)
+    if node.role in _NUMBER_ROLES:
+        return f"{node.value:g}" if isinstance(node.value, float) else ""
+    if node.role == "AXMenuItem":
+        return clean(node.value) if isinstance(node.value, str) else ""
+    if node.role not in _TEXT_ROLES or not isinstance(node.value, str):
+        return ""
+    if node.role == "AXTextArea" and len(node.value) > _LARGE_TEXT_CHARS:
+        return f"<{len(node.value)} chars>"
+    clip: int = _STATIC_TEXT_CLIP if node.role == "AXStaticText" else _VALUE_CLIP
+    return clean(node.value)[:clip]
+
+
+def _emits(node: AxNode, label: str, value: str) -> bool:
+    if node.role == "AXMenuItem" and not label:  # separators
+        return False
+    if node.role in INTERACTIVE_ROLES or label or value:
+        return True
+    return node.role not in _PASSTHROUGH_ROLES and node.role not in _DECORATIVE_ROLES
+
+
+def _outside(node: AxNode, strict: bool, limits: ViewLimits) -> bool:
+    if node.role in _PRUNED_ROLES:
+        return True
+    if not strict or node.role in _FREE_ROLES or node.frame is None:
+        return False
+    if node.frame.width <= 0 or node.frame.height <= 0:
+        return True
+    return limits.clip is not None and not node.frame.intersects(limits.clip)
+
+
+def build_view(root: AxNode, limits: ViewLimits) -> DesktopView:
+    """Walk ``root`` in reading order under ``limits`` and return the view with its refs.
+
+    Refs are integers from ``limits.first_ref``, handed out to emitted nodes only, so the same
+    tree always builds the same view and ``a12`` names the same element across a render, a
+    skeleton and a diff of it. A node reached twice (a cycle or a shared child) is walked
+    once. The walk stops at ``max_nodes`` emitted nodes (``truncated``) and does not descend
+    past ``max_depth``.
+    """
+    nodes: list[ViewNode] = []
+    seen: set[int] = set()
+    truncated: bool = False
+    next_ref: int = limits.first_ref
+    stack: list[_Pending] = [_Pending(root, 0, 0, True)]
+    while stack:
+        if len(nodes) >= limits.max_nodes:
+            truncated = True
+            break
+        pending: _Pending = stack.pop()
+        node: AxNode = pending.node
+        if id(node) in seen or _outside(node, pending.strict, limits):
+            continue
+        seen.add(id(node))
+        label: str = label_of(node)
+        value: str = value_of(node)
+        indent: int = pending.indent
+        if _emits(node, label, value):
+            nodes.append(
+                ViewNode(
+                    ref=next_ref,
+                    role=node.role or "AXUnknown",
+                    subrole=node.subrole,
+                    label=label,
+                    value="" if value == label else value,
+                    frame=node.frame,
+                    enabled=node.enabled,
+                    focused=node.focused,
+                    indent=indent,
+                    actions=node.actions,
+                )
+            )
+            next_ref += 1
+            indent += 1
+        if pending.depth < limits.max_depth:
+            strict: bool = pending.strict and node.role not in _FREE_ROLES
+            stack.extend(
+                _Pending(child, pending.depth + 1, indent, strict)
+                for child in reversed(node.children)
+            )
+    return DesktopView(nodes=tuple(nodes), truncated=truncated, limits=limits)
