@@ -38,7 +38,7 @@ mutate engine state:
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the read-only test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache.
-6. Last, the Mac live-offline phase (task 111): one test
+6. The Mac live-offline phase (task 111): one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -48,6 +48,13 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: CI on
    #133 showed the first invocation's app quits when the session
    ends, so no attach test can join it.
+7. Last, the Mac stopped phase (task 112, `MAX_E2E_STOPPED=1`): no
+   maxd at all first. The script proves 8770/8771 are free (it never
+   kills a maxd it did not start), hands the test an empty data
+   directory, and runs it through the same `run_signalled_test`
+   helper; the test POSTs `stopped-ready` to the signal listener,
+   the script starts maxd on that directory, and the test recovers
+   in the same app instance.
 
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
@@ -115,6 +122,18 @@ conversation through the API and PATCHes it to `approval_mode ask_risky`
   `<data-dir>/e2e-maxd.pid`, and the same test watches the
   not-reachable line appear within 10 s of the signal, the reply stay
   on screen, composer disabled.
+
+Mac stopped screen (`MaxMacStoppedUITests`, task 112, guarded by
+`MAX_E2E_STOPPED=1`):
+
+- `testStoppedScreenTryAgainRecoversWhenMaxdStarts` — with no maxd and
+  an empty data directory the launch stops on "Max'in motoru bu Mac'te
+  çalışmıyor." with "Tekrar dene"; pressing it while maxd is still down
+  keeps the stopped screen and the button re-enables; the test then
+  POSTs `stopped-ready` to the script's signal listener, the script
+  starts maxd on the same data directory, and pressing Try again in
+  the same app instance opens the chat and a scripted turn
+  round-trips.
 
 Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
@@ -222,7 +241,9 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
   (failing the phase if the test exits first or never signals), kills
   maxd through the pid file, and the same test asserts the line within
   10 s of the signal. The shared helper is `run_signalled_test`; the
-  stopped phase (task 112) uses the same pattern once it merges.
+  stopped phase (task 112) uses the same pattern, with an on-signal
+  command that starts maxd on the phase's data directory instead of
+  killing it.
 - Dark mode is asserted by launch only, not by screenshot.
 - On the Mac, the first pending approval also triggers the system
   notification-permission prompt; the waiting-approval test may need that
