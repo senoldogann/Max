@@ -5,7 +5,6 @@ import SwiftUI
 struct MacRootView: View {
     @State private var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
-    @Environment(\.scenePhase) private var scenePhase
     /// Guards `connect()` against a second run while one is in flight.
     @State private var isConnecting = false
     @State private var activitySession: ActivitySession?
@@ -80,9 +79,6 @@ struct MacRootView: View {
             }
         }
         .task { await connect() }
-        .onChange(of: scenePhase) { _, phase in
-            connection.session?.setForegroundActive(phase == .active)
-        }
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
@@ -172,7 +168,8 @@ struct MacRootView: View {
         let dictated = connection.session?.draftIsDictated == true
         connection.session?.stopWatching()
         connection = next
-        next.session?.setForegroundActive(scenePhase == .active)
+        // The watch runs whether or not Max is frontmost: its poll is loopback, and the
+        // scene phase here reads background even with the window on screen.
         await next.session?.start()
         if let draft, !draft.isEmpty {
             next.session?.restoreDraft(draft, dictated: dictated)
