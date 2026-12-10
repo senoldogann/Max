@@ -87,18 +87,6 @@ final class RunEventTests: XCTestCase {
         }
     }
 
-    func testApprovalEventsLeaveTheRunningTranscriptUnchangedForNow() {
-        let now = Date(timeIntervalSince1970: 0)
-        let transcript = startingRun(with: "Draft my reply", at: now, in: .idle(messages: []))
-        let events: [RunEvent] = [
-            .approvalRequested(id: "a1", category: .send, summary: "Send the reply"),
-            .approvalResolved(id: "a1", status: .denied),
-        ]
-        for event in events {
-            XCTAssertEqual(applying(event, at: now, to: transcript), transcript)
-        }
-    }
-
     func testUnknownTypeThrows() {
         XCTAssertThrowsError(try decode(#"{"type":"heartbeat"}"#)) { error in
             XCTAssertEqual(error as? RunEventDecodingError, .unknownType("heartbeat"))

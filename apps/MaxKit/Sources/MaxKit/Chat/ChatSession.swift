@@ -100,6 +100,24 @@ public final class ChatSession {
         }
     }
 
+    /// Sends the owner's decision for one pending approval. The card shows
+    /// the final state on success, and maxd's own message when the approval
+    /// is no longer pending.
+    public func decideApproval(id: String, allow: Bool) async {
+        guard let approval = transcript.approvals.first(where: { $0.id == id }),
+            approval.status == .pending, !approval.isDeciding
+        else { return }
+        transcript = decidingApproval(id: id, in: transcript)
+        do {
+            let decided = try await client.decideApproval(id: id, allow: allow)
+            transcript = decidedApproval(decided, in: transcript)
+        } catch {
+            transcript = failingApprovalDecision(
+                id: id, message: decisionErrorMessage(for: error), in: transcript
+            )
+        }
+    }
+
     /// The avatar finished playing a reaction.
     public func reactionFinished(_ state: AvatarState) {
         transcript.pendingReactions = transcript.pendingReactions.filter { $0.state != state }
@@ -112,4 +130,18 @@ public final class ChatSession {
         }
         return try await client.createConversation(title: nil)
     }
+}
+
+/// The message the approval card shows when sending a decision fails: the
+/// `detail` maxd answered with, such as its 409 for an approval that is no
+/// longer pending, and the error's own words otherwise.
+func decisionErrorMessage(for error: Error) -> String {
+    if let clientError = error as? MaxClientError,
+        case .http(_, let body) = clientError,
+        let fields = try? JSONDecoder().decode([String: String].self, from: Data(body.utf8)),
+        let detail = fields["detail"]
+    {
+        return detail
+    }
+    return error.localizedDescription
 }

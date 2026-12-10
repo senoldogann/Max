@@ -1,11 +1,49 @@
 import Foundation
 
+/// One approval card in the transcript: what Max asked, and where it stands.
+///
+/// `afterMessageID` anchors the card under the message that was last when Max
+/// asked, so later replies stay below it. It is nil only when no message
+/// preceded the request.
+public struct ChatApproval: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var category: ApprovalCategory
+    /// What Max wants to do, as the engine worded it. Untrusted text.
+    public var summary: String
+    public var status: ApprovalStatus
+    public var afterMessageID: UUID?
+    /// A decision call for this approval is in flight.
+    public var isDeciding: Bool
+    /// Why the last decision call failed, shown while the card is pending.
+    public var decisionError: String?
+
+    public init(
+        id: String,
+        category: ApprovalCategory,
+        summary: String,
+        status: ApprovalStatus,
+        afterMessageID: UUID?,
+        isDeciding: Bool,
+        decisionError: String?
+    ) {
+        self.id = id
+        self.category = category
+        self.summary = summary
+        self.status = status
+        self.afterMessageID = afterMessageID
+        self.isDeciding = isDeciding
+        self.decisionError = decisionError
+    }
+}
+
 /// What the chat screen shows: the messages plus the state of the current run.
 ///
 /// A plain value. `applying(_:to:)` folds run events into it, so the streaming logic is
 /// pure and the tests cover it without a server.
 public struct ChatTranscript: Equatable, Sendable {
     public var messages: [ChatMessage]
+    /// The approval cards asked in this chat, in the order Max asked them.
+    public var approvals: [ChatApproval]
     /// The reply being streamed, if a run is writing one.
     public var streamingMessageID: UUID?
     /// The tool the run is executing, as the engine names it.
@@ -20,6 +58,7 @@ public struct ChatTranscript: Equatable, Sendable {
 
     public init(
         messages: [ChatMessage],
+        approvals: [ChatApproval],
         streamingMessageID: UUID?,
         activeToolName: String?,
         streamedTextLength: Int,
@@ -28,6 +67,7 @@ public struct ChatTranscript: Equatable, Sendable {
         failure: String?
     ) {
         self.messages = messages
+        self.approvals = approvals
         self.streamingMessageID = streamingMessageID
         self.activeToolName = activeToolName
         self.streamedTextLength = streamedTextLength
@@ -36,10 +76,16 @@ public struct ChatTranscript: Equatable, Sendable {
         self.failure = failure
     }
 
+    /// Whether Max is waiting on the owner to allow or deny an action.
+    public var hasPendingApproval: Bool {
+        approvals.contains { $0.status == .pending }
+    }
+
     /// A transcript with these messages and no run.
     public static func idle(messages: [ChatMessage]) -> ChatTranscript {
         ChatTranscript(
             messages: messages,
+            approvals: [],
             streamingMessageID: nil,
             activeToolName: nil,
             streamedTextLength: 0,
@@ -73,8 +119,12 @@ public func applying(_ event: RunEvent, at date: Date, to transcript: ChatTransc
     case .toolCall(_, let name, _):
         next.activeToolName = name
         next.streamingMessageID = nil
-    case .usage, .approvalRequested, .approvalResolved:
+    case .usage:
         break
+    case .approvalRequested(let id, let category, let summary):
+        next = requestingApproval(id: id, category: category, summary: summary, in: next)
+    case .approvalResolved(let id, let status):
+        next = resolvingApproval(id: id, status: status, in: next)
     case .done:
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
@@ -112,13 +162,90 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
     AvatarSnapshot(
         isConnected: isConnected,
         isVoiceActive: false,
-        isAwaitingApproval: false,
+        isAwaitingApproval: transcript.hasPendingApproval,
         pendingReactions: transcript.pendingReactions,
         activeToolName: transcript.activeToolName,
         streamedTextLength: transcript.streamedTextLength,
         hasInteractiveRun: transcript.isRunning,
         hasScheduledRun: false
     )
+}
+
+/// The transcript after Max asked to do something risky. A request the
+/// transcript already holds is not added twice, so a resumed stream that
+/// replays the event leaves one card.
+public func requestingApproval(
+    id: String, category: ApprovalCategory, summary: String, in transcript: ChatTranscript
+) -> ChatTranscript {
+    guard !transcript.approvals.contains(where: { $0.id == id }) else { return transcript }
+    var next = transcript
+    next.approvals.append(
+        ChatApproval(
+            id: id,
+            category: category,
+            summary: summary,
+            status: .pending,
+            afterMessageID: transcript.messages.last?.id,
+            isDeciding: false,
+            decisionError: nil
+        )
+    )
+    return next
+}
+
+/// The transcript after an approval was allowed, denied or expired.
+public func resolvingApproval(
+    id: String, status: ApprovalResolution, in transcript: ChatTranscript
+) -> ChatTranscript {
+    updatingApproval(id: id, in: transcript) { approval in
+        approval.status = ApprovalStatus(status)
+        approval.isDeciding = false
+        approval.decisionError = nil
+    }
+}
+
+/// The transcript while the owner's decision for one approval is being sent.
+public func decidingApproval(id: String, in transcript: ChatTranscript) -> ChatTranscript {
+    updatingApproval(id: id, in: transcript) { approval in
+        approval.isDeciding = true
+        approval.decisionError = nil
+    }
+}
+
+/// The transcript after maxd accepted the owner's decision.
+public func decidedApproval(
+    _ decided: Approval, in transcript: ChatTranscript
+) -> ChatTranscript {
+    updatingApproval(id: decided.id, in: transcript) { approval in
+        approval.status = decided.status
+        approval.isDeciding = false
+        approval.decisionError = nil
+    }
+}
+
+/// The transcript after sending the owner's decision failed. A card that
+/// already resolved through the event stream keeps its final state and
+/// shows no error.
+public func failingApprovalDecision(
+    id: String, message: String, in transcript: ChatTranscript
+) -> ChatTranscript {
+    updatingApproval(id: id, in: transcript) { approval in
+        approval.isDeciding = false
+        if approval.status == .pending {
+            approval.decisionError = message
+        }
+    }
+}
+
+private func updatingApproval(
+    id: String, in transcript: ChatTranscript, change: (inout ChatApproval) -> Void
+) -> ChatTranscript {
+    guard let index = transcript.approvals.firstIndex(where: { $0.id == id }) else {
+        return transcript
+    }
+    var next = transcript
+    change(&next.approvals[index])
+    return next
 }
 
 /// Streamed text extends the reply being written, or starts a new one after a tool call.

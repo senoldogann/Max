@@ -125,6 +125,16 @@ public enum ApprovalCategory: String, Codable, Equatable, Sendable {
     case send
     case delete
     case systemSettings = "system_settings"
+
+    /// The label the approval card shows for this category.
+    public var label: String {
+        switch self {
+        case .payment: return "Payment"
+        case .send: return "Send"
+        case .delete: return "Delete"
+        case .systemSettings: return "System settings"
+        }
+    }
 }
 
 /// The final decision on one approval, not the end of the run itself.
@@ -132,6 +142,72 @@ public enum ApprovalResolution: String, Codable, Equatable, Sendable {
     case allowed
     case denied
     case expired
+}
+
+/// Where one approval stands, mirroring the engine's `ApprovalStatus`.
+public enum ApprovalStatus: String, Codable, Equatable, Sendable {
+    case pending
+    case allowed
+    case denied
+    case expired
+}
+
+extension ApprovalStatus {
+    /// The status a resolution leaves an approval in.
+    public init(_ resolution: ApprovalResolution) {
+        switch resolution {
+        case .allowed: self = .allowed
+        case .denied: self = .denied
+        case .expired: self = .expired
+        }
+    }
+}
+
+/// One approval, as returned by the approval routes.
+public struct Approval: Codable, Equatable, Sendable {
+    public var id: String
+    public var runID: String
+    public var tool: String
+    public var category: ApprovalCategory
+    public var summary: String
+    public var status: ApprovalStatus
+    public var createdAt: String
+    public var decidedAt: String?
+    public var decidedByDevice: Int?
+
+    public init(
+        id: String,
+        runID: String,
+        tool: String,
+        category: ApprovalCategory,
+        summary: String,
+        status: ApprovalStatus,
+        createdAt: String,
+        decidedAt: String?,
+        decidedByDevice: Int?
+    ) {
+        self.id = id
+        self.runID = runID
+        self.tool = tool
+        self.category = category
+        self.summary = summary
+        self.status = status
+        self.createdAt = createdAt
+        self.decidedAt = decidedAt
+        self.decidedByDevice = decidedByDevice
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case runID = "run_id"
+        case tool
+        case category
+        case summary
+        case status
+        case createdAt = "created_at"
+        case decidedAt = "decided_at"
+        case decidedByDevice = "decided_by_device"
+    }
 }
 
 /// One run event payload, decoded on its `type` field.
