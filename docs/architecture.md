@@ -182,7 +182,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   permission on every new connection. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper strip →
   overlays first → diff → 9,000 character budget, all pure functions. `browser_act` runs up to 10 steps and returns
   the settled diff. The document title is labeled separately from visible headings, inside the same untrusted
-  view and budget. Screenshots with ref labels only on request.
+  view and budget. Screenshots with ref labels only on request. The tools and live view share one session.
+  When its page closes, crashes, or disconnects, they discard the dead handles and open a fresh page on the same
+  profile. Page refs from the old session are invalid; an interrupted action is not replayed.
 - **Desktop:** accessibility snapshot with stable refs, skeleton view for dense windows, diffs per conversation,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
   for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display
