@@ -9,7 +9,7 @@ struct CircleIconButton: View {
 
     let icon: MaxIcon
     let label: String
-    var action: () -> Void = {}
+    let action: () -> Void
 
     var body: some View {
         Button(action: action) {

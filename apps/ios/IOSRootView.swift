@@ -34,7 +34,7 @@ struct IOSRootView: View {
     }
 
     @State private var selection: Destination = .chat
-    /// Sleeping until the API client feeds `resolveAvatarState(_:)` a live snapshot.
+    /// Sleeping until the iOS app has a client that feeds `resolveAvatarState(_:)` a live snapshot.
     @State private var avatarState: AvatarState = .sleeping
     @State private var isDrawerPresented = false
     @State private var isProfilePresented = false
@@ -58,12 +58,16 @@ struct IOSRootView: View {
                 onSettings: {
                     isDrawerPresented = false
                     isSettingsPresented = true
+                },
+                onNewChat: {
+                    isDrawerPresented = false
+                    selection = .chat
                 }
             )
             .presentationDetents([.large])
         }
         .sheet(isPresented: $isProfilePresented) {
-            ProfileSheet()
+            ProfileSheet(avatarState: avatarState)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isSettingsPresented) {
@@ -76,40 +80,45 @@ struct IOSRootView: View {
     private func screen(for destination: Destination) -> some View {
         switch destination {
         case .chat:
-            // MaxKit's ChatScreen needs a live ChatSession, which lands with the API client.
-            // Until then the tab keeps main's animated avatar, inside the same chrome.
+            // The chat transcript and composer come with the iOS API client; MaxKit has the components.
             ScreenChrome(
+                avatarState: avatarState,
+                contextIcon: .more,
                 contextLabel: "Open the profile",
-                onMenu: { isDrawerPresented = true },
-                onContext: { isProfilePresented = true }
+                onMenu: openDrawer,
+                onContext: openProfile
             ) {
-                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-                MaxTheme.text("Chat", style: .screenTitle)
-                MaxTheme.text("The conversation lands with the API client.", style: .rowSubtitle)
+                EmptyView()
             }
         case .feed:
             FeedScreen(
-                onMenu: { isDrawerPresented = true },
-                onContext: { isProfilePresented = true }
+                title: "Feed",
+                sections: SampleData.feedSections,
+                avatarState: avatarState,
+                onMenu: openDrawer,
+                onContext: openProfile
             )
         case .ideas:
             FeedScreen(
-                onMenu: { isDrawerPresented = true },
-                onContext: { isProfilePresented = true }
+                title: "Ideas",
+                sections: SampleData.ideaSections,
+                avatarState: avatarState,
+                onMenu: openDrawer,
+                onContext: openProfile
             )
         case .goals:
-            GoalsScreen(
-                onMenu: { isDrawerPresented = true },
-                onContext: { isProfilePresented = true }
-            )
+            GoalsScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
         case .library:
-            LibraryScreen(
-                onMenu: { isDrawerPresented = true },
-                onContext: { isProfilePresented = true }
-            )
+            LibraryScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
         }
+    }
+
+    private func openDrawer() {
+        isDrawerPresented = true
+    }
+
+    private func openProfile() {
+        isProfilePresented = true
     }
 }
 

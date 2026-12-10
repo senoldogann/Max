@@ -29,10 +29,6 @@ targets:
     platform: iOS
     sources:
       - path: ios
-      # The avatar ships with the repo; the iOS target copies it into the bundle so
-      # `MaxAvatar` can load it by name next to the app icon asset.
-      - path: ../assets/brand/avatar/max-avatar-1024.png
-        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max

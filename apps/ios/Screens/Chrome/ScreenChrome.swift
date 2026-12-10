@@ -8,11 +8,12 @@ struct ScreenChrome<Content: View>: View {
     /// Room kept above the content for the top bar, at the 80 pt avatar size.
     private static var topInset: CGFloat { MaxTheme.Spacing.avatarSize + 32 }
 
-    var contextIcon: MaxIcon = .more
-    var contextLabel: String = "Open the profile"
-    var onMenu: () -> Void = {}
-    var onContext: () -> Void = {}
-    @ViewBuilder var content: Content
+    let avatarState: AvatarState
+    let contextIcon: MaxIcon
+    let contextLabel: String
+    let onMenu: () -> Void
+    let onContext: () -> Void
+    @ViewBuilder let content: Content
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -51,7 +52,8 @@ struct ScreenChrome<Content: View>: View {
 
     private var identity: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
-            MaxAvatar()
+            // Reactions are dropped until the iOS app has a client that queues them.
+            AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
             namePill
         }
     }
@@ -59,8 +61,9 @@ struct ScreenChrome<Content: View>: View {
     private var namePill: some View {
         HStack(spacing: 6) {
             MaxTheme.text("Max", style: .namePill)
+            // The avatar state's accent, so the dot never claims a connection the app does not have.
             Circle()
-                .fill(MaxTheme.ColorToken.statusGreen.color)
+                .fill(avatarState.accent.color)
                 .frame(width: 6, height: 6)
                 .accessibilityHidden(true)
         }
@@ -70,7 +73,6 @@ struct ScreenChrome<Content: View>: View {
         .overlay {
             Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Max, connected")
+        .accessibilityHidden(true)
     }
 }

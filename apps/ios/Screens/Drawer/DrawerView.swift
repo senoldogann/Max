@@ -5,8 +5,9 @@ import MaxKit
 /// the side chats, and the footer with settings, search and compose.
 struct DrawerView: View {
 
-    var onClose: () -> Void = {}
-    var onSettings: () -> Void = {}
+    let onClose: () -> Void
+    let onSettings: () -> Void
+    let onNewChat: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
@@ -25,7 +26,7 @@ struct DrawerView: View {
 
     private var header: some View {
         HStack(alignment: .top) {
-            MaxTheme.text("Max", style: .profileName)
+            MaxTheme.text("Max", style: .screenTitle)
             Spacer()
             CircleIconButton(icon: .close, label: "Close the menu", action: onClose)
         }
@@ -111,7 +112,7 @@ struct DrawerView: View {
             .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Search")
-            CircleIconButton(icon: .squarePen, label: "Start a new chat")
+            CircleIconButton(icon: .squarePen, label: "Start a new chat", action: onNewChat)
         }
     }
 }

@@ -1,17 +1,26 @@
 import SwiftUI
 import MaxKit
 
-/// Ideas and the feed: 56 pt illustration tiles, a two-line title, a four-line subtitle and
-/// full-width dividers, under 28 pt semibold section titles.
+/// Ideas and the feed: the screen title, then sections of 56 pt illustration tiles with a two-line
+/// title, a four-line subtitle and full-width dividers, under 28 pt semibold section titles.
 struct FeedScreen: View {
 
-    var onMenu: () -> Void = {}
-    var onContext: () -> Void = {}
+    let title: String
+    let sections: [SampleData.FeedSection]
+    let avatarState: AvatarState
+    let onMenu: () -> Void
+    let onContext: () -> Void
 
     var body: some View {
-        ScreenChrome(onMenu: onMenu, onContext: onContext) {
-            ForEach(SampleData.feedSections.indices, id: \.self) { index in
-                let section = SampleData.feedSections[index]
+        ScreenChrome(
+            avatarState: avatarState,
+            contextIcon: .more,
+            contextLabel: "Open the profile",
+            onMenu: onMenu,
+            onContext: onContext
+        ) {
+            MaxTheme.text(title, style: .screenTitle)
+            ForEach(sections) { section in
                 VStack(alignment: .leading, spacing: 12) {
                     MaxTheme.text(section.title, style: .screenTitle)
                     VStack(spacing: 0) {

@@ -5,16 +5,27 @@ import MaxKit
 /// with its categories. See `docs/design.md`, "Screens and components → Goals".
 struct GoalsScreen: View {
 
-    var onMenu: () -> Void = {}
-    var onContext: () -> Void = {}
+    let avatarState: AvatarState
+    let onMenu: () -> Void
+    let onContext: () -> Void
 
     var body: some View {
-        ScreenChrome(onMenu: onMenu, onContext: onContext) {
+        ScreenChrome(
+            avatarState: avatarState,
+            contextIcon: .more,
+            contextLabel: "Open the profile",
+            onMenu: onMenu,
+            onContext: onContext
+        ) {
             MaxTheme.text("Goals", style: .screenTitle)
-            SectionHeader(title: "Tracking", dot: .statusGreen)
-            trackingRows
-            SectionHeader(title: "Goals", dot: .statusBlue)
-            goalRows
+            VStack(alignment: .leading, spacing: 4) {
+                SectionHeader(title: "Tracking", dot: .statusGreen)
+                trackingRows
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                SectionHeader(title: "Goals", dot: .statusBlue)
+                goalRows
+            }
             createGoalSection
         }
     }
@@ -66,6 +77,7 @@ struct GoalsScreen: View {
                                 .frame(width: 20, height: 20)
                                 .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
                         }
+                        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
                         .contentShape(Rectangle())
                     }
@@ -106,6 +118,8 @@ struct GoalRow: View {
                     .scaledToFit()
                     .frame(width: 20, height: 20)
                     .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Options for \(goal.title)")
@@ -129,7 +143,7 @@ struct GoalCheckbox: View {
             .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
             .overlay {
                 if isDone {
-                    MaxIcon.goals.image
+                    MaxIcon.check.image
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()

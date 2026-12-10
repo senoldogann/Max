@@ -13,11 +13,18 @@ struct LibraryScreen: View {
 
     @State private var segment: Segment = .files
 
-    var onMenu: () -> Void = {}
-    var onContext: () -> Void = {}
+    let avatarState: AvatarState
+    let onMenu: () -> Void
+    let onContext: () -> Void
 
     var body: some View {
-        ScreenChrome(onMenu: onMenu, onContext: onContext) {
+        ScreenChrome(
+            avatarState: avatarState,
+            contextIcon: .more,
+            contextLabel: "Open the profile",
+            onMenu: onMenu,
+            onContext: onContext
+        ) {
             MaxTheme.text("Library", style: .screenTitle)
             segmentedBar
             rows
@@ -30,12 +37,11 @@ struct LibraryScreen: View {
                 Button {
                     segment = option
                 } label: {
-                    MaxTheme.text(option.rawValue, style: .namePill)
-                        .foregroundStyle(
-                            segment == option
-                                ? MaxTheme.ColorToken.textPrimary.color
-                                : MaxTheme.ColorToken.textSecondary.color
-                        )
+                    MaxTheme.text(
+                        option.rawValue,
+                        style: .namePill,
+                        color: segment == option ? .textPrimary : .textSecondary
+                    )
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity)
@@ -96,6 +102,8 @@ struct LibraryRow: View {
                     .scaledToFit()
                     .frame(width: 20, height: 20)
                     .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Options for \(item.name)")

@@ -83,7 +83,7 @@ struct SettingsSheet: View {
                             .frame(width: 16, height: 16)
                             .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
                     }
-                    .frame(height: 60)
+                    .frame(minHeight: 60)
                     .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                     .contentShape(Rectangle())
                 }
