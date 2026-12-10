@@ -9,7 +9,6 @@ struct CircleIconButton: View {
     let icon: MaxIcon
     let label: String
     var action: () -> Void = {}
-    var size: CGFloat = Self.diameter
 
     var body: some View {
         Button(action: action) {
@@ -19,7 +18,7 @@ struct CircleIconButton: View {
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(width: size, height: size)
+                .frame(width: Self.diameter, height: Self.diameter)
                 .background(.ultraThinMaterial, in: Circle())
         }
         .buttonStyle(.plain)
