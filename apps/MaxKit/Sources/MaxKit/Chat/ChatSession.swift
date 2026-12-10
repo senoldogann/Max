@@ -70,7 +70,9 @@ public final class ChatSession {
             let conversation = try await latestConversation()
             let stored = try await client.messages(conversationID: conversation.id)
             conversationID = conversation.id
-            transcript = .idle(messages: try stored.map(chatMessage(from:)))
+            var loaded = ChatTranscript.idle(messages: try stored.map(chatMessage(from:)))
+            loaded.failure = loadingFailure(of: stored)
+            transcript = loaded
             isConnected = true
         } catch {
             isConnected = false
