@@ -28,18 +28,39 @@ public struct PairingCode: Codable, Equatable, Sendable {
 ///
 /// The name is whatever the device called itself, so it is shown verbatim
 /// and never used as a localization key or as identity. The Tailscale login
-/// is nil when maxd could not read one for the exchange.
-public struct PendingDevice: Codable, Equatable, Sendable, Identifiable {
+/// is nil when maxd could not read one for the exchange. `expiresAt` is when
+/// maxd revokes the device unless the owner answers; an unreadable date
+/// fails decoding instead of guessing a deadline.
+public struct PendingDevice: Decodable, Equatable, Sendable, Identifiable {
     public var id: Int
     public var name: String
     public var tailscaleLogin: String?
     public var createdAt: String
+    public var expiresAt: Date
 
-    public init(id: Int, name: String, tailscaleLogin: String?, createdAt: String) {
+    public init(id: Int, name: String, tailscaleLogin: String?, createdAt: String, expiresAt: Date) {
         self.id = id
         self.name = name
         self.tailscaleLogin = tailscaleLogin
         self.createdAt = createdAt
+        self.expiresAt = expiresAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        tailscaleLogin = try container.decodeIfPresent(String.self, forKey: .tailscaleLogin)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        let rawExpiry = try container.decode(String.self, forKey: .expiresAt)
+        do {
+            expiresAt = try isoDate(rawExpiry)
+        } catch {
+            throw DecodingError.dataCorruptedError(
+                forKey: .expiresAt, in: container,
+                debugDescription: "expires_at is not an ISO 8601 date: \(rawExpiry)"
+            )
+        }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -47,6 +68,7 @@ public struct PendingDevice: Codable, Equatable, Sendable, Identifiable {
         case name
         case tailscaleLogin = "tailscale_login"
         case createdAt = "created_at"
+        case expiresAt = "expires_at"
     }
 }
 
@@ -206,18 +228,5 @@ public func deviceRowPresentation(
             icon: .smartphone,
             canRevoke: true
         )
-    }
-}
-
-/// The pending pairings that are new since the last poll, in the order maxd
-/// returned them. The Mac app asks the owner once per device, so an id it
-/// has already seen never comes back here, and an id repeated inside one
-/// poll is reported once.
-public func newPendingPairings(
-    seenIDs: Set<Int>, pending: [PendingDevice]
-) -> [PendingDevice] {
-    var reported = seenIDs
-    return pending.filter { device in
-        reported.insert(device.id).inserted
     }
 }

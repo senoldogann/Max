@@ -877,6 +877,16 @@
         }
       }
     },
+    "OK" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam"
+          }
+        }
+      }
+    },
     "Onboarding" : {
       "localizations" : {
         "en" : {
@@ -1449,6 +1459,16 @@
         }
       }
     },
+    "The pairing request from %@ ended before it was answered. Pair again from Settings." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar'dan yeniden eşleyin."
+          }
+        }
+      }
+    },
     "The welcome window lists the grants Max needs and the dictation model." : {
       "localizations" : {
         "en" : {
@@ -1667,6 +1687,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max'e hoş geldin"
+          }
+        }
+      }
+    },
+    "Your answer for “%@” did not reach Max: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your answer for “%1$@” did not reach Max: %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” için yanıtınız Max'e ulaşmadı: %2$@"
           }
         }
       }

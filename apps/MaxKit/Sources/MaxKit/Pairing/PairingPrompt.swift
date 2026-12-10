@@ -1,0 +1,86 @@
+import Foundation
+
+/// What the Mac's pairing prompt is doing: the device it is asking about,
+/// the devices waiting behind it, and every id it has ever taken in.
+///
+/// A device is asked about once. It leaves the prompt when the owner
+/// answers it (`advancePairingPrompt`) or when it drops out of maxd's
+/// pending list, because its deadline passed or another session decided it
+/// (`applyPendingPairings`). The prompt never blocks polling, so a device
+/// that lapses while its question is on screen is noticed on the next poll.
+public struct PairingPromptState: Equatable, Sendable {
+    public var asking: PendingDevice?
+    public var queue: [PendingDevice]
+    public var seenIDs: Set<Int>
+
+    public init(asking: PendingDevice?, queue: [PendingDevice], seenIDs: Set<Int>) {
+        self.asking = asking
+        self.queue = queue
+        self.seenIDs = seenIDs
+    }
+
+    /// Nothing asked, nothing waiting, nothing seen.
+    public static let empty = PairingPromptState(asking: nil, queue: [], seenIDs: [])
+}
+
+/// The prompt after one poll, and the devices that left maxd's pending list
+/// before the owner answered them, so the app can say they lapsed.
+public struct PairingPromptUpdate: Equatable, Sendable {
+    public var state: PairingPromptState
+    public var lapsed: [PendingDevice]
+
+    public init(state: PairingPromptState, lapsed: [PendingDevice]) {
+        self.state = state
+        self.lapsed = lapsed
+    }
+}
+
+/// Folds one poll of `GET /v1/pairing/pending` into the prompt.
+///
+/// Devices no longer pending are dropped and reported as lapsed: the one
+/// on screen first, then queued ones in queue order. New ids join the queue
+/// in maxd's order, once each, even when a poll repeats an id. When nothing
+/// is on screen, the first queued device is asked about next.
+public func applyPendingPairings(
+    _ state: PairingPromptState, pending: [PendingDevice]
+) -> PairingPromptUpdate {
+    let pendingIDs = Set(pending.map(\.id))
+    var lapsed: [PendingDevice] = []
+    var asking = state.asking
+    if let current = asking, !pendingIDs.contains(current.id) {
+        lapsed.append(current)
+        asking = nil
+    }
+    lapsed.append(contentsOf: state.queue.filter { !pendingIDs.contains($0.id) })
+    var queue = state.queue.filter { pendingIDs.contains($0.id) }
+    var seenIDs = state.seenIDs
+    for device in pending where seenIDs.insert(device.id).inserted {
+        queue.append(device)
+    }
+    if asking == nil, !queue.isEmpty {
+        asking = queue.removeFirst()
+    }
+    return PairingPromptUpdate(
+        state: PairingPromptState(asking: asking, queue: queue, seenIDs: seenIDs),
+        lapsed: lapsed
+    )
+}
+
+/// The prompt after the device on screen was settled, whether answered or
+/// found lapsed: the next queued device, if any, is asked about.
+public func advancePairingPrompt(_ state: PairingPromptState) -> PairingPromptState {
+    var queue = state.queue
+    let next = queue.isEmpty ? nil : queue.removeFirst()
+    return PairingPromptState(asking: next, queue: queue, seenIDs: state.seenIDs)
+}
+
+/// Whether a failed decision means the device is no longer pending on
+/// maxd: its deadline passed, or it was already decided. maxd answers 404
+/// for both; any other failure leaves the device pending, so the owner can
+/// answer again.
+public func isPairingNoLongerPending(_ error: Error) -> Bool {
+    if case .http(let statusCode, _) = error as? MaxClientError {
+        return statusCode == 404
+    }
+    return false
+}

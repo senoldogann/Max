@@ -3,7 +3,7 @@ import XCTest
 @testable import MaxKit
 
 /// The pairing contract's pure logic: decoding, the QR payload, the
-/// countdown, the device rows and the pending poll's dedup.
+/// countdown and the device rows.
 final class PairingTests: XCTestCase {
 
     private let english = Locale(identifier: "en_US")
@@ -43,17 +43,29 @@ final class PairingTests: XCTestCase {
             [PendingDevice].self,
             from: Data(
                 #"""
-                [{"id":7,"name":"Senol's iPhone",
-                  "tailscale_login":"senol@example.com",
-                  "created_at":"2026-12-10T10:29:00+00:00"}]
+                [{"id":7,"name":"Owner's iPhone",
+                  "tailscale_login":"owner@example.com",
+                  "created_at":"2026-12-10T10:29:00+00:00",
+                  "expires_at":"2026-12-10T10:31:00.250000+00:00"}]
                 """#.utf8
             )
         )
         XCTAssertEqual(pending.count, 1)
         XCTAssertEqual(pending[0].id, 7)
-        XCTAssertEqual(pending[0].name, "Senol's iPhone")
-        XCTAssertEqual(pending[0].tailscaleLogin, "senol@example.com")
+        XCTAssertEqual(pending[0].name, "Owner's iPhone")
+        XCTAssertEqual(pending[0].tailscaleLogin, "owner@example.com")
         XCTAssertEqual(pending[0].createdAt, "2026-12-10T10:29:00+00:00")
+        XCTAssertEqual(pending[0].expiresAt.timeIntervalSince1970, 1_796_898_660.25, accuracy: 0.001)
+    }
+
+    func testPendingDeviceWithoutAReadableExpiryThrows() {
+        for expiry in [#""#, #","expires_at":"soon""#] {
+            let json = #"[{"id":7,"name":"iPhone","tailscale_login":null,"#
+                + #""created_at":"2026-12-10T10:29:00+00:00""# + expiry + "}]"
+            XCTAssertThrowsError(
+                try JSONDecoder().decode([PendingDevice].self, from: Data(json.utf8))
+            )
+        }
     }
 
     func testDeviceDecodesAndUnknownKindThrows() throws {
@@ -210,26 +222,6 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(row.lastSeenText, "5 min ago")
         XCTAssertEqual(row.icon, .smartphone)
         XCTAssertTrue(row.canRevoke)
-    }
-
-    // MARK: - Pending poll
-
-    func testNewPendingPairingsReportsEachIDOnce() {
-        let first = PendingDevice(
-            id: 7, name: "iPhone", tailscaleLogin: nil, createdAt: "2026-12-10T10:29:00+00:00"
-        )
-        let second = PendingDevice(
-            id: 8, name: "iPad", tailscaleLogin: nil, createdAt: "2026-12-10T10:30:00+00:00"
-        )
-        XCTAssertEqual(
-            newPendingPairings(seenIDs: [], pending: [first, first, second]).map(\.id),
-            [7, 8]
-        )
-        XCTAssertEqual(
-            newPendingPairings(seenIDs: [7], pending: [first, second]).map(\.id),
-            [8]
-        )
-        XCTAssertTrue(newPendingPairings(seenIDs: [7, 8], pending: [first, second]).isEmpty)
     }
 
     // MARK: - Catalog helpers

@@ -79,7 +79,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
-  `POST /v1/pairing`, list offers at `GET /v1/pairing/pending`, and approve or deny at
+  `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
   `pairing_pending` snapshots for the prompt. `POST /v1/pairing/exchange` is available on both
   listeners. It rate-limits attempts before parsing, caps requests at 4 KiB, and returns a pending credential. It cannot call the API
