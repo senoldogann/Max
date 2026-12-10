@@ -4,18 +4,31 @@ The feed is a read model over what the store already holds, not a parallel
 log: one item per finished run. A run that edited SOUL.md or MEMORY.md shows
 up through its ``memory_write`` / ``memory_append`` tool calls in the detail,
 so memory changes need no separate item kind.
+
+A run startup recovery interrupted is told to the owner here: recovery
+writes its ``interrupted`` error event (the write stays in the store
+adapter), and that event derives exactly one row titled
+``RESTARTED_TITLE`` with the run's prompt as the detail. A second startup
+finds the run already terminal, writes nothing, and so adds no second row.
+A run the owner stopped carries a different message and keeps its prompt
+as the title, so it never reads as a restart.
 """
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.store.runs import Run, RunEvent
 
 ActivityKind = Literal["chat", "scheduled", "interrupted", "failed"]
 ActivityIcon = Literal["chat", "clock", "alert"]
 
 TITLE_LIMIT = 60
+DETAIL_LIMIT = 80
+
+#: The title of the row that tells the owner a restart cut a run short.
+RESTARTED_TITLE = "Max restarted before this finished"
 
 _ICONS: dict[ActivityKind, ActivityIcon] = {
     "chat": "chat",
@@ -45,6 +58,23 @@ def _title(raw: str | None, fallback: str) -> str:
     if len(text) <= TITLE_LIMIT:
         return text
     return text[: TITLE_LIMIT - 1].rstrip() + "…"
+
+
+def prompt_excerpt(prompt: str | None) -> str:
+    """The first 80 characters of a prompt, cut on a word boundary.
+
+    Whitespace collapses first. A prompt that fits is returned whole; a
+    longer one keeps whole words within the limit and ends with "…", so
+    the excerpt never exceeds 80 characters. A single word longer than
+    the limit has no boundary to cut on and is cut at the limit.
+    """
+    text = " ".join((prompt or "").split())
+    if len(text) <= DETAIL_LIMIT:
+        return text
+    head = text[: DETAIL_LIMIT - 1]
+    if text[DETAIL_LIMIT - 1] != " " and " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return head.rstrip() + "…"
 
 
 def _tool_names(events: Iterable[RunEvent]) -> list[str]:
@@ -95,22 +125,30 @@ def _item(
     if kind is None:
         return None
     if run.schedule_id is not None:
-        raw_title = schedule_prompts.get(run.schedule_id)
-        if raw_title is None:
-            raw_title = first_user_messages.get(run.conversation_id)
+        prompt = schedule_prompts.get(run.schedule_id)
+        if prompt is None:
+            prompt = first_user_messages.get(run.conversation_id)
         fallback = "Scheduled work"
     else:
-        raw_title = first_user_messages.get(run.conversation_id)
+        prompt = first_user_messages.get(run.conversation_id)
         fallback = "Chat"
-    if kind in ("failed", "interrupted"):
+    if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
+        # Startup recovery cut this run short: say so, and show what the
+        # owner had asked for. The row links through conversation_id,
+        # the same way every other row links.
+        title = RESTARTED_TITLE
+        detail = prompt_excerpt(prompt)
+    elif kind in ("failed", "interrupted"):
+        title = _title(prompt, fallback)
         detail = error_message or ""
     else:
+        title = _title(prompt, fallback)
         detail = ", ".join(_tool_names(events))
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,
         kind=kind,
-        title=_title(raw_title, fallback),
+        title=title,
         detail=detail,
         icon=_ICONS[kind],
         time=run.finished_at or run.created_at,

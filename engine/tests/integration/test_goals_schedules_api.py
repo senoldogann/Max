@@ -1,4 +1,5 @@
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -6,8 +7,10 @@ import httpx
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, DeviceTokenStore, connect
+from maxd.store.goals import ScheduleStore
 
 
 def _client(tmp_path: Path) -> httpx.Client:
@@ -52,13 +55,13 @@ def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:
             json={
                 "kind": "once",
                 "cron": None,
-                "run_at": "2026-12-31T12:00:00+02:00",
+                "run_at": "2099-12-31T12:00:00+02:00",
                 "goal_id": None,
                 "enabled": False,
             },
         )
         assert changed.status_code == 200
-        assert changed.json()["run_at"] == "2026-12-31T10:00:00Z"
+        assert changed.json()["run_at"] == "2099-12-31T10:00:00Z"
         assert changed.json()["enabled"] is False
         assert client.get("/v1/schedules", params={"goal_id": key}).json() == []
         assert client.delete(goal_url).status_code == 204
@@ -81,7 +84,7 @@ def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) 
             ({"timezone": "Mars/Missing"}, "timezone"),
             ({"cron": "60 9 * * *"}, "cron"),
             ({"cron": None}, "cron"),
-            ({"kind": "once", "cron": None, "run_at": "2026-12-31T09:00:00"}, "run_at"),
+            ({"kind": "once", "cron": None, "run_at": "2099-12-31T09:00:00"}, "run_at"),
             ({"goal_id": "missing"}, "goal_id"),
         ):
             response = client.post("/v1/schedules", json=base | update)
@@ -100,20 +103,59 @@ def test_patch_once_schedule_run_at_stores_utc_and_rejects_invalid(tmp_path: Pat
                 "goal_id": key,
                 "prompt": "Call",
                 "kind": "once",
-                "run_at": "2026-12-31T12:00:00+02:00",
+                "run_at": "2099-12-31T12:00:00+02:00",
             },
         )
         assert schedule.status_code == 201
         url = f"/v1/schedules/{schedule.json()['id']}"
-        changed = client.patch(url, json={"run_at": "2027-01-15T12:30:00+02:00"})
+        changed = client.patch(url, json={"run_at": "2099-01-15T12:30:00+02:00"})
         assert changed.status_code == 200, changed.text
-        assert changed.json()["run_at"] == "2027-01-15T10:30:00Z"
-        assert client.get(url).json()["run_at"] == "2027-01-15T10:30:00Z"
+        assert changed.json()["run_at"] == "2099-01-15T10:30:00Z"
+        assert client.get(url).json()["run_at"] == "2099-01-15T10:30:00Z"
         for invalid in ("tomorrow", 123):
             response = client.patch(url, json={"run_at": invalid})
             assert response.status_code == 422, response.text
             assert response.json()["detail"][0]["loc"] == ["body", "run_at"]
-        assert client.get(url).json()["run_at"] == "2027-01-15T10:30:00Z"
+        assert client.get(url).json()["run_at"] == "2099-01-15T10:30:00Z"
+
+
+def test_once_run_at_must_be_in_the_future_but_pausing_an_old_one_works(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path) as client:
+        past = client.post(
+            "/v1/schedules",
+            json={"prompt": "Call", "kind": "once", "run_at": "2020-01-01T09:00:00Z"},
+        )
+        assert past.status_code == 422, past.text
+        assert past.json()["detail"][0]["loc"] == ["body", "run_at"]
+        assert past.json()["detail"][0]["msg"] == "Pick a time in the future."
+        future = client.post(
+            "/v1/schedules",
+            json={"prompt": "Call", "kind": "once", "run_at": "2099-01-15T09:00:00Z"},
+        )
+        assert future.status_code == 201, future.text
+        url = f"/v1/schedules/{future.json()['id']}"
+        refused = client.patch(url, json={"run_at": "2020-01-01T09:00:00Z"})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"][0]["msg"] == "Pick a time in the future."
+
+        # An old one-off, seeded before its time, can still be paused; only
+        # a patch that sets run_at or kind=once revalidates the time.
+        old = ScheduleStore(Settings(data_dir=tmp_path).database_path).create(
+            ScheduleSpec(
+                prompt="Old",
+                kind="once",
+                run_at=datetime(2020, 1, 1, 9, 0, tzinfo=UTC),
+                enabled=False,
+            ),
+            datetime(2019, 1, 1, tzinfo=UTC),
+        )
+        old_url = f"/v1/schedules/{old.id}"
+        assert client.patch(old_url, json={"kind": "once"}).status_code == 422
+        paused = client.patch(old_url, json={"enabled": False})
+        assert paused.status_code == 200, paused.text
+        assert paused.json()["enabled"] is False
 
 
 def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:

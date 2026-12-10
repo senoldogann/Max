@@ -22,7 +22,7 @@ public struct SchedulesScreen: View {
         }
         .background(MaxTheme.ColorToken.background.color)
         .task { await session.load() }
-        .sheet(isPresented: $showCreate) {
+        .sheet(isPresented: $showCreate, onDismiss: session.clearSheetFailure) {
             CreateScheduleSheet(session: session)
         }
         .confirmationDialog(
@@ -198,7 +198,7 @@ private struct CreateScheduleSheet: View {
     @State private var prompt = ""
     @State private var kind: ScheduleKind = .cron
     @State private var cron = ""
-    @State private var runAt = Date()
+    @State private var runAt = defaultOnceRunAt(now: Date(), calendar: Calendar.current)
     @State private var timezone = TimeZone.current.identifier
     @State private var goalID: String?
     @State private var needsDesktop = false
@@ -246,7 +246,7 @@ private struct CreateScheduleSheet: View {
             MaxTheme.text(
                 "Scheduled work runs without asking for now.", style: .caption
             )
-            if let failure = session.failure {
+            if let failure = session.sheetFailure {
                 MaxTheme.text(failure, style: .caption, color: .destructive)
                     .textSelection(.enabled)
             }

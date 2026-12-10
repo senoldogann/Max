@@ -14,7 +14,10 @@ struct MaxMenuBar: View {
     @Binding var inspectorPanel: InspectorPanel
 
     @Environment(\.openWindow) private var openWindow
-    @State private var confirmingStop = false
+    /// True while the stop button asks before it stops. Inline, not a sheet:
+    /// a sheet inside a `MenuBarExtra` panel loses a mouse click when the
+    /// panel resigns, and the kill switch must work with one click.
+    @State private var isConfirmingStop = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -39,10 +42,7 @@ struct MaxMenuBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
-            Button("Stop everything", role: .destructive) {
-                confirmingStop = true
-            }
-            .disabled(!session.status.hasRuns || session.isStopping)
+            stopControl
             if let resultText = session.resultText {
                 MaxTheme.text(resultText, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
@@ -51,13 +51,38 @@ struct MaxMenuBar: View {
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(width: 260, alignment: .leading)
         .task { await poll() }
-        .alert("Stop every run?", isPresented: $confirmingStop) {
-            Button("Stop everything", role: .destructive) {
-                Task { await session.stopEverything() }
+    }
+
+    /// "Stop everything" asks inside the panel: the first click opens the
+    /// question, "Stop" sends the call and "Cancel" closes the question.
+    @ViewBuilder
+    private var stopControl: some View {
+        if isConfirmingStop {
+            VStack(alignment: .leading, spacing: 6) {
+                MaxTheme.text(
+                    stopEverythingQuestion(count: session.status.runCount),
+                    style: .caption
+                )
+                HStack(spacing: 8) {
+                    Button("Cancel") {
+                        isConfirmingStop = false
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    Button("Stop", role: .destructive) {
+                        isConfirmingStop = false
+                        Task { await session.stopEverything() }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Every run in flight stops at once. This cannot be undone.")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+        } else {
+            Button("Stop everything", role: .destructive) {
+                isConfirmingStop = true
+            }
+            .disabled(!session.status.hasRuns || session.isStopping)
+            .help("Stops every run in flight, after one confirmation")
         }
     }
 

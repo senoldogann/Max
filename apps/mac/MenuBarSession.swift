@@ -12,6 +12,8 @@ import Observation
 final class MenuBarSession {
     private(set) var runs: [ActiveRun] = []
     private(set) var isConnected = false
+    /// True once a poll has finished, so the menu tells "no answer yet" from "maxd is down".
+    private(set) var hasPolled = false
     private(set) var errorText: String?
     private(set) var isStopping = false
     private(set) var resultText: String?
@@ -20,7 +22,7 @@ final class MenuBarSession {
 
     /// The status line for the current connection and run count.
     var status: MenuBarStatus {
-        menuBarStatus(isConnected: isConnected, activeRuns: runs)
+        menuBarStatus(hasPolled: hasPolled, isConnected: isConnected, activeRuns: runs)
     }
 
     /// Reads the device token and makes the client, once.
@@ -44,7 +46,11 @@ final class MenuBarSession {
     /// Reads the runs in flight. A failure keeps the menu usable and says why.
     func refresh() async {
         await connect()
-        guard let client else { return }
+        guard let client else {
+            // No readable token, so no poll is possible: that is a real "not running".
+            hasPolled = true
+            return
+        }
         do {
             runs = try await client.listActiveRuns()
             isConnected = true
@@ -54,6 +60,7 @@ final class MenuBarSession {
             isConnected = false
             errorText = error.localizedDescription
         }
+        hasPolled = true
     }
 
     /// Stops every run in flight, then reads the list again.

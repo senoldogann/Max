@@ -123,5 +123,7 @@ Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings i
 `Form(.grouped)`. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
 item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint
 (idle, working with a run count, or not running), "Open Max", "Show live view", and a destructive
-"Stop everything" that asks before it stops every run. The item reads the active runs only while its
-menu is open, so a closed menu sends no traffic.
+"Stop everything" that asks before it stops every run. The question is inline in the panel, not a sheet:
+no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
+its menu is open, so a closed menu sends no traffic. Before the first poll the status line says "Max" with a
+neutral glyph, because an unknown state is not "not running".

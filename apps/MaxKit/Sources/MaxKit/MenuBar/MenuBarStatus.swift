@@ -5,6 +5,9 @@ import SwiftUI
 /// The app maps its own connection state to `isConnected` and passes the runs
 /// from `GET /v1/runs/active`, so this stays a pure value with no client.
 public enum MenuBarStatus: Equatable, Sendable {
+    /// No poll has finished yet, so the app does not know whether maxd answers.
+    /// This is not "not running": that needs a failed poll.
+    case unknown
     /// Connected, and no run is in flight.
     case idle
     /// Connected, with this many runs in flight.
@@ -15,6 +18,7 @@ public enum MenuBarStatus: Equatable, Sendable {
     /// The status line, in English.
     public var title: String {
         switch self {
+        case .unknown: return "Max"
         case .idle: return "Max is idle"
         case .working(let count): return "Max is working (\(count) \(count == 1 ? "run" : "runs"))"
         case .notRunning: return "Max is not running"
@@ -24,7 +28,7 @@ public enum MenuBarStatus: Equatable, Sendable {
     /// The glyph shown in the menu bar and next to the status line.
     public var icon: MaxIcon {
         switch self {
-        case .idle: return .circleDot
+        case .unknown, .idle: return .circleDot
         case .working: return .zap
         case .notRunning: return .alert
         }
@@ -33,6 +37,7 @@ public enum MenuBarStatus: Equatable, Sendable {
     /// The tint of the glyph and of the status line.
     public var tint: MaxTheme.ColorToken {
         switch self {
+        case .unknown: return .textTertiary
         case .idle: return .textSecondary
         case .working: return .statusBlue
         case .notRunning: return .destructive
@@ -41,14 +46,30 @@ public enum MenuBarStatus: Equatable, Sendable {
 
     /// True while at least one run can still be stopped.
     public var hasRuns: Bool {
-        if case .working = self { return true }
-        return false
+        runCount > 0
+    }
+
+    /// The number of runs in flight, or 0 when the status does not know of any.
+    public var runCount: Int {
+        if case .working(let count) = self { return count }
+        return 0
     }
 }
 
 /// The status for one connection state and one list of active runs.
-public func menuBarStatus(isConnected: Bool, activeRuns: [ActiveRun]) -> MenuBarStatus {
+///
+/// `hasPolled` keeps the first moments honest: before any poll the app shows a
+/// neutral "Max" instead of claiming maxd is not running.
+public func menuBarStatus(
+    hasPolled: Bool, isConnected: Bool, activeRuns: [ActiveRun]
+) -> MenuBarStatus {
+    guard hasPolled else { return .unknown }
     guard isConnected else { return .notRunning }
     guard !activeRuns.isEmpty else { return .idle }
     return .working(count: activeRuns.count)
+}
+
+/// The question the inline confirmation asks before it stops every run.
+public func stopEverythingQuestion(count: Int) -> String {
+    count == 1 ? "Stop 1 run?" : "Stop \(count) runs?"
 }

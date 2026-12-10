@@ -157,6 +157,37 @@ final class ScheduleTests: XCTestCase {
         )
     }
 
+    // MARK: - Default one-off time
+
+    func testDefaultOnceRunAtIsAnHourLaterRoundedUpToFiveMinutes() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        func date(_ hour: Int, _ minute: Int, _ second: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(
+                year: 2026, month: 12, day: 10,
+                hour: hour, minute: minute, second: second
+            )))
+        }
+        // Exactly on a five-minute mark stays; anything past it rounds up,
+        // across the hour when needed.
+        XCTAssertEqual(
+            defaultOnceRunAt(now: try date(9, 0, 0), calendar: calendar),
+            try date(10, 0, 0)
+        )
+        XCTAssertEqual(
+            defaultOnceRunAt(now: try date(9, 2, 30), calendar: calendar),
+            try date(10, 5, 0)
+        )
+        XCTAssertEqual(
+            defaultOnceRunAt(now: try date(9, 0, 1), calendar: calendar),
+            try date(10, 5, 0)
+        )
+        XCTAssertEqual(
+            defaultOnceRunAt(now: try date(9, 57, 0), calendar: calendar),
+            try date(11, 0, 0)
+        )
+    }
+
     // MARK: - Errors
 
     func testErrorMessageShowsThe422Detail() {
