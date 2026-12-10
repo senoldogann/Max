@@ -219,6 +219,48 @@ def test_schedule_mutations_reschedule_without_advancing_clock(
     asyncio.run(scenario())
 
 
+def test_patch_run_at_stores_utc_and_wakes_scheduler(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = RecordingProvider()
+        clock = FakeClock("2026-12-10T08:59:47Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client,
+        ):
+            assert await clock.slept() == 60.0
+            created = await client.post(
+                "/v1/schedules",
+                json={
+                    "prompt": "Call",
+                    "kind": "once",
+                    "run_at": "2026-12-10T11:00:00+02:00",
+                    "approval_mode": "full_auto",
+                },
+            )
+            assert created.status_code == 201
+            assert created.json()["run_at"] == "2026-12-10T09:00:00Z"
+            assert await clock.slept() == 13.0
+            url = f"/v1/schedules/{created.json()['id']}"
+            patched = await client.patch(url, json={"run_at": "2026-12-10T10:59:54+02:00"})
+            assert patched.status_code == 200
+            assert patched.json()["run_at"] == "2026-12-10T08:59:54Z"
+            assert await clock.slept() == 7.0
+            assert not provider.messages
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("phase", ["fire", "slot"])
 def test_failed_schedule_is_logged_and_other_schedule_still_runs(
     tmp_path: Path,

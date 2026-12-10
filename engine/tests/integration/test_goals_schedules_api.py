@@ -90,6 +90,32 @@ def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) 
         assert client.get("/v1/schedules").json() == []
 
 
+def test_patch_once_schedule_run_at_stores_utc_and_rejects_invalid(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        goal = client.post("/v1/goals", json={"title": "Plan week", "category": "Life"})
+        key = cast(str, goal.json()["id"])
+        schedule = client.post(
+            "/v1/schedules",
+            json={
+                "goal_id": key,
+                "prompt": "Call",
+                "kind": "once",
+                "run_at": "2026-12-31T12:00:00+02:00",
+            },
+        )
+        assert schedule.status_code == 201
+        url = f"/v1/schedules/{schedule.json()['id']}"
+        changed = client.patch(url, json={"run_at": "2027-01-15T12:30:00+02:00"})
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["run_at"] == "2027-01-15T10:30:00Z"
+        assert client.get(url).json()["run_at"] == "2027-01-15T10:30:00Z"
+        for invalid in ("tomorrow", 123):
+            response = client.patch(url, json={"run_at": invalid})
+            assert response.status_code == 422, response.text
+            assert response.json()["detail"][0]["loc"] == ["body", "run_at"]
+        assert client.get(url).json()["run_at"] == "2027-01-15T10:30:00Z"
+
+
 def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     with closing(connect(settings.database_path)) as db, db:
