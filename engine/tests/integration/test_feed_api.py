@@ -1,0 +1,75 @@
+"""The Feed lists only finished scheduled runs and ties replies to their run."""
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import cast
+
+import httpx
+from fastapi.testclient import TestClient
+
+from maxd.api import create_app
+from maxd.providers.base import Done, Error, TextDelta
+from maxd.schedules.due import DueSlot
+from maxd.schedules.models import ScheduleSpec
+from maxd.settings import Settings
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store.goals import ScheduleStore
+from maxd.store.run_queue import MessageRun, enqueue
+
+
+def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    runs = RunStore(settings.database_path)
+    conversations = ConversationStore(settings.database_path)
+    schedules = ScheduleStore(settings.database_path)
+    now = datetime.now(UTC)
+    spec = ScheduleSpec(prompt="Review weekly notes", kind="cron", cron="0 10 * * 1")
+    schedule = schedules.create(spec, now)
+    due = DueSlot(schedule, now)
+    scheduled = enqueue(
+        settings.database_path, MessageRun(None, spec.prompt, spec.provider, "full_auto", due)
+    )
+    assert scheduled is not None
+    runs.append_event(scheduled.id, TextDelta("The original "))
+    runs.append_event(scheduled.id, TextDelta("reply.\nNext line."))
+    runs.append_event(scheduled.id, Done())
+    runs.finish_run(scheduled.id, "done")
+    conversations.add_message(scheduled.conversation_id, "assistant", "A later reply")
+    unrelated = runs.create_run(scheduled.conversation_id)
+    runs.finish_run(unrelated.id, "done")
+
+    updated = schedules.get(schedule.id)
+    assert updated is not None
+    pending = enqueue(
+        settings.database_path,
+        MessageRun(
+            None, spec.prompt, spec.provider, "full_auto", DueSlot(updated, now + timedelta(days=7))
+        ),
+    )
+    assert pending is not None
+    client = cast(httpx.Client, TestClient(app))
+    auth = {"Authorization": f"Bearer {token}"}
+    assert client.get("/v1/feed?limit=1").status_code == 401
+    first = client.get("/v1/feed?limit=1", headers=auth)
+    assert first.status_code == 200
+    finished = runs.get_run(scheduled.id)
+    assert finished is not None
+    assert first.json() == [
+        {
+            "id": scheduled.id,
+            "schedule_id": schedule.id,
+            "title": spec.prompt,
+            "summary": "The original reply. Next line.",
+            "status": "done",
+            "finished_at": finished.finished_at,
+            "conversation_id": scheduled.conversation_id,
+        }
+    ]
+    runs.append_event(pending.id, Error("interrupted", "Stopped by the owner."))
+    runs.finish_run(pending.id, "error")
+    newest = client.get("/v1/feed?limit=1", headers=auth).json()
+    assert [item["id"] for item in newest] == [pending.id]
+    assert newest[0]["status"] == "interrupted"
+    assert newest[0]["summary"] == "Stopped by the owner."

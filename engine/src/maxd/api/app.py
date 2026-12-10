@@ -19,7 +19,10 @@ from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import require_device_token
 from maxd.api.conversations import register_conversations
+from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_schedules
+from maxd.api.idea_generation import IdeaGeneration
+from maxd.api.ideas import register_ideas
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
@@ -38,6 +41,7 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.desktop.screen import require_desktop_ready
+from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import PROMPT, TITLE, MemoryConsolidation
@@ -297,6 +301,10 @@ def _create_app(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
     )
     launcher = RunLauncher(settings, provider, require_desktop_ready, access, approval_broker)
+    goals = GoalStore(settings.database_path)
+    ideas = IdeaGeneration(
+        IdeaStore(settings.data_dir / "ideas.json"), files, goals, launcher, clock
+    )
     if memory is not None:
         _start_memory_maintenance(settings, launcher, memory)
     mcps = tuple(server for server in (mcp, memory.mcp if memory else None) if server)
@@ -308,7 +316,7 @@ def _create_app(
         redoc_url=None,
         openapi_url=None,
         lifespan=engine_lifespan(
-            browser, live_hub, mcps, schedules, launcher, clock, schedules_changed
+            browser, live_hub, mcps, schedules, launcher, clock, schedules_changed, ideas
         ),
     )
     app.state.browser = browser
@@ -338,9 +346,11 @@ def _create_app(
     _register_run_stop_routes(protected, launcher, run_store)
     register_live_route(app, token_store, live_hub)
     register_approvals(protected, approval_broker)
-    register_goals(protected, GoalStore(settings.database_path))
+    register_goals(protected, goals)
     register_schedules(protected, schedules, schedules_changed, clock)
     register_activity(protected, ActivityStore(settings.database_path))
+    register_feed(protected, settings.database_path)
+    register_ideas(protected, ideas, schedules, schedules_changed)
     register_memory(protected, files)
     register_permissions(protected)
 

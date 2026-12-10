@@ -1,0 +1,162 @@
+"""Feed generation is a visible, tool-free run with all-or-nothing publication."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import cast
+
+import httpx
+from fastapi.testclient import TestClient
+
+from maxd.api import create_app
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
+from maxd.schedules.models import GoalSpec
+from maxd.settings import Settings
+from maxd.store import DeviceTokenStore, RunStore
+from maxd.store.goals import GoalStore
+
+_BATCH = [
+    {"kind": "chat", "title": "Plan tea", "why": "You host tea.", "prompt": "Make a shopping list"},
+    {
+        "kind": "schedule",
+        "title": "Check the plan",
+        "why": "The week fills up quickly.",
+        "prompt": "Summarize what is due",
+        "cron": "0 9 * * 1",
+    },
+    {"kind": "chat", "title": "Çay 🫖", "why": "Senin hedefin.", "prompt": "Notları özetle"},
+]
+
+
+class FakeIdeas:
+    def __init__(self) -> None:
+        self.reply = json.dumps(_BATCH)
+        self.calls: list[tuple[list[ChatMessage], str, McpConnection | None]] = []
+
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        self.calls.append((messages, system_prompt, mcp))
+        yield TextDelta(self.reply)
+        yield Done()
+
+
+def _finish(client: httpx.Client, key: str, status: str) -> None:
+    response = client.get(f"/v1/runs/{key}/events")
+    assert response.status_code == 200
+    assert f"event: {status}" in response.text
+
+
+def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    fake = FakeIdeas()
+    app = create_app(settings, fake)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    with client:
+        goals = GoalStore(settings.database_path)
+        _ = goals.create(GoalSpec(title="Active for the test", category="Home", status="active"))
+        _ = goals.create(GoalSpec(title="Already done", category="Home", status="done"))
+        _ = (tmp_path / "MEMORY.md").write_text("The owner likes tea.", encoding="utf-8")
+        assert (
+            client.get("/v1/ideas", headers={"Authorization": "Bearer invalid"}).status_code == 401
+        )
+        assert client.get("/v1/ideas").json() == []
+        started = client.post("/v1/ideas/refresh")
+        assert started.status_code == 202
+        key = cast(str, started.json()["run_id"])
+        _finish(client, key, "done")
+        first = client.get("/v1/ideas").json()
+        assert [idea["title"] for idea in first] == ["Plan tea", "Check the plan", "Çay 🫖"]
+        assert fake.calls[0][2] is None
+        assert "Active for the test" in fake.calls[0][0][0].text
+        assert "Already done" not in fake.calls[0][0][0].text
+        assert "The owner likes tea." in fake.calls[0][0][0].text
+        assert "Generate ideas" in client.get("/v1/activity?limit=20").text
+        assert "The owner likes tea." not in client.get(f"/v1/runs/{key}/events").text
+
+        fake.reply = "BAD " + fake.reply
+        bad = cast(str, client.post("/v1/ideas/refresh").json()["run_id"])
+        _finish(client, bad, "error")
+        assert client.get("/v1/ideas").json() == first
+        assert RunStore(settings.database_path).terminal_error(bad) is not None
+
+        dismiss = f"/v1/ideas/{first[0]['id']}/dismiss"
+        assert client.post(dismiss).status_code == 204
+        assert client.post(dismiss).status_code == 404
+        assert client.get("/v1/ideas").json() == first[1:]
+
+
+def test_accept_dispatches_once_with_safe_permissions(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    fake = FakeIdeas()
+    app = create_app(settings, fake)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    with client:
+        _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
+        first, second, _ = client.get("/v1/ideas").json()
+        unauthorized = {"Authorization": "Bearer invalid"}
+        first_path = f"/v1/ideas/{first['id']}/accept"
+        assert client.post(first_path, headers=unauthorized).status_code == 401
+        accepted = client.post(first_path)
+        assert accepted.status_code == 200 and accepted.json()["kind"] == "chat"
+        key = cast(str, accepted.json()["run_id"])
+        _finish(client, key, "done")
+        run = RunStore(settings.database_path).get_run(key)
+        assert run is not None and run.approval_mode == "ask_risky"
+        assert run.conversation_id == accepted.json()["conversation_id"]
+        messages = client.get(f"/v1/conversations/{run.conversation_id}/messages").json()
+        assert messages[0]["text"] == first["prompt"]
+        assert client.post(first_path).status_code == 404
+
+        second_path = f"/v1/ideas/{second['id']}/accept"
+        accepted = client.post(second_path)
+        assert accepted.status_code == 200 and accepted.json()["kind"] == "schedule"
+        schedule = client.get(f"/v1/schedules/{accepted.json()['schedule_id']}").json()
+        assert schedule["cron"] == second["cron"]
+        assert schedule["prompt"] == second["prompt"]
+        assert schedule["enabled"] is False
+        assert schedule["approval_mode"] == "ask_risky"
+        assert client.post(second_path).status_code == 404
+        assert len(client.get("/v1/ideas").json()) == 1
+
+
+def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    entered = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    class WaitingProvider:
+        async def stream(
+            self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        ) -> AsyncIterator[StreamEvent]:
+            try:
+                entered.set()
+                await asyncio.Future[None]()
+                yield Done()
+            finally:
+                cancelled.set()
+
+    app = create_app(settings, WaitingProvider())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+
+    async def run() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://max.test",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            start = await client.post("/v1/ideas/refresh")
+            assert start.status_code == 202
+            await asyncio.wait_for(entered.wait(), 2)
+            again = await client.post("/v1/ideas/refresh")
+            assert again.json() == start.json()
+            key = start.json()["run_id"]
+            stopped = await client.post(f"/v1/runs/{key}/stop")
+            assert stopped.status_code == 204
+            assert cancelled.is_set()
+            assert (await client.get("/v1/ideas")).json() == []
+
+    asyncio.run(run())

@@ -7,6 +7,7 @@ from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontext
 from fastapi import FastAPI
 
 from maxd.agent.tools.mcp_server import LocalMcp
+from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub
@@ -22,6 +23,7 @@ def engine_lifespan(
     runs: RunLauncher,
     clock: Clock,
     schedules_changed: asyncio.Event,
+    ideas: IdeaGeneration,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
@@ -31,7 +33,7 @@ def engine_lifespan(
             for mcp in mcps:
                 await stack.enter_async_context(mcp.sessions.run())
             stack.push_async_callback(runs.close)
-            scheduler = Scheduler(schedules, runs.scheduled, clock, schedules_changed)
+            scheduler = Scheduler(schedules, runs.scheduled, clock, schedules_changed, ideas.daily)
             worker = asyncio.create_task(scheduler.run(), name="schedule-loop")
             try:
                 yield

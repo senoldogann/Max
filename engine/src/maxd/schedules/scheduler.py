@@ -43,11 +43,13 @@ class Scheduler:
         fire: Callable[[DueSlot], None],
         clock: Clock,
         changed: asyncio.Event,
+        check_builtin: Callable[[datetime], None],
     ) -> None:
         self._store = store
         self._fire = fire
         self._clock = clock
         self._changed = changed
+        self._check_builtin = check_builtin
 
     def _tick(self, now: datetime) -> float:
         try:
@@ -90,4 +92,6 @@ class Scheduler:
             # Clear before reading committed state. A change after the snapshot
             # starts stays set until the next iteration, even if no waiter yet.
             self._changed.clear()
-            await self._wait(self._tick(self._clock.now()))
+            now = self._clock.now()
+            self._check_builtin(now)
+            await self._wait(self._tick(now))

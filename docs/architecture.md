@@ -163,6 +163,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked. Development-signed builds use the sandbox endpoint.
+- **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
+  from the original schedule prompt and summaries from that run, not later messages in the same chat.
+  Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
+  check can start one visible Activity run per UTC day after 09:00; it skips a fresh install with no goals
+  or personal memory. `POST /v1/ideas/refresh` starts or joins one run and returns its id. The Ideas list
+  publishes only validated batches and keeps up to 20 suggestions in a private local file. Dismissing an
+  idea removes it. Accepting a chat starts it with approvals for risky actions. Accepting a recurring idea
+  saves a disabled schedule for the owner to review; no model-proposed schedule starts on its own.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM.
 

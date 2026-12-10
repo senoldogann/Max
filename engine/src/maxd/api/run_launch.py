@@ -2,16 +2,17 @@
 
 import asyncio
 import logging
-from collections.abc import Callable, Generator
-from contextlib import contextmanager, nullcontext
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.api.text_job import PrivateReply, TextJob, TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -61,6 +62,7 @@ class RunPlan:
     system_prompt: Callable[[], str]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
+    finish_private_reply: Callable[[], str] | None = None
 
 
 def owner_system_prompt(data_dir: Path) -> str:
@@ -93,17 +95,27 @@ async def _stream_run(
 ) -> _Outcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
-    async for event in provider.stream(plan.history, plan.system_prompt(), mcp):
-        if isinstance(event, Done):
-            return _Outcome(event, "".join(text))
-        if isinstance(event, Error):
-            return _Outcome(event, "")
-        kept = plan.keep(event)
-        if kept is None:
-            continue
-        store.append_event(run.run_id, kept)
-        if isinstance(kept, TextDelta):
-            text.append(kept.text)
+    events = provider.stream(plan.history, plan.system_prompt(), mcp)
+    cleanup = (
+        aclosing(cast(AsyncGenerator[StreamEvent], events))
+        if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
+        else nullcontext(events)
+    )
+    async with cleanup as stream:
+        async for event in stream:
+            if isinstance(event, Done):
+                reply = plan.finish_private_reply() if plan.finish_private_reply else "".join(text)
+                return _Outcome(event, reply)
+            if isinstance(event, Error):
+                if plan.finish_private_reply is not None:
+                    event = Error(event.code, "The provider could not complete this job.")
+                return _Outcome(event, "")
+            kept = plan.keep(event)
+            if kept is None:
+                continue
+            store.append_event(run.run_id, kept)
+            if isinstance(kept, TextDelta):
+                text.append(kept.text)
     return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
 
 
@@ -124,6 +136,9 @@ async def _execute_run(
             lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
             with lease as connection:
                 outcome = await _stream_run(settings, provider, run, plan, connection)
+        except TextJobInvalid as error:
+            logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
+            outcome = _Outcome(Error("malformed", str(error)), "")
         except Exception as error:
             # Provider failures may include prompt data or credentials in their text.
             kind = type(error).__name__
@@ -255,6 +270,22 @@ class RunLauncher:
         if started is None:
             raise RuntimeError("The memory consolidation conversation is unavailable")
         return started[1]
+
+    def text_job(self, job: TextJob) -> str | None:
+        """Track a tool-free run with private input and validated output."""
+        if self.provider is None:
+            return None
+        chat = ConversationStore(self.settings.database_path).create_conversation(job.title)
+        message = MessageRun(chat.id, job.title, self.settings.provider, "ask_risky", None)
+        reply = PrivateReply(job)
+        started = self._start(
+            message,
+            None,
+            lambda _history: RunPlan(
+                [ChatMessage("user", job.data)], job.instructions, None, reply.keep, reply.finish
+            ),
+        )
+        return started[0] if started is not None else None
 
     def interactive(self, conversation_id: str, text: str) -> str | None:
         return self._launch(

@@ -1,0 +1,126 @@
+"""Owner-facing suggestions: generation never dispatches an action."""
+
+import asyncio
+from collections.abc import Callable
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import AwareDatetime, BaseModel, ValidationError
+
+from maxd.api.idea_generation import IdeaGeneration
+from maxd.api.responses import CreatedRun
+from maxd.ideas.models import StoredIdea
+from maxd.schedules.models import ScheduleSpec
+from maxd.store import ConversationStore
+from maxd.store.goals import ScheduleStore
+
+
+class IdeaOut(BaseModel):
+    id: str
+    title: str
+    why: str
+    kind: Literal["chat", "schedule"]
+    prompt: str
+    cron: str | None
+    created_at: AwareDatetime
+
+
+class AcceptedChatIdea(BaseModel):
+    kind: Literal["chat"]
+    conversation_id: str
+    run_id: str
+
+
+class AcceptedScheduleIdea(BaseModel):
+    kind: Literal["schedule"]
+    schedule_id: str
+
+
+def _out(idea: StoredIdea) -> IdeaOut:
+    spec = idea.spec
+    return IdeaOut(
+        id=idea.id,
+        title=spec.title,
+        why=spec.why,
+        kind=spec.kind,
+        prompt=spec.prompt,
+        cron=spec.cron if spec.kind == "schedule" else None,
+        created_at=idea.created_at,
+    )
+
+
+def _read[T](operation: Callable[[], T]) -> T:
+    try:
+        return operation()
+    except (OSError, ValidationError):
+        raise HTTPException(503, detail="Ideas are unavailable.") from None
+
+
+def _accept(
+    ideas: IdeaGeneration,
+    idea: StoredIdea,
+    schedules: ScheduleStore,
+    changed: asyncio.Event,
+) -> AcceptedChatIdea | AcceptedScheduleIdea:
+    spec = idea.spec
+    launcher = ideas.launcher
+    if spec.kind == "schedule":
+        schedule = schedules.create(
+            ScheduleSpec(
+                prompt=spec.prompt,
+                kind="cron",
+                cron=spec.cron,
+                provider=launcher.settings.provider,
+                approval_mode="ask_risky",
+                enabled=False,
+            ),
+            ideas.clock.now(),
+        )
+        changed.set()
+        return AcceptedScheduleIdea(kind="schedule", schedule_id=schedule.id)
+
+    if launcher.provider is None:
+        raise HTTPException(503, detail="No provider is available.")
+    conversations = ConversationStore(launcher.settings.database_path)
+    chat = conversations.create_conversation(spec.title)
+    if conversations.update_conversation(chat.id, None, "ask_risky") is None:
+        raise HTTPException(409, detail="The new conversation is unavailable.")
+    run_id = launcher.interactive(chat.id, spec.prompt)
+    if run_id is None:
+        raise HTTPException(409, detail="The new conversation is unavailable.")
+    return AcceptedChatIdea(kind="chat", conversation_id=chat.id, run_id=run_id)
+
+
+def register_ideas(
+    router: APIRouter, ideas: IdeaGeneration, schedules: ScheduleStore, changed: asyncio.Event
+) -> None:
+    def take(idea_id: str) -> StoredIdea:
+        idea = _read(lambda: ideas.store.take(idea_id))
+        if idea is None:
+            raise HTTPException(404, detail="Idea not found.")
+        return idea
+
+    @router.get("/v1/ideas")
+    async def list_ideas() -> list[IdeaOut]:
+        return [_out(item) for item in _read(ideas.store.list_open)]
+
+    @router.post("/v1/ideas/refresh", status_code=202)
+    async def refresh_ideas() -> CreatedRun:
+        run_id = _read(lambda: ideas.start(ideas.clock.now(), True))
+        if run_id is None:
+            raise HTTPException(503, detail="No provider is available.")
+        return CreatedRun(run_id=run_id)
+
+    @router.post("/v1/ideas/{idea_id}/dismiss", status_code=204)
+    async def dismiss_idea(idea_id: str) -> Response:
+        _ = take(idea_id)
+        return Response(status_code=204)
+
+    @router.post("/v1/ideas/{idea_id}/accept")
+    async def accept_idea(idea_id: str) -> AcceptedChatIdea | AcceptedScheduleIdea:
+        idea = take(idea_id)
+        try:
+            return _accept(ideas, idea, schedules, changed)
+        except Exception:
+            _read(lambda: ideas.store.restore(idea))
+            raise
