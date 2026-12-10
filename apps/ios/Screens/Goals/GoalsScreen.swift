@@ -1,4 +1,5 @@
 import SwiftUI
+import MaxKit
 
 /// Goals: the "Tracking" and "Goals" sections, the checkbox rows, and "Create a goal"
 /// with its categories. See `docs/design.md`, "Screens and components → Goals".
