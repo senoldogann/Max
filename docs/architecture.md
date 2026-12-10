@@ -150,7 +150,13 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   records an error rather than executing as `full_auto`.
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
-  owner when it changes SOUL.md. MEMORY.md stays under a size budget; past it, a consolidation run merges duplicates.
+  owner when it changes SOUL.md. A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
+  run in Activity. It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
+  set, so it reaches only a MEMORY.md rewrite tool, never browser, desktop, goals or SOUL.md, and `/mcp` refuses its
+  token. Only one runs at a time; it waits at least ten minutes after the last finish, including across restart.
+  Max keeps the ten latest private copies in `memory-backups/` under its data directory. The rewrite refuses to
+  overwrite a file that changed since the backup; if the file grows during the run, Max logs the two sizes and
+  never rolls back the owner's edits.
   The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
   device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
   not merged or overwritten. Owner edits are logged by file and byte count only.

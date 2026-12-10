@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -10,6 +11,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
+from maxd.memory.consolidation import MemoryConsolidation
 
 _LOG = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ def _memory_result(prefix: str, byte_count: int) -> ToolResult:
         return ToolResult(
             f"{prefix} MEMORY.md is over budget: {byte_count} bytes vs the "
             f"{MEMORY_BUDGET_BYTES}-byte budget (MEMORY_BUDGET_BYTES). "
-            "Consolidate it; nothing was truncated.",
+            "Nothing was truncated.",
             False,
         )
     return ToolResult(f"{prefix} MEMORY.md is {byte_count} bytes.", False)
@@ -47,6 +49,11 @@ class MemoryTools:
         self._files = files
         self._gate = gate
         self._lock = asyncio.Lock()
+        self._changed: Callable[[int], None] | None = None
+
+    def on_memory_change(self, callback: Callable[[int], None]) -> None:
+        """Call ``callback`` with MEMORY.md's size after every successful tool change."""
+        self._changed = callback
 
     def registry(self) -> ToolRegistry:
         return ToolRegistry(
@@ -102,6 +109,8 @@ class MemoryTools:
                 "SOUL.md updated. Tell the owner what changed in one sentence.",
                 False,
             )
+        if self._changed is not None:
+            self._changed(byte_count)
         return _memory_result("MEMORY.md updated.", byte_count)
 
     async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -125,4 +134,33 @@ class MemoryTools:
                 extra={"tool": "memory_append", "error": type(error).__name__},
             )
             return ToolResult("The memory file could not be written.", True)
+        if self._changed is not None:
+            self._changed(byte_count)
         return _memory_result("Appended to MEMORY.md.", byte_count)
+
+
+def consolidation_registry(consolidation: MemoryConsolidation) -> ToolRegistry:
+    """Expose only a bounded MEMORY.md rewrite, never SOUL.md or general assistant tools."""
+
+    async def write(_run: RunContext, arguments: JsonObject) -> ToolResult:
+        try:
+            request = _Write.model_validate(arguments)
+        except ValidationError:
+            return ToolResult("Give memory_write file='memory' and Markdown content.", True)
+        if request.file != "memory" or not request.content.strip():
+            return ToolResult("Consolidation can only write nonempty MEMORY.md.", True)
+        if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
+            return ToolResult("memory_write content must be at most 64 KB.", True)
+        try:
+            refusal = consolidation.rewrite(request.content)
+        except OSError as error:
+            _LOG.warning(
+                "memory_tool_failed",
+                extra={"tool": "memory_write", "error": type(error).__name__},
+            )
+            return ToolResult("The memory file could not be written.", True)
+        return ToolResult(refusal or "MEMORY.md updated.", refusal is not None)
+
+    return ToolRegistry(
+        ((_spec("memory_write", "Replace MEMORY.md with consolidated Markdown.", _Write), write),)
+    )

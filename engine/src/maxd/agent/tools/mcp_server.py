@@ -18,6 +18,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.browser.service import BrowserService
 
 MCP_PATH = "/mcp"
+MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
 
 

@@ -18,6 +18,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.store.runs import Run, RunEvent
 
@@ -52,6 +53,9 @@ class ActivityItem:
 
 
 def _title(raw: str | None, fallback: str) -> str:
+    if raw == PROMPT:
+        # The memory tidy run's prompt is an instruction, not a title the owner wrote.
+        return TITLE
     text = " ".join((raw or "").split())
     if not text:
         return fallback
