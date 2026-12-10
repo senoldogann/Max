@@ -9,12 +9,17 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from fastapi import FastAPI
 
 from maxd.agent.prompt import BASE_SYSTEM_PROMPT
-from maxd.api import create_app
+from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.gate import FullAutoGate
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.api import create_app, create_app_with_mcp
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
 from maxd.json_logging import configure_logging
-from maxd.providers.base import Provider
-from maxd.providers.claude_cli import ClaudeSubscriptionProvider
+from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
@@ -59,9 +64,9 @@ def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig:
     return ClaudeConfig(settings.data_dir)
 
 
-async def _serve(settings: Settings, provider: Provider) -> None:
+async def _serve(settings: Settings, app: FastAPI) -> None:
     config = uvicorn.Config(
-        create_app(settings, provider),
+        app,
         host=settings.host,
         port=settings.port,
         log_config=None,
@@ -72,13 +77,20 @@ async def _serve(settings: Settings, provider: Provider) -> None:
 async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> None:
     if isinstance(config, OpenCodeGoConfig):
         async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
-            await _serve(settings, OpenCodeGo(client, Secrets.system(), config.model, ()))
+            provider = OpenCodeGo(client, Secrets.system(), config.model, ())
+            await _serve(settings, create_app(settings, provider))
         return
     claude = _claude_executable()
-    provider = ClaudeSubscriptionProvider(
-        executable=claude, system_prompt=BASE_SYSTEM_PROMPT, cwd=config.cwd
+    browser = BrowserService(BrowserConfig.from_settings(settings))
+    mcp = LocalMcp(browser, BrowserTools(browser, FullAutoGate()).registry())
+    connection = McpConnection(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.token)
+    claude_provider = ClaudeSubscriptionProvider(
+        executable=claude,
+        system_prompt=BASE_SYSTEM_PROMPT,
+        cwd=config.cwd,
+        mcp_connection=connection,
     )
-    await _serve(settings, provider)
+    await _serve(settings, create_app_with_mcp(settings, claude_provider, mcp))
 
 
 def main() -> None:

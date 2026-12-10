@@ -1,0 +1,35 @@
+"""The typed, provider-independent tool definitions."""
+
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+
+type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+type JsonObject = dict[str, JsonValue]
+type Handler = Callable[[JsonObject], Awaitable[ToolResult]]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_schema: JsonObject
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    text: str
+    is_error: bool
+
+
+class ToolRegistry:
+    def __init__(self, entries: Sequence[tuple[ToolSpec, Handler]]) -> None:
+        self.specs = tuple(spec for spec, _ in entries)
+        self._handlers = {spec.name: handler for spec, handler in entries}
+        if len(self._handlers) != len(self.specs):
+            raise ValueError("duplicate Max tool name")
+
+    async def call(self, name: str, arguments: JsonObject) -> ToolResult:
+        handler = self._handlers.get(name)
+        if handler is None:
+            return ToolResult("Unknown Max tool.", True)
+        return await handler(arguments)

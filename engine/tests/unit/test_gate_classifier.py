@@ -111,6 +111,22 @@ CASES: list[Case] = [
     ),
     # A "Send feedback" button really sends; only the link is harmless.
     Case("Send feedback", RiskCategory.SEND),
+    # Links styled as buttons pause on payment and send commit phrases.
+    Case("Pay now", RiskCategory.PAYMENT, role="link"),
+    Case("Place your order", RiskCategory.PAYMENT, role="link"),
+    Case("Confirm order", RiskCategory.PAYMENT, role="AXLink"),
+    Case("Buy now", RiskCategory.PAYMENT, role="link"),
+    Case("Ödeme yap", RiskCategory.PAYMENT, role="link"),
+    Case("Öde", RiskCategory.PAYMENT, role="link"),
+    Case("Siparişi onayla", RiskCategory.PAYMENT, role="link"),
+    Case("Satın al", RiskCategory.PAYMENT, role="link"),
+    Case("Send", RiskCategory.SEND, role="link"),
+    Case("Send message", RiskCategory.SEND, role="link"),
+    Case("Gönder", RiskCategory.SEND, role="link"),
+    Case("Mesaj gönder", RiskCategory.SEND, role="link"),
+    # Enter on a focused commit link pauses too.
+    Case("Pay now", RiskCategory.PAYMENT, role="link", action="press", key="Enter"),
+    Case("Gönder", RiskCategory.SEND, role="link", action="press", key="Enter"),
     # Deleting, English and Turkish.
     Case("Delete", RiskCategory.DELETE),
     Case("Delete account", RiskCategory.DELETE),
@@ -154,6 +170,40 @@ CASES: list[Case] = [
     Case("Apply coupon", RiskCategory.NONE, url="https://shop.example/checkout"),
     Case("Edit address", RiskCategory.NONE, url="https://shop.example/checkout"),
     Case("Go to checkout", RiskCategory.NONE, role="link", url="https://shop.example/cart"),
+    # Navigation-style payment and send words on links stay harmless,
+    # in both languages: provider choice, manage/view pages, moving
+    # to checkout, opening a feedback form, viewing the trash.
+    Case("PayPal ile öde", RiskCategory.NONE, role="link"),
+    Case("Payment methods", RiskCategory.NONE, role="link"),
+    Case("Ödeme yöntemleri", RiskCategory.NONE, role="link"),
+    Case("Billing", RiskCategory.NONE, role="link"),
+    Case("Faturalandırma", RiskCategory.NONE, role="link"),
+    Case("Ödemeye git", RiskCategory.NONE, role="link", url="https://shop.example/cart"),
+    Case(
+        "Geri bildirim gönder",
+        RiskCategory.NONE,
+        role="link",
+        url="https://docs.example/guide",
+    ),
+    Case("Silinen öğeler", RiskCategory.NONE, role="link"),
+    # Links never pause on delete or system-settings phrases.
+    Case("Delete account", RiskCategory.NONE, role="link"),
+    Case("Hesabı sil", RiskCategory.NONE, role="link"),
+    Case("Allow", RiskCategory.NONE, role="link", bundle_id=_SETTINGS),
+    Case("İzin ver", RiskCategory.NONE, role="link", bundle_id=_SETTINGS),
+    Case("Turn on", RiskCategory.NONE, role="link", bundle_id=_SETTINGS),
+    Case("Aç", RiskCategory.NONE, role="link", bundle_id=_SETTINGS),
+    # A link in a payment form or on a checkout page is still judged
+    # by its name alone; editing is not paying.
+    Case(
+        "Düzenle",
+        RiskCategory.NONE,
+        role="link",
+        url="https://shop.example/checkout",
+        fields=(FormField(name="card_number", autocomplete="cc-number"),),
+    ),
+    Case("Send code", RiskCategory.NONE, role="link"),
+    Case("Doğrulama kodu gönder", RiskCategory.NONE, role="link"),
     Case("Continue", RiskCategory.NONE, url="https://shop.example/order-confirmation"),
     Case("Search", RiskCategory.NONE, fields=(FormField(name="q", field_type="search"),)),
     Case("Gift card balance", RiskCategory.NONE, role="heading"),

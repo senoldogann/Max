@@ -6,9 +6,10 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 
 - ``stream_event`` / ``content_block_delta`` / ``text_delta`` at the top level → ``TextDelta``
 - ``rate_limit_event`` whose status is ``rejected`` → ``Error(quota)`` naming the window
+- top-level assistant ``tool_use`` blocks → ``ToolCall``
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
-Every other line (init, status, partial message starts and stops, whole assistant messages)
+Every other line (init, status, partial message starts and stops, whole assistant text)
 carries nothing the run needs and maps to no event.
 """
 
@@ -18,18 +19,30 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from maxd.providers.base import ChatMessage, Done, Error, ErrorCode, StreamEvent, TextDelta, Usage
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    Error,
+    ErrorCode,
+    StreamEvent,
+    TextDelta,
+    ToolCall,
+    Usage,
+)
 
 JsonObject = dict[str, object]
 
 _STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "quota"}
 
 
-def build_command(executable: Path, system_prompt: str) -> list[str]:
+MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
+
+
+def build_command(executable: Path, system_prompt: str, mcp_url: str | None) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
-    prompt, no built-in tools, no MCP servers or settings from the owner's Claude Code setup,
+    prompt, no built-in tools or settings from the owner's Claude Code setup,
     and no saved session. The prompt itself goes to stdin."""
-    return [
+    command = [
         str(executable),
         "-p",
         "--output-format",
@@ -45,6 +58,19 @@ def build_command(executable: Path, system_prompt: str) -> list[str]:
         "",
         "--no-session-persistence",
     ]
+
+    if mcp_url is not None:
+        config = {
+            "mcpServers": {
+                "max": {
+                    "type": "http",
+                    "url": mcp_url,
+                    "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
+                }
+            }
+        }
+        command.extend(["--mcp-config", json.dumps(config), "--allowedTools", "mcp__max__*"])
+    return command
 
 
 def _escape(text: str) -> str:
@@ -91,6 +117,29 @@ def _text_delta(line: JsonObject) -> list[StreamEvent]:
         return []
     text: object = delta.get("text")
     return [TextDelta(text=text)] if isinstance(text, str) and text else []
+
+
+def _tool_calls(line: JsonObject) -> list[StreamEvent]:
+    if line.get("parent_tool_use_id") is not None:
+        return []
+    message = _object(line.get("message"))
+    content = message.get("content") if message is not None else None
+    if not isinstance(content, list):
+        return []
+    events: list[StreamEvent] = []
+    for value in cast("list[object]", content):
+        block = _object(value)
+        if block is None or block.get("type") != "tool_use":
+            continue
+        call_id = block.get("id")
+        raw_name = block.get("name")
+        name = raw_name.removeprefix("mcp__max__") if isinstance(raw_name, str) else ""
+        arguments = _object(block.get("input"))
+        if isinstance(call_id, str) and call_id and name:
+            events.append(
+                ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
+            )
+    return events
 
 
 def _rate_limit(line: JsonObject) -> list[StreamEvent]:
@@ -151,6 +200,8 @@ def parse_stream_line(raw: str) -> list[StreamEvent]:
     match line.get("type"):
         case "stream_event":
             return _text_delta(line)
+        case "assistant":
+            return _tool_calls(line)
         case "rate_limit_event":
             return _rate_limit(line)
         case "result":

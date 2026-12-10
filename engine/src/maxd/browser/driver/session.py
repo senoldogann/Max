@@ -8,6 +8,7 @@ from typing import cast
 
 from playwright.async_api import (
     BrowserContext,
+    CDPSession,
     Page,
     Playwright,
     async_playwright,
@@ -151,6 +152,13 @@ class ChromeSession:
         async with self._lock:
             page = self._require_page()
             return await run_steps(page, steps, self._issued_refs, self._config.action_timeout_ms)
+
+    async def new_cdp_session(self) -> CDPSession:
+        """A CDP session on the shared page, for screencast and other CDP-only
+        surfaces. The caller owns it and must detach it."""
+        if self._context is None:
+            raise BrowserDriverError("the browser session is not started")
+        return await self._context.new_cdp_session(self._require_page())
 
     def _require_page(self) -> Page:
         if self._page is None:

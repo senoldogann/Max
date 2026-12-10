@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.providers.base import ChatMessage, Done, Error, TextDelta, Usage
+from maxd.providers.base import ChatMessage, Done, Error, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import build_command, build_prompt, parse_stream_line
 
 _SESSION = "3e871695-6bdc-47d1-853c-58d95d3dffd3"
@@ -133,10 +133,49 @@ def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
 
 
 def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
-    command = build_command(Path("/opt/homebrew/bin/claude"), "You are Max.")
+    command = build_command(Path("/opt/homebrew/bin/claude"), "You are Max.", None)
     assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
     assert command[command.index("--setting-sources") + 1] == ""
     assert command[command.index("--system-prompt") + 1] == "You are Max."
     assert "--strict-mcp-config" in command
     assert "--no-session-persistence" in command
+
+
+def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
+    message = {
+        "type": "assistant",
+        "message": {
+            "content": [
+                {"type": "text", "text": "Already emitted as a delta."},
+                {
+                    "type": "tool_use",
+                    "id": "tool-1",
+                    "name": "mcp__max__browser_navigate",
+                    "input": {"url": "http://127.0.0.1:8123/"},
+                },
+            ]
+        },
+    }
+    assert parse_stream_line(json.dumps(message)) == [
+        ToolCall("tool-1", "browser_navigate", '{"url": "http://127.0.0.1:8123/"}')
+    ]
+    nested = {**message, "parent_tool_use_id": "outer"}
+    assert parse_stream_line(json.dumps(nested)) == []
+
+
+def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() -> None:
+    url = "http://127.0.0.1:8770/mcp"
+    command = build_command(Path("/opt/homebrew/bin/claude"), "You are Max.", url)
+    assert command[command.index("--allowedTools") + 1] == "mcp__max__*"
+    assert command[command.index("--tools") + 1] == ""
+    assert command.count("--strict-mcp-config") == 1
+    assert json.loads(command[command.index("--mcp-config") + 1]) == {
+        "mcpServers": {
+            "max": {
+                "type": "http",
+                "url": url,
+                "headers": {"Authorization": "Bearer ${MAX_LOCAL_MCP_TOKEN}"},
+            }
+        }
+    }

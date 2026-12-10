@@ -8,10 +8,27 @@ calls this: the mode switch lives in the gate, not here.
 
 Decisions worth knowing:
 
-- Links navigate, they do not act. A "Send feedback" link on a docs page
-  only opens a form, so it is not risky; the "Send feedback" button on
-  that form does send, so it is. The same rule keeps "Delete account"
-  links and "PayPal login" headings harmless.
+- Links usually navigate, but a link styled as a button can commit, and
+  in ``ask_risky`` a missed payment costs more than an extra tap. So a
+  link whose name matches a payment or send commit phrase pauses like a
+  button: "Pay now", "Place your order", "Siparişi onayla", "Ödeme
+  yap", "Send" and "Gönder" links are risky. Links never pause on
+  delete or system-settings phrases: a "Delete account" or "Hesabı sil"
+  link leads to a confirmation screen, and an "Allow" / "İzin ver"
+  link in System Settings only opens that setting's page.
+- Navigation-style payment and send words on links stay harmless, by
+  decision: "Pay with PayPal" / "PayPal ile öde" chooses a provider
+  (login/choice; the provider's own confirmation follows), "Payment
+  methods" / "Ödeme yöntemleri" and "Billing" / "Faturalandırma" open
+  manage-or-view pages, "Go to checkout" / "Ödemeye git" only moves to
+  the checkout whose button pauses, and a "Send feedback" / "Geri
+  bildirim gönder" link on a docs page only opens the form whose
+  button does send. "Deleted items" / "Silinen öğeler" views the
+  trash. "Pay with ..." and "Send feedback" contain a commit word,
+  so they are exempt phrases for links; the rest match no commit
+  phrase under whole-token matching. A link's verdict comes from its name alone:
+  being on a checkout page or in a payment form does not turn an
+  "Edit" / "Düzenle" link into the payment.
 - Non-actionable roles (heading, text, search box, ...) never pause on a
   click, even when their label contains a risky word: a search field
   labelled "Delete" deletes nothing.
@@ -102,6 +119,8 @@ _BACK_OUT_NAMES = frozenset(_fold_all(v.BACK_OUT_NAMES))
 _PAYMENT_PHRASES = _fold_all(v.PAYMENT_PHRASES)
 _SEND_PHRASES = _fold_all(v.SEND_PHRASES)
 _SEND_EXEMPT_TOKENS = frozenset(_fold(token) for token in v.SEND_EXEMPT_TOKENS)
+_PAYMENT_LINK_NAVIGATION_PHRASES = _fold_all(v.PAYMENT_LINK_NAVIGATION_PHRASES)
+_SEND_LINK_NAVIGATION_PHRASES = _fold_all(v.SEND_LINK_NAVIGATION_PHRASES)
 _DELETE_PHRASES = _fold_all(v.DELETE_PHRASES)
 _SETTINGS_PHRASES = _fold_all(v.SETTINGS_PHRASES)
 _CHECKOUT_EDIT_PHRASES = _fold_all(v.CHECKOUT_EDIT_PHRASES)
@@ -192,6 +211,26 @@ def _commit_verdict(
     return RiskCategory.NONE
 
 
+def _link_category(name: str) -> RiskCategory:
+    """The category of a link, from its name alone.
+
+    A link styled as a button can pay or send, so those commit phrases
+    pause; delete and system-settings phrases never do, because the
+    link only leads to the screen that confirms or changes.
+    """
+    if _matches_phrase(name, _PAYMENT_PHRASES) and not _matches_phrase(
+        name, _PAYMENT_LINK_NAVIGATION_PHRASES
+    ):
+        return RiskCategory.PAYMENT
+    if (
+        _matches_phrase(name, _SEND_PHRASES)
+        and not _has_token(name, _SEND_EXEMPT_TOKENS)
+        and not _matches_phrase(name, _SEND_LINK_NAVIGATION_PHRASES)
+    ):
+        return RiskCategory.SEND
+    return RiskCategory.NONE
+
+
 def _sends_on_submit(target: GateTarget, bundle_id: str) -> bool:
     """Return sends in a mail or message app even with no labelled button."""
     return bundle_id in v.MESSAGE_APP_BUNDLE_IDS or _host(target.url) in v.MESSAGE_HOSTS
@@ -221,6 +260,10 @@ def classify(target: GateTarget) -> RiskVerdict:
         return _verdict(RiskCategory.NONE)
     if action in v.TYPING_ACTIONS:
         return _typing_verdict(target, bundle_id)
+    # A link is judged by its name alone, however it is activated
+    # (click or Enter on the focused link); see _link_category.
+    if role == "link":
+        return _verdict(_link_category(name))
 
     submitting = _is_submit(action, target.key)
     if role in v.PASSIVE_ROLES and not submitting:
