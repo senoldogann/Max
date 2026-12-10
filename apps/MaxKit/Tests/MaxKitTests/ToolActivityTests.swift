@@ -87,7 +87,7 @@ final class ToolActivityTests: XCTestCase {
         let expectedSummary =
             "\(String(localized: "Used the browser", bundle: .module)) · \(String(localized: "\(3) steps", bundle: .module))"
         XCTAssertEqual(toolActivitySummary(done.activities, isRunning: done.isRunning), expectedSummary)
-        let ended = applying(.error(code: .transient, message: "stopped"), at: date, to: transcript)
+        let ended = applying(.error(code: .transient, message: "stopped", detail: nil), at: date, to: transcript)
         XCTAssertEqual(toolActivitySummary(ended.activities, isRunning: ended.isRunning), expectedSummary)
         let next = startingRun(with: "Another thing", at: date, in: done)
         XCTAssertTrue(next.activities.isEmpty)

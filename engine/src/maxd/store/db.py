@@ -117,6 +117,10 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE devices ADD COLUMN push_token TEXT;
     ALTER TABLE devices ADD COLUMN push_environment TEXT;
     """,
+    """
+    ALTER TABLE conversations ADD COLUMN title_kind TEXT NOT NULL DEFAULT 'literal'
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy'));
+    """,
 )
 
 

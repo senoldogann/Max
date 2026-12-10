@@ -22,7 +22,7 @@ public struct ClientVersion: Equatable, Sendable {
     }
 
     /// The version the engine and the apps ship with together.
-    public static let current = ClientVersion(apiVersion: 1)
+    public static let current = ClientVersion(apiVersion: 2)
 }
 
 /// Which side a version mismatch asks the owner to update.

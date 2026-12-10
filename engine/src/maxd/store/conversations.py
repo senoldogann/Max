@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.engine_message_copy import EngineMessageKind, engine_message_kind
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
 from maxd.store.db import connect, initialize_database
@@ -27,6 +28,8 @@ def _new_id() -> str:
 #: ``schedule_id``. The apps open the newest ``chat`` conversation on a cold
 #: connect, so a scheduled run never becomes the main chat.
 ConversationOrigin = Literal["chat", "scheduled"]
+EngineTitleKind = Literal["ideas", "memory_tidy"]
+ConversationTitleKind = Literal["literal", "ideas", "memory_tidy"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +41,7 @@ class Conversation:
     created_at: str
     approval_mode: ApprovalMode
     origin: ConversationOrigin
+    title_kind: ConversationTitleKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +51,7 @@ class ConversationSummary(Conversation):
     display_title: str | None
     last_message_at: str | None
     preview: str | None
+    preview_kind: EngineMessageKind | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,9 +65,12 @@ class Message:
     created_at: str
 
 
-def _row_to_conversation(
-    row: tuple[str, str | None, str, ApprovalMode, ConversationOrigin],
-) -> Conversation:
+type _ConversationRow = tuple[
+    str, str | None, str, ApprovalMode, ConversationOrigin, ConversationTitleKind
+]
+
+
+def _row_to_conversation(row: _ConversationRow) -> Conversation:
     return Conversation(*row)
 
 
@@ -84,6 +92,7 @@ WITH ranked AS (
            row_number() OVER (
                PARTITION BY conversation_id ORDER BY created_at DESC, id DESC
            ) AS latest,
+           count(*) OVER (PARTITION BY conversation_id) AS message_count,
            row_number() OVER (
                PARTITION BY conversation_id ORDER BY role != 'user', created_at, id
            ) AS first_user
@@ -98,7 +107,7 @@ scheduled AS (
 )
 SELECT c.id, c.title, c.created_at, c.approval_mode,
        CASE WHEN s.conversation_id IS NOT NULL THEN 'scheduled' ELSE 'chat' END,
-       first.text, last.created_at, last.text
+       c.title_kind, first.text, last.created_at, last.text, newest.role, newest.message_count
 FROM conversations c
 LEFT JOIN scheduled s ON s.conversation_id = c.id
 LEFT JOIN ranked oldest ON oldest.conversation_id = c.id
@@ -117,7 +126,17 @@ ORDER BY coalesce(last.created_at, c.created_at) DESC, c.id DESC
 
 #: One row of the summaries query, in select order.
 _SummaryRow = tuple[
-    str, str | None, str, ApprovalMode, ConversationOrigin, str | None, str | None, str | None
+    str,
+    str | None,
+    str,
+    ApprovalMode,
+    ConversationOrigin,
+    ConversationTitleKind,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    int | None,
 ]
 
 
@@ -151,7 +170,7 @@ def _summaries(
         ).fetchall(),
     )
     summaries: list[ConversationSummary] = []
-    for key, title, created, mode, origin, first_text, last_at, last_text in rows:
+    for key, title, created, mode, origin, title_kind, first, last_at, last, role, count in rows:
         stored = _stored_title(title, origin)
         summaries.append(
             ConversationSummary(
@@ -160,9 +179,11 @@ def _summaries(
                 created_at=created,
                 approval_mode=mode,
                 origin=origin,
-                display_title=display_title(stored, first_text),
+                title_kind=title_kind,
+                display_title=display_title(stored, first),
                 last_message_at=last_at,
-                preview=message_preview(last_text),
+                preview=message_preview(last),
+                preview_kind=engine_message_kind(title_kind, count or 0, role, last),
             )
         )
     return summaries
@@ -179,7 +200,14 @@ class ConversationStore:
         initialize_database(self.database_path)
 
     def create_conversation(self, title: str | None) -> Conversation:
-        """Create a conversation and return it."""
+        """Create a conversation with owner text, not an engine label."""
+        return self._create_conversation(title, "literal")
+
+    def create_engine_conversation(self, title: str, kind: EngineTitleKind) -> Conversation:
+        """Store an engine label's provenance alongside the legacy English text."""
+        return self._create_conversation(title, kind)
+
+    def _create_conversation(self, title: str | None, kind: ConversationTitleKind) -> Conversation:
         self.initialize()
         conversation = Conversation(
             id=_new_id(),
@@ -187,11 +215,12 @@ class ConversationStore:
             created_at=_utc_now(),
             approval_mode="full_auto",
             origin="chat",
+            title_kind=kind,
         )
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
-                "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
-                (conversation.id, conversation.title, conversation.created_at),
+                "INSERT INTO conversations (id, title, created_at, title_kind) VALUES (?, ?, ?, ?)",
+                (conversation.id, conversation.title, conversation.created_at, kind),
             )
         return conversation
 
@@ -212,8 +241,9 @@ class ConversationStore:
         with closing(connect(self.database_path)) as connection, connection:
             changed = connection.execute(
                 "UPDATE conversations SET title = coalesce(?, title),"
+                " title_kind = CASE WHEN ? IS NULL THEN title_kind ELSE 'literal' END,"
                 " approval_mode = coalesce(?, approval_mode) WHERE id = ?",
-                (title, approval_mode, conversation_id),
+                (title, title, approval_mode, conversation_id),
             ).rowcount
             return _summaries(connection, None, conversation_id)[0] if changed else None
 
@@ -222,13 +252,13 @@ class ConversationStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             row = cast(
-                "tuple[str, str | None, str, ApprovalMode, ConversationOrigin] | None",
+                "_ConversationRow | None",
                 connection.execute(
                     "SELECT id, title, created_at, approval_mode,"
                     " CASE WHEN EXISTS (SELECT 1 FROM runs r"
                     " WHERE r.conversation_id = conversations.id"
                     " AND r.schedule_id IS NOT NULL)"
-                    " THEN 'scheduled' ELSE 'chat' END"
+                    " THEN 'scheduled' ELSE 'chat' END, title_kind"
                     " FROM conversations WHERE id = ?",
                     (conversation_id,),
                 ).fetchone(),

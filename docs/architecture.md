@@ -80,7 +80,16 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
   before this change reads as no title. On a cold connect the apps open the
   newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
-  matches chat names and messages case-insensitively.
+  matches chat names and messages case-insensitively. Conversation responses require a `title_kind`:
+  `literal` preserves owner titles, `ideas` and `memory_tidy` use the apps' catalog. The English title
+  remains on the wire. Renaming a chat makes its title literal; migration does not guess the
+  provenance of older stored titles. Optional `text_kind` on history and `preview_kind` on the chat
+  list identify the original Ideas prompt, its fixed completion line, and the memory tidy prompt.
+  They are read-time hints, not stored fields. The apps localize them without changing raw
+  `text` or `preview`, and do not infer them from later messages or literal chats. The tidy prompt
+  shows a short label rather than internal instructions; neither that label nor the history contains
+  memory contents. A new hint the app does not know fails decoding, while an omitted hint leaves
+  the literal text alone.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
@@ -125,8 +134,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
   `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
   prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
-  rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
-  the error message for a failed one). `title_kind` says what a row's `title` is: the run's prompt, or
+  rows carry no summary; `detail` retains tool names or legacy English error text for older clients.
+  The apps localize known run codes in Activity, Feed, streamed replies and stored history; only an
+  unknown code displays the engine's diagnostic. Optional `error_detail` supplies stable context for
+  owner stop, daemon restart, schedule-provider mismatch and desktop readiness. Engine-owned Activity
+  titles use an optional `engine_title_kind` so older apps can still read the original `title_kind`. `title_kind` says what a row's `title` is: the run's prompt, or
   one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
   restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
   their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
@@ -250,8 +262,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   values it can trust and a later PUT repairs the file.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
   tells the owner. Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
-  instead of failing quietly. One version number for the whole repo.
+- **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires
+  `title_kind` in conversation responses. An API 2 app connected to an API 1 engine asks to update Max
+  on the Mac; an API 1 app connected to an API 2 engine asks to update the app. A mismatch is handled
+  before loading conversation data.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

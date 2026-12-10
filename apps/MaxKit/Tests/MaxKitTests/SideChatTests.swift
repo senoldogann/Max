@@ -149,8 +149,8 @@ final class SideChatTests: XCTestCase {
 
     // MARK: - Decoding
 
-    func testAConversationWithoutTheNewFieldsStillDecodes() throws {
-        let json = #"{"id": "c1", "title": null, "created_at": "2026-12-10T09:00:00Z", "origin": "chat"}"#
+    func testAConversationWithoutOptionalSummaryFieldsStillDecodes() throws {
+        let json = #"{"id": "c1", "title": null, "created_at": "2026-12-10T09:00:00Z", "origin": "chat","title_kind":"literal"}"#
         let conversation = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
         XCTAssertEqual(conversation.id, "c1")
         XCTAssertNil(conversation.displayTitle)
@@ -164,7 +164,7 @@ final class SideChatTests: XCTestCase {
         let json = #"""
             {"id": "c1", "title": "Plan", "created_at": "2026-12-10T09:00:00Z",
              "display_title": "Trip plan", "last_message_at": "2026-12-10T10:00:00Z",
-             "preview": "Booked the train.", "approval_mode": "ask_risky", "origin": "scheduled"}
+             "preview": "Booked the train.", "approval_mode": "ask_risky", "origin": "scheduled","title_kind":"literal"}
             """#
         let conversation = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
         XCTAssertEqual(conversation.displayTitle, "Trip plan")
@@ -197,7 +197,8 @@ final class SideChatTests: XCTestCase {
             lastMessageAt: lastMessageAt,
             preview: preview,
             approvalMode: approvalMode,
-            origin: origin
+            origin: origin,
+            titleKind: .literal
         )
     }
 

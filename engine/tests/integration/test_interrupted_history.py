@@ -88,6 +88,11 @@ def test_a_recovered_run_marks_the_message_it_never_replied_to(tmp_path: Path) -
         assert messages[0]["failure"] == {
             "code": "interrupted",
             "message": "maxd stopped before this run finished",
+            "error_detail": {
+                "kind": "engine_restarted",
+                "required_provider": None,
+                "configured_provider": None,
+            },
         }
         recovered = runs.get_run(crashed.id)
         assert recovered is not None

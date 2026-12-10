@@ -7,15 +7,17 @@ instead of a parallel log.
 """
 
 import json
+import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
 from maxd.activity import ActivityItem, activity_items
 from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
+from maxd.store.conversations import EngineTitleKind
 from maxd.store.db import connect, initialize_database
 from maxd.store.runs import Run, RunEvent
 
@@ -74,17 +76,9 @@ class ActivityStore:
             if not runs:
                 return []
             run_ids = [run.id for run in runs]
-            event_rows = cast(
-                "list[tuple[int, str, str, str, str]]",
-                connection.execute(
-                    "SELECT id, run_id, type, data, created_at FROM run_events"
-                    f" WHERE run_id IN ({_placeholders(run_ids)})"
-                    " AND type IN ('tool_call', 'error', 'approval_requested', 'approval_resolved')"
-                    " ORDER BY id ASC",
-                    run_ids,
-                ).fetchall(),
-            )
+            events = _events(connection, run_ids)
             conversation_ids = sorted({run.conversation_id for run in runs})
+            title_kinds = _engine_title_kinds(connection, conversation_ids)
             message_rows = cast(
                 "list[tuple[str, str]]",
                 connection.execute(
@@ -105,17 +99,47 @@ class ActivityStore:
                         schedule_ids,
                     ).fetchall(),
                 )
-        events = [
-            RunEvent(
-                id=row[0],
-                run_id=row[1],
-                type=row[2],
-                data=cast(JsonObject, json.loads(row[3])),
-                created_at=row[4],
-            )
-            for row in event_rows
-        ]
         first_user_messages: dict[str, str] = {}
         for conversation_id, text in message_rows:
             first_user_messages.setdefault(conversation_id, text)
-        return activity_items(runs, events, first_user_messages, dict(schedule_rows))
+        rows = activity_items(runs, events, first_user_messages, dict(schedule_rows))
+        return [
+            replace(row, engine_title_kind=title_kinds.get(row.conversation_id)) for row in rows
+        ]
+
+
+def _events(connection: sqlite3.Connection, run_ids: list[str]) -> list[RunEvent]:
+    rows = cast(
+        "list[tuple[int, str, str, str, str]]",
+        connection.execute(
+            "SELECT id, run_id, type, data, created_at FROM run_events"
+            f" WHERE run_id IN ({_placeholders(run_ids)})"
+            " AND type IN ('tool_call', 'error', 'approval_requested', 'approval_resolved')"
+            " ORDER BY id ASC",
+            run_ids,
+        ).fetchall(),
+    )
+    return [
+        RunEvent(
+            id=row[0],
+            run_id=row[1],
+            type=row[2],
+            data=cast(JsonObject, json.loads(row[3])),
+            created_at=row[4],
+        )
+        for row in rows
+    ]
+
+
+def _engine_title_kinds(
+    connection: sqlite3.Connection, conversation_ids: list[str]
+) -> dict[str, EngineTitleKind]:
+    rows = cast(
+        "list[tuple[str, EngineTitleKind]]",
+        connection.execute(
+            "SELECT id, title_kind FROM conversations WHERE title_kind IN ('ideas', 'memory_tidy')"
+            f" AND id IN ({_placeholders(conversation_ids)})",
+            conversation_ids,
+        ).fetchall(),
+    )
+    return dict(rows)
