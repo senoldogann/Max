@@ -1,0 +1,154 @@
+import Foundation
+
+/// One conversation, as returned by the conversation routes.
+public struct ConversationOut: Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String?
+    public var createdAt: String
+
+    public init(id: String, title: String?, createdAt: String) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case createdAt = "created_at"
+    }
+}
+
+/// One message, as returned by the message routes.
+public struct MessageOut: Codable, Equatable, Sendable {
+    public var id: String
+    public var conversationID: String
+    public var role: String
+    public var text: String
+    public var createdAt: String
+
+    public init(id: String, conversationID: String, role: String, text: String, createdAt: String) {
+        self.id = id
+        self.conversationID = conversationID
+        self.role = role
+        self.text = text
+        self.createdAt = createdAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case conversationID = "conversation_id"
+        case role
+        case text
+        case createdAt = "created_at"
+    }
+}
+
+/// The run started by posting a message.
+public struct CreatedRun: Codable, Equatable, Sendable {
+    public var runID: String
+
+    public init(runID: String) {
+        self.runID = runID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case runID = "run_id"
+    }
+}
+
+/// The engine and API versions.
+public struct VersionOut: Codable, Equatable, Sendable {
+    public var apiVersion: Int
+    public var engineVersion: String
+
+    public init(apiVersion: Int, engineVersion: String) {
+        self.apiVersion = apiVersion
+        self.engineVersion = engineVersion
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case apiVersion = "api_version"
+        case engineVersion = "engine_version"
+    }
+}
+
+/// The engine health check.
+public struct HealthOut: Codable, Equatable, Sendable {
+    public var status: String
+
+    public init(status: String) {
+        self.status = status
+    }
+}
+
+/// The error codes a run can fail with, mirroring the engine's `ErrorCode`.
+public enum RunErrorCode: String, Codable, Equatable, Sendable {
+    case auth
+    case entitlement
+    case quota
+    case reset
+    case transient
+    case malformed
+    case unavailable
+}
+
+/// One run event payload, decoded on its `type` field.
+///
+/// Mirrors the engine's `RunEventOut` union exactly: the wire names are
+/// `text_delta`, `tool_call`, `usage`, `done` and `error`. An unknown `type`
+/// throws `RunEventDecodingError.unknownType` instead of falling back.
+public enum RunEvent: Equatable, Sendable {
+    case textDelta(String)
+    case toolCall(id: String, name: String, argumentsJSON: String?)
+    case usage(inputTokens: Int?, outputTokens: Int?)
+    case done
+    case error(code: RunErrorCode, message: String)
+}
+
+/// Thrown when a run event payload does not match the published schema.
+public enum RunEventDecodingError: Error, Equatable {
+    case unknownType(String)
+    case missingField(String)
+}
+
+extension RunEvent: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case type
+        case text
+        case id
+        case name
+        case argumentsJSON = "arguments_json"
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case code
+        case message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(String.self, forKey: .type)
+        switch type {
+        case "text_delta":
+            let text = try container.decode(String.self, forKey: .text)
+            self = .textDelta(text)
+        case "tool_call":
+            let id = try container.decode(String.self, forKey: .id)
+            let name = try container.decode(String.self, forKey: .name)
+            let argumentsJSON = try container.decodeIfPresent(String.self, forKey: .argumentsJSON)
+            self = .toolCall(id: id, name: name, argumentsJSON: argumentsJSON)
+        case "usage":
+            let input = try container.decodeIfPresent(Int.self, forKey: .inputTokens)
+            let output = try container.decodeIfPresent(Int.self, forKey: .outputTokens)
+            self = .usage(inputTokens: input, outputTokens: output)
+        case "done":
+            self = .done
+        case "error":
+            let code = try container.decode(RunErrorCode.self, forKey: .code)
+            let message = try container.decode(String.self, forKey: .message)
+            self = .error(code: code, message: message)
+        default:
+            throw RunEventDecodingError.unknownType(type)
+        }
+    }
+}
