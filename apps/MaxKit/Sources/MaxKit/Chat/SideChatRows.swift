@@ -25,21 +25,15 @@ public enum SideChatSearch {
 
 /// The rows for the drawer's list, newest activity first, without the open conversation.
 ///
-/// `query` filters on the row's own text, its title and its preview; a blank query
-/// lists every conversation. The engine also matches the same query against the
-/// message text, so its answer can hold rows this filter drops before that lands.
+/// The search happens in the engine, which matches the title and the message text. Its
+/// answer is shown as it arrives, minus the open chat, because a local match on the
+/// title and preview would drop rows the engine found in an older message.
 public func sideChatRows(
-    from conversations: [ConversationOut], excluding openID: String?, query: String
+    from conversations: [ConversationOut], excluding openID: String?
 ) -> [DrawerSideChat] {
-    let needle = sideChatSearchKey(query).trimmingCharacters(in: .whitespaces)
-    return conversations
+    conversations
         .filter { $0.id != openID }
         .map(drawerSideChat(from:))
-        .filter { row in
-            guard !needle.isEmpty else { return true }
-            return sideChatSearchKey(row.title).contains(needle)
-                || sideChatSearchKey(row.preview ?? "").contains(needle)
-        }
         .sorted(by: newestActivityFirst)
 }
 
@@ -61,21 +55,6 @@ public func drawerSideChat(from conversation: ConversationOut) -> DrawerSideChat
 public func sideChatSearchQuery(_ raw: String) -> String? {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.isEmpty ? nil : trimmed
-}
-
-/// The comparable form of a search text: lowercase, Turkish `I`, `İ` and `ı` all read
-/// as `i`, and accents drop. "İSTANBUL", "İstanbul" and "istanbul" all match, and so
-/// do "fıstık" and "fistik".
-public func sideChatSearchKey(_ text: String) -> String {
-    text
-        .replacingOccurrences(of: "İ", with: "i")
-        .replacingOccurrences(of: "I", with: "i")
-        .replacingOccurrences(of: "ı", with: "i")
-        .lowercased()
-        .folding(
-            options: [.diacriticInsensitive, .widthInsensitive],
-            locale: Locale(identifier: "en_US_POSIX")
-        )
 }
 
 /// One line of text: line breaks and tabs become spaces, runs of spaces collapse,

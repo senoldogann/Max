@@ -61,9 +61,7 @@ public final class SideChatList {
     private func fetch() async {
         do {
             let conversations = try await client.conversations(query: sideChatSearchQuery(query))
-            rows = sideChatRows(
-                from: conversations, excluding: openConversationID, query: query
-            )
+            rows = sideChatRows(from: conversations, excluding: openConversationID)
             failure = nil
         } catch {
             failure = error.localizedDescription
