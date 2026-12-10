@@ -123,7 +123,7 @@ async def _stream_run(
 
 
 @dataclass(frozen=True, slots=True)
-class RunFailure:
+class StartFailure:
     """Why a run could not start; ``desktop`` marks the desktop-readiness cause."""
 
     message: str
@@ -136,7 +136,7 @@ async def _execute_run(
     broker: ApprovalBroker,
     record: Run,
     plan: RunPlan,
-    failure: RunFailure | None,
+    failure: StartFailure | None,
     notify: "PushNotifier | None",
     owner_visible: bool,
 ) -> None:
@@ -247,7 +247,7 @@ class RunLauncher:
     def _start(
         self,
         message: MessageRun,
-        failure: RunFailure | None,
+        failure: StartFailure | None,
         plan: Callable[[list[ChatMessage]], RunPlan],
         owner_visible: bool,
     ) -> tuple[str, asyncio.Task[None]] | None:
@@ -282,7 +282,7 @@ class RunLauncher:
             history, partial(owner_system_prompt, self.settings.data_dir), self._access, keep_event
         )
 
-    def _launch(self, message: MessageRun, failure: RunFailure | None) -> str | None:
+    def _launch(self, message: MessageRun, failure: StartFailure | None) -> str | None:
         # A chat or scheduled run is one the owner can open, so its pushes go out.
         started = self._start(message, failure, self._chat_plan, True)
         return started[0] if started is not None else None
@@ -329,10 +329,10 @@ class RunLauncher:
             MessageRun(conversation_id, text, self.settings.provider, "full_auto", None), None
         )
 
-    def _scheduled_failure(self, due: DueSlot) -> RunFailure | None:
+    def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
         schedule = due.schedule
         if schedule.provider != self.settings.provider:
-            return RunFailure(
+            return StartFailure(
                 f"Schedule requires {schedule.provider}; "
                 f"Max is configured for {self.settings.provider}.",
                 False,
@@ -341,7 +341,7 @@ class RunLauncher:
             try:
                 self._desktop_ready()
             except DesktopError as error:
-                return RunFailure(str(error), True)
+                return StartFailure(str(error), True)
         return None
 
     def scheduled(self, due: DueSlot) -> None:
