@@ -1,4 +1,5 @@
 import Foundation
+import MaxKit
 
 /// Static sample content for the iOS screens.
 ///
