@@ -13,12 +13,12 @@ import XCTest
 /// (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
 /// allowed to signal another process. The live-offline test (task 111)
 /// runs in its own phase on the chat fixture, in one xcodebuild
-/// invocation: it sends one turn, writes `offline-live-ready` into
-/// the data directory, and the script kills maxd through the same pid
-/// file; the same test then watches the not-reachable line appear
-/// while the chat is open. A second invocation cannot attach: CI on
-/// #133 showed the XCUITest session ends the app when the first
-/// invocation ends. In the shared chat phase every test here skips. See
+/// invocation: it sends one turn, POSTs `offline-live-ready` to the
+/// script's one-shot signal listener on 127.0.0.1:8772, and the script
+/// kills maxd through the same pid file; the same test then watches
+/// the not-reachable line appear while the chat is open. A second
+/// invocation cannot attach: CI on #133 showed the XCUITest session
+/// ends the app when the first invocation ends. In the shared chat phase every test here skips. See
 /// `apps/uitests/README.md`.
 final class MaxMacApprovalUITests: XCTestCase {
 
@@ -136,9 +136,12 @@ final class MaxMacApprovalUITests: XCTestCase {
     /// second invocation can join the primed app. The script kills
     /// maxd through its pid file -- the test runner may not be allowed
     /// to signal another process -- and fails the phase if this test
-    /// exits before writing the signal file.
+    /// exits before signalling. The signal is an HTTP POST to the
+    /// script's one-shot listener: the runner is sandboxed and cannot
+    /// write the signal file into the data directory itself (CI on
+    /// #133: NSCocoaErrorDomain 513).
     @MainActor
-    func testOfflineLiveNoticesKilledMaxd() throws {
+    func testOfflineLiveNoticesKilledMaxd() async throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_LIVE")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
         E2EHarness.sendMessageAndAwaitReply(in: app)
@@ -150,11 +153,16 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
         // Signal run-ui-tests.sh to kill maxd, then the watch's lost
         // transition must put the not-reachable line under the composer
-        // and disable it, within 10 s of the signal.
+        // and disable it, within 10 s of the signal. The POST goes to
+        // the script's one-shot listener on 127.0.0.1:8772, which
+        // writes the signal file the script polls for; the listener
+        // answers 2xx only for the expected signal name.
         let signalled = Date()
-        try "".write(
-            toFile: dataDirectory + "/offline-live-ready", atomically: true, encoding: .utf8
-        )
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:8772/signal/offline-live-ready")!)
+        request.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        XCTAssertTrue((200..<300).contains(status), "signal listener answered \(status)")
         // The caption carries its text as the value only (see the
         // read-only test); no sidebar row in this phase can hold it,
         // so the value match is safe.
