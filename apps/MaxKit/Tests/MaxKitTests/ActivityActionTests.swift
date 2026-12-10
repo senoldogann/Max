@@ -28,7 +28,6 @@ final class ActivityActionTests: XCTestCase {
                     localized: LocalizedStringResource(
                         "the activity feed returned an unknown action: \("teleport")",
                         table: activityActionsTable,
-                        locale: Locale(identifier: "en_US"),
                         bundle: .module
                     )
                 )
