@@ -116,7 +116,7 @@ public final class Dictation {
         do {
             try await requestPermissions()
             let transcriber = DictationTranscriber(locale: locale, preset: .progressiveLongDictation)
-            try await installModel(for: transcriber, locale: locale)
+            try await installModel(locale: locale)
             try await beginAnalysis(with: transcriber)
             state = .recording
         } catch is CancellationError {
@@ -169,20 +169,12 @@ public final class Dictation {
     }
 
     /// Starts the locale's model download when it is not installed, and reports the
-    /// downloading state while it runs. A nil request means nothing needs installing.
-    private func installModel(for transcriber: DictationTranscriber, locale: Locale) async throws {
-        let installed = await DictationTranscriber.installedLocales.contains { installed in
-            installed.identifier == locale.identifier
-        }
-        guard !installed else { return }
+    /// downloading state while it runs. The install path is `DictationModel`, which the
+    /// onboarding window uses too.
+    private func installModel(locale: Locale) async throws {
+        guard !(await DictationModel.isInstalled(locale: locale)) else { return }
         state = .downloading
-        do {
-            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                try await request.downloadAndInstall()
-            }
-        } catch {
-            throw DictationError.modelDownloadFailed(error.localizedDescription)
-        }
+        try await DictationModel.install(locale: locale)
     }
 
     private func beginAnalysis(with transcriber: DictationTranscriber) async throws {

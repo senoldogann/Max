@@ -72,6 +72,8 @@ struct MaxMenuBar: View {
                         isConfirmingStop = false
                         Task { await session.stopEverything() }
                     }
+                    // `role: .destructive` does not tint a bordered button on the Mac.
+                    .tint(destructiveButtonTint.color)
                     .keyboardShortcut(.defaultAction)
                 }
             }
@@ -81,6 +83,8 @@ struct MaxMenuBar: View {
             Button("Stop everything", role: .destructive) {
                 isConfirmingStop = true
             }
+            // `role: .destructive` does not tint a bordered button on the Mac.
+            .tint(destructiveButtonTint.color)
             .disabled(!session.status.hasRuns || session.isStopping)
             .help("Stops every run in flight, after one confirmation")
         }

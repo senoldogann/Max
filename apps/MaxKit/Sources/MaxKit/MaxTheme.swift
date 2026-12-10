@@ -184,6 +184,12 @@ public enum MaxHex {
     }
 }
 
+/// The tint for a destructive button on macOS.
+///
+/// `role: .destructive` does not tint a bordered button on the Mac, so a view that must look
+/// destructive passes this token to `.tint`. It is the design's `destructive` token, never a raw color.
+public let destructiveButtonTint = MaxTheme.ColorToken.destructive
+
 extension Color {
     /// A dynamic color from a light and dark pair.
     public init(pair: MaxTheme.ColorPair) {

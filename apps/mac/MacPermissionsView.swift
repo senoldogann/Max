@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MacPermissionsView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
     @State private var rows: [PermissionRow] = []
     @State private var loading = false
@@ -27,6 +28,14 @@ struct MacPermissionsView: View {
                 if loading {
                     ProgressView().accessibilityLabel("Checking permissions")
                 }
+            }
+            Section("Onboarding") {
+                Text("The welcome window lists the grants Max needs and the dictation model.")
+                    .foregroundStyle(.secondary)
+                Button("Open onboarding") {
+                    openWindow(id: "onboarding")
+                }
+                .accessibilityHint("Opens the welcome window")
             }
             Section("Dictation") {
                 Picker("Language", selection: $dictationLocale) {
