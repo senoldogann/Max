@@ -9,6 +9,7 @@ public struct ChatScreen: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @State private var liveBrowser: LiveViewModel?
+    @State private var transcriptViewportHeight: CGFloat = 0
 
     public init(session: ChatSession) {
         self.session = session
@@ -106,8 +107,18 @@ public struct ChatScreen: View {
                     }
                 }
                 .padding(MaxTheme.Spacing.screenMargin)
+                // A short chat sits at the bottom, next to the composer. This is layout, not
+                // the scroll anchor's alignment role: on macOS that role draws the rows at the
+                // bottom while clicks still land where they would sit at the top.
+                .frame(minHeight: transcriptViewportHeight, alignment: .bottom)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.containerSize.height
+            } action: { _, height in
+                transcriptViewportHeight = height
+            }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: session.transcript.messages.last) { _, last in

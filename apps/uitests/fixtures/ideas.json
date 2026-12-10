@@ -1,0 +1,33 @@
+{
+  "turns": [
+    [
+      {
+        "type": "error",
+        "code": "transient",
+        "message": "E2E fikir üretimi hatası"
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "[{\"title\": \"E2E sohbet fikri\", \"why\": \"Sohbet fikri kabul akışını sınar.\", \"kind\": \"chat\", \"prompt\": \"E2E sohbet fikrini başlat\"}, {\"title\": \"E2E zamanlama fikri\", \"why\": \"Zamanlama fikri kabul akışını sınar.\", \"kind\": \"schedule\", \"prompt\": \"E2E zamanlanmış işi yap\", \"cron\": \"0 9 * * 1\"}, {\"title\": \"E2E kapatılacak fikir\", \"why\": \"Kapatma akışını sınar.\", \"kind\": \"chat\", \"prompt\": \"E2E kapatılacak fikri başlat\"}]"
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: fikir sohbeti açıldı."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ]
+  ]
+}

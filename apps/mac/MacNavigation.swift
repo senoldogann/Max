@@ -44,12 +44,3 @@ enum Destination: String, CaseIterable, Identifiable {
         }
     }
 }
-
-/// The "Max is not running" view, with why there is no connection.
-func unavailableView(reason: String) -> some View {
-    ContentUnavailableView(
-        "Max is not running",
-        systemImage: "bolt.horizontal.circle",
-        description: Text("Start maxd, then reopen Max.\n\(reason)")
-    )
-}
