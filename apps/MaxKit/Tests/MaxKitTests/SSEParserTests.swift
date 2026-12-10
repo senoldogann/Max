@@ -62,7 +62,7 @@ final class SSEParserTests: XCTestCase {
 
     func testResumeReplaysEventsAfterLastId() {
         var parser = SSEParser()
-        let recorded = Data(
+        let recorded = Data((
             """
             id: 1
             event: text_delta
@@ -76,7 +76,7 @@ final class SSEParserTests: XCTestCase {
             event: done
             data: {"type":"done"}
 
-            """.utf8
+            """ + "\n").utf8
         )
         let frames = parser.feed(recorded)
 

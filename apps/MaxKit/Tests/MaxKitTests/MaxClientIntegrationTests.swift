@@ -15,7 +15,7 @@ final class MaxClientIntegrationTests: XCTestCase {
         else {
             throw XCTSkip("set MAX_INTEGRATION_URL and MAX_INTEGRATION_TOKEN to run")
         }
-        return MaxClient(baseURL: url, deviceToken: token)
+        return MaxClient(baseURL: url, deviceToken: token, session: .shared)
     }
 
     func testFullConversationAgainstRealMaxd() async throws {

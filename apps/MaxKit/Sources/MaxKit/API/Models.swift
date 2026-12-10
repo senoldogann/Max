@@ -107,6 +107,16 @@ public enum RunEvent: Equatable, Sendable {
 }
 
 /// Thrown when a run event payload does not match the published schema.
+extension RunEvent {
+    /// Whether the event ends the run: no more events follow `done` or `error`.
+    public var isTerminal: Bool {
+        switch self {
+        case .done, .error: return true
+        case .textDelta, .toolCall, .usage: return false
+        }
+    }
+}
+
 public enum RunEventDecodingError: Error, Equatable {
     case unknownType(String)
     case missingField(String)

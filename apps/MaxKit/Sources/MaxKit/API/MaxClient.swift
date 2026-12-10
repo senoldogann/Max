@@ -6,6 +6,8 @@ public enum MaxClientError: Error, Equatable {
     case http(statusCode: Int, body: String)
     case invalidResponse
     case decodingFailed(String)
+    /// The event stream closed before a `done` or `error` event on every attempt.
+    case streamEndedEarly(runID: String, lastEventID: String?)
 }
 
 extension MaxClientError: LocalizedError {
@@ -17,6 +19,8 @@ extension MaxClientError: LocalizedError {
             return "maxd returned a response that was not HTTP"
         case .decodingFailed(let detail):
             return "could not decode the maxd response: \(detail)"
+        case .streamEndedEarly(let runID, let lastEventID):
+            return "the event stream of run \(runID) ended early after event \(lastEventID ?? "none")"
         }
     }
 }
@@ -42,7 +46,7 @@ public actor MaxClient {
     /// Maximum number of times the event stream is (re)opened.
     public static let maxEventAttempts = 5
 
-    public init(baseURL: URL, deviceToken: String, session: URLSession = .shared) {
+    public init(baseURL: URL, deviceToken: String, session: URLSession) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
         self.session = session
@@ -162,6 +166,8 @@ public actor MaxClient {
                 if outcome.finished {
                     return
                 }
+            } catch let error as MaxClientError where !Self.isRetryable(error) {
+                throw error
             } catch {
                 lastError = error
             }
@@ -169,7 +175,17 @@ public actor MaxClient {
                 try await backoff(attempt: attempt)
             }
         }
-        throw lastError ?? MaxClientError.invalidResponse
+        throw lastError ?? MaxClientError.streamEndedEarly(runID: runID, lastEventID: lastEventID)
+    }
+
+    /// Server errors and dropped connections are retried; a rejected request
+    /// (4xx) or an event that does not decode would fail the same way again.
+    private static func isRetryable(_ error: MaxClientError) -> Bool {
+        switch error {
+        case .http(let statusCode, _): return statusCode >= 500
+        case .invalidResponse, .streamEndedEarly: return true
+        case .decodingFailed: return false
+        }
     }
 
     private struct StreamOutcome {
@@ -204,23 +220,24 @@ public actor MaxClient {
                 body: String(decoding: body, as: UTF8.self)
             )
         }
+        // Feed raw bytes line by line: `AsyncBytes.lines` drops the blank
+        // lines that end SSE frames, so no frame would ever dispatch.
         var parser = SSEParser()
         var seenID = lastEventID
-        for try await line in bytes.lines {
-            guard let frame = parser.feedLine(line) else {
-                continue
-            }
-            if let id = frame.id {
-                seenID = id
-            }
-            let event = try decodeEvent(frame)
-            continuation.yield(event)
-            switch event {
-            case .done, .error:
-                continuation.finish()
-                return StreamOutcome(finished: true, lastEventID: seenID)
-            default:
-                break
+        var line = Data()
+        for try await byte in bytes {
+            line.append(byte)
+            guard byte == 0x0A else { continue }
+            let frames = parser.feed(line)
+            line.removeAll(keepingCapacity: true)
+            for frame in frames {
+                seenID = frame.id ?? seenID
+                let event = try decodeEvent(frame)
+                continuation.yield(event)
+                if event.isTerminal {
+                    continuation.finish()
+                    return StreamOutcome(finished: true, lastEventID: seenID)
+                }
             }
         }
         return StreamOutcome(finished: false, lastEventID: seenID)
