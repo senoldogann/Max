@@ -58,18 +58,27 @@ struct DrawerView: View {
         self.onNewChat = onNewChat
     }
 
+    private static let sideChatsAnchor = "side-chats"
+
     var body: some View {
         VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
-                    MaxTheme.text("Max", style: .profileName)
-                    tabsSection
-                    createSpace
-                    sideChatsSection
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
+                        MaxTheme.text("Max", style: .profileName)
+                        tabsSection
+                        createSpace
+                        sideChatsSection.id(Self.sideChatsAnchor)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .scrollBounceBehavior(.basedOnSize)
+                // The keyboard covers the lower half: bring the results into view.
+                .onChange(of: searchText) { _, newValue in
+                    guard sideChatSearchQuery(newValue) != nil else { return }
+                    withAnimation { proxy.scrollTo(Self.sideChatsAnchor, anchor: .top) }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
             footer
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -186,7 +195,10 @@ struct DrawerView: View {
             MaxTheme.text("Side chats", style: .sectionHeader)
             if sideChats.isEmpty {
                 MaxTheme.text(
-                    "Chats you start show up here.", style: .rowSubtitle, color: .textSecondary
+                    sideChatSearchQuery(searchText) == nil
+                        ? "Chats you start show up here." : "No chats match your search.",
+                    style: .rowSubtitle,
+                    color: .textSecondary
                 )
             } else {
                 VStack(spacing: 0) {

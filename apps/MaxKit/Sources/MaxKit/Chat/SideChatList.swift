@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The drawer's conversation list: loads it, filters it for the search field and
+/// The drawer's conversation list: loads it, searches it through the engine and
 /// renames a row. The drawer only draws what this holds.
 @MainActor
 @Observable
