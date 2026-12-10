@@ -8,6 +8,7 @@ from maxd.desktop.view import (
     AxNode,
     DesktopView,
     Frame,
+    RefTable,
     ViewLimits,
     build_view,
     render,
@@ -18,37 +19,48 @@ LIMITS: ViewLimits = ViewLimits(max_chars=100000)
 
 
 def window(children: tuple[AxNode, ...]) -> AxNode:
-    return AxNode(role="AXWindow", title="Mail", frame=Frame(0, 0, 1200, 800), children=children)
+    return AxNode(
+        role="AXWindow", key=1, title="Mail", frame=Frame(0, 0, 1200, 800), children=children
+    )
 
 
-def test_refs_are_sequential_in_reading_order_from_first_ref() -> None:
-    view: DesktopView = build_view(
+def view_of(root: AxNode, limits: ViewLimits = LIMITS) -> DesktopView:
+    view, _refs = build_view(root, limits, RefTable())
+    return view
+
+
+def test_refs_are_sequential_in_reading_order_from_an_empty_table() -> None:
+    view: DesktopView = view_of(
         window(
             (
-                AxNode(role="AXButton", title="Send"),
-                AxNode(role="AXGroup", children=(AxNode(role="AXButton", title="Archive"),)),
+                AxNode(role="AXButton", key=100, title="Send"),
+                AxNode(
+                    role="AXGroup",
+                    key=101,
+                    children=(AxNode(role="AXButton", key=102, title="Archive"),),
+                ),
             )
-        ),
-        ViewLimits(first_ref=41),
+        )
     )
-    assert [node.ref for node in view.nodes] == [41, 42, 43]
-    assert render(view).splitlines()[1] == '  [a42] button "Send"'
-    assert resolve_ref(view, "a43") is not None
-    assert resolve_ref(view, 43) is not None
-    assert resolve_ref(view, "43") is not None
+    assert [node.ref for node in view.nodes] == [1, 2, 3]
+    assert render(view).splitlines()[1] == '  [a2] button "Send"'
+    assert resolve_ref(view, "a3") is not None
+    assert resolve_ref(view, 3) is not None
+    assert resolve_ref(view, "3") is not None
     assert resolve_ref(view, "a99") is None
     assert resolve_ref(view, "nope") is None
 
 
 def test_passthrough_and_decorative_nodes_emit_no_line() -> None:
-    view: DesktopView = build_view(
+    view: DesktopView = view_of(
         window(
             (
                 AxNode(
                     role="AXSplitGroup",
+                    key=301,
                     children=(
-                        AxNode(role="AXImage"),
-                        AxNode(role="AXButton", title="Send"),
+                        AxNode(role="AXImage", key=223),
+                        AxNode(role="AXButton", key=203, title="Send"),
                     ),
                 ),
             )
@@ -61,15 +73,20 @@ def test_passthrough_and_decorative_nodes_emit_no_line() -> None:
 
 
 def test_pruned_roles_and_menu_separators_are_dropped_whole() -> None:
-    view: DesktopView = build_view(
+    view: DesktopView = view_of(
         window(
             (
-                AxNode(role="AXScrollBar", children=(AxNode(role="AXButton", title="Hidden"),)),
+                AxNode(
+                    role="AXScrollBar",
+                    key=204,
+                    children=(AxNode(role="AXButton", key=205, title="Hidden"),),
+                ),
                 AxNode(
                     role="AXMenu",
+                    key=302,
                     children=(
-                        AxNode(role="AXMenuItem", title="Copy", value="cmd+c"),
-                        AxNode(role="AXMenuItem"),
+                        AxNode(role="AXMenuItem", key=206, title="Copy", value="cmd+c"),
+                        AxNode(role="AXMenuItem", key=224),
                     ),
                 ),
             )
@@ -82,17 +99,22 @@ def test_pruned_roles_and_menu_separators_are_dropped_whole() -> None:
 
 def test_clip_drops_outside_subtrees_but_not_menus() -> None:
     limits: ViewLimits = ViewLimits(clip=Frame(0, 0, 1200, 800), max_chars=100000)
-    view: DesktopView = build_view(
+    view: DesktopView = view_of(
         window(
             (
-                AxNode(role="AXButton", title="On screen", frame=Frame(10, 10, 80, 24)),
-                AxNode(role="AXButton", title="Scrolled away", frame=Frame(10, 900, 80, 24)),
-                AxNode(role="AXButton", title="No size", frame=Frame(10, 10, 0, 24)),
+                AxNode(role="AXButton", key=207, title="On screen", frame=Frame(10, 10, 80, 24)),
+                AxNode(
+                    role="AXButton", key=208, title="Scrolled away", frame=Frame(10, 900, 80, 24)
+                ),
+                AxNode(role="AXButton", key=209, title="No size", frame=Frame(10, 10, 0, 24)),
                 AxNode(
                     role="AXMenu",
+                    key=303,
                     frame=Frame(10, 900, 200, 300),
                     children=(
-                        AxNode(role="AXMenuItem", title="Copy", frame=Frame(10, 900, 200, 24)),
+                        AxNode(
+                            role="AXMenuItem", key=210, title="Copy", frame=Frame(10, 900, 200, 24)
+                        ),
                     ),
                 ),
             )
@@ -103,11 +125,11 @@ def test_clip_drops_outside_subtrees_but_not_menus() -> None:
 
 
 def test_label_falls_back_to_description_then_subrole() -> None:
-    view: DesktopView = build_view(
+    view: DesktopView = view_of(
         window(
             (
-                AxNode(role="AXButton", description="  Compose\nnew message "),
-                AxNode(role="AXButton", subrole="AXCloseButton"),
+                AxNode(role="AXButton", key=211, description="  Compose\nnew message "),
+                AxNode(role="AXButton", key=212, subrole="AXCloseButton"),
             )
         ),
         LIMITS,
@@ -116,16 +138,17 @@ def test_label_falls_back_to_description_then_subrole() -> None:
 
 
 def test_values_by_role_and_secure_fields_never_carry_theirs() -> None:
-    view: DesktopView = build_view(
+    view: DesktopView = view_of(
         window(
             (
-                AxNode(role="AXCheckBox", title="Wi-Fi", value=1.0),
-                AxNode(role="AXDisclosureTriangle", title="Details", value=0.0),
-                AxNode(role="AXSlider", title="Volume", value=0.5),
-                AxNode(role="AXTextField", title="Search", value="x" * 200),
-                AxNode(role="AXTextArea", title="Body", value="y" * 5000),
+                AxNode(role="AXCheckBox", key=213, title="Wi-Fi", value=1.0),
+                AxNode(role="AXDisclosureTriangle", key=214, title="Details", value=0.0),
+                AxNode(role="AXSlider", key=215, title="Volume", value=0.5),
+                AxNode(role="AXTextField", key=216, title="Search", value="x" * 200),
+                AxNode(role="AXTextArea", key=217, title="Body", value="y" * 5000),
                 AxNode(
                     role="AXTextField",
+                    key=304,
                     subrole="AXSecureTextField",
                     title="Password",
                     value="hunter2",
@@ -146,8 +169,8 @@ def test_values_by_role_and_secure_fields_never_carry_theirs() -> None:
 
 
 def test_value_equal_to_label_is_not_repeated() -> None:
-    view: DesktopView = build_view(
-        window((AxNode(role="AXStaticText", title="Inbox", value="Inbox"),)),
+    view: DesktopView = view_of(
+        window((AxNode(role="AXStaticText", key=218, title="Inbox", value="Inbox"),)),
         LIMITS,
     )
     assert view.nodes[1].value == ""
@@ -155,20 +178,22 @@ def test_value_equal_to_label_is_not_repeated() -> None:
 
 
 def test_max_nodes_truncates_and_max_depth_stops_descending() -> None:
-    many: AxNode = window(tuple(AxNode(role="AXButton", title=f"B{index}") for index in range(20)))
-    view: DesktopView = build_view(many, ViewLimits(max_nodes=5))
+    many: AxNode = window(
+        tuple(AxNode(role="AXButton", key=1000 + index, title=f"B{index}") for index in range(20))
+    )
+    view: DesktopView = view_of(many, ViewLimits(max_nodes=5))
     assert len(view.nodes) == 5
     assert view.truncated
 
-    deep: AxNode = AxNode(role="AXButton", title="bottom")
-    for _ in range(10):
-        deep = AxNode(role="AXGroup", title="level", children=(deep,))
-    shallow: DesktopView = build_view(deep, ViewLimits(max_depth=3))
+    deep: AxNode = AxNode(role="AXButton", key=2000, title="bottom")
+    for level in range(10):
+        deep = AxNode(role="AXGroup", key=2001 + level, title="level", children=(deep,))
+    shallow: DesktopView = view_of(deep, ViewLimits(max_depth=3))
     assert [node.label for node in shallow.nodes] == ["level", "level", "level", "level"]
     assert not shallow.truncated
 
 
 def test_a_shared_child_is_walked_once() -> None:
-    shared: AxNode = AxNode(role="AXButton", title="Send")
-    view: DesktopView = build_view(window((shared, shared)), LIMITS)
+    shared: AxNode = AxNode(role="AXButton", key=222, title="Send")
+    view: DesktopView = view_of(window((shared, shared)), LIMITS)
     assert [node.label for node in view.nodes] == ["Mail", "Send"]
