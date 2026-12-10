@@ -11,6 +11,7 @@ from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub
+from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import Clock, Scheduler
 from maxd.store.goals import ScheduleStore
 
@@ -24,6 +25,7 @@ def engine_lifespan(
     clock: Clock,
     schedules_changed: asyncio.Event,
     ideas: IdeaGeneration,
+    pairing: Pairing,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
@@ -33,6 +35,8 @@ def engine_lifespan(
             for mcp in mcps:
                 await stack.enter_async_context(mcp.sessions.run())
             stack.push_async_callback(runs.close)
+            stack.callback(pairing.close)
+            pairing.resume()
             scheduler = Scheduler(schedules, runs.scheduled, clock, schedules_changed, ideas.daily)
             worker = asyncio.create_task(scheduler.run(), name="schedule-loop")
             try:

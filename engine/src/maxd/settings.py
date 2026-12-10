@@ -8,6 +8,7 @@ from typing import Literal, Self
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8770
+DEFAULT_TAILNET_PORT = 8771
 DEFAULT_OPENCODE_GO_MODEL = "glm-5.3-flash"
 DEFAULT_PROVIDER = "claude-subscription"
 type ProviderName = Literal["claude-subscription", "opencode-go"]
@@ -37,6 +38,12 @@ class Settings:
     port: int = DEFAULT_PORT
     provider: ProviderName = DEFAULT_PROVIDER
     opencode_go_model: str = DEFAULT_OPENCODE_GO_MODEL
+    tailnet_port: int = DEFAULT_TAILNET_PORT
+    public_url: str | None = None
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.tailnet_port <= 65535 or self.tailnet_port in {443, 10000, self.port}:
+            raise ValueError("MAX_TAILNET_PORT must use its own port, not 443 or 10000.")
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Self:
@@ -55,6 +62,8 @@ class Settings:
             log_dir=Path(raw_log_dir).expanduser() if raw_log_dir else _default_log_dir(),
             provider=_provider_name(env.get("MAX_PROVIDER", DEFAULT_PROVIDER).strip()),
             opencode_go_model=model,
+            tailnet_port=int(env.get("MAX_TAILNET_PORT", str(DEFAULT_TAILNET_PORT))),
+            public_url=env.get("MAX_PUBLIC_URL", "").strip() or None,
         )
 
     @property

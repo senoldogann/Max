@@ -104,6 +104,12 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX approvals_run_status ON approvals(run_id, status);
     CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
     """,
+    """
+    ALTER TABLE devices ADD COLUMN kind TEXT NOT NULL DEFAULT 'local'
+        CHECK (kind IN ('local', 'paired'));
+    ALTER TABLE devices ADD COLUMN pending_until REAL;
+    ALTER TABLE devices ADD COLUMN tailscale_login TEXT;
+    """,
 )
 
 

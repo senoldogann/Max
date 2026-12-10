@@ -227,10 +227,11 @@ def test_listing_returns_the_newest_approvals_first(tmp_path: Path) -> None:
 
 
 def test_approval_schema_upgrade_preserves_conversations_and_runs(tmp_path: Path) -> None:
+    before_approvals = 4
     settings = Settings(data_dir=tmp_path)
     with closing(connect(settings.database_path)) as db, db:
-        db.executescript(";\n".join(MIGRATIONS[:-1]))
-        db.execute(f"PRAGMA user_version={len(MIGRATIONS) - 1}")
+        db.executescript(";\n".join(MIGRATIONS[:before_approvals]))
+        db.execute(f"PRAGMA user_version={before_approvals}")
         db.execute("INSERT INTO conversations VALUES ('fixture', 'old title', 'old stamp')")
         db.execute(
             "INSERT INTO runs (id, conversation_id, status, created_at)"

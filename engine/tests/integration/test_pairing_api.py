@@ -1,0 +1,203 @@
+"""Owner confirmation and listener separation over real SQLite and HTTP routing."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import cast
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from maxd.api import app as app_factory
+from maxd.api import create_app
+from maxd.desktop.permissions import permission_report
+from maxd.pairing.state import Pairing
+from maxd.settings import Settings
+from maxd.store import DeviceTokenStore
+from maxd.store import tokens as token_module
+from maxd.store.local_token import ensure_local_token
+
+_PAIR = "/v1/pairing"
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.at = datetime.now(UTC)
+
+    def now(self) -> datetime:
+        return self.at
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _local(tmp_path: Path) -> tuple[FastAPI, dict[str, str]]:
+    settings = Settings(data_dir=tmp_path, public_url="https://max.example.test:8443")
+    application = create_app(settings, None)
+    file = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
+    return application, _auth(file.read_text().strip())
+
+
+def _client(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local.test")
+
+
+def test_exchange_is_one_time_and_needs_local_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "maxd.api.permissions.read_permissions", lambda: permission_report(True, False)
+    )
+    local, auth = _local(tmp_path)
+    tail = cast(FastAPI, local.state.tailnet_app)
+
+    async def check() -> None:
+        async with _client(local) as mac, _client(tail) as phone:
+            issue = await mac.post(_PAIR, headers=auth)
+            assert issue.status_code == 200 and issue.headers["cache-control"] == "no-store"
+            assert issue.json()["url"] == "https://max.example.test:8443"
+            assert (await phone.post(_PAIR, headers=auth)).status_code == 404
+            body = {"code": issue.json()["code"], "device_name": " Cafe\u0301\u202e iPhone "}
+            headers = {"Tailscale-User-Login": "owner@example.test"}
+            first, second = await asyncio.gather(
+                phone.post(f"{_PAIR}/exchange", json=body, headers=headers),
+                mac.post(f"{_PAIR}/exchange", json=body, headers=headers),
+            )
+            assert sorted([first.status_code, second.status_code]) == [200, 400]
+            winner = first if first.status_code == 200 else second
+            key, token = winner.json()["device_id"], winner.json()["token"]
+            assert winner.json()["status"] == "pending"
+            pending = await phone.get("/v1/version", headers=_auth(token))
+            assert pending.status_code == 403
+            assert pending.json() == {"detail": "waiting for approval on your Mac"}
+            rows = (await mac.get(f"{_PAIR}/pending", headers=auth)).json()
+            assert rows[0]["name"] == "Café iPhone"
+            assert rows[0]["tailscale_login"] == ("owner@example.test" if winner is first else None)
+            decision = f"{_PAIR}/pending/{key}/decision"
+            assert (
+                await phone.post(decision, headers=auth, json={"allow": True})
+            ).status_code == 404
+            assert (await mac.post(decision, headers=auth, json={"allow": True})).status_code == 204
+            assert (await mac.post(decision, headers=auth, json={"allow": True})).status_code == 404
+            assert (await phone.get("/v1/version", headers=_auth(token))).status_code == 200
+            assert (await mac.post(_PAIR, headers=_auth(token))).status_code == 403
+            for path in (f"{_PAIR}/pending", f"{_PAIR}/events"):
+                assert (await mac.get(path, headers=_auth(token))).status_code == 403
+                assert (await phone.get(path, headers=_auth(token))).status_code == 404
+            blocked = await mac.post(decision, headers=_auth(token), json={"allow": True})
+            assert blocked.status_code == 403
+            assert (await phone.get("/v1/permissions", headers=_auth(token))).status_code == 200
+            devices = (await phone.get("/v1/devices", headers=_auth(token))).json()
+            assert [(d["kind"], d["current"]) for d in devices] == [
+                ("local", False),
+                ("paired", True),
+            ]
+            assert devices[1]["last_seen_at"] is not None
+            assert (
+                await phone.delete(f"/v1/devices/{devices[0]['id']}", headers=_auth(token))
+            ).status_code == 403
+            assert (
+                await mac.delete(f"/v1/devices/{devices[0]['id']}", headers=auth)
+            ).status_code == 409
+            assert (
+                await phone.delete(f"/v1/devices/{key}", headers=_auth(token))
+            ).status_code == 204
+            assert (await phone.get("/v1/version", headers=_auth(token))).status_code == 401
+
+    asyncio.run(check())
+
+
+def test_code_replacement_expiry_denial_and_silence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _Clock()
+    monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+    app, auth = _local(tmp_path)
+
+    async def check() -> None:
+        async with app.router.lifespan_context(app), _client(app) as mac:
+
+            async def issue() -> str:
+                return cast(str, (await mac.post(_PAIR, headers=auth)).json()["code"])
+
+            async def exchange(code: str, name: str = "Phone") -> httpx.Response:
+                return await mac.post(f"{_PAIR}/exchange", json={"code": code, "device_name": name})
+
+            first = await issue()
+            replacement = await issue()
+            assert (await exchange(first)).status_code == 400
+            assert (await exchange(replacement, "\u202e\x00")).status_code == 422
+            waiting = (await exchange(replacement)).json()
+            response = await mac.post(
+                f"{_PAIR}/pending/{waiting['device_id']}/decision",
+                headers=auth,
+                json={"allow": False},
+            )
+            assert response.status_code == 204
+            assert (
+                await mac.get("/v1/version", headers=_auth(waiting["token"]))
+            ).status_code == 401
+
+            expiring = await issue()
+            clock.at += timedelta(minutes=5)
+            assert (await exchange(expiring)).status_code == 400
+            waiting = (await exchange(await issue())).json()
+            clock.at += timedelta(seconds=120)
+            assert (
+                await mac.get("/v1/version", headers=_auth(waiting["token"]))
+            ).status_code == 401
+            decision = f"{_PAIR}/pending/{waiting['device_id']}/decision"
+            assert (await mac.post(decision, headers=auth, json={"allow": True})).status_code == 404
+            assert (await mac.get(f"{_PAIR}/pending", headers=auth)).json() == []
+
+    asyncio.run(check())
+
+
+def test_rate_limit_is_per_caller_not_per_code(tmp_path: Path) -> None:
+    local, auth = _local(tmp_path)
+    tail = cast(FastAPI, local.state.tailnet_app)
+
+    async def check() -> None:
+        async with _client(local) as mac, _client(tail) as phone:
+            code = (await mac.post(_PAIR, headers=auth)).json()["code"]
+            exchange = f"{_PAIR}/exchange"
+            a = {"Tailscale-User-Login": "first@example.test"}
+            for _ in range(8):
+                bad = await phone.post(
+                    exchange, headers=a, json={"code": "wrong", "device_name": "A"}
+                )
+                assert bad.status_code == 400
+            body = {"code": code, "device_name": "B"}
+            assert (await phone.post(exchange, headers=a, json=body)).status_code == 429
+            b = {"Tailscale-User-Login": "second@example.test"}
+            assert (await phone.post(exchange, headers=b, json=body)).status_code == 200
+
+    asyncio.run(check())
+
+
+def test_silence_reaps_a_pending_device_without_a_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(token_module, "PAIR_APPROVAL_SECONDS", 0.03)
+    store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
+    store.initialize()
+
+    async def check() -> None:
+        pairing = Pairing(store, lambda: datetime.now(UTC))
+        try:
+            code, _ = await pairing.issue()
+            _, token = await pairing.exchange(code, "Phone", "fixture", None)
+            changed = pairing.changed
+            if store.lookup(token) is not None:
+                await asyncio.wait_for(changed.wait(), 2)
+            assert store.lookup(token) is None
+        finally:
+            pairing.close()
+
+    asyncio.run(check())

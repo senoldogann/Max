@@ -6,9 +6,9 @@ import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import httpx
-import uvicorn
 from fastapi import FastAPI
 
 from maxd.agent.run_tokens import RunTokens
@@ -19,6 +19,7 @@ from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.api.app import MemoryMaintenance, create_app, create_app_with_maintenance
+from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
@@ -75,13 +76,7 @@ def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig:
 
 
 async def _serve(settings: Settings, app: FastAPI) -> None:
-    config = uvicorn.Config(
-        app,
-        host=settings.host,
-        port=settings.port,
-        log_config=None,
-    )
-    await uvicorn.Server(config).serve()
+    await serve_listeners(settings, app, cast(FastAPI, app.state.tailnet_app))
 
 
 async def _run(settings: Settings, config: ClaudeConfig | OpenCodeGoConfig) -> None:
