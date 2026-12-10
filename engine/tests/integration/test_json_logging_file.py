@@ -32,3 +32,29 @@ def test_logging_writes_redacted_json_to_file(tmp_path: Path) -> None:
                 handler.close()
         root.handlers = previous_handlers
         root.setLevel(previous_level)
+
+
+def test_routine_mcp_sdk_lines_stay_out_but_its_warnings_do_not(tmp_path: Path) -> None:
+    root = logging.getLogger()
+    mcp = logging.getLogger("mcp")
+    previous_handlers = root.handlers[:]
+    previous_level = root.level
+    previous_mcp_level = mcp.level
+    try:
+        configure_logging(logging.INFO, tmp_path)
+        sdk = logging.getLogger("mcp.server.streamable_http")
+        sdk.info("Terminating session: None")
+        sdk.warning("session store unavailable")
+        logging.getLogger("maxd.test").info("probe")
+        for handler in root.handlers:
+            handler.flush()
+        lines = (tmp_path / "maxd.log").read_text(encoding="utf-8").splitlines()
+        messages = [cast(dict[str, object], json.loads(line))["message"] for line in lines]
+        assert messages == ["session store unavailable", "probe"]
+    finally:
+        for handler in root.handlers:
+            if isinstance(handler, logging.FileHandler):
+                handler.close()
+        root.handlers = previous_handlers
+        root.setLevel(previous_level)
+        mcp.setLevel(previous_mcp_level)
