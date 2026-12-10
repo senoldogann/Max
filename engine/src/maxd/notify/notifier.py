@@ -38,6 +38,7 @@ class PushNotifier:
         self._schedules = schedules
         self._approval_seconds = approval_seconds
         self._blocked: str | None = None
+        self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
 
     async def approval_needed(self, approval: Approval) -> None:
@@ -47,6 +48,11 @@ class PushNotifier:
             lambda: approval_payload(approval.id, approval.summary),
             PushOptions(expires, approval.id),
         )
+
+    async def desktop_blocked(self, record: Run, message: str, owner_visible: bool) -> None:
+        """Tell the owner why a desktop run could not start, once per cause."""
+        if owner_visible and self._claim_desktop_window(message):
+            self._start(lambda: blocked_payload(record.id, message), PLAIN)
 
     async def run_ended(
         self, record: Run, event: Done | Error, reply: str, owner_visible: bool
@@ -61,6 +67,8 @@ class PushNotifier:
         # window is over, so the next used-up window pushes again even when
         # the provider words it the same way.
         self._blocked = None
+        if self._needs_desktop(record):
+            self._desktop_blocked = None
         if record.schedule_id is None:
             return
         title = self._title(record)
@@ -89,6 +97,17 @@ class PushNotifier:
             return False
         self._blocked = message
         return True
+
+    def _claim_desktop_window(self, message: str) -> bool:
+        """One blocked push per desktop cause, until a desktop run succeeds."""
+        if message == self._desktop_blocked:
+            return False
+        self._desktop_blocked = message
+        return True
+
+    def _needs_desktop(self, record: Run) -> bool:
+        schedule = self._schedules.get(record.schedule_id) if record.schedule_id else None
+        return schedule is not None and schedule.needs_desktop
 
     def _title(self, record: Run) -> str:
         schedule = self._schedules.get(record.schedule_id) if record.schedule_id else None
