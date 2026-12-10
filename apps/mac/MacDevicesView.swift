@@ -28,7 +28,7 @@ struct MacDevicesSection: View {
                         showingPairing = true
                     }
                     Button("Refresh", systemImage: "arrow.clockwise") {
-                        Task { await session.load() }
+                        Task { await refresh(session) }
                     }
                     .disabled(session.isLoading)
                     if session.isLoading {
@@ -133,18 +133,26 @@ struct MacDevicesSection: View {
         )
     }
 
+    /// Connects with a fresh client, reading maxd's current token, and loads
+    /// the list.
     private func connect() async {
-        guard session == nil else {
-            await session?.load()
-            return
-        }
         issue = nil
         if case .ready(_, _, _, let client) = await MacConnection.connect() {
             let session = DevicesSession(client: client)
             self.session = session
             await session.load()
         } else {
+            session = nil
             issue = String(localized: "Couldn’t connect to Max. Open Max and try again.")
+        }
+    }
+
+    /// Reloads the list, and reconnects when that fails: maxd may have
+    /// restarted with a new token since this section connected.
+    private func refresh(_ session: DevicesSession) async {
+        await session.load()
+        if session.errorText != nil {
+            await connect()
         }
     }
 }

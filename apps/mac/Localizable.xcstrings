@@ -69,6 +69,16 @@
         }
       }
     },
+    "Answer in Max on this Mac." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac'teki Max'te yanıtlayın."
+          }
+        }
+      }
+    },
     "Appearance" : {
       "localizations" : {
         "tr" : {

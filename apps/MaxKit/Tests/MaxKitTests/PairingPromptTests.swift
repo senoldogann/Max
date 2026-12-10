@@ -66,6 +66,31 @@ final class PairingPromptTests: XCTestCase {
         XCTAssertEqual(next.lapsed, [])
     }
 
+    func testSettlingTheDeviceOnScreenAsksTheNextOne() {
+        let first = applyPendingPairings(.empty, pending: [phone, pad])
+        let settled = settlePairingPrompt(first.state, id: phone.id)
+        XCTAssertEqual(settled.asking, pad)
+        XCTAssertEqual(settled.queue, [])
+    }
+
+    func testSettlingAfterAPollMovedOnKeepsTheDeviceNowOnScreen() {
+        // The owner answered the phone; before the answer returned, a poll
+        // saw the phone gone and put the pad on screen.
+        let first = applyPendingPairings(.empty, pending: [phone, pad, mini])
+        let moved = applyPendingPairings(first.state, pending: [pad, mini])
+        XCTAssertEqual(moved.state.asking, pad)
+        let settled = settlePairingPrompt(moved.state, id: phone.id)
+        XCTAssertEqual(settled.asking, pad)
+        XCTAssertEqual(settled.queue, [mini])
+    }
+
+    func testSettlingAQueuedDeviceRemovesOnlyThatDevice() {
+        let first = applyPendingPairings(.empty, pending: [phone, pad, mini])
+        let settled = settlePairingPrompt(first.state, id: pad.id)
+        XCTAssertEqual(settled.asking, phone)
+        XCTAssertEqual(settled.queue, [mini])
+    }
+
     func testOnlyA404MeansTheDeviceIsNoLongerPending() {
         XCTAssertTrue(
             isPairingNoLongerPending(MaxClientError.http(statusCode: 404, body: "gone"))

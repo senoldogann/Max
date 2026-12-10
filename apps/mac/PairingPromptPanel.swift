@@ -6,9 +6,12 @@ import SwiftUI
 /// pair, or tells them a request lapsed.
 ///
 /// It has no close button: a question is answered with Pair or Don't pair,
-/// and a notice with OK. It stays above other apps' windows, so a request
-/// is seen even while Max is in the background, and it never blocks the
-/// main run loop the way `NSAlert.runModal` would.
+/// and notices with OK. It floats above other apps' windows on every Space,
+/// full-screen ones included, so a request is seen even while Max is in the
+/// background, and it never blocks the main run loop the way
+/// `NSAlert.runModal` would. It is brought forward without becoming key:
+/// keystrokes meant for another window never reach its buttons, and Pair
+/// has no keyboard shortcut, so approving takes a deliberate click.
 @MainActor
 final class PairingPromptPanel {
     private let panel: NSPanel
@@ -22,12 +25,19 @@ final class PairingPromptPanel {
         panel.titleVisibility = .hidden
         panel.level = .floating
         panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.center()
     }
 
-    func show() {
-        panel.makeKeyAndOrderFront(nil)
+    /// Brings the panel to the front without taking keyboard focus, after
+    /// unhiding Max when the owner hid it.
+    func present() {
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
+        }
+        panel.orderFrontRegardless()
     }
 
     func close() {
@@ -46,8 +56,8 @@ private struct PairingPromptView: View {
             if let device = notifier.prompt.asking {
                 question(for: device)
             }
-            if let notice = notifier.notice {
-                noticeRow(notice)
+            if !notifier.notices.isEmpty {
+                noticeRows(notifier.notices)
             }
         }
         .padding(24)
@@ -85,24 +95,26 @@ private struct PairingPromptView: View {
             }
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
-                if notifier.isDeciding {
+                if notifier.decidingID != nil {
                     ProgressView().controlSize(.small)
                 }
                 Button("Don't pair") { answer(allow: false) }
-                    .keyboardShortcut(.cancelAction)
                 Button("Pair") { answer(allow: true) }
-                    .keyboardShortcut(.defaultAction)
             }
-            .disabled(notifier.isDeciding)
+            .disabled(notifier.decidingID != nil)
         }
     }
 
-    private func noticeRow(_ text: String) -> some View {
+    private func noticeRows(_ notices: [PairingNotice]) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            MaxTheme.verbatim(text, style: .rowSubtitle)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(notices) { notice in
+                    MaxTheme.verbatim(notice.text, style: .rowSubtitle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Spacer(minLength: 0)
-            Button("OK") { notifier.dismissNotice() }
+            Button("OK") { notifier.dismissNotices() }
         }
     }
 

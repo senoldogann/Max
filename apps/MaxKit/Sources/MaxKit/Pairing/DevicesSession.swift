@@ -51,13 +51,16 @@ public final class DevicesSession {
     }
 
     /// Asks maxd for a fresh pairing code, replacing any earlier one. A
-    /// failure keeps the code already shown, if there is one.
+    /// failure keeps the code already shown, if there is one. A request
+    /// cancelled because the sheet closed leaves no message.
     public func createPairingCode() async {
         guard !isCreatingCode else { return }
         isCreatingCode = true
         do {
             pairingCode = try await client.createPairing()
             errorText = nil
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
         } catch {
             errorText = error.localizedDescription
         }

@@ -84,3 +84,18 @@ public func isPairingNoLongerPending(_ error: Error) -> Bool {
     }
     return false
 }
+
+/// The prompt after maxd settled one device, by the owner's answer or by
+/// reporting it already gone. Only that id leaves: when it is on screen
+/// the next queued device is asked; when a poll already moved on while the
+/// answer was in flight, the device now on screen stays where it is.
+public func settlePairingPrompt(_ state: PairingPromptState, id: Int) -> PairingPromptState {
+    if state.asking?.id == id {
+        return advancePairingPrompt(state)
+    }
+    return PairingPromptState(
+        asking: state.asking,
+        queue: state.queue.filter { $0.id != id },
+        seenIDs: state.seenIDs
+    )
+}
