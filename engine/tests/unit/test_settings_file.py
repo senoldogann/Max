@@ -1,5 +1,6 @@
 """Settings precedence: environment, then the settings file, then the defaults."""
 
+import io
 import json
 import logging
 from collections.abc import Mapping
@@ -8,6 +9,7 @@ from typing import cast
 
 import pytest
 
+from maxd.json_logging import JsonFormatter
 from maxd.main import report_settings
 from maxd.settings import FILE_KEYS, Settings, masked, write_settings_file
 
@@ -81,7 +83,7 @@ def test_a_broken_file_is_reported_and_ignored(tmp_path: Path) -> None:
     settings = _load(tmp_path)
     assert settings.provider == "claude-subscription"
     assert settings.sources == dict.fromkeys(FILE_KEYS, "default")
-    assert [problem.key for problem in settings.file_problems] == [None]
+    assert [problem.setting for problem in settings.file_problems] == [None]
     assert "JSON" in settings.file_problems[0].reason
 
 
@@ -90,7 +92,7 @@ def test_an_unknown_key_is_reported_and_ignored(tmp_path: Path) -> None:
     settings = _load(tmp_path)
     assert settings.data_dir == tmp_path
     assert settings.apns_topic == "test.max.engine"
-    assert sorted(problem.key or "" for problem in settings.file_problems) == [
+    assert sorted(problem.setting or "" for problem in settings.file_problems) == [
         "data_dir",
         "host",
     ]
@@ -100,7 +102,7 @@ def test_a_newer_version_is_refused(tmp_path: Path) -> None:
     _write(tmp_path, {**FULL, "version": 2})
     settings = _load(tmp_path)
     assert settings.provider == "claude-subscription"
-    assert [problem.key for problem in settings.file_problems] == ["version"]
+    assert [problem.setting for problem in settings.file_problems] == ["version"]
 
 
 def test_the_file_refuses_scripted(tmp_path: Path) -> None:
@@ -109,7 +111,7 @@ def test_the_file_refuses_scripted(tmp_path: Path) -> None:
     assert settings.provider == "claude-subscription"
     assert settings.sources["provider"] == "default"
     assert settings.apns_topic == "test.max.engine"
-    assert [problem.key for problem in settings.file_problems] == ["provider"]
+    assert [problem.setting for problem in settings.file_problems] == ["provider"]
     assert "scripted" in settings.file_problems[0].reason
 
 
@@ -164,3 +166,27 @@ def test_the_source_report_carries_no_value(
     assert caplog.records[0].__dict__["sources"] == dict.fromkeys(FILE_KEYS, "file")
     assert "KEY1234567" not in caplog.text
     assert "TEAM123456" not in caplog.text
+
+
+def test_a_problem_keeps_its_setting_name_through_the_log_formatter(tmp_path: Path) -> None:
+    """A field named ``key`` would be redacted, so the name must be ``setting``."""
+    _write(tmp_path, {**FULL, "host": "0.0.0.0", "tailnet_port": "nine"})
+    settings = _load(tmp_path)
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    logger = logging.getLogger("maxd.main")
+    logger.addHandler(handler)
+    level = logger.level
+    logger.setLevel(logging.ERROR)
+    try:
+        report_settings(settings)
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+    lines = [json.loads(line) for line in stream.getvalue().splitlines() if line.strip()]
+    problems = [line for line in lines if line.get("message") == "settings_file_problem"]
+    assert sorted(line["setting"] for line in problems) == ["host", "tailnet_port"]
+    assert "[redacted]" not in stream.getvalue()
+    assert "0.0.0.0" not in stream.getvalue()
+    assert "nine" not in stream.getvalue()
