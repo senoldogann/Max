@@ -1,9 +1,7 @@
 import MaxKit
 import SwiftUI
 
-/// The five icon-only tabs from `docs/design.md`.
-///
-/// Every tab is a placeholder until the screens and the API client land; chat shows the avatar.
+/// The five icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
 struct IOSRootView: View {
     enum Destination: String, CaseIterable, Identifiable {
         case chat
@@ -36,13 +34,16 @@ struct IOSRootView: View {
     }
 
     @State private var selection: Destination = .chat
-    /// Sleeping until the API client feeds `resolveAvatarState(_:)` a live snapshot.
+    /// Sleeping until the iOS app has a client that feeds `resolveAvatarState(_:)` a live snapshot.
     @State private var avatarState: AvatarState = .sleeping
+    @State private var isDrawerPresented = false
+    @State private var isProfilePresented = false
+    @State private var isSettingsPresented = false
 
     var body: some View {
         TabView(selection: $selection) {
             ForEach(Destination.allCases) { destination in
-                content(for: destination)
+                screen(for: destination)
                     .tag(destination)
                     .tabItem {
                         destination.icon.image
@@ -51,21 +52,73 @@ struct IOSRootView: View {
             }
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
+        .sheet(isPresented: $isDrawerPresented) {
+            DrawerView(
+                onClose: { isDrawerPresented = false },
+                onSettings: {
+                    isDrawerPresented = false
+                    isSettingsPresented = true
+                },
+                onNewChat: {
+                    isDrawerPresented = false
+                    selection = .chat
+                }
+            )
+            .presentationDetents([.large])
+        }
+        .sheet(isPresented: $isProfilePresented) {
+            ProfileSheet(avatarState: avatarState)
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: $isSettingsPresented) {
+            SettingsSheet()
+                .presentationDetents([.large])
+        }
     }
 
     @ViewBuilder
-    private func content(for destination: Destination) -> some View {
-        if destination == .chat {
-            VStack {
-                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
-                    .padding(.top, 8)
-                Spacer()
+    private func screen(for destination: Destination) -> some View {
+        switch destination {
+        case .chat:
+            // The chat transcript and composer come with the iOS API client; MaxKit has the components.
+            ScreenChrome(
+                avatarState: avatarState,
+                contextIcon: .more,
+                contextLabel: "Open the profile",
+                onMenu: openDrawer,
+                onContext: openProfile
+            ) {
+                EmptyView()
             }
-            .frame(maxWidth: .infinity)
-            .background(MaxTheme.ColorToken.background.color)
-        } else {
-            Color.clear
+        case .feed:
+            FeedScreen(
+                title: "Feed",
+                sections: SampleData.feedSections,
+                avatarState: avatarState,
+                onMenu: openDrawer,
+                onContext: openProfile
+            )
+        case .ideas:
+            FeedScreen(
+                title: "Ideas",
+                sections: SampleData.ideaSections,
+                avatarState: avatarState,
+                onMenu: openDrawer,
+                onContext: openProfile
+            )
+        case .goals:
+            GoalsScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
+        case .library:
+            LibraryScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
         }
+    }
+
+    private func openDrawer() {
+        isDrawerPresented = true
+    }
+
+    private func openProfile() {
+        isProfilePresented = true
     }
 }
 

@@ -31,8 +31,7 @@ public struct ChatScreen: View {
                             .id(message.id)
                     }
                     if let failure = session.transcript.failure {
-                        MaxTheme.text(failure, style: .caption)
-                            .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                        MaxTheme.text(failure, style: .caption, color: .destructive)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
