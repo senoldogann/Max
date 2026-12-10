@@ -35,6 +35,11 @@ struct IOSRootView: View {
             case .library: return .library
             }
         }
+
+        /// The drawer's row for this destination.
+        var drawerTab: DrawerTab {
+            DrawerTab(id: rawValue, title: title, icon: icon)
+        }
     }
 
     private let connection: IOSConnection
@@ -44,6 +49,8 @@ struct IOSRootView: View {
     @State private var isDrawerPresented = false
     @State private var isProfilePresented = false
     @State private var isSettingsPresented = false
+    /// The live screen's width, for the drawer's slide. Measured from the screen itself.
+    @State private var containerWidth: CGFloat = 0
 
     init() {
         self.init(connection: IOSConnection.connect())
@@ -68,32 +75,15 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        TabView(selection: $selection) {
-            ForEach(Destination.allCases) { destination in
-                screen(for: destination)
-                    .tag(destination)
-                    .tabItem {
-                        destination.icon.image
-                        Text(destination.title)
-                    }
+        ZStack(alignment: .leading) {
+            mainScreen
+            if isDrawerPresented {
+                drawerScrim
+                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
             }
         }
-        .tint(MaxTheme.ColorToken.textPrimary.color)
+        .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .task { await chatSession?.start() }
-        .sheet(isPresented: $isDrawerPresented) {
-            DrawerView(
-                onClose: { isDrawerPresented = false },
-                onSettings: {
-                    isDrawerPresented = false
-                    isSettingsPresented = true
-                },
-                onNewChat: {
-                    isDrawerPresented = false
-                    selection = .chat
-                }
-            )
-            .presentationDetents([.large])
-        }
         .sheet(isPresented: $isProfilePresented) {
             ProfileSheet(avatarState: avatarState, connection: connection)
                 .presentationDetents([.large])
@@ -104,60 +94,160 @@ struct IOSRootView: View {
         }
     }
 
-    @ViewBuilder
+    /// The live screen. While the drawer is open it slides right and takes rounded corners.
+    /// Closed, it keeps its own shape and safe area, so the tab bar is never clipped at the bottom.
+    private var mainScreen: some View {
+        tabs
+            .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.size.width }, action: { width in
+                containerWidth = width
+            })
+            .offset(
+                x: isDrawerPresented
+                    ? DrawerLayout.mainScreenOffset(containerWidth: containerWidth)
+                    : 0
+            )
+            .modifier(MainScreenClip(isOpen: isDrawerPresented))
+            .allowsHitTesting(!isDrawerPresented)
+            .accessibilityHidden(isDrawerPresented)
+    }
+
+    // MARK: - Tabs
+
+    private var tabs: some View {
+        TabView(selection: $selection) {
+            Tab(value: Destination.chat) {
+                screen(for: .chat)
+            } label: {
+                tabLabel(for: .chat)
+            }
+            Tab(value: Destination.feed) {
+                screen(for: .feed)
+            } label: {
+                tabLabel(for: .feed)
+            }
+            Tab(value: Destination.ideas) {
+                screen(for: .ideas)
+            } label: {
+                tabLabel(for: .ideas)
+            }
+            Tab(value: Destination.goals) {
+                screen(for: .goals)
+            } label: {
+                tabLabel(for: .goals)
+            }
+            Tab(value: Destination.library) {
+                screen(for: .library)
+            } label: {
+                tabLabel(for: .library)
+            }
+        }
+        .tint(MaxTheme.ColorToken.textPrimary.color)
+        .tabBarMinimizeBehavior(.onScrollDown)
+    }
+
+    /// The tab's icon, with its title kept for VoiceOver.
+    private func tabLabel(for destination: Destination) -> some View {
+        destination.icon.image
+            .accessibilityLabel(destination.title)
+    }
+
     private func screen(for destination: Destination) -> some View {
+        NavigationStack {
+            content(for: destination)
+                .mainScreenChrome(
+                    avatarState: avatarState,
+                    contextIcon: .more,
+                    contextLabel: "Open the profile",
+                    onMenu: openDrawer,
+                    onContext: openProfile
+                )
+        }
+    }
+
+    @ViewBuilder
+    private func content(for destination: Destination) -> some View {
         switch destination {
         case .chat:
-            ScreenColumnChrome(
-                avatarState: avatarState,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: openDrawer,
-                onContext: openProfile
-            ) {
-                if let chatSession {
-                    ChatScreen(session: chatSession)
-                } else {
-                    IOSUnavailableView(reason: connection.unavailableReason ?? "")
-                }
+            if let chatSession {
+                ChatScreen(session: chatSession)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .feed:
-            FeedScreen(
-                title: "Feed",
-                sections: SampleData.feedSections,
-                avatarState: avatarState,
-                onMenu: openDrawer,
-                onContext: openProfile
-            )
+            FeedScreen(title: "Feed", sections: SampleData.feedSections)
         case .ideas:
-            FeedScreen(
-                title: "Ideas",
-                sections: SampleData.ideaSections,
-                avatarState: avatarState,
-                onMenu: openDrawer,
-                onContext: openProfile
-            )
+            FeedScreen(title: "Ideas", sections: SampleData.ideaSections)
         case .goals:
-            ScreenColumnChrome(
-                avatarState: avatarState,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: openDrawer,
-                onContext: openProfile
-            ) {
-                if let goalsSession {
-                    MaxKit.GoalsScreen(session: goalsSession)
-                } else {
-                    IOSUnavailableView(reason: connection.unavailableReason ?? "")
-                }
+            if let goalsSession {
+                MaxKit.GoalsScreen(session: goalsSession)
+            } else {
+                IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .library:
-            LibraryScreen(avatarState: avatarState, onMenu: openDrawer, onContext: openProfile)
+            LibraryScreen()
         }
+    }
+
+    // MARK: - Drawer
+
+    /// A light dim over the live screen. The drawer slides over the screen, so the screen
+    /// stays visible at the right edge and never turns into a grey blur.
+    private var drawerScrim: some View {
+        Color.black
+            .opacity(MaxTheme.Shadow.scrimOpacity)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: closeDrawer)
+            .accessibilityLabel("Close the menu")
+            .transition(.opacity)
+    }
+
+    private func drawer(width: CGFloat) -> some View {
+        DrawerView(
+            tabs: Destination.allCases.map(\.drawerTab),
+            selectedID: selection.rawValue,
+            onSelect: select,
+            onSettings: { openSettingsFromDrawer() },
+            onNewChat: { openNewChatFromDrawer() }
+        )
+        .frame(width: width, alignment: .leading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background {
+            // The shadow hugs the panel's own shape. On the container it would draw a glow
+            // around every label and icon.
+            MaxTheme.ColorToken.background.color
+                .ignoresSafeArea()
+                .shadow(
+                    color: .black.opacity(MaxTheme.Shadow.drawerOpacity),
+                    radius: MaxTheme.Shadow.drawerRadius,
+                    x: MaxTheme.Shadow.drawerX
+                )
+        }
+        .transition(.move(edge: .leading))
+    }
+
+    private func select(_ id: String) {
+        guard let destination = Destination(rawValue: id) else { return }
+        selection = destination
+        closeDrawer()
+    }
+
+    private func openNewChatFromDrawer() {
+        selection = .chat
+        closeDrawer()
+    }
+
+    private func openSettingsFromDrawer() {
+        closeDrawer()
+        isSettingsPresented = true
     }
 
     private func openDrawer() {
         isDrawerPresented = true
+    }
+
+    private func closeDrawer() {
+        isDrawerPresented = false
     }
 
     private func openProfile() {
@@ -167,4 +257,24 @@ struct IOSRootView: View {
 
 #Preview {
     IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+}
+
+/// Rounds the live screen while the drawer is open. Closed, the screen is left alone:
+/// a clip at its own bounds would slice the tab bar at the bottom.
+private struct MainScreenClip: ViewModifier {
+
+    let isOpen: Bool
+
+    func body(content: Content) -> some View {
+        if isOpen {
+            content.clipShape(
+                RoundedRectangle(
+                    cornerRadius: DrawerLayout.mainScreenCornerRadius(isDrawerOpen: isOpen),
+                    style: .continuous
+                )
+            )
+        } else {
+            content
+        }
+    }
 }

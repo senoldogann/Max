@@ -143,10 +143,40 @@ public enum MaxTheme {
         public static let namePillOverlap: CGFloat = 12
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
+        /// The circle in the top corners of every main screen, at the touch target size.
+        public static let chromeButtonSize: CGFloat = 44
+        /// A destination row in the drawer.
+        public static let drawerRowHeight: CGFloat = 40
+        /// The drawer's icon column, so every label starts at the same inset.
+        public static let drawerIconColumn: CGFloat = 32
+        /// The gap between a drawer row's icon and its label.
+        public static let drawerRowSpacing: CGFloat = 8
+        /// The gap between the drawer's sections.
+        public static let drawerSectionGap: CGFloat = 24
+        /// A row in the grouped cards of settings.
+        public static let settingsRowHeight: CGFloat = 60
         public static let leadingAvatarSize: CGFloat = 56
         public static let sectionDotSize: CGFloat = 10
         public static let sectionDotContainer: CGFloat = 28
         public static let sectionDotOpacity: Double = 0.2
+        /// The smallest allowed touch target.
+        public static let minTouchTarget: CGFloat = 44
+        /// The gap between the status bar and the main chrome.
+        public static let chromeTopPadding: CGFloat = 4
+        /// The gap between the name pill and the top of the scrolling content.
+        public static let chromeBottomPadding: CGFloat = 8
+    }
+
+    /// The soft drop shadows of the chrome, the sheet circles and the drawer.
+    public enum Shadow {
+        public static let circleOpacity: Double = 0.08
+        public static let circleRadius: CGFloat = 8
+        public static let circleY: CGFloat = 2
+        public static let drawerOpacity: Double = 0.12
+        public static let drawerRadius: CGFloat = 16
+        public static let drawerX: CGFloat = 6
+        /// The light dimming over the live screen while the drawer is open.
+        public static let scrimOpacity: Double = 0.16
     }
 
     public enum Radius {

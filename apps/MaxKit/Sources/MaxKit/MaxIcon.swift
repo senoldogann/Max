@@ -20,6 +20,7 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case microphone = "mic"
     case more = "ellipsis"
     case disclosure = "chevron-right"
+    case squarePlus = "square-plus"
     case settings = "settings"
     case close = "x"
 
@@ -47,6 +48,7 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case scanFace = "scan-face"
     case alarmClock = "alarm-clock"
     case lock = "lock"
+    case userPlus = "user-plus"
 
     // Goal categories
     case heart = "heart"

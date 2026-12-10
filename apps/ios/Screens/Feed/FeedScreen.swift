@@ -3,37 +3,37 @@ import MaxKit
 
 /// Ideas and the feed: the screen title, then sections of 56 pt illustration tiles with a two-line
 /// title, a four-line subtitle and full-width dividers, under 28 pt semibold section titles.
+///
+/// The top chrome comes from the root view, as toolbar items.
 struct FeedScreen: View {
 
     let title: String
     let sections: [SampleData.FeedSection]
-    let avatarState: AvatarState
-    let onMenu: () -> Void
-    let onContext: () -> Void
 
     var body: some View {
-        ScreenChrome(
-            avatarState: avatarState,
-            contextIcon: .more,
-            contextLabel: "Open the profile",
-            onMenu: onMenu,
-            onContext: onContext
-        ) {
-            MaxTheme.text(title, style: .screenTitle)
-            ForEach(sections) { section in
-                VStack(alignment: .leading, spacing: 12) {
-                    MaxTheme.text(section.title, style: .screenTitle)
-                    VStack(spacing: 0) {
-                        ForEach(section.items) { item in
-                            FeedRow(item: item)
-                            if item.id != section.items.last?.id {
-                                RowDivider()
+        ScrollView {
+            VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
+                MaxTheme.text(title, style: .screenTitle)
+                ForEach(sections) { section in
+                    VStack(alignment: .leading, spacing: 12) {
+                        MaxTheme.text(section.title, style: .screenTitle)
+                        VStack(spacing: 0) {
+                            ForEach(section.items) { item in
+                                FeedRow(item: item)
+                                if item.id != section.items.last?.id {
+                                    RowDivider()
+                                }
                             }
                         }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, MaxTheme.Spacing.sectionGap)
         }
+        .scrollIndicators(.hidden)
+        .background(MaxTheme.ColorToken.background.color)
     }
 }
 
