@@ -8,7 +8,6 @@ public struct ChatScreen: View {
     @Bindable private var session: ChatSession
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
-    @State private var showsBrowser = false
     @State private var liveBrowser: LiveViewModel?
 
     public init(session: ChatSession) {
@@ -20,19 +19,26 @@ public struct ChatScreen: View {
             transcript
             Composer(
                 text: draftBinding,
-                onSend: { Task { await session.send() } },
+                onSend: {
+                    Task {
+                        await session.send(
+                            spoken: session.draftIsDictated,
+                            language: storedDictationLocaleIdentifier(defaults: .standard)
+                        )
+                    }
+                },
                 onMic: { Task { await session.toggleDictation() } },
                 onAttach: nil,
                 isRecording: session.dictation.state == .recording
             )
             .padding(MaxTheme.Spacing.screenMargin)
+            .disabled(session.isReadOnly)
             dictationStatus
+            readOnlyStatus
         }
         .background(MaxTheme.ColorToken.background.color)
-        .sheet(isPresented: $showsBrowser, onDismiss: { liveBrowser = nil }) {
-            if let liveBrowser {
-                ChatBrowserSheet(model: liveBrowser)
-            }
+        .sheet(item: $liveBrowser) { model in
+            ChatBrowserSheet(model: model)
         }
     }
 
@@ -43,6 +49,26 @@ public struct ChatScreen: View {
             get: { session.draft },
             set: { session.setDraft($0) }
         )
+    }
+
+    /// The cached-history line under the composer, with a way back to the live chat.
+    @ViewBuilder
+    private var readOnlyStatus: some View {
+        if session.isReadOnly, let savedAt = session.cacheSavedAt {
+            let saved = relativeTimeText(savedAt, now: .now, calendar: .current)
+            VStack(alignment: .leading, spacing: 4) {
+                MaxTheme.text(
+                    "Max is not reachable. Showing history from \(saved).",
+                    style: .caption, color: .textSecondary
+                )
+                Button("Try again") {
+                    Task { await session.start() }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, 8)
+        }
     }
 
     /// The dictation download or failure, if any, under the composer.
@@ -131,9 +157,8 @@ public struct ChatScreen: View {
     }
 
     private func openBrowser() async {
-        guard let model = await session.makeChatLiveView(), !showsBrowser else { return }
+        guard liveBrowser == nil, let model = await session.makeChatLiveView() else { return }
         liveBrowser = model
-        showsBrowser = true
     }
 
     private var typingIndicator: some View {

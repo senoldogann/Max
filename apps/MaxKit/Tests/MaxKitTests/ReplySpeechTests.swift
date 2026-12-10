@@ -1,0 +1,131 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+/// A spoken send reads the reply aloud sentence by sentence; a typed send is
+/// silent, and a failed run stops the speech. The engine is a stubbed
+/// URLSession, the speaker records instead of speaking.
+@MainActor
+final class ReplySpeechTests: XCTestCase {
+
+    func testSpokenSendEnqueuesSentencesInOrder() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [
+            #"{"type":"text_delta","text":"I found it. It leaves at nine. It costs"}"#,
+            #"{"type":"text_delta","text":" little"}"#,
+            #"{"type":"done"}"#,
+        ])
+        session.setDraft("find a flight")
+        await session.send(spoken: true, language: "en-US")
+
+        XCTAssertEqual(
+            speaker.sentences.map(\.text),
+            ["I found it.", "It leaves at nine.", "It costs little"]
+        )
+        XCTAssertEqual(Set(speaker.sentences.map(\.language)), ["en-US"])
+    }
+
+    func testTypedSendStaysSilent() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [
+            #"{"type":"text_delta","text":"Merhaba. Uçuş hazır."}"#,
+            #"{"type":"done"}"#,
+        ])
+        session.setDraft("uçuş bul")
+        await session.send(spoken: false, language: "tr-TR")
+
+        XCTAssertTrue(speaker.sentences.isEmpty)
+        XCTAssertEqual(speaker.stopCount, 0)
+    }
+
+    func testErrorStopsSpeechAndDropsTheTail() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [
+            #"{"type":"text_delta","text":"Bakıyorum. Bir saniye"}"#,
+            #"{"type":"error","code":"quota","message":"window used up"}"#,
+        ])
+        session.setDraft("bak")
+        await session.send(spoken: true, language: "tr-TR")
+
+        XCTAssertEqual(speaker.sentences.map(\.text), ["Bakıyorum."])
+        XCTAssertEqual(speaker.stopCount, 2)
+    }
+
+    /// A session connected to the stub engine, ready to send.
+    private func makeSession(speaker: FakeSpeaker, events: [String]) async -> ChatSession {
+        StubEngine.events = events
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubEngine.self]
+        let client = MaxClient(
+            baseURL: URL(string: "http://maxd.test")!,
+            deviceToken: "test-token",
+            session: URLSession(configuration: configuration)
+        )
+        let session = ChatSession(client: client, speaker: speaker, cacheStore: nil)
+        await session.start()
+        XCTAssertTrue(session.isConnected)
+        return session
+    }
+}
+
+/// Records the sentences instead of speaking them. Stops are counted from the
+/// send itself: a spoken send stops once before it starts, so an error makes
+/// two.
+@MainActor
+private final class FakeSpeaker: ReplySpeaking {
+    var isSpeaking = false
+    var onSpeakingChanged: (@MainActor (Bool) -> Void)?
+    private(set) var sentences: [(text: String, language: String)] = []
+    private(set) var stopCount = 0
+
+    func enqueue(_ sentence: String, language: String) {
+        sentences.append((sentence, language))
+    }
+
+    func stop() {
+        stopCount += 1
+    }
+}
+
+/// The smallest maxd that lets a chat session connect and stream one run.
+private final class StubEngine: URLProtocol {
+    nonisolated(unsafe) static var events: [String] = []
+
+    override static func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let path = request.url?.path ?? ""
+        let body: String
+        switch (request.httpMethod ?? "GET", path) {
+        case ("GET", "/v1/health"):
+            body = #"{"status":"ok"}"#
+        case ("GET", "/v1/conversations"):
+            body = #"[{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z"}]"#
+        case ("GET", "/v1/conversations/c1/messages"):
+            body = "[]"
+        case ("POST", "/v1/conversations/c1/messages"):
+            body = #"{"run_id":"r1"}"#
+        case ("GET", "/v1/runs/r1/events"):
+            body = Self.events.map { "data: \($0)\n\n" }.joined()
+        default:
+            body = "{}"
+        }
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}

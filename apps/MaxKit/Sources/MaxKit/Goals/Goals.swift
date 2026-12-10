@@ -173,14 +173,26 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// One section of the Goals screen: its title, its dot color and its goals.
+/// Which part of the Goals screen a section is.
+public enum GoalSectionKind: Equatable, Sendable {
+    case tracking
+    case goals
+    case done
+}
+
+/// One section of the Goals screen: its kind, title, dot color and goals.
+/// The done section has no dot; it renders as a collapsed disclosure.
 public struct GoalSection: Equatable, Sendable, Identifiable {
     public var id: String { title }
+    public var kind: GoalSectionKind
     public var title: String
-    public var dot: MaxTheme.ColorToken
+    public var dot: MaxTheme.ColorToken?
     public var goals: [Goal]
 
-    public init(title: String, dot: MaxTheme.ColorToken, goals: [Goal]) {
+    public init(
+        kind: GoalSectionKind, title: String, dot: MaxTheme.ColorToken?, goals: [Goal]
+    ) {
+        self.kind = kind
         self.title = title
         self.dot = dot
         self.goals = goals
@@ -189,18 +201,29 @@ public struct GoalSection: Equatable, Sendable, Identifiable {
 
 /// Groups goals into the screen's sections, per `docs/design.md`.
 ///
-/// "Tracking" holds the goals being tracked, "Goals" holds the rest. Done goals
-/// sort last inside their section; the remaining order is kept. Empty sections
-/// are left out.
+/// "Tracking" holds the goals being tracked and is always present, even when
+/// empty, so the screen can say nothing is tracked yet. "Goals" holds the
+/// active goals and is left out when there are none. Done goals get their own
+/// section at the end, also left out when empty. The order inside a section
+/// is the order the goals arrived in.
 public func goalSections(_ goals: [Goal]) -> [GoalSection] {
-    let tracking = doneLast(goals.filter { $0.status == .tracking })
-    let rest = doneLast(goals.filter { $0.status != .tracking })
-    var sections: [GoalSection] = []
-    if !tracking.isEmpty {
-        sections.append(GoalSection(title: "Tracking", dot: .statusGreen, goals: tracking))
+    var sections = [
+        GoalSection(
+            kind: .tracking,
+            title: "Tracking",
+            dot: .statusGreen,
+            goals: goals.filter { $0.status == .tracking }
+        )
+    ]
+    let active = goals.filter { $0.status == .active }
+    if !active.isEmpty {
+        sections.append(
+            GoalSection(kind: .goals, title: "Goals", dot: .statusBlue, goals: active)
+        )
     }
-    if !rest.isEmpty {
-        sections.append(GoalSection(title: "Goals", dot: .statusBlue, goals: rest))
+    let done = goals.filter { $0.status == .done }
+    if !done.isEmpty {
+        sections.append(GoalSection(kind: .done, title: "Done", dot: nil, goals: done))
     }
     return sections
 }
@@ -210,15 +233,4 @@ public func goalSections(_ goals: [Goal]) -> [GoalSection] {
 public func editedGoalStatus(current: GoalStatus, tracking: Bool) -> GoalStatus {
     if tracking { return .tracking }
     return current == .tracking ? .active : current
-}
-
-/// The goals in order, with the done ones moved to the end.
-private func doneLast(_ goals: [Goal]) -> [Goal] {
-    goals.sorted { lhs, rhs in
-        switch (lhs.status == .done, rhs.status == .done) {
-        case (false, true): return true
-        case (true, false): return false
-        case (_, _): return false
-        }
-    }
 }

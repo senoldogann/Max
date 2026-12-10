@@ -120,7 +120,10 @@ def count_refs(lines: Sequence[SnapshotLine]) -> int:
 
 
 def _refs_in(line: str) -> list[str]:
-    ref: str | None = ref_of(line, shape_of(line.strip()))
+    item: str = line.strip()
+    if not item.startswith("- "):
+        return []
+    ref: str | None = ref_of(item, shape_of(item))
     return [] if ref is None else [ref]
 
 

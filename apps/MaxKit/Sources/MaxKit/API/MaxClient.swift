@@ -47,7 +47,7 @@ public actor MaxClient {
     }
 
     /// Reuses the existing device-authenticated browser stream for an explicit chat view.
-    func makeChatLiveView() async -> LiveViewModel? {
+    public func makeChatLiveView() async -> LiveViewModel? {
         guard let webSocketURL = liveWebSocketBaseURL(from: baseURL) else { return nil }
         return await LiveViewModel(
             client: LiveClient(session: session), baseURL: webSocketURL, token: deviceToken,

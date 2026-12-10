@@ -51,6 +51,11 @@ _SECOND = """<!doctype html>
 """
 
 
+_TITLE_ONLY = """<!doctype html>
+<title>Example Domain</title>
+<p>This domain is for documentation examples.</p>
+"""
+
 _PAY = """<!doctype html>
 <form onsubmit="event.preventDefault(); document.body.dataset.paid='yes';">
 <input name="card-number" aria-label="Credit card number">
@@ -62,7 +67,8 @@ _PAY = """<!doctype html>
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        body = {"/second": _SECOND, "/pay": _PAY}.get(self.path, _PAGE).encode()
+        pages = {"/second": _SECOND, "/title-only": _TITLE_ONLY, "/pay": _PAY}
+        body = pages.get(self.path, _PAGE).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -125,6 +131,32 @@ def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
             assert "Second page" in second
             assert "# changed since" not in second
             assert "# no change since" not in second
+
+    with serve_pages() as url:
+        asyncio.run(run(url))
+
+
+def test_reading_shows_visible_prose_and_does_not_invent_a_heading(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        tools = BrowserTools(service, FullAutoGate())
+        try:
+            page = await tools.navigate({"url": url + "second"})
+            assert not page.is_error
+            assert re.search(r'- heading "Second page" \[level=1\] \[ref=e\d+\]', page.text)
+            assert "Somewhere else entirely." in page.text
+
+            opened = await tools.navigate({"url": url + "title-only"})
+            looked = await tools.look({})
+            for result in (opened, looked):
+                assert not result.is_error
+                assert result.text.startswith("<web_content ")
+                assert "# document title: Example Domain" in result.text
+                assert "- heading " not in result.text
+                assert "This domain is for documentation examples." in result.text
+                assert result.text.splitlines()[-1].startswith("</web_content ")
+        finally:
+            await service.close()
 
     with serve_pages() as url:
         asyncio.run(run(url))

@@ -14,8 +14,8 @@ import socket
 import tempfile
 import threading
 import time
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
@@ -69,20 +69,13 @@ def serve_page() -> Generator[str]:
         server.server_close()
 
 
-async def bench(
-    url: str, channel: str | None, headless: bool, seconds: float, width: int, height: int
-) -> tuple[int, int, float]:
-    """Return frame count, total bytes and elapsed seconds for one watch."""
-    with tempfile.TemporaryDirectory() as data_dir:
-        settings = Settings(data_dir=Path(data_dir))
-        browser = BrowserService(
-            BrowserConfig(
-                profile_dir=Path(data_dir) / "profile", channel=channel, headless=headless
-            )
-        )
-        app = create_app_with_browser(settings, None, browser)
-        token = DeviceTokenStore(settings.database_path).create_device_token("bench")
-        sock = socket.socket()
+@asynccontextmanager
+async def live_server(browser: BrowserService, data_dir: Path) -> AsyncIterator[tuple[int, str]]:
+    """Start a local maxd with a disposable device identity for the benchmarks."""
+    settings = Settings(data_dir=data_dir)
+    app = create_app_with_browser(settings, None, browser)
+    token = DeviceTokenStore(settings.database_path).create_device_token("bench")
+    with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = cast(tuple[str, int], sock.getsockname())[1]
         server = uvicorn.Server(
@@ -90,8 +83,29 @@ async def bench(
         )
         server_task = asyncio.create_task(server.serve(sockets=[sock]))
         try:
-            while not server.started:
-                await asyncio.sleep(0.02)
+            async with asyncio.timeout(5):
+                while not server.started:
+                    if server_task.done():
+                        server_task.result()
+                        raise RuntimeError("live benchmark server stopped before it was ready")
+                    await asyncio.sleep(0.02)
+            yield port, token
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(server_task, timeout=5)
+
+
+async def bench(
+    url: str, channel: str | None, headless: bool, seconds: float, width: int, height: int
+) -> tuple[int, int, float]:
+    """Return frame count, total bytes and elapsed seconds for one watch."""
+    with tempfile.TemporaryDirectory() as data_dir:
+        browser = BrowserService(
+            BrowserConfig(
+                profile_dir=Path(data_dir) / "profile", channel=channel, headless=headless
+            )
+        )
+        async with live_server(browser, Path(data_dir)) as (port, token):
             session = await browser.session()
             await session.navigate(url)
             frames = 0
@@ -103,10 +117,7 @@ async def bench(
                 )
                 started = time.monotonic()
                 deadline = started + seconds
-                while True:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
+                while (remaining := deadline - time.monotonic()) > 0:
                     try:
                         message = await asyncio.wait_for(websocket.recv(), timeout=remaining)
                     except TimeoutError:
@@ -117,10 +128,6 @@ async def bench(
                         total_bytes += len(message)
                 elapsed = time.monotonic() - started
             return frames, total_bytes, elapsed
-        finally:
-            server.should_exit = True
-            await asyncio.wait_for(server_task, timeout=5)
-            await browser.close()
 
 
 def main() -> None:

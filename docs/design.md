@@ -30,6 +30,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `statusBlue` | `#2F6FDE` | same | "Goals" section dot |
 | `badgeYellow` | `#E3B341` | same | scheduled-once badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
+| `cardText` | `#FFFFFF` | same | text and glyphs on the Soul and Memory image cards |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
@@ -41,7 +42,8 @@ same text styles, which resolve to the smaller Mac sizes.
 | Style | iOS size / weight (text style) | Example |
 |---|---|---|
 | `screenTitle` | 28 semibold (`.title`) | "Goals", "Ideas", "Feed" |
-| `profileName` | 22 semibold (`.title2`) | name under the avatar on the profile sheet |
+| `profileName` | 22 semibold (`.title2`) | name heading the Soul and Memory segment |
+| `profileHeaderName` | 20 semibold (`.title3`) | name under the avatar in the profile header |
 | `sheetTitle` | 17 semibold (`.headline`), centered | "Settings" |
 | `rowTitle` | 17 semibold (`.headline`) | goal title, idea title, schedule title |
 | `body` | 17 regular (`.body`) | chat bubbles, settings rows |
@@ -73,7 +75,8 @@ Line height: system default; chat bubbles use 1.3x.
 
 - Lucide outline icons (ISC license), shipped as template SVG assets in the asset catalog, rendered at 24 pt with
   stroke 1.75. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
-  the only filled glyphs are status badges.
+  the only filled glyphs are status badges and the heart and speech glyphs on the Soul and Memory cards
+  (white at 50% opacity, the Lucide paths filled in code assets `heart-filled` and `message-circle-filled`).
 - Mapping used in the reference screens:
   - Tab bar: `message-circle` (chat), `newspaper` (feed), `lightbulb` (ideas), `square-check` (goals),
     `shapes` (library).
@@ -113,7 +116,8 @@ Line height: system default; chat bubbles use 1.3x.
   (four lines max), separated by full-width dividers; section titles at 28 semibold.
 - **Library:** segmented capsule "Files | Media"; file rows with a document glyph tile and a type caption.
 - **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status (green bolt);
-  a capsule segmented bar with 5 icon segments: Activity (timeline rows with a 56 pt tinted icon circle, title,
+  the avatar level with the close and share circles in the top row, the name and connection status
+  under it, then a capsule segmented bar with 5 icon segments: Activity (timeline rows with a 56 pt tinted icon circle, title,
   detail, time), Approvals (approval history rows), Live view (desktop/browser preview card with an "Open browser"
   capsule), Schedules (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge), Soul and Memory
   (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or speech glyph).

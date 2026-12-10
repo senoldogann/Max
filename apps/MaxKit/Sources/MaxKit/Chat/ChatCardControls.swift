@@ -17,13 +17,23 @@ struct ChatCardIcon: View {
     }
 }
 
-struct ChatCardButton: View {
+public struct ChatCardButton: View {
     let title: String
     let fill: MaxTheme.ColorToken
     let ink: MaxTheme.ColorToken?
     let action: () -> Void
 
-    var body: some View {
+    public init(
+        title: String, fill: MaxTheme.ColorToken, ink: MaxTheme.ColorToken?,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.fill = fill
+        self.ink = ink
+        self.action = action
+    }
+
+    public var body: some View {
         Button(action: action) {
             label
                 .frame(maxWidth: .infinity, minHeight: 44)
