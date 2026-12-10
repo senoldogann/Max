@@ -18,6 +18,7 @@ from maxd.api.auth import require_device_token
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
+from maxd.api.messages import message_responses
 from maxd.api.responses import (
     ConversationOut,
     CreatedRun,
@@ -106,7 +107,7 @@ async def _stream_run_events(
 
 
 def _register_conversation_routes(
-    protected: APIRouter, conversation_store: ConversationStore
+    protected: APIRouter, conversation_store: ConversationStore, run_store: RunStore
 ) -> None:
     """Register conversation and message-listing routes."""
 
@@ -134,16 +135,7 @@ def _register_conversation_routes(
     def list_messages(conversation_id: str) -> list[MessageOut]:
         if conversation_store.get_conversation(conversation_id) is None:
             raise HTTPException(status_code=404, detail="conversation not found")
-        return [
-            MessageOut(
-                id=message.id,
-                conversation_id=message.conversation_id,
-                role=message.role,
-                text=message.text,
-                created_at=message.created_at,
-            )
-            for message in conversation_store.list_messages(conversation_id)
-        ]
+        return message_responses(conversation_store, run_store, conversation_id)
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
@@ -280,7 +272,7 @@ def _create_app(
     def version() -> VersionOut:
         return VersionOut(api_version=API_VERSION, engine_version=__version__)
 
-    _register_conversation_routes(protected, conversation_store)
+    _register_conversation_routes(protected, conversation_store, run_store)
     _register_message_route(protected, launcher)
     _register_run_events_route(protected, run_store, settings)
     register_live_route(app, token_store, live_hub)
