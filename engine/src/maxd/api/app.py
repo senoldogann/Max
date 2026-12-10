@@ -20,6 +20,7 @@ from maxd.api.goals import register_goals, register_schedules
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.live import register_live_route
 from maxd.api.messages import message_responses
+from maxd.api.permissions import register_permissions
 from maxd.api.responses import (
     ConversationOut,
     CreatedRun,
@@ -284,6 +285,7 @@ def _create_app(
     register_goals(protected, GoalStore(settings.database_path))
     register_schedules(protected, schedules, schedules_changed)
     register_activity(protected, ActivityStore(settings.database_path))
+    register_permissions(protected)
 
     app.include_router(protected)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})
