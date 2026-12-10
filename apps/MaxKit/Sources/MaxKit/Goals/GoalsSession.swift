@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The Goals screen's goals: loads them, toggles them done and creates new ones.
+/// The Goals screen's goals: loads, creates, edits and deletes them, and toggles them done.
 ///
 /// A thin adapter over `MaxClient`: the grouping into sections is the pure
 /// `goalSections` function.
@@ -57,6 +57,42 @@ public final class GoalsSession {
         do {
             let created = try await client.createGoal(spec)
             goals.insert(created, at: 0)
+            return true
+        } catch {
+            failure = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Edits a goal's title, category and tracking through `updateGoal`.
+    /// Returns true when it was saved and the sheet can close.
+    public func edit(
+        _ goal: Goal, title: String, category: String, tracking: Bool
+    ) async -> Bool {
+        failure = nil
+        let patch = GoalPatch(
+            title: title,
+            category: category,
+            status: editedGoalStatus(current: goal.status, tracking: tracking),
+            progressNote: nil
+        )
+        do {
+            replace(try await client.updateGoal(id: goal.id, patch))
+            return true
+        } catch {
+            failure = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Deletes a goal through `deleteGoal`. Returns true when it was deleted.
+    /// A goal that still has schedules fails in maxd with 409; its message
+    /// lands in `failure` for the screen's error line.
+    public func delete(_ goal: Goal) async -> Bool {
+        failure = nil
+        do {
+            try await client.deleteGoal(id: goal.id)
+            goals.removeAll { $0.id == goal.id }
             return true
         } catch {
             failure = error.localizedDescription

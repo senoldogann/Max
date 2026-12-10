@@ -32,6 +32,7 @@ public enum MaxTheme {
         case textTertiary
         case userBubble
         case separator
+        case controlStroke
         case link
         case statusGreen
         case statusBlue
@@ -48,6 +49,7 @@ public enum MaxTheme {
             case .textTertiary: return ColorPair(light: "#A1A1A6", dark: "#6B6B70")
             case .userBubble: return ColorPair(light: "#111111", dark: "#F5F5F5")
             case .separator: return ColorPair(light: "#E6E6E8", dark: "#2C2C2E")
+            case .controlStroke: return ColorPair(light: "#C7C7CC", dark: "#48484A")
             case .link: return ColorPair(light: "#2F6FDE", dark: "#5A93F0")
             case .statusGreen: return ColorPair(light: "#34A853", dark: "#34A853")
             case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")

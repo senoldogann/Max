@@ -205,6 +205,13 @@ public func goalSections(_ goals: [Goal]) -> [GoalSection] {
     return sections
 }
 
+/// The status an edit saves: tracking on means `tracking`; tracking off
+/// returns a tracked goal to `active` and leaves `active` and `done` as they are.
+public func editedGoalStatus(current: GoalStatus, tracking: Bool) -> GoalStatus {
+    if tracking { return .tracking }
+    return current == .tracking ? .active : current
+}
+
 /// The goals in order, with the done ones moved to the end.
 private func doneLast(_ goals: [Goal]) -> [Goal] {
     goals.sorted { lhs, rhs in
