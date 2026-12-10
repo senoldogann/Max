@@ -387,46 +387,6 @@
         }
       }
     },
-    "%lld earlier activities" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld earlier activity"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld earlier activities"
-                }
-              }
-            }
-          }
-        },
-        "tr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld önceki etkinlik"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld önceki etkinlik"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld min ago" : {
       "localizations" : {
         "en" : {
@@ -460,46 +420,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld dk önce"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld steps" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld step"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld steps"
-                }
-              }
-            }
-          }
-        },
-        "tr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld adım"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld adım"
                 }
               }
             }
@@ -879,22 +799,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Denetleniyor…"
-          }
-        }
-      }
-    },
-    "Clicking “%@”" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clicking “%@”"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” tıklanıyor"
           }
         }
       }
@@ -1485,22 +1389,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başarısız oldu"
-          }
-        }
-      }
-    },
-    "Finder" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finder"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finder"
           }
         }
       }
@@ -2509,38 +2397,6 @@
         }
       }
     },
-    "Opening %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opening %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ açılıyor"
-          }
-        }
-      }
-    },
-    "Opening a page" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opening a page"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sayfa açılıyor"
-          }
-        }
-      }
-    },
     "Opens the approval" : {
       "localizations" : {
         "en" : {
@@ -2675,22 +2531,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İstek"
-          }
-        }
-      }
-    },
-    "Reading the page" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reading the page"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sayfa okunuyor"
           }
         }
       }
@@ -3507,70 +3347,6 @@
         }
       }
     },
-    "Used the Mac" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used the Mac"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac kullanıldı"
-          }
-        }
-      }
-    },
-    "Used the browser" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used the browser"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tarayıcı kullanıldı"
-          }
-        }
-      }
-    },
-    "Used the browser and Mac" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used the browser and Mac"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tarayıcı ve Mac kullanıldı"
-          }
-        }
-      }
-    },
-    "Using %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Using %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ kullanılıyor"
-          }
-        }
-      }
-    },
     "Using the Mac" : {
       "localizations" : {
         "en" : {
@@ -3759,22 +3535,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max'in kim olduğu ve seninle nasıl çalıştığı. Max bu dosyayı değiştirdiğinde sana söyler."
-          }
-        }
-      }
-    },
-    "Working in the browser" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Working in the browser"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tarayıcıda çalışılıyor"
           }
         }
       }

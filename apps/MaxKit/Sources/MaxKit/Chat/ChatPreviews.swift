@@ -153,12 +153,6 @@ private struct ChatTranscriptPreview: View {
     ChatTranscriptPreview()
         .preferredColorScheme(.dark)
 }
-#Preview("Browser card") {
-    BrowserActivityCard(caption: "Reading the page", open: {})
-        .padding(MaxTheme.Spacing.screenMargin)
-        .background(MaxTheme.ColorToken.background.color)
-}
-
 #Preview("Approval card") {
     ApprovalCard(
         approval: ChatApproval(

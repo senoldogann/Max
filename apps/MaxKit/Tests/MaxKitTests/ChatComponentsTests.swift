@@ -67,33 +67,65 @@ final class ChatComponentsTests: XCTestCase {
         XCTAssertEqual(MarkdownInline.links(in: "[#123](https://example.com)").map(\.host), ["example.com"])
     }
 
-    func testTypingStopsWithFirstTextOrAnApproval() {
+    /// The dots stay up while a reply is collected and while tools run;
+    /// only the popped-in bubble, an approval, or the run's end stops them.
+    func testTypingStaysUntilTheBubblePopsInOrAnApprovalAsks() {
         let now = Date(timeIntervalSince1970: 100)
         let started = startingRun(with: "Hello", at: now, in: .idle(messages: []))
         XCTAssertTrue(showsChatTypingIndicator(started))
-        XCTAssertFalse(showsChatTypingIndicator(applying(.textDelta("Hi"), at: now, to: started)))
+        XCTAssertTrue(showsChatTypingIndicator(applying(.textDelta("Hi"), at: now, to: started)))
+        let tool = applying(
+            .toolCall(id: "one", name: "browser_look", argumentsJSON: nil), at: now, to: started
+        )
+        XCTAssertTrue(showsChatTypingIndicator(tool))
         XCTAssertFalse(showsChatTypingIndicator(applying(.done, at: now, to: started)))
         let waiting = requestingApproval(id: "one", category: .send, summary: "Send", in: started)
         XCTAssertFalse(showsChatTypingIndicator(waiting))
     }
 
-    func testLatestBrowserCaptionDoesNotFollowOtherWorkOrFinishedRuns() {
-        let now = Date(timeIntervalSince1970: 100)
-        let start = startingRun(with: "Look", at: now, in: .idle(messages: []))
-        let browser = applying(.toolCall(id: "one", name: "browser_look", argumentsJSON: nil), at: now, to: start)
-        let desktop = applying(.toolCall(id: "two", name: "desktop_look", argumentsJSON: nil), at: now, to: browser)
-        XCTAssertEqual(chatBrowserCaption(browser), String(localized: "Reading the page", bundle: .module))
-        XCTAssertNil(chatBrowserCaption(desktop))
-        XCTAssertNil(chatBrowserCaption(applying(.done, at: now, to: browser)))
+    // MARK: - Markdown blocks
+
+    func testBulletAndNumberedListsParse() {
+        let blocks = markdownBlocks(
+            "Özet:\n- ilk **madde**\n* ikinci\n• üçüncü\n1. bir\n2) iki\n\nSon.",
+            headings: false
+        )
+        XCTAssertEqual(blocks, [
+            .paragraph("Özet:"),
+            .bullet(text: "ilk **madde**", indent: 0),
+            .bullet(text: "ikinci", indent: 0),
+            .bullet(text: "üçüncü", indent: 0),
+            .numbered(number: 1, text: "bir", indent: 0),
+            .numbered(number: 2, text: "iki", indent: 0),
+            .paragraph("Son."),
+        ])
     }
 
-    /// The browser caption's English copy, resolved from the catalog in
-    /// en_US: the caption above compares against the catalog in the
-    /// machine's locale, so this test pins the key's English value.
-    /// (The date separator's own English copy is pinned by
-    /// `testDateSeparatorTitles`, which passes en_US to production.)
-    func testBrowserCaptionIsEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Reading the page"), "Reading the page")
+    func testIndentedItemsNestAndContinue() {
+        let blocks = markdownBlocks(
+            "- üst\n  - alt\n    devamı\n- sonraki",
+            headings: false
+        )
+        XCTAssertEqual(blocks, [
+            .bullet(text: "üst", indent: 0),
+            .bullet(text: "alt devamı", indent: 1),
+            .bullet(text: "sonraki", indent: 0),
+        ])
+    }
+
+    func testHeadingsParseOnlyInDocumentsAndDashesStayText() {
+        XCTAssertEqual(
+            markdownBlocks("# Başlık\nmetin", headings: true),
+            [.heading(level: 1, text: "Başlık"), .paragraph("metin")]
+        )
+        XCTAssertEqual(
+            markdownBlocks("# Başlık", headings: false),
+            [.paragraph("# Başlık")]
+        )
+        XCTAssertEqual(
+            markdownBlocks("a - b\n1.5 saat\n-\n2026. yıl", headings: false),
+            [.paragraph("a - b\n1.5 saat\n-\n2026. yıl")]
+        )
     }
 
     // MARK: - Date separator
@@ -132,8 +164,3 @@ final class ChatComponentsTests: XCTestCase {
     }
 }
 
-/// The catalog's English value for a key, so a test can pin the key's
-/// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
-}

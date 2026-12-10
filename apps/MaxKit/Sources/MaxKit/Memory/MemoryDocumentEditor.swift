@@ -98,20 +98,22 @@ public struct MemoryDocumentEditor: View {
     }
 }
 
-/// Renders the headings, lists and inline Markdown used by Max's documents.
+/// Renders the headings, lists and inline Markdown used by Max's documents,
+/// with the same block renderer as the chat bubbles.
 private struct MemoryMarkdown: View {
     let content: String
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 6) {
+            Group {
                 if content.isEmpty {
                     MaxTheme.text(localized("This file is empty."), style: .body, color: .textSecondary)
                 } else {
-                    let lines = content.components(separatedBy: .newlines)
-                    ForEach(lines.indices, id: \.self) { index in
-                        line(lines[index])
-                    }
+                    MarkdownBlocksView(
+                        content: content,
+                        headings: true,
+                        foreground: MaxTheme.ColorToken.textPrimary.color
+                    )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -123,25 +125,5 @@ private struct MemoryMarkdown: View {
             default: .discarded
             }
         })
-    }
-
-    private func line(_ value: String) -> Text {
-        let level = value.prefix(while: { $0 == "#" }).count
-        if (1...6).contains(level), value.dropFirst(level).first == " " {
-            return Text(MarkdownInline.attributed(String(value.dropFirst(level + 1))))
-                .font(level == 1 ? MaxTheme.TextStyle.profileName.font : MaxTheme.TextStyle.rowTitle.font)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-        }
-        if value.hasPrefix("- ") || value.hasPrefix("* ") {
-            var text = AttributedString("• ")
-            text.append(MarkdownInline.attributed(String(value.dropFirst(2))))
-            return styled(Text(text))
-        }
-        return styled(Text(MarkdownInline.attributed(value.isEmpty ? " " : value)))
-    }
-
-    private func styled(_ text: Text) -> Text {
-        text.font(MaxTheme.TextStyle.body.font)
-            .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
     }
 }

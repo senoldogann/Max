@@ -36,10 +36,10 @@ final class LocalizationTests: XCTestCase {
         // The resource's locale picks the language; String(localized:bundle:locale:)
         // would only format the number and keep the machine's language.
         let turkish = Locale(identifier: "tr")
-        let one = String(localized: LocalizedStringResource("\(1) steps", locale: turkish, bundle: .module))
-        XCTAssertEqual(one, "1 adım")
-        let many = String(localized: LocalizedStringResource("\(3) steps", locale: turkish, bundle: .module))
-        XCTAssertEqual(many, "3 adım")
+        let one = String(localized: LocalizedStringResource("\(1) min ago", locale: turkish, bundle: .module))
+        XCTAssertEqual(one, "1 dk önce")
+        let many = String(localized: LocalizedStringResource("\(3) min ago", locale: turkish, bundle: .module))
+        XCTAssertEqual(many, "3 dk önce")
     }
 
     func testVerbatimTextIsNotLookedUp() {

@@ -90,10 +90,6 @@ public final class ChatSession {
         return resolveAvatarState(snapshot)
     }
 
-    func makeChatLiveView() async -> LiveViewModel? {
-        await client.makeChatLiveView()
-    }
-
     /// Connects and opens the owner's most recent chat, or a new one. A
     /// scheduled run's conversation never opens here; it opens from Feed.
     ///
