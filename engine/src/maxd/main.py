@@ -18,6 +18,8 @@ from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
+from maxd.store import DeviceTokenStore
+from maxd.store.local_token import ensure_local_token
 
 logger = logging.getLogger(__name__)
 
@@ -84,8 +86,16 @@ def main() -> None:
     configure_logging()
     settings = Settings.from_env()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    token_store = DeviceTokenStore(settings.database_path)
+    token_store.initialize()
+    token_file = ensure_local_token(token_store, settings.data_dir)
     logger.info(
         "maxd_starting",
-        extra={"host": settings.host, "port": settings.port, "provider": settings.provider},
+        extra={
+            "host": settings.host,
+            "port": settings.port,
+            "provider": settings.provider,
+            "local_token_file": str(token_file),
+        },
     )
     asyncio.run(_run(settings, provider_config(settings)))
