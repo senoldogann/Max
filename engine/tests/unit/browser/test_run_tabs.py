@@ -1,0 +1,86 @@
+"""Unit tests: a run's tab closes at run end, and a tab held for the owner stays (task 138)."""
+
+import asyncio
+from pathlib import Path
+from typing import cast
+
+from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.service import BrowserService
+
+
+class _FakeSession:
+    def __init__(self) -> None:
+        self.closed: list[str] = []
+        self.all_closed = False
+
+    def generation(self, run_id: str) -> int:
+        return 0
+
+    def has_page(self, run_id: str) -> bool:
+        return run_id not in self.closed and not self.all_closed
+
+    async def start(self) -> None:
+        return None
+
+    async def close_page(self, run_id: str) -> None:
+        self.closed.append(run_id)
+
+    async def close(self) -> None:
+        self.all_closed = True
+
+
+def _service(fake: _FakeSession, keep: float = 0.05) -> BrowserService:
+    config = BrowserConfig(profile_dir=Path("/tmp/max-test-profile"))
+    return BrowserService(config, cast(ChromeSession, fake), keep)
+
+
+def test_each_run_has_its_own_view_and_tab() -> None:
+    fake = _FakeSession()
+    service = _service(fake)
+    assert service.view("run-a") is service.view("run-a")
+    assert service.view("run-a") is not service.view("run-b")
+    assert service.has_tab("run-a")
+    asyncio.run(service.close_run("run-a"))
+    assert fake.closed == ["run-a"]
+    assert not service.has_tab("run-a")
+    assert service.has_tab("run-b")
+
+
+def test_a_handoff_keeps_the_tab_until_the_timeout() -> None:
+    async def run() -> None:
+        fake = _FakeSession()
+        service = _service(fake)
+        service.hold_for_owner("run-a")
+        await service.close_run("run-a")
+        assert fake.closed == []
+        assert service.has_tab("run-a")
+        await asyncio.sleep(0.12)
+        assert fake.closed == ["run-a"]
+
+    asyncio.run(run())
+
+
+def test_engine_close_drops_a_waiting_tab() -> None:
+    async def run() -> None:
+        fake = _FakeSession()
+        service = _service(fake, keep=60)
+        service.hold_for_owner("run-a")
+        await service.close_run("run-a")
+        await service.close()
+        assert service.handoff_count == 0
+        assert fake.all_closed
+
+    asyncio.run(run())
+
+
+def test_a_released_hold_closes_the_tab_at_run_end() -> None:
+    async def run() -> None:
+        fake = _FakeSession()
+        service = _service(fake)
+        service.hold_for_owner("run-a")
+        service.release_hold("run-a")
+        await service.close_run("run-a")
+        assert fake.closed == ["run-a"]
+        assert service.handoff_count == 0
+
+    asyncio.run(run())

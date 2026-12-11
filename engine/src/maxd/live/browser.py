@@ -1,9 +1,12 @@
-"""Browser live view adapter: CDP screencast on the shared ChromeSession.
+"""Browser live view adapter: CDP screencast on one run's page (task 138).
 
-The first watcher starts capture; the last one stops it. All frames are acknowledged,
-but rate-limited delivery and newest-only mailboxes prevent a slow socket from backing
-up capture. A watchdog restarts capture after a browser restart. The screencast never
-holds the browser actions lock.
+The screencast follows the run the watcher looks at, or the newest run with
+a page when the watcher names none. The first watcher starts capture; the
+last one stops it. All frames are acknowledged, but rate-limited delivery
+and newest-only mailboxes prevent a slow socket from backing up capture. A
+watchdog follows a page that appears, restarts capture after a browser
+restart and shows the idle state while no run has a page. The screencast
+never holds the browser actions lock.
 """
 
 import asyncio
@@ -19,7 +22,7 @@ from typing import cast
 from playwright.async_api import CDPSession
 from playwright.async_api import Error as PlaywrightError
 
-from maxd.browser.driver import ChromeSession
+from maxd.browser.driver import BrowserDriverError, ChromeSession
 from maxd.live.frames import FrameType, LiveFrame, StreamKind, encode_frame
 
 logger = logging.getLogger(__name__)
@@ -81,6 +84,10 @@ TARGET_BYTES_PER_SECOND = 245_000
 # though no frame (and therefore no ack) arrives to fail.
 PROBE_INTERVAL_SECONDS = 1.0
 BROWSER_UNAVAILABLE = "browser unavailable"
+
+
+class _NoPage(Exception):
+    """The watched run has no page to screencast; the watchers show idle."""
 
 
 class LiveSubscriptionClosed(Exception):
@@ -236,6 +243,13 @@ class BrowserLiveHub:
         self._ack_tasks: set[asyncio.Task[None]] = set()
         self._closed = False
         self._watchdog: asyncio.Task[None] | None = None
+        # The run whose page the watcher follows; None follows the newest
+        # run with a page, which is what a client that names no run sees.
+        self._watched_run: str | None = None
+        # The size the newest watcher asked for, kept across restarts.
+        self._wanted = (0, 0)
+        # No run has a page right now: watchers are told once, not per probe.
+        self._no_page = False
         # Whether the page the screencast shows is blank; None until the
         # first URL probe answers. Frames are held while blank, and the
         # watchers hear about every change.
@@ -251,11 +265,15 @@ class BrowserLiveHub:
         """How many watchers are subscribed."""
         return len(self._watchers)
 
-    async def subscribe(self, max_width: int, max_height: int) -> LiveSubscription:
+    async def subscribe(
+        self, max_width: int, max_height: int, run_id: str | None = None
+    ) -> LiveSubscription:
         """Start watching at up to ``max_width`` x ``max_height`` pixels.
 
-        The first watcher starts capture; a later watcher asking for a
-        larger picture restarts capture at the larger size.
+        ``run_id`` picks the run's page; without it the newest run with a
+        page is followed. A watcher that names another run moves capture to
+        that run's page. The first watcher starts capture, a larger request
+        restarts it at the larger size, and no page means the idle state.
         """
         if max_width < 1 or max_height < 1:
             raise ValueError("max_width and max_height must be at least 1")
@@ -266,22 +284,19 @@ class BrowserLiveHub:
             if self._closed:
                 raise RuntimeError("live hub is closed")
             self._watchers.add(subscription)
-            try:
-                if not self._capturing:
-                    await self._start_capture(width, height)
-                elif not await self._capture_is_live():
-                    # The browser closed or restarted under the old CDP
-                    # session: capture again on the current session, at the
-                    # largest size anyone watching asked for.
-                    wanted = (max(width, self._max_width), max(height, self._max_height))
+            if run_id is not None and run_id != self._watched_run:
+                # A different run is watched: capture moves to its page.
+                self._watched_run = run_id
+                if self._capturing:
                     await self._stop_capture()
-                    await self._start_capture(*wanted)
-                elif width > self._max_width or height > self._max_height:
-                    await self._restart_capture(
-                        max(width, self._max_width), max(height, self._max_height)
-                    )
-                if self._blank:
-                    # Joining a blank browser: say so at once, instead of
+            self._wanted = (max(width, self._wanted[0]), max(height, self._wanted[1]))
+            try:
+                await self._sync_capture(subscription)
+                # Watch even while no run has a page: the page that appears
+                # later is followed without a new watcher.
+                self._ensure_watchdog()
+                if not self._no_page and self._blank:
+                    # Joining a blank page: say so at once, instead of
                     # leaving the watcher on a white frame with no state.
                     subscription.offer_idle(True)
             except BaseException:
@@ -298,7 +313,12 @@ class BrowserLiveHub:
         """Stop watching; capture stops when the last watcher leaves."""
         async with self._lock:
             self._watchers.discard(subscription)
-            if not self._watchers and self._capturing:
+            if self._watchers:
+                return
+            # The next watcher starts fresh: the newest run, its own size.
+            self._watched_run = None
+            self._wanted = (0, 0)
+            if self._capturing:
                 await self._stop_capture()
 
     async def close(self) -> None:
@@ -318,11 +338,51 @@ class BrowserLiveHub:
         for watcher in watchers:
             watcher.close(error)
 
+    async def _sync_capture(self, subscription: LiveSubscription | None = None) -> None:
+        """Match capture to the wanted size and the watched run.
+
+        Capture keeps running while the watched run has a page; a stale CDP
+        session is replaced in place; no page shows the idle state and is
+        probed again on the next tick, so a page that appears later is
+        followed without a new watcher.
+        """
+        width, height = self._wanted
+        if self._capturing and await self._capture_is_live():
+            if width > self._max_width or height > self._max_height:
+                await self._restart_capture(
+                    max(width, self._max_width), max(height, self._max_height)
+                )
+            await self._refresh_blank()
+            return
+        if self._capturing:
+            await self._stop_capture()
+        try:
+            await self._start_capture(width, height)
+        except _NoPage:
+            self._no_page = True
+            if subscription is not None:
+                subscription.offer_idle(True)
+            else:
+                self._announce_idle(True)
+            return
+        if self._no_page:
+            self._no_page = False
+            if self._blank is not True:
+                # A page appeared after an idle gap: frames resume now.
+                self._announce_idle(False)
+
+    def _announce_idle(self, idle: bool) -> None:
+        for watcher in list(self._watchers):
+            watcher.offer_idle(idle)
+
     async def _start_capture(self, width: int, height: int) -> None:
         session = self._session
         if not isinstance(session, ChromeSession):
             session = await session()
-        cdp = await session.new_cdp_session()
+        try:
+            cdp = await session.new_cdp_session(self._watched_run)
+        except BrowserDriverError as error:
+            raise _NoPage from error
         self._cdp = cdp
         cdp.on("Page.screencastFrame", self._on_screencast_frame)
         try:
@@ -336,6 +396,10 @@ class BrowserLiveHub:
         self._max_width = width
         self._max_height = height
         await self._refresh_blank()
+        self._ensure_watchdog()
+
+    def _ensure_watchdog(self) -> None:
+        """One watchdog per hub, while anyone watches."""
         if self._watchdog is None or self._watchdog.done():
             self._watchdog = asyncio.create_task(self._watch_capture())
 
@@ -370,6 +434,7 @@ class BrowserLiveHub:
         cdp, self._cdp = self._cdp, None
         self._capturing = False
         self._blank = None
+        self._no_page = False
         self._max_width = 0
         self._max_height = 0
         watchdog = self._watchdog
@@ -400,19 +465,14 @@ class BrowserLiveHub:
         return True
 
     async def _watch_capture(self) -> None:
-        """Probe capture while it runs; recover a stale session in place."""
+        """Follow the watched run while someone watches: pages, restarts, idle."""
         while True:
             await asyncio.sleep(PROBE_INTERVAL_SECONDS)
             async with self._lock:
-                if not self._capturing or not self._watchers:
+                if self._closed or not self._watchers:
                     return
-                if await self._capture_is_live():
-                    await self._refresh_blank()
-                    continue
-                wanted = (self._max_width, self._max_height)
-                await self._stop_capture()
                 try:
-                    await self._start_capture(*wanted)
+                    await self._sync_capture()
                 except Exception:
                     logger.exception("live_browser_restart_failed")
                     self._end_watchers(BROWSER_UNAVAILABLE)

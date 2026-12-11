@@ -107,7 +107,7 @@ async def bench(
         )
         async with live_server(browser, Path(data_dir)) as (port, token):
             session = await browser.session()
-            await session.navigate(url)
+            await session.navigate("bench-live", url)
             frames = 0
             total_bytes = 0
             async with connect(

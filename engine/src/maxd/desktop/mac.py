@@ -8,6 +8,7 @@ from typing import Protocol, cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity
 from maxd.desktop.ax import AX, Walk, app_element, attribute, read_node, set_timeout
+from maxd.desktop.focus import plan_focus, restore_needed
 from maxd.desktop.input import Step
 from maxd.desktop.native_input import Events, click, keyboard, scroll
 from maxd.desktop.screen import DisplayAPI, require_ready
@@ -120,6 +121,9 @@ class MacDriver:
         self._elements: dict[int, tuple[object, AxNode]] = {}
         self._keys: dict[object, int] = {}
         self._next_key = 1
+        # The app the owner had in front, and the app this driver
+        # activated, while a focus step's batch runs (task 138).
+        self._restore_to: tuple[RunningApp, str] | None = None
 
     def _interfaces(self) -> tuple[AX, Events, DisplayAPI, WorkspaceClass, FrontmostApp]:
         if self._native is None:
@@ -214,12 +218,48 @@ class MacDriver:
         _, _, _, workspace, frontmost = self._interfaces()
         if app in MAX_BUNDLE_IDS:
             raise DesktopError(SELF_CONTROL_DENIED)
-        self._require_not_max(frontmost)
+        front = self._require_not_max(frontmost)
         running = self._find(workspace, frontmost, app)
         if app != self._bundle(running):
             raise DesktopError("Focus a running Mac app by its bundle ID.")
+        plan = plan_focus("focus", app, front.bundleIdentifier())
         if not running.activateWithOptions_(0):
             raise DesktopError("The Mac app could not be brought forward.")
+        # Only remember the owner's app when this step really moved focus.
+        self._restore_to = (front, app) if plan.restore_to is not None else None
+
+    def restore_focus(self) -> str | None:
+        """Put the app the owner had in front back in front; its bundle or None.
+
+        Only when the app this step activated is still in front: an owner
+        who moved on by hand keeps the app they chose.
+        """
+        remembered, self._restore_to = self._restore_to, None
+        if remembered is None:
+            return None
+        owner, activated = remembered
+        _, _, _, _, frontmost = self._interfaces()
+        front = frontmost.frontmost_app()
+        if not restore_needed(
+            owner.bundleIdentifier(), activated, front.bundleIdentifier() if front else None
+        ):
+            return None
+        bundle = owner.bundleIdentifier()
+        if not bundle or not owner.activateWithOptions_(0):
+            return None
+        return bundle
+
+    def _target_app(
+        self, workspace: WorkspaceClass, frontmost: FrontmostApp, snapshot: Snapshot
+    ) -> RunningApp:
+        """The snapshot's app, still running under the same pid."""
+        try:
+            running = self._find(workspace, frontmost, snapshot.app)
+        except DesktopError:
+            raise DesktopError(DESKTOP_TARGET_CHANGED) from None
+        if running.processIdentifier() != snapshot.pid or self._pid != snapshot.pid:
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
+        return running
 
     def _guard(self, ax: AX, root: object, element: object, expected: AxNode) -> AxNode:
         focused = attribute(ax, root, "AXFocusedUIElement")
@@ -254,13 +294,13 @@ class MacDriver:
         return node
 
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
-        ax, events, _, _, frontmost = self._interfaces()
-        current = self._require_not_max(frontmost)
-        if (current.processIdentifier(), self._bundle(current)) != (
-            snapshot.pid,
-            snapshot.app,
-        ) or self._pid != snapshot.pid:
-            raise DesktopError(DESKTOP_TARGET_CHANGED)
+        ax, events, _, workspace, frontmost = self._interfaces()
+        # The owner's front app is a safety check only: Max may not drive
+        # itself. The target app may sit behind other windows, because AX
+        # actions and pid-targeted events reach background apps (task 138).
+        self._require_not_max(frontmost)
+        current = self._target_app(workspace, frontmost, snapshot)
+        self._bundle(current)
         found = self._elements.get(key)
         if found is None:
             raise DesktopError("This Mac control is no longer available. Look again.")

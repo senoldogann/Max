@@ -40,7 +40,7 @@ class _Service:
         self.actions = asyncio.Lock()
         self._view = _ClosedView()
 
-    def view(self) -> BrowserView:
+    def view(self, run_id: str) -> BrowserView:
         return cast(BrowserView, self._view)
 
     async def session(self) -> None:

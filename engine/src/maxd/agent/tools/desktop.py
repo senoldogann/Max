@@ -100,8 +100,22 @@ class DesktopTools:
             text=step.text,
         )
 
+    async def _restore_focus(self, app: str | None) -> str | None:
+        """Return the owner's app to the front after a focus step, and say so.
+
+        Only when the focus step really ran: a step the gate refused never
+        moved focus, so nothing is put back.
+        """
+        if app is None:
+            return None
+        restored = await self._desktop.restore_focus()
+        if restored is None:
+            return f"Focus: {app} is in front now."
+        return f"Focus: {app} came to the front for this step; {restored} is in front again."
+
     async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         completed = 0
+        focused: str | None = None
         try:
             steps = _Act.model_validate(arguments).steps
             async with self._desktop.actions:
@@ -123,13 +137,23 @@ class DesktopTools:
                 for target, step, decision in zip(targets, steps, decisions, strict=True):
                     await self._desktop.apply_checked(target, step, decision.live)
                     completed += 1
-                return ToolResult(await self._desktop.look(targets[-1].app), False)
+                    if step.action == "focus":
+                        focused = target.app
+                note = await self._restore_focus(focused)
+                view = await self._desktop.look(targets[-1].app)
+                return ToolResult(f"{note}\n{view}" if note else view, False)
         except ValidationError:
             return ToolResult("Give 1 to 25 valid desktop steps.", True)
         except DesktopError as error:
-            return ToolResult(f"{error} Steps completed: {completed}.", True)
+            note = await self._restore_focus(focused)
+            suffix = f" {note}" if note else ""
+            return ToolResult(f"{error} Steps completed: {completed}.{suffix}", True)
         except Exception as error:
             _LOG.warning(
                 "desktop_tool_failed", extra={"tool": "desktop_act", "error": type(error).__name__}
             )
-            return ToolResult(f"The desktop action failed. Steps completed: {completed}.", True)
+            note = await self._restore_focus(focused)
+            suffix = f" {note}" if note else ""
+            return ToolResult(
+                f"The desktop action failed. Steps completed: {completed}.{suffix}", True
+            )

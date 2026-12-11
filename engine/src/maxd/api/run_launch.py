@@ -19,6 +19,7 @@ from maxd.api.run_execute import (
 from maxd.api.run_execute import (
     RunToolAccess as RunToolAccess,
 )
+from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
@@ -68,6 +69,7 @@ class RunLauncher:
         access: RunToolAccess | None,
         broker: ApprovalBroker,
         scheduled_limit_seconds: float,
+        tabs: RunTabs | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -77,6 +79,7 @@ class RunLauncher:
         self._access = access
         self._broker = broker
         self._scheduled_limit_seconds = scheduled_limit_seconds
+        self._tabs = RunTabCloser(tabs)
         self._watchdogs: dict[str, asyncio.Task[None]] = {}
         self._timing_out: set[str] = set()
         self._closing = False
@@ -95,6 +98,7 @@ class RunLauncher:
         if not task.cancelled() and task.exception() is not None:
             logger.error("run_task_failed", extra={"run_id": run.id})
             RunStore(self.settings.database_path).try_interrupt_run(run.id, INTERRUPTED_MESSAGE)
+        self._tabs.close(run.id)
         if not task.cancelled():
             self._advance(run.conversation_id)
 
@@ -124,6 +128,9 @@ class RunLauncher:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        else:
+            # No live task to run the tab hook: close the run's tab here.
+            self._tabs.close(run_id)
         if run_store.try_end_run(run_id, event):
             self._advance(run.conversation_id)
             return "stopped"
@@ -387,3 +394,4 @@ class RunLauncher:
         for task in active:
             task.cancel()
         await asyncio.gather(*active, return_exceptions=True)
+        await self._tabs.drain()

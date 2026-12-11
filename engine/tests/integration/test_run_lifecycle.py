@@ -93,6 +93,10 @@ class _Driver:
     def focus(self, app: str) -> None:
         self.applied.append("focus")
 
+    def restore_focus(self) -> str | None:
+        self.applied.append("restore_focus")
+        return None
+
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         def act() -> None:
             self.applied.append(step.action)

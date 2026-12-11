@@ -168,10 +168,12 @@ def test_no_front_app_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
         driver.prepare(snapshot, 42, Step(action="click", ref="a1"))
 
 
-def test_prepare_rejects_a_front_app_that_moved_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Snapshot was TextEdit; another app is front now, so the target moved.
+def test_prepare_rejects_a_target_app_that_moved_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Snapshot was TextEdit and TextEdit is gone; the target moved. A target
+    # that merely sits behind another app is fine (task 138).
     frontmost = _Frontmost(_App("test.other", pid=9))
-    driver = _driver(monkeypatch, _WorkspaceClass(), frontmost)
+    workspace = _WorkspaceClass()
+    driver = _driver(monkeypatch, workspace, frontmost)
     monkeypatch.setattr(driver, "_pid", 7)
     snapshot = Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False)
     with pytest.raises(DesktopError, match="changed while waiting"):

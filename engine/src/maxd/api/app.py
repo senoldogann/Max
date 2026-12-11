@@ -138,6 +138,7 @@ def _build_launcher(
     provider: Provider | None,
     mcp: LocalMcp | None,
     broker: ApprovalBroker | None,
+    browser: BrowserService,
 ) -> tuple[ApprovalBroker, RunLauncher]:
     access = (
         RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens) if mcp else None
@@ -152,6 +153,7 @@ def _build_launcher(
         access,
         approval_broker,
         SCHEDULED_RUN_LIMIT_SECONDS,
+        browser,
     )
     return approval_broker, launcher
 
@@ -177,7 +179,7 @@ def _build_parts(
         confirm_seconds=settings.pairing_confirm_seconds,
     )
     sessions = DeviceSessions(token_store, clock.now)
-    approval_broker, launcher = _build_launcher(settings, provider, mcp, broker)
+    approval_broker, launcher = _build_launcher(settings, provider, mcp, broker, browser)
     goals = GoalStore(settings.database_path)
     ideas = IdeaGeneration(
         IdeaStore(settings.data_dir / "ideas.json"), files, goals, launcher, clock

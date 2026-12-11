@@ -379,7 +379,10 @@ def test_blocked_page_is_unfinished_with_picture(tmp_path: Path) -> None:
             assert len(result.images) == 1
             assert result.images[0][:2] == b"\xff\xd8"
             assert counter["pressed"] == 0
-            assert await service.view().current_url() == url + "/blocked"
+            assert await service.view(_RUN.run_id).current_url() == url + "/blocked"
+            # The tab left open for the owner outlives the run, bounded.
+            await service.close_run(_RUN.run_id)
+            assert service.has_tab(_RUN.run_id) and service.handoff_count == 1
         finally:
             await service.close()
 
@@ -418,7 +421,7 @@ def test_stubborn_check_is_unfinished_after_three_presses(tmp_path: Path) -> Non
             assert counter["pressed"] == 3
             assert len(result.images) == 1
             assert result.images[0][:2] == b"\xff\xd8"
-            assert await service.view().current_url() == url + "/stubborn"
+            assert await service.view(_RUN.run_id).current_url() == url + "/stubborn"
             # The crop is twice the check's own size.
             match = re.search(r"box=(\d+),(\d+) (\d+)x(\d+)", result.text)
             assert match is not None

@@ -94,6 +94,10 @@ class _Driver:
     def focus(self, app: str) -> None:
         self.applied.append(f"focus:{app}")
 
+    def restore_focus(self) -> str | None:
+        self.applied.append("restore_focus")
+        return None
+
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Send", ()),
