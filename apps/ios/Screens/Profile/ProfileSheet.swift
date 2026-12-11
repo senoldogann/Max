@@ -1,7 +1,7 @@
 import SwiftUI
 import MaxKit
 
-/// The profile sheet: close and share circles, the avatar with its edit badge, the name and the
+/// The profile sheet: the close circle, the avatar, the name and the
 /// connection status, and the five-segment bar. Every segment runs on the
 /// connection's client, or shows why there is no connection; Approvals also
 /// reads the open chat from `chatSession` for its ask-first switch. The header
@@ -59,8 +59,9 @@ struct ProfileSheet: View {
         .background(MaxTheme.ColorToken.background.color)
     }
 
-    /// The avatar sits in the same row as the close and share
-    /// circles, level with them, as in the reference.
+    /// The avatar sits in the same row as the close circle, level with it,
+    /// as in the reference. A clear 44 pt frame balances the close circle
+    /// so the avatar stays centered.
     private var topBar: some View {
         HStack {
             CircleIconButton(icon: .close, label: String(localized: "Close the profile"), diameter: 44) {
@@ -69,9 +70,7 @@ struct ProfileSheet: View {
             Spacer()
             avatar
             Spacer()
-            CircleIconButton(icon: .share, label: String(localized: "Share the profile"), diameter: 44) {
-                // Sharing lands with the profile API.
-            }
+            Color.clear.frame(width: 44, height: 44)
         }
     }
 
@@ -85,19 +84,6 @@ struct ProfileSheet: View {
 
     private var avatar: some View {
         AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
-            .overlay(alignment: .bottomTrailing) {
-                MaxIcon.pencil.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 16, height: 16)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .frame(width: 32, height: 32)
-                    .background(MaxTheme.ColorToken.surface.color, in: Circle())
-                    .overlay {
-                        Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-                    }
-            }
     }
 
     @ViewBuilder

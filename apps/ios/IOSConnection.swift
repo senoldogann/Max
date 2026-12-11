@@ -29,7 +29,8 @@ enum IOSConnection {
                 MaxClient(
                     baseURL: credentials.baseURL,
                     deviceToken: credentials.token,
-                    session: .shared
+                    session: .shared,
+                    diagnostics: .shared
                 )
             )
         }
@@ -42,7 +43,7 @@ enum IOSConnection {
                     dataDirectory: LocalDeviceToken.defaultDataDirectory()
                 )
                 return .connected(
-                    MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
+                    MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
                 )
             } catch LocalDeviceTokenError.missingFile {
                 return .unpaired

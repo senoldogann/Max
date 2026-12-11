@@ -25,7 +25,7 @@ enum MacConnection {
     static func localClient() throws -> MaxClient {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
         let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
-        return MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
+        return MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
     }
 
     /// Reads the device token, then checks the engine's API version before the chat opens.
@@ -38,7 +38,7 @@ enum MacConnection {
         }
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
-            let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
+            let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
             return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
         } catch {
             return .unavailable(error.localizedDescription)

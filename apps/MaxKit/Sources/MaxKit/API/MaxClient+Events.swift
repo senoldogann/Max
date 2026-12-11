@@ -26,6 +26,11 @@ extension MaxClient {
         var lastEventID: String?
         var lastError: (any Error)?
         for attempt in 1...Self.maxEventAttempts {
+            if attempt > 1 {
+                await diagnostics.record(
+                    .stream(at: .now, event: .reconnect, detail: "retry_\(attempt)")
+                )
+            }
             do {
                 let finished = try await openStream(
                     runID: runID, lastEventID: &lastEventID, continuation: continuation
@@ -33,10 +38,15 @@ extension MaxClient {
                 if finished {
                     return
                 }
+                await diagnostics.record(
+                    .stream(at: .now, event: .disconnect, detail: "stream_ended")
+                )
             } catch let error as MaxClientError where !Self.isRetryable(error) {
+                await recordStreamDisconnect(error)
                 throw error
             } catch {
                 lastError = error
+                await recordStreamDisconnect(error)
             }
             if attempt < Self.maxEventAttempts {
                 try await backoff(attempt: attempt)
@@ -84,6 +94,9 @@ extension MaxClient {
                 body: String(decoding: body, as: UTF8.self)
             )
         }
+        await diagnostics.record(
+            .stream(at: .now, event: .connect, detail: "run_events")
+        )
         // Feed raw bytes line by line: `AsyncBytes.lines` drops the blank
         // lines that end SSE frames, so no frame would ever dispatch.
         var parser = SSEParser()
@@ -94,10 +107,13 @@ extension MaxClient {
             let frames = parser.feed(line)
             line.removeAll(keepingCapacity: true)
             for frame in frames {
-                let event = try decodeEvent(frame)
+                let event = try await decodeEvent(frame)
                 lastEventID = frame.id ?? lastEventID
                 continuation.yield(event)
                 if event.isTerminal {
+                    await diagnostics.record(
+                        .stream(at: .now, event: .disconnect, detail: "terminal_event")
+                    )
                     continuation.finish()
                     return true
                 }
@@ -106,12 +122,43 @@ extension MaxClient {
         return false
     }
 
-    private func decodeEvent(_ frame: SSEFrame) throws -> RunEvent {
+    private func decodeEvent(_ frame: SSEFrame) async throws -> RunEvent {
         do {
             return try decoder.decode(RunEvent.self, from: Data(frame.data.utf8))
         } catch {
-            throw MaxClientError(decoding: error)
+            let failure = MaxClientError(decoding: error)
+            await diagnostics.record(
+                .stream(at: .now, event: .decodeFailure, detail: "run_event_decode_failed")
+            )
+            await recordDecode(failure, typeName: "RunEvent")
+            throw failure
         }
+    }
+
+    /// One `stream` disconnect event, with a fixed detail naming the
+    /// failure kind and never the error's own words.
+    private func recordStreamDisconnect(_ error: Error) async {
+        await diagnostics.record(
+            .stream(at: .now, event: .disconnect, detail: Self.streamFailureDetail(error))
+        )
+    }
+
+    /// The fixed detail for a stream that failed: an HTTP status, a
+    /// decode failure, a dropped connection or a cancellation.
+    private static func streamFailureDetail(_ error: Error) -> String {
+        if let clientError = error as? MaxClientError {
+            switch clientError {
+            case .http(let statusCode, _): return "http_\(statusCode)"
+            case .decodingFailed: return "decode_failed"
+            case .invalidResponse: return "invalid_response"
+            case .invalidURL: return "invalid_url"
+            case .streamEndedEarly: return "stream_ended_early"
+            }
+        }
+        if let urlError = error as? URLError {
+            return urlError.code == .cancelled ? "cancelled" : "url_\(urlError.code.rawValue)"
+        }
+        return "transport_failed"
     }
 
     private func backoff(attempt: Int) async throws {

@@ -130,5 +130,23 @@ extension ChatSession {
             cacheSavedAt = .now
             lastConnectionError = error?.localizedDescription
         }
+        // The trail keeps the transition with a fixed reason naming the
+        // signal, never the error's words; recording a connection event
+        // also writes the diagnostics snapshot.
+        await client.diagnostics.record(
+            .connection(
+                at: .now, from: ReportConnection(previous), to: ReportConnection(next),
+                reason: Self.connectionReason(signal)
+            )
+        )
+    }
+
+    /// The fixed reason a connection transition records for one signal.
+    private static func connectionReason(_ signal: ConnectionSignal) -> String {
+        switch signal {
+        case .reachable: return "reachable"
+        case .unreachable: return "unreachable"
+        case .unauthorized: return "unauthorized"
+        }
     }
 }

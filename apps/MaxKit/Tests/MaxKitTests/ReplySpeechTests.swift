@@ -90,7 +90,8 @@ final class ReplySpeechTests: XCTestCase {
         let client = MaxClient(
             baseURL: URL(string: "http://maxd.test")!,
             deviceToken: "test-token",
-            session: URLSession(configuration: configuration)
+            session: URLSession(configuration: configuration),
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
         let session = ChatSession(client: client, speaker: speaker, cacheStore: nil)
         await session.start()

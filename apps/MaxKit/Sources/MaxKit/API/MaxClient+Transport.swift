@@ -7,6 +7,12 @@ import Foundation
 /// status handling and decoding errors are the same for every call. The
 /// SSE event stream (`openStream` in MaxClient+Events.swift) and
 /// `LiveClient` are separate paths and do not go through here.
+///
+/// `send` is also where the diagnostics trail is written: one `http`
+/// event per call (a successful version poll folds as a `poll` event),
+/// with a fresh `X-Max-Request-Id` the engine logs beside its own line.
+/// The trail keeps the route template, status and timing, never a body,
+/// a query or the token.
 extension MaxClient {
 
     enum Method: String {
@@ -25,21 +31,21 @@ extension MaxClient {
         _ method: Method, path: String, query: [URLQueryItem]
     ) async throws -> T {
         let request = try authorizedRequest(method: method, path: path, query: query)
-        return try decode(try await send(request))
+        return try await decode(try await send(request, path: path))
     }
 
     func perform<T: Decodable, B: Encodable>(
         _ method: Method, path: String, body: B
     ) async throws -> T {
         let request = try jsonRequest(method: method, path: path, body: body)
-        return try decode(try await send(request))
+        return try await decode(try await send(request, path: path))
     }
 
     /// A call whose answer has no body to decode, such as a 204 delete.
     /// The status is checked exactly as for a decoding call.
     func performVoid(_ method: Method, path: String) async throws {
         let request = try authorizedRequest(method: method, path: path, query: [])
-        _ = try await send(request)
+        _ = try await send(request, path: path)
     }
 
     /// A body-carrying call whose answer has no body to decode.
@@ -47,7 +53,7 @@ extension MaxClient {
         _ method: Method, path: String, body: B
     ) async throws {
         let request = try jsonRequest(method: method, path: path, body: body)
-        _ = try await send(request)
+        _ = try await send(request, path: path)
     }
 
     private func jsonRequest<B: Encodable>(
@@ -60,22 +66,109 @@ extension MaxClient {
     }
 
     /// Sends one request and checks the status. Every REST call leaves
-    /// through here.
-    func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await session.data(for: request)
-        try check(response: response, body: data)
-        return data
+    /// through here, and here is where its diagnostics event is written:
+    /// a successful version poll as a `poll` event the ring folds, every
+    /// other call as an `http` event. A cancelled call records nothing:
+    /// the owner navigated away, the engine did nothing worth a trail.
+    func send(_ request: URLRequest, path: String) async throws -> Data {
+        var request = request
+        let requestID = UUID()
+        request.setValue(
+            requestID.uuidString.lowercased(), forHTTPHeaderField: "X-Max-Request-Id"
+        )
+        let route = reportRouteTemplate(path: path)
+        let method = request.httpMethod ?? "GET"
+        let started = ContinuousClock.now
+        do {
+            let (data, response) = try await session.data(for: request)
+            let milliseconds = Self.milliseconds(since: started)
+            guard let http = response as? HTTPURLResponse else {
+                await recordHTTP(
+                    method: method, route: route, status: 0, milliseconds: milliseconds,
+                    errorCode: "invalid_response", requestID: requestID
+                )
+                throw MaxClientError.invalidResponse
+            }
+            if method == "GET", route == "v1/version", (200..<300).contains(http.statusCode) {
+                await diagnostics.record(
+                    .poll(at: .now, route: route, status: http.statusCode, count: 1)
+                )
+            } else {
+                await recordHTTP(
+                    method: method, route: route, status: http.statusCode,
+                    milliseconds: milliseconds, errorCode: nil, requestID: requestID
+                )
+            }
+            try check(response: response, body: data)
+            return data
+        } catch let error as URLError where error.code == .cancelled {
+            throw error
+        } catch let error as MaxClientError {
+            throw error
+        } catch {
+            await recordHTTP(
+                method: method, route: route, status: 0,
+                milliseconds: Self.milliseconds(since: started),
+                errorCode: Self.errorCode(for: error), requestID: requestID
+            )
+            throw error
+        }
+    }
+
+    /// One `http` event in the trail.
+    private func recordHTTP(
+        method: String, route: String, status: Int, milliseconds: Double,
+        errorCode: String?, requestID: UUID
+    ) async {
+        await diagnostics.record(
+            .http(
+                at: .now, method: method, route: route, status: status,
+                milliseconds: milliseconds, errorCode: errorCode, requestID: requestID
+            )
+        )
+    }
+
+    /// The fixed error code for a call that never got an HTTP answer: the
+    /// `URLError` code number, never its message, which can carry a URL.
+    private static func errorCode(for error: Error) -> String {
+        if let urlError = error as? URLError {
+            return "url_\(urlError.code.rawValue)"
+        }
+        return "transport_failed"
+    }
+
+    /// How long a call took, in milliseconds.
+    private static func milliseconds(since started: ContinuousClock.Instant) -> Double {
+        let elapsed = ContinuousClock.now - started
+        return Double(elapsed.components.seconds) * 1000
+            + Double(elapsed.components.attoseconds) / 1e15
     }
 
     /// Decodes one answer body. A body that does not decode throws
     /// `MaxClientError.decodingFailed` with the coding path of the
-    /// field that failed.
-    func decode<T: Decodable>(_ data: Data) throws -> T {
+    /// field that failed, and leaves a `decode` event in the trail.
+    func decode<T: Decodable>(_ data: Data) async throws -> T {
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
-            throw MaxClientError(decoding: error)
+            let failure = MaxClientError(decoding: error)
+            await recordDecode(failure, typeName: String(describing: T.self))
+            throw failure
         }
+    }
+
+    /// One `decode` event: the type that failed and the coding path of
+    /// the field, never the body that did not decode.
+    func recordDecode(_ failure: MaxClientError, typeName: String) async {
+        guard case .decodingFailed(_, let codingPath, let failedType) = failure else {
+            return
+        }
+        await diagnostics.record(
+            .decode(
+                at: .now, type: failedType.isEmpty ? typeName : failedType,
+                codingPath: codingPath
+            )
+        )
     }
 
     /// Builds a request for one route. A URL that does not parse, or a query that

@@ -499,38 +499,6 @@
         }
       }
     },
-    "Add an attachment" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add an attachment"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ek ekle"
-          }
-        }
-      }
-    },
-    "Alarms" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alarms"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alarmlar"
-          }
-        }
-      }
-    },
     "Allow" : {
       "localizations" : {
         "en" : {
@@ -575,22 +543,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzin verildi"
-          }
-        }
-      }
-    },
-    "App lock" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App lock"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uygulama kilidi"
           }
         }
       }
@@ -739,22 +691,6 @@
         }
       }
     },
-    "Channels" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Channels"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mesajlaşma kanalları"
-          }
-        }
-      }
-    },
     "Chat" : {
       "localizations" : {
         "en" : {
@@ -831,22 +767,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kodun süresi doldu"
-          }
-        }
-      }
-    },
-    "Connectors" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connectors"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konektörler"
           }
         }
       }
@@ -1011,22 +931,6 @@
         }
       }
     },
-    "Credentials" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Credentials"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Güvenli kimlik bilgileri depolama"
-          }
-        }
-      }
-    },
     "Cron" : {
       "localizations" : {
         "en" : {
@@ -1049,22 +953,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Koyu"
-          }
-        }
-      }
-    },
-    "Data controls" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Data controls"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veri kontrolleri"
           }
         }
       }
@@ -1597,22 +1485,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geçersiz mesaj kimliği: %@."
-          }
-        }
-      }
-    },
-    "Invite" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invite"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Davet et"
           }
         }
       }
@@ -2329,22 +2201,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Henüz bir şey yok. Max'e bir şey sor."
-          }
-        }
-      }
-    },
-    "Notifications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bildirimler"
           }
         }
       }
@@ -3439,22 +3295,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Onayınızı bekliyor: %@"
-          }
-        }
-      }
-    },
-    "Wallet" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wallet"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cüzdan"
           }
         }
       }
