@@ -3,24 +3,28 @@ import Combine
 import ImageIO
 import SwiftUI
 
-/// The round Max avatar playing the clip for its state, by the rules in `docs/avatar-motion.md`.
+/// The Max avatar playing the transparent clip for its state, by the rules in `docs/avatar-motion.md`.
 ///
 /// Pass the state from `resolveAvatarState(_:)`; the view holds each state for the minimum dwell,
-/// crossfades between clips over the static master frame, and pauses video in the background or
-/// under Reduce Motion, where it shows the master frame with the state's accent dot instead.
+/// crossfades between clips, and pauses video in the background or under Reduce Motion, where it
+/// shows the still with the state's accent dot instead. The view takes `size` square in layout,
+/// but the clip frame is larger (`AvatarFraming`) and is never clipped, so a jump, a ring or a
+/// sparkle draws past the square instead of being cut.
 /// When a reaction (a clip that does not loop) has played, `onReactionFinished` gets its state so
 /// the caller can drop it from `AvatarSnapshot.pendingReactions`.
 public struct AvatarView: View {
     private let target: AvatarState
     private let size: CGFloat
-    /// The disc behind the mascot, from Appearance settings; nil is the
-    /// original full-bleed circle. The master frame and clips are opaque,
-    /// so with a disc the mascot insets and the color shows as a ring.
+    /// The disc behind the mascot, from Appearance settings; nil shows the
+    /// mascot alone. The clips and the still are transparent, so the disc
+    /// shows behind and around the elf, which sits smaller inside it.
     private let background: Color?
     private let onReactionFinished: (AvatarState) -> Void
 
     @State private var displayed: AvatarState
     @State private var shownSince: Date = .distantPast
+    /// The state whose clip has its first frame on screen; the still shows while there is none.
+    @State private var readyClip: AvatarState?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -42,22 +46,32 @@ public struct AvatarView: View {
         scenePhase == .active && !reduceMotion
     }
 
+    private var clipFrame: AvatarClipFrame {
+        AvatarFraming.clipFrame(
+            size: size,
+            elfShare: background == nil ? AvatarFraming.bareElfShare : AvatarFraming.discElfShare
+        )
+    }
+
     public var body: some View {
+        let clipFrame = clipFrame
         ZStack {
             if let background {
-                Circle().fill(background)
+                Circle()
+                    .fill(background)
+                    .overlay {
+                        if colorScheme == .dark {
+                            Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+                        }
+                    }
             }
             mascot
-                .padding(background == nil ? 0 : size * 0.07)
+                .frame(width: clipFrame.side, height: clipFrame.side)
+                .offset(clipFrame.offset)
+                .allowsHitTesting(false)
         }
+        // Nothing clips the mascot: the clip frame overhangs this square on purpose.
         .frame(width: size, height: size)
-        // No clip here: the disc is a circle already and the mascot clips itself, so the
-        // avatar over scrolling content costs one circular clip, not two.
-        .overlay {
-            if colorScheme == .dark {
-                Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-            }
-        }
         .overlay(alignment: .bottomTrailing) {
             if !playsVideo {
                 Circle()
@@ -72,20 +86,28 @@ public struct AvatarView: View {
         .accessibilityValue(Text(verbatim: displayed.spokenLabel))
     }
 
-    /// The master frame with the state's clip crossfaded over it.
+    /// The state's clip, with the still in its place until a clip has a frame to show. The clips
+    /// are transparent, so the still never stays under a playing clip: it would show through.
     private var mascot: some View {
         ZStack {
-            AvatarMaster.image
-                .resizable()
-                .scaledToFill()
+            if !playsVideo || readyClip == nil {
+                AvatarStill.image
+                    .resizable()
+                    .scaledToFit()
+            }
             if playsVideo {
-                AvatarClipView(state: displayed, onFinished: onReactionFinished)
-                    .id(displayed)
-                    .transition(.opacity)
+                AvatarClipView(state: displayed, onFinished: onReactionFinished) { state, ready in
+                    if ready {
+                        readyClip = state
+                    } else if readyClip == state {
+                        readyClip = nil
+                    }
+                }
+                .id(displayed)
+                .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: displayed)
-        .clipShape(Circle())
     }
 
     /// Moves the displayed state toward the target, waiting out the dwell when it applies.
@@ -132,13 +154,15 @@ private struct StillReaction: Equatable {
 private struct AvatarClipView: View {
     let state: AvatarState
     let onFinished: (AvatarState) -> Void
+    /// Whether this state's clip has a frame on screen.
+    let onReady: (AvatarState, Bool) -> Void
 
     @State private var clip: AvatarClipPlayer?
 
     var body: some View {
         ZStack {
             if let clip {
-                AvatarPlayerLayerView(player: clip.player)
+                AvatarPlayerLayerView(player: clip.player) { ready in onReady(state, ready) }
                 if let item = clip.oneShotItem {
                     Color.clear
                         .onReceive(
@@ -155,18 +179,19 @@ private struct AvatarClipView: View {
                 AvatarClipPlayers.shared.release(clip, state: state)
             }
             clip = nil
+            onReady(state, false)
         }
     }
 }
 
-/// The static master frame every clip starts and ends on, at the size the avatar draws it
-/// (see `AvatarMedia.masterImageName`). Decoded once, when first shown, rather than lazily
-/// on a later draw.
+/// The transparent still every clip starts and ends on, framed like the clips (see
+/// `AvatarMedia.stillImageName`). Decoded once, when first shown, rather than lazily on a
+/// later draw.
 @MainActor
-enum AvatarMaster {
+enum AvatarStill {
     static let image: Image = {
-        guard let url = Bundle.module.url(forResource: AvatarMedia.masterImageName, withExtension: "jpg") else {
-            preconditionFailure("MaxKit is missing \(AvatarMedia.masterImageName).jpg")
+        guard let url = Bundle.module.url(forResource: AvatarMedia.stillImageName, withExtension: "png") else {
+            preconditionFailure("MaxKit is missing \(AvatarMedia.stillImageName).png")
         }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             let image = CGImageSourceCreateImageAtIndex(
