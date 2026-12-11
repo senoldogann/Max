@@ -374,8 +374,12 @@ class RunLauncher:
             return
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
         run_id = self._launch(message, self._scheduled_failure(due))
-        if run_id is not None:
-            self._watch(run_id)
+        if run_id is None:
+            # Edited or deleted between the scheduler's snapshot and the
+            # claim; the slot is not consumed and the next tick retries.
+            logger.info("schedule_claim_skipped", extra={"schedule_id": schedule.id})
+            return
+        self._watch(run_id)
 
     async def close(self) -> None:
         self._closing = True
