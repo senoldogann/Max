@@ -14,12 +14,13 @@ from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
 from maxd.ideas.models import parse_ideas
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import MemoryFiles, default_memory_text
 from maxd.schedules.models import GoalOut
 from maxd.schedules.scheduler import Clock
 from maxd.store import RunStore
-from maxd.store.goals import GoalStore
+from maxd.store.goals import GoalStore, ScheduleStore
 
 _LOG = logging.getLogger(__name__)
 _SYSTEM = f"""Suggest three to five distinct, practical tasks for Max's owner.
@@ -64,6 +65,8 @@ class IdeaGeneration:
     current_run: str | None = None
     #: The last local day the daily slot was taken.
     checked_day: date | None = None
+    #: The last local day the built-in morning summary starter was considered.
+    routine_day: date | None = None
     #: The last UTC day a failed daily check was logged; the scheduler
     #: ticks every minute, and a failure that repeats is logged once a day.
     warned_day: date | None = None
@@ -90,6 +93,23 @@ class IdeaGeneration:
             return self.files.snapshot("memory").data.decode("utf-8")
         except FileNotFoundError:
             return ""
+
+    def offer_routine(self, now: datetime, zone: str) -> bool:
+        """Offer the morning summary starter once per local day, unless the owner
+        already has a similar schedule or has seen it (open or dismissed).
+
+        It needs no provider, goals or memory: a new owner gets it too.
+        Returns whether it was published.
+        """
+        day = now.astimezone(ZoneInfo(zone)).date()
+        if self.routine_day is not None and day <= self.routine_day:
+            return False
+        self.routine_day = day
+        schedules = ScheduleStore(self.launcher.settings.database_path).list(None)
+        if has_morning_summary(schedules):
+            return False
+        idea = morning_summary_idea(self.locale())
+        return self.store.offer(idea, MORNING_SUMMARY_VARIANTS, now, zone)
 
     def _job(self, manual: bool, now: datetime, zone: str) -> TextJob | None:
         memory = self._memory()
@@ -154,7 +174,10 @@ class IdeaGeneration:
         return self.current_run
 
     def daily(self, now: datetime) -> None:
-        """Check the internal daily slot on the existing scheduler heartbeat."""
+        """Check the internal daily slot and the morning summary starter on the
+        existing scheduler heartbeat. The starter goes first and on its own, so
+        neither one's failure holds the other back."""
+        self._daily_routine(now)
         try:
             self.start(now, False)
         except Exception as error:
@@ -166,6 +189,18 @@ class IdeaGeneration:
             # exc_info keeps the failing path in the traceback.
             _LOG.warning(
                 "idea_daily_unavailable",
+                extra={"error": type(error).__name__},
+                exc_info=True,
+            )
+
+    def _daily_routine(self, now: datetime) -> None:
+        """Offer the starter; a failure is logged with its cause, at most once a
+        local day because the day is taken before the store is read."""
+        try:
+            _ = self.offer_routine(now, self.zone())
+        except Exception as error:
+            _LOG.warning(
+                "idea_routine_unavailable",
                 extra={"error": type(error).__name__},
                 exc_info=True,
             )

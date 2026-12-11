@@ -355,7 +355,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   why, rather than a guess.
   The agent edits them through two tools and tells the owner when it changes SOUL.md; the first SOUL.md change
   in a run also sends a `soul_changed` push with a fixed title and none of the file's text. `memory_append` adds
-  one bullet to MEMORY.md. `memory_write` replaces a whole file with nonempty content and must name the revision
+  one bullet to MEMORY.md. When the owner corrects Max, or a run fails through Max's own mistake, the prompt has
+  Max append one short lesson to MEMORY.md (never SOUL.md) and say so in one line of its reply. `memory_write` replaces a whole file with nonempty content and must name the revision
   the run read: Max re-reads the file inside the write and replaces it only while it still has that revision,
   the same compare-and-swap the owner's editor uses. Otherwise nothing is written and the result carries the
   current text and its revision to read again. Each tool result names the file's new revision. A memory write
@@ -410,11 +411,20 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Dismissing an idea removes it and keeps a hash of its kind, prompt (case and spacing ignored) and cron,
   the latest 500 of them, so a later batch cannot bring it back. Accepting a chat starts it with approvals
   for risky actions. Accepting a recurring idea saves a disabled schedule in the idea's zone for the owner
-  to review; no model-proposed schedule starts on its own. The apps do not accept: tapping an idea puts its
-  title and why in the chat composer for the owner to edit and send, and dismisses the idea so it is not
-  offered again.
+  to review; no model-proposed schedule starts on its own.
+  One idea is built in: a morning summary schedule at 08:30 in the Mac's zone, in Turkish for a Turkish locale and
+  English otherwise. The scheduler heartbeat offers it at most once a local day, with no provider, goals or memory
+  needed, unless it is open, was dismissed in either language, or a schedule is already a morning summary (the
+  starter itself, or a daily cron at a 05:00–11:59 hour whose prompt asks for a summary, brief or digest).
+  Accepting it is like any recurring idea: a disabled `ask_risky` schedule. An accepted starter counts as
+  dismissed, so it is never offered again, even after the owner deletes its schedule.
+  The apps do not accept: tapping an idea, the built-in one included, puts its title and why in the chat
+  composer for the owner to edit and send, and dismisses the idea so it is not offered again.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
-  Migrations keyed by `PRAGMA user_version`. No ORM. A store whose `user_version` is newer than
+  Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
+  `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas
+  runs use their own prompts and record none. A unit test hashes the prompt templates and fails when their text
+  changes without a new version. A store whose `user_version` is newer than
   this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.
 
 ## Operations
