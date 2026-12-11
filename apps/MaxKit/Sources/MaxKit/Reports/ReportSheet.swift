@@ -99,6 +99,7 @@ public struct ReportSheet: View {
                     .padding(.vertical, 4)
                     .frame(minHeight: 120)
                     .accessibilityLabel(Text(localized("What went wrong?")))
+                    .accessibilityIdentifier("report-note-field")
             }
             .background(MaxTheme.ColorToken.surface.color)
             .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card))
@@ -256,6 +257,7 @@ public struct ReportSheet: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
+            .accessibilityIdentifier("report-send-button")
         }
     }
 

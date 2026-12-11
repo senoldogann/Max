@@ -25,15 +25,23 @@ struct IOSRootView: View {
     @State var goalsSession: GoalsSession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
-    @State private var selection: Destination = .chat
+    /// Internal, not private, because the report logic in
+    /// `IOSRootView+Reports.swift` reads the visible screen and
+    /// dismisses sheets before the report sheet opens.
+    @State var selection: Destination = .chat
     /// The drawer's search text, kept here so it survives the drawer closing.
     @State private var drawerSearchText = ""
-    @State private var isDrawerPresented = false
+    @State var isDrawerPresented = false
     /// The profile sheet while it is shown, keyed by the segment it opens on: activity, or
     /// schedules after an accepted schedule idea. The sheet reads the segment from the item,
     /// so it never opens on a stale one.
-    @State private var profileSheetSegment: ProfileSegmentedBar.Segment?
-    @State private var isSettingsPresented = false
+    @State var profileSheetSegment: ProfileSegmentedBar.Segment?
+    @State var isSettingsPresented = false
+    /// Problem reports: the outbox, the shake setting and the sheet.
+    @State var reportCenter = IOSReportCenter(defaults: .standard)
+    /// A report waiting for the settings or profile sheet to finish
+    /// dismissing before it can present.
+    @State var pendingReport: IOSReportPresentation?
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
 
@@ -121,8 +129,15 @@ struct IOSRootView: View {
             onUnpaired: onUnpaired,
             unavailableButton: { dismissSheet in
                 unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
-            }
+            },
+            reportCenter: reportCenter,
+            onReportProblem: { openReport(screenshotJPEG: UIWindow.keyWindowJPEG()) },
+            onSheetDismissed: sheetDismissed
         ))
+        .onReceive(NotificationCenter.default.publisher(for: .maxShakeToReport)) {
+            openReport(screenshotJPEG: $0.object as? Data)
+        }
+        .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
     }
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.

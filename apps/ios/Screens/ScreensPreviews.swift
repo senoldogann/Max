@@ -72,7 +72,9 @@ private struct DrawerViewPreview: View {
     SettingsSheet(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         onUnpaired: {},
-        unavailableButton: nil
+        unavailableButton: nil,
+        reportCenter: IOSReportCenter(defaults: .standard),
+        onReportProblem: {}
     )
 }
 
@@ -80,7 +82,9 @@ private struct DrawerViewPreview: View {
     SettingsSheet(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         onUnpaired: {},
-        unavailableButton: nil
+        unavailableButton: nil,
+        reportCenter: IOSReportCenter(defaults: .standard),
+        onReportProblem: {}
     )
         .preferredColorScheme(.dark)
 }

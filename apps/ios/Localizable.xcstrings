@@ -413,6 +413,22 @@
         }
       }
     },
+    "Failed (HTTP %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed (HTTP %lld)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başarısız (HTTP %lld)"
+          }
+        }
+      }
+    },
     "Feed" : {
       "localizations" : {
         "en" : {
@@ -839,6 +855,38 @@
         }
       }
     },
+    "Report a problem" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report a problem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorun bildir"
+          }
+        }
+      }
+    },
+    "Reports cannot be saved on this iPhone right now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reports cannot be saved on this iPhone right now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raporlar şu anda bu iPhone'da kaydedilemiyor."
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "tr" : {
@@ -929,6 +977,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ayarlar"
+          }
+        }
+      }
+    },
+    "Shake to report a problem" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shake to report a problem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sallayarak sorun bildir"
           }
         }
       }
@@ -1075,6 +1139,22 @@
         }
       }
     },
+    "Unreadable report file" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable report file"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamayan rapor dosyası"
+          }
+        }
+      }
+    },
     "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld." : {
       "localizations" : {
         "en" : {
@@ -1123,6 +1203,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting to send" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to send"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderilmeyi bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting to send: %lld · Failed: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to send: %lld · Failed: %lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderilmeyi bekleyen: %lld · Başarısız: %lld"
           }
         }
       }

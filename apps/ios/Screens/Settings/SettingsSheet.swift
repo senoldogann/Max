@@ -24,15 +24,23 @@ struct SettingsSheet: View {
     /// pages offer the same button as the main screen instead of
     /// deciding again; nil while unpaired or connected.
     let unavailableButton: IOSUnavailableButton?
+    /// Problem reports, for the shake toggle, row and counts card.
+    let reportCenter: IOSReportCenter
+    /// The report row: opens the report sheet from the root.
+    let onReportProblem: () -> Void
 
     init(
         connection: IOSConnection,
         onUnpaired: @escaping () -> Void,
-        unavailableButton: IOSUnavailableButton?
+        unavailableButton: IOSUnavailableButton?,
+        reportCenter: IOSReportCenter,
+        onReportProblem: @escaping () -> Void
     ) {
         self.connection = connection
         self.onUnpaired = onUnpaired
         self.unavailableButton = unavailableButton
+        self.reportCenter = reportCenter
+        self.onReportProblem = onReportProblem
     }
 
     var body: some View {
@@ -42,6 +50,9 @@ struct SettingsSheet: View {
                     ForEach(SettingsCatalog.groups.indices, id: \.self) { index in
                         card(rows: SettingsCatalog.groups[index])
                     }
+                    ReportSettingsCard(
+                        center: reportCenter, onReportProblem: onReportProblem
+                    )
                 }
                 .padding(MaxTheme.Spacing.screenMargin)
             }

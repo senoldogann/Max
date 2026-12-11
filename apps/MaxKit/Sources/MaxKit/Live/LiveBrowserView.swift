@@ -170,7 +170,11 @@ public struct LiveBrowserView: View {
             }
         }
         .task { await model.start() }
-        .onDisappear { Task { await model.stop() } }
+        .onAppear { LiveViewVisibility.shared.viewAppeared() }
+        .onDisappear {
+            LiveViewVisibility.shared.viewDisappeared()
+            Task { await model.stop() }
+        }
     }
 
     /// The idle state: an icon and one line, and no Live caption. The
