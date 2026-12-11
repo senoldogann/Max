@@ -290,6 +290,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
+- **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
+  message and its run together, then claims the oldest waiting item only when that chat is idle. Different
+  chats can still run independently. The prompt sees only its owner message and earlier turns, not later
+  waiting messages or work stopped before its turn. A running reply's approval still blocks that chat.
+  The optional UUID `message_id` makes resending the same message safe; reusing it for different
+  text or chat fails with 409. Acknowledgements include `run_state`; history adds `run_id` and the
+  queued or running state to its owner bubble. Reply and error events are bound to that run, not to
+  message timestamps. The optional SSE query `include_started=true` signals actual start without assigning a
+  resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
+  mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
+  Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
   tells the owner. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires

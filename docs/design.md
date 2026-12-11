@@ -107,7 +107,9 @@ Line height: system default; chat bubbles use 1.3x.
   right-aligned `userBubble` bubbles. Date separators are centered `caption`. Composer is a capsule with `plus` on
   the left, placeholder "Message", `mic` on the right, sitting above the tab bar. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
-  full-width capsule button.
+  full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
+  "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
+  the waiting turn. Mac and iPhone use the same timeline and send behavior.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that reaches 10 pt left of the icon and stops 12 pt

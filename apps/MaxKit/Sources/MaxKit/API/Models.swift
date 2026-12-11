@@ -103,6 +103,8 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var createdAt: String
     public var failure: MessageFailureOut?
     public var textKind: EngineMessageKind?
+    public var runID: String?
+    public var runState: ChatRunState?
 
     public init(
         id: String,
@@ -128,12 +130,19 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case createdAt = "created_at"
         case failure
         case textKind = "text_kind"
+        case runID = "run_id"
+        case runState = "run_state"
     }
 }
 
 /// The run started by posting a message.
+public enum ChatRunState: String, Codable, Hashable, Sendable {
+    case queued, running, done, error
+}
+
 public struct CreatedRun: Codable, Equatable, Sendable {
     public var runID: String
+    public var runState: ChatRunState?
 
     public init(runID: String) {
         self.runID = runID
@@ -141,6 +150,7 @@ public struct CreatedRun: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case runID = "run_id"
+        case runState = "run_state"
     }
 }
 
@@ -266,6 +276,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
 /// `approval_requested` and `approval_resolved`. Unknown event types and
 /// approval values throw instead of falling back.
 public enum RunEvent: Equatable, Sendable {
+    case started
     case textDelta(String)
     case toolCall(id: String, name: String, argumentsJSON: String?)
     case usage(inputTokens: Int?, outputTokens: Int?)
@@ -280,7 +291,7 @@ extension RunEvent {
     public var isTerminal: Bool {
         switch self {
         case .done, .error: return true
-        case .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
+        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
         }
     }
 }
@@ -315,6 +326,8 @@ extension RunEvent: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .type)
         switch type {
+        case "started":
+            self = .started
         case "text_delta":
             let text = try container.decode(String.self, forKey: .text)
             self = .textDelta(text)

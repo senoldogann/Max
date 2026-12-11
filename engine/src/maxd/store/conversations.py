@@ -63,6 +63,9 @@ class Message:
     role: str
     text: str
     created_at: str
+    run_id: str | None = None
+    run_status: str | None = None
+    run_started: bool = False
 
 
 type _ConversationRow = tuple[
@@ -74,15 +77,11 @@ def _row_to_conversation(row: _ConversationRow) -> Conversation:
     return Conversation(*row)
 
 
-def _row_to_message(row: tuple[str, str, str, str, str]) -> Message:
-    message_id, conversation_id, role, text, created_at = row
-    return Message(
-        id=message_id,
-        conversation_id=conversation_id,
-        role=role,
-        text=text,
-        created_at=created_at,
-    )
+type _MessageRow = tuple[str, str, str, str, str, str | None, str | None, int]
+
+
+def _row_to_message(row: _MessageRow) -> Message:
+    return Message(*row[:-1], bool(row[-1]))
 
 
 # Rank message ids, not text, so the sorts do not copy all message bodies.
@@ -290,15 +289,22 @@ class ConversationStore:
         return message
 
     def list_messages(self, conversation_id: str) -> list[Message]:
-        """List a conversation's messages in creation order."""
+        """Place each linked reply directly after its owner message."""
         self.initialize()
-        with closing(connect(self.database_path)) as connection:
+        with closing(connect(self.database_path)) as db:
             rows = cast(
-                "list[tuple[str, str, str, str, str]]",
-                connection.execute(
-                    "SELECT id, conversation_id, role, text, created_at"
-                    " FROM messages WHERE conversation_id = ?"
-                    " ORDER BY created_at ASC, id ASC",
+                "list[_MessageRow]",
+                db.execute(
+                    "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
+                    " r.status, coalesce(r.chat_started, 0) FROM messages m"
+                    " LEFT JOIN runs r ON r.id = m.run_id"
+                    " LEFT JOIN messages u ON u.run_id = m.run_id"
+                    " AND u.role = 'user' AND u.conversation_id = m.conversation_id"
+                    " WHERE m.conversation_id = ?"
+                    " ORDER BY u.id IS NOT NULL,"
+                    " CASE WHEN u.id IS NULL THEN m.created_at END,"
+                    " CASE WHEN u.id IS NULL THEN m.id END,"
+                    " u.rowid, m.role != 'user'",
                     (conversation_id,),
                 ).fetchall(),
             )

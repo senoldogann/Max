@@ -36,6 +36,7 @@ extension ChatSession {
     public func stopWatching() {
         watchTask?.cancel()
         watchTask = nil
+        detachReply()
     }
 
     /// One watch poll: the authenticated version route, the lightest call
@@ -88,6 +89,7 @@ extension ChatSession {
                 do {
                     let stored = try await client.messages(conversationID: id)
                     transcript = .idle(messages: try stored.map(chatMessage(from:)))
+                    restorePendingBubbles()
                     reloaded = true
                 } catch {
                     chatCacheLogger.warning(
@@ -105,6 +107,8 @@ extension ChatSession {
             if reloaded {
                 writeCache()
             }
+            followQueuedReplies()
+            flushPendingPosts()
         case .lost:
             connectionState = .lost
             isConnected = false

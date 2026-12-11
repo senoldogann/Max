@@ -154,6 +154,11 @@ public struct ChatScreen: View {
                         poppedReplyIDs.insert(message.id)
                     }
                 }
+                if message.runState == .queued {
+                    MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityIdentifier("chat-message-queued")
+                }
                 if let failure = message.failure {
                     failureLine(failure)
                 }

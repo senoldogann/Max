@@ -3395,6 +3395,22 @@
         }
       }
     },
+    "Waiting in line" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting in line"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sırada"
+          }
+        }
+      }
+    },
     "Waiting for the Mac desktop…" : {
       "localizations" : {
         "en" : {

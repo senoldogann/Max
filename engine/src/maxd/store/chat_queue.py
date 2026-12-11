@@ -1,0 +1,133 @@
+"""Durable acceptance, serial claims, and atomic completion of chat messages."""
+
+import json
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+from uuid import uuid4
+
+from maxd.providers.base import Done, Error, event_to_dict
+from maxd.store.db import connect
+from maxd.store.runs import Run, RunRow, run_from_row
+
+_RUN_FIELDS = (
+    "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id"
+)
+_QUEUE_OWNER = "EXISTS (SELECT 1 FROM messages WHERE run_id = runs.id AND role = 'user')"
+
+
+class MessageIDConflict(Exception):
+    """An existing message ID was reused for different content or a different chat."""
+
+
+def accept_chat_message(
+    path: Path, conversation_id: str, text: str, provider: str, message_id: str | None
+) -> str | None:
+    run_id = uuid4().hex
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if message_id is not None:
+            row = cast(
+                "tuple[str, str, str, str | None] | None",
+                db.execute(
+                    "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
+                    (message_id,),
+                ).fetchone(),
+            )
+            if row is not None:
+                if row[:3] != (conversation_id, text, "user") or row[3] is None:
+                    raise MessageIDConflict
+                return row[3]
+        stamp = datetime.now(UTC).isoformat()
+        inserted = db.execute(
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
+            " SELECT ?, id, 'queued', ?, approval_mode, ? FROM conversations WHERE id = ?",
+            (run_id, stamp, provider, conversation_id),
+        )
+        if inserted.rowcount != 1:
+            return None
+        db.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
+            " VALUES (?, ?, 'user', ?, ?, ?)",
+            (message_id or uuid4().hex, conversation_id, text, stamp, run_id),
+        )
+    return run_id
+
+
+def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
+    """Only the oldest waiting record may claim an idle chat."""
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = cast(
+            "RunRow | None",
+            db.execute(
+                "UPDATE runs SET status = 'running', chat_started = 1, approval_mode ="
+                " (SELECT approval_mode FROM conversations WHERE id = runs.conversation_id)"
+                " WHERE rowid = (SELECT rowid FROM runs WHERE conversation_id = ?"
+                f" AND status = 'queued' AND {_QUEUE_OWNER} ORDER BY rowid LIMIT 1)"
+                " AND NOT EXISTS (SELECT 1 FROM runs AS running"
+                " WHERE running.conversation_id = runs.conversation_id"
+                " AND running.status = 'running')"
+                f" RETURNING {_RUN_FIELDS}",
+                (conversation_id,),
+            ).fetchone(),
+        )
+    return run_from_row(row) if row is not None else None
+
+
+def waiting_chats(path: Path) -> list[str]:
+    with closing(connect(path)) as db:
+        return [
+            row[0]
+            for row in cast(
+                "list[tuple[str]]",
+                db.execute(
+                    "SELECT DISTINCT conversation_id FROM runs"
+                    f" WHERE status = 'queued' AND {_QUEUE_OWNER}"
+                ).fetchall(),
+            )
+        ]
+
+
+def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -> None:
+    """Commit the transcript, terminal event and status as one outcome."""
+    data = event_to_dict(event)
+    now = datetime.now(UTC).isoformat()
+    with closing(connect(path)) as db, db:
+        changed = db.execute(
+            "UPDATE runs SET status = ?, finished_at = ? WHERE id = ? AND status = 'running'",
+            ("done" if isinstance(event, Done) else "error", now, run.id),
+        )
+        if changed.rowcount != 1:
+            return
+        if reply:
+            db.execute(
+                "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
+                " VALUES (?, ?, 'assistant', ?, ?, ?)",
+                (uuid4().hex, run.conversation_id, reply, now, run.id),
+            )
+        db.execute(
+            "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
+            (run.id, data["type"], json.dumps(data), now),
+        )
+
+
+def waiting_run_ids(path: Path) -> set[str]:
+    with closing(connect(path)) as db:
+        return {
+            row[0]
+            for row in cast(
+                "list[tuple[str]]",
+                db.execute(
+                    f"SELECT id FROM runs WHERE status = 'queued' AND {_QUEUE_OWNER}"
+                ).fetchall(),
+            )
+        }
+
+
+def chat_started(path: Path, run_id: str) -> bool:
+    with closing(connect(path)) as db:
+        return bool(
+            db.execute("SELECT 1 FROM runs WHERE id = ? AND chat_started = 1", (run_id,)).fetchone()
+        )

@@ -6,6 +6,12 @@ private struct CreateConversationRequest: Encodable {
 
 private struct CreateMessageRequest: Encodable {
     var text: String
+    var messageID: UUID?
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case messageID = "message_id"
+    }
 }
 
 private struct RenameConversationRequest: Encodable {
@@ -124,10 +130,14 @@ public actor MaxClient {
     }
 
     public func sendMessage(conversationID: String, text: String) async throws -> CreatedRun {
+        try await sendMessage(conversationID: conversationID, text: text, messageID: nil)
+    }
+
+    func sendMessage(conversationID: String, text: String, messageID: UUID?) async throws -> CreatedRun {
         try await perform(
             .post,
             path: "v1/conversations/\(conversationID)/messages",
-            body: CreateMessageRequest(text: text)
+            body: CreateMessageRequest(text: text, messageID: messageID)
         )
     }
 

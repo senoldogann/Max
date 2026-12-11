@@ -3,9 +3,10 @@
 import asyncio
 import logging
 from dataclasses import dataclass
+from typing import Literal, cast
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 
 from maxd import __version__
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
@@ -53,6 +54,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.chat_queue import MessageIDConflict
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.run_queue import latest_finished_for_prompt
 
@@ -65,15 +67,23 @@ class CreateMessageBody(BaseModel):
     """Body of ``POST /v1/conversations/{id}/messages``."""
 
     text: str = Field(min_length=1)
+    message_id: UUID4 | None = None
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
     @protected.post("/v1/conversations/{conversation_id}/messages", status_code=201)
     async def create_message(conversation_id: str, body: CreateMessageBody) -> CreatedRun:
-        run_id = launcher.interactive(conversation_id, body.text)
+        try:
+            run_id = launcher.interactive(
+                conversation_id, body.text, body.message_id.hex if body.message_id else None
+            )
+        except MessageIDConflict:
+            raise HTTPException(status_code=409, detail="message id already used") from None
         if run_id is None:
             raise HTTPException(status_code=404, detail="conversation not found")
-        return CreatedRun(run_id=run_id)
+        run = RunStore(launcher.settings.database_path).get_run(run_id)
+        state = cast("Literal['queued', 'running', 'done', 'error']", run.status) if run else None
+        return CreatedRun(run_id=run_id, run_state=state)
 
 
 def _register_run_stop_routes(

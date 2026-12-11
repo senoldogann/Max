@@ -1,0 +1,178 @@
+"""Execute a run with scoped access and persist its result."""
+
+import logging
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import aclosing, contextmanager, nullcontext
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.api.text_job import TextJobInvalid
+from maxd.approvals.broker import ApprovalBroker
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.consolidation import SYSTEM_PROMPT
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    Error,
+    McpConnection,
+    Provider,
+    StreamEvent,
+    TextDelta,
+)
+from maxd.settings import Settings
+from maxd.store import ConversationStore, Run, RunStore
+from maxd.store.chat_queue import finish_chat_message
+
+if TYPE_CHECKING:
+    from maxd.notify.notifier import PushNotifier
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class RunToolAccess:
+    url: str
+    tokens: RunTokens
+
+    @contextmanager
+    def lease(self, run: RunContext) -> Generator[McpConnection]:
+        token = self.tokens.mint(run)
+        try:
+            yield McpConnection(self.url, token)
+        finally:
+            self.tokens.revoke(token)
+
+
+@dataclass(frozen=True, slots=True)
+class RunPlan:
+    """What one run sends its provider, which tools it may reach, and which events it keeps."""
+
+    history: list[ChatMessage]
+    system_prompt: Callable[[], str]
+    access: RunToolAccess | None
+    keep: Callable[[StreamEvent], StreamEvent | None]
+    finish_private_reply: Callable[[], str] | None = None
+
+
+def owner_system_prompt(data_dir: Path) -> str:
+    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs."""
+    contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
+    return build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
+
+
+def keep_event(event: StreamEvent) -> StreamEvent | None:
+    """A chat or scheduled run records every provider event as it came."""
+    return event
+
+
+def tidy_system_prompt() -> str:
+    return SYSTEM_PROMPT
+
+
+@dataclass(frozen=True, slots=True)
+class _Outcome:
+    event: Done | Error
+    reply: str = ""
+
+
+async def _stream_run(
+    settings: Settings,
+    provider: Provider,
+    run: RunContext,
+    plan: RunPlan,
+    mcp: McpConnection | None,
+) -> _Outcome:
+    store = RunStore(settings.database_path)
+    text: list[str] = []
+    events = provider.stream(plan.history, plan.system_prompt(), mcp)
+    cleanup = (
+        aclosing(cast(AsyncGenerator[StreamEvent], events))
+        if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
+        else nullcontext(events)
+    )
+    async with cleanup as stream:
+        async for event in stream:
+            if isinstance(event, Done):
+                reply = plan.finish_private_reply() if plan.finish_private_reply else "".join(text)
+                return _Outcome(event, reply)
+            if isinstance(event, Error):
+                if plan.finish_private_reply is not None:
+                    event = Error(event.code, "The provider could not complete this job.")
+                return _Outcome(event, "")
+            kept = plan.keep(event)
+            if kept is None:
+                continue
+            store.append_event(run.run_id, kept)
+            if isinstance(kept, TextDelta):
+                text.append(kept.text)
+    return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
+
+
+@dataclass(frozen=True, slots=True)
+class StartFailure:
+    """Why a run could not start; ``desktop`` marks the desktop-readiness cause."""
+
+    message: str
+    desktop: bool
+
+
+async def execute_run(
+    settings: Settings,
+    provider: Provider | None,
+    broker: ApprovalBroker,
+    record: Run,
+    plan: RunPlan,
+    failure: StartFailure | None,
+    notify: "PushNotifier | None",
+    owner_visible: bool,
+    queued_chat: bool,
+) -> None:
+    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    store = RunStore(settings.database_path)
+    if provider is None or failure is not None:
+        reason = failure.message if failure is not None else "no provider is configured"
+        outcome = _Outcome(Error("unavailable", reason), "")
+    else:
+        try:
+            lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
+            with lease as connection:
+                outcome = await _stream_run(settings, provider, run, plan, connection)
+        except TextJobInvalid as error:
+            logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
+            outcome = _Outcome(Error("malformed", str(error)), "")
+        except Exception as error:
+            # Provider failures may include prompt data or credentials in their text.
+            kind = type(error).__name__
+            safe = RuntimeError(f"Provider failure: {kind}")
+            logger.error(
+                "run_failed",
+                extra={"run_id": run.run_id, "error": kind},
+                exc_info=(RuntimeError, safe, error.__traceback__),
+            )
+            outcome = _Outcome(Error("transient", "provider failed"), "")
+        finally:
+            broker.end_run(run.run_id)
+    # Never publish a terminal event while its tool token is still authorized.
+    if queued_chat:
+        finish_chat_message(settings.database_path, record, outcome.event, outcome.reply)
+    else:
+        if outcome.reply:
+            ConversationStore(settings.database_path).add_message(
+                record.conversation_id, "assistant", outcome.reply
+            )
+        store.append_event(run.run_id, outcome.event)
+        store.finish_run(run.run_id, "done" if isinstance(outcome.event, Done) else "error")
+    if notify is not None:
+        event = outcome.event
+        try:
+            if isinstance(event, Error) and failure is not None and failure.desktop:
+                await notify.desktop_blocked(record, event.message, owner_visible)
+            else:
+                await notify.run_ended(record, event, outcome.reply, owner_visible)
+        except Exception as error:
+            # Nothing about a push may touch the run's own outcome.
+            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)

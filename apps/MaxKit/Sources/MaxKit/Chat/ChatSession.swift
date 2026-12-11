@@ -45,15 +45,22 @@ public final class ChatSession {
     public internal(set) var lastConnectionError: String?
 
     let client: MaxClient
-    private let speaker: any ReplySpeaking
+    let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
-    private var speechBuffer = ""
+    var speechBuffer = ""
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
     private let cacheStore: ChatCacheStore?
     var conversationID: String?
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?
+    var replyTask: Task<Void, Never>?
+    var replyGeneration = UUID()
+    var postTask: Task<Void, Never>?
+    var posts: [PendingChatSend] = []
+    var retryPost: PendingChatSend?
+    var spokenRuns: [String: String] = [:]
+    var engineHasQueue: Bool?
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
@@ -122,7 +129,9 @@ public final class ChatSession {
         }
         switch resolveChatStart(connection: connection, cache: loadCache()) {
         case .live(let messages):
+            detachReply()
             transcript = .idle(messages: messages)
+            restorePendingBubbles()
             approvalMode = openedApprovalMode
             approvalModeError = nil
             isConnected = true
@@ -146,6 +155,8 @@ public final class ChatSession {
             lastConnectionError = error
         }
         startWatching()
+        followQueuedReplies()
+        flushPendingPosts()
     }
 
     /// The conversation the transcript shows, or nil before the first start.
@@ -162,11 +173,13 @@ public final class ChatSession {
             // conversation list; a list that fails leaves the mode unknown
             // instead of keeping the owner out of the chat they asked for.
             let listed = try? await client.conversations(query: nil)
+            detachReply()
             stopSpeaking()
             conversationID = id
             approvalMode = listed?.first(where: { $0.id == id }).flatMap(conversationApprovalMode)
             approvalModeError = nil
             transcript = .idle(messages: try stored.map(chatMessage(from:)))
+            restorePendingBubbles()
             connectionState = .live
             isConnected = true
             isReadOnly = false
@@ -180,12 +193,15 @@ public final class ChatSession {
             transcript = failingRun(with: error.localizedDescription, in: transcript)
         }
         startWatching()
+        followQueuedReplies()
+        flushPendingPosts()
     }
 
     /// Starts a conversation through the API and shows an empty transcript for it.
     public func startNewConversation() async {
         do {
             let conversation = try await client.createConversation(title: nil)
+            detachReply()
             stopSpeaking()
             conversationID = conversation.id
             approvalMode = conversationApprovalMode(conversation)
@@ -204,6 +220,8 @@ public final class ChatSession {
             transcript = failingRun(with: error.localizedDescription, in: transcript)
         }
         startWatching()
+        followQueuedReplies()
+        flushPendingPosts()
     }
 
     /// The cache on disk, as the start resolution reads it: none, a cache, or why
@@ -222,10 +240,12 @@ public final class ChatSession {
     /// written does not break the chat: the next start simply has no cache.
     func writeCache() {
         guard let cacheStore, let conversationID else { return }
+        let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
+        let messages = transcript.messages.filter { !unaccepted.contains($0.id) }
         let cache = ChatCache(
             version: ChatCache.currentVersion,
             conversationID: conversationID,
-            messages: transcript.messages.map { messageOut(from: $0, conversationID: conversationID) },
+            messages: messages.map { messageOut(from: $0, conversationID: conversationID) },
             savedAt: .now
         )
         do {
@@ -254,66 +274,6 @@ public final class ChatSession {
         lastDictatedDraft = dictated ? text : ""
     }
 
-    /// Sends the draft and streams the reply into the transcript.
-    ///
-    /// A spoken send is one whose message came from dictation: its reply is
-    /// read aloud sentence by sentence in `language`, the dictation locale
-    /// the caller read. A typed send stays silent.
-    ///
-    /// Read-only while maxd is unreachable: the composer is disabled, and a send
-    /// from anywhere else is refused rather than failing onto cached history.
-    /// A send that fails because maxd is gone puts the text back in the
-    /// composer and marks the chat lost: the message stays on screen as
-    /// sent, and the owner sends it again once maxd is back, when the
-    /// reload drops the copy that never arrived.
-    public func send(spoken: Bool, language: String) async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !transcript.isRunning, !isReadOnly, let conversationID else { return }
-        let wasDictated = draftIsDictated
-        draft = ""
-        draftIsDictated = false
-        lastDictatedDraft = ""
-        speechBuffer = ""
-        if spoken {
-            speaker.stop()
-        }
-        transcript = startingRun(with: text, at: .now, in: transcript)
-        var sent = false
-        do {
-            let run = try await client.sendMessage(conversationID: conversationID, text: text)
-            sent = true
-            for try await event in client.events(runID: run.runID) {
-                // The owner switched chats: the run goes on in maxd, and its reply
-                // loads with that chat's history when they come back.
-                guard self.conversationID == conversationID else { return }
-                transcript = applying(event, at: .now, to: transcript)
-                if spoken {
-                    speak(event, language: language)
-                }
-            }
-        } catch {
-            guard self.conversationID == conversationID else { return }
-            if spoken {
-                speaker.stop()
-                speechBuffer = ""
-            }
-            if isConnectionError(error) {
-                transcript = endingRun(transcript)
-                if !sent {
-                    draft = text
-                    draftIsDictated = wasDictated
-                    lastDictatedDraft = wasDictated ? text : ""
-                }
-                // A message that never reached maxd is not history: skip
-                // the cache write, so a relaunch shows what maxd holds.
-                await applyConnectionSignal(.unreachable, error: error, saveCache: sent)
-                return
-            }
-            transcript = failingRun(with: error.localizedDescription, in: transcript)
-        }
-        writeCache()
-    }
-
     /// Stops reading the reply aloud and drops what was queued.
     public func stopSpeaking() {
         speaker.stop()
@@ -322,7 +282,7 @@ public final class ChatSession {
 
     /// Feeds one run event to the speaker: complete sentences as they stream,
     /// the held-back tail when the run ends, silence when it fails.
-    private func speak(_ event: RunEvent, language: String) {
+    func speak(_ event: RunEvent, language: String) {
         switch event {
         case .textDelta(let text):
             speechBuffer += text
@@ -335,7 +295,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .usage, .approvalResolved:
+        case .started, .usage, .approvalResolved:
             break
         }
     }

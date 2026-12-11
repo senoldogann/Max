@@ -8,10 +8,11 @@ function over stored rows; the adapter below reads the rows and calls it.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from maxd.api.responses import MessageFailureOut, MessageOut
 from maxd.engine_message_copy import engine_message_kind
-from maxd.providers.base import Error, ErrorCode
+from maxd.providers.base import ErrorCode
 from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
@@ -94,16 +95,32 @@ def conversation_failures(
     messages: Sequence[Message], run_store: RunStore, conversation_id: str
 ) -> dict[str, MessageFailureOut]:
     """Read a conversation's messages and failed runs, and pair them."""
-    failures: list[RunFailure] = []
+    linked = {message.run_id: message.id for message in messages if message.role == USER_ROLE}
+    legacy: list[RunFailure] = []
+    failures: dict[str, MessageFailureOut] = {}
     for run in run_store.list_runs(conversation_id):
         if run.status != ERROR_STATUS:
             continue
         error = run_store.terminal_error(run.id)
-        if isinstance(error, Error):
-            failures.append(
-                RunFailure(started_at=run.created_at, code=error.code, message=error.message)
+        if error is None:
+            continue
+        message_id = linked.get(run.id)
+        if message_id is None:
+            legacy.append(RunFailure(run.created_at, error.code, error.message))
+        else:
+            failures[message_id] = MessageFailureOut(
+                code=error.code,
+                message=error.message,
+                error_detail=error_detail(error.code, error.message),
             )
-    return failures_for_messages(messages, failures)
+    failures.update(failures_for_messages([m for m in messages if m.run_id is None], legacy))
+    return failures
+
+
+def _active_state(message: Message) -> Literal["queued", "running"] | None:
+    if message.role == USER_ROLE and message.run_status in ("queued", "running"):
+        return message.run_status
+    return None
 
 
 def message_responses(
@@ -120,6 +137,8 @@ def message_responses(
             text=message.text,
             created_at=message.created_at,
             failure=failures.get(message.id),
+            run_id=message.run_id,
+            run_state=_active_state(message) if message.id not in failures else None,
             text_kind=engine_message_kind(
                 conversation.title_kind, position, message.role, message.text
             ),
