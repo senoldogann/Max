@@ -98,6 +98,9 @@ public struct SchedulesScreen: View {
                         onEnabled: { enabled in
                             Task { await session.setEnabled(schedule, enabled: enabled) }
                         },
+                        onApprovalMode: { mode in
+                            Task { await session.setApprovalMode(schedule, mode: mode) }
+                        },
                         onDelete: { deletingSchedule = schedule }
                     )
                 }
@@ -136,11 +139,13 @@ public struct SchedulesScreen: View {
 }
 
 /// One schedule row: the kind glyph, the prompt on one line, the subtitle,
-/// the enabled toggle and the trailing ellipsis menu.
+/// the enabled toggle and the trailing ellipsis menu, which also holds
+/// how risky actions run: Ask Risky, or Full Auto behind a device proof.
 struct ScheduleRow: View {
     let schedule: Schedule
     let subtitle: String
     let onEnabled: (Bool) -> Void
+    let onApprovalMode: (ApprovalMode) -> Void
     let onDelete: () -> Void
 
     var body: some View {
@@ -166,6 +171,18 @@ struct ScheduleRow: View {
             .labelsHidden()
             .accessibilityLabel(Text(localized("Enabled for \(schedule.prompt)")))
             Menu {
+                Button {
+                    onApprovalMode(.askRisky)
+                } label: {
+                    Text("Ask before risky actions", bundle: .module)
+                }
+                .disabled(schedule.approvalMode == .askRisky)
+                Button {
+                    onApprovalMode(.fullAuto)
+                } label: {
+                    Text("Full Auto", bundle: .module)
+                }
+                .disabled(schedule.approvalMode == .fullAuto)
                 Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
             } label: {
                 MaxIcon.more.image

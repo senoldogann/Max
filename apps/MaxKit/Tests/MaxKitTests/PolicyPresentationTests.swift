@@ -30,30 +30,31 @@ final class PolicyPresentationTests: XCTestCase {
         )
     }
 
-    /// Tightening and the current choice stay enabled; loosening is the
-    /// disabled one the footnote explains.
-    func testLooseningChoicesAreDisabled() {
+    /// Tightening and the current choice stay enabled; loosening is
+    /// disabled on a device that cannot sign, which the footnote
+    /// explains, and enabled on one that can.
+    func testLooseningChoicesAreDisabledWithoutAKey() {
         let blocked = category(.delete, .block, askRisky: .block, fullAuto: .block)
         XCTAssertEqual(
             policyChoiceOptions(for: blocked), [.inherit, .allow, .ask, .block]
         )
-        XCTAssertTrue(policyChoiceIsEnabled(.block, for: blocked))
-        XCTAssertFalse(policyChoiceIsEnabled(.ask, for: blocked))
-        XCTAssertFalse(policyChoiceIsEnabled(.allow, for: blocked))
+        XCTAssertTrue(policyChoiceIsEnabled(.block, for: blocked, availability: .unenrolled))
+        XCTAssertFalse(policyChoiceIsEnabled(.ask, for: blocked, availability: .unenrolled))
+        XCTAssertFalse(policyChoiceIsEnabled(.allow, for: blocked, availability: .unenrolled))
         // Inherit would allow Delete in Full Auto, so it loosens too.
-        XCTAssertFalse(policyChoiceIsEnabled(.inherit, for: blocked))
+        XCTAssertFalse(policyChoiceIsEnabled(.inherit, for: blocked, availability: .unenrolled))
 
         let allowed = category(.webBrowsing, .allow, askRisky: .allow, fullAuto: .allow)
         for choice in policyChoiceOptions(for: allowed) {
-            XCTAssertTrue(policyChoiceIsEnabled(choice, for: allowed), "\(choice)")
+            XCTAssertTrue(policyChoiceIsEnabled(choice, for: allowed, availability: .unenrolled), "\(choice)")
         }
     }
 
     func testInvalidRowOnlyOffersBlock() {
         let invalid = category(.memory, .invalid, askRisky: .block, fullAuto: .block)
         XCTAssertEqual(policyChoiceOptions(for: invalid), [.block])
-        XCTAssertTrue(policyChoiceIsEnabled(.block, for: invalid))
-        XCTAssertFalse(policyChoiceIsEnabled(.allow, for: invalid))
+        XCTAssertTrue(policyChoiceIsEnabled(.block, for: invalid, availability: .unenrolled))
+        XCTAssertFalse(policyChoiceIsEnabled(.allow, for: invalid, availability: .unenrolled))
         XCTAssertEqual(
             policyInvalidMessage(locale: turkish), "Okunamadı. Onarmak için Engelle'yi seç."
         )
@@ -63,16 +64,19 @@ final class PolicyPresentationTests: XCTestCase {
         let loose = PermissionPolicy(revision: 1, categories: [
             category(.webBrowsing, .allow, askRisky: .allow, fullAuto: .allow),
         ])
-        XCTAssertFalse(policyHasDisabledLoosening(loose))
+        XCTAssertFalse(policyHasDisabledLoosening(loose, availability: .unenrolled))
         let tight = PermissionPolicy(revision: 2, categories: [
             category(.webBrowsing, .allow, askRisky: .allow, fullAuto: .allow),
             category(.payment, .ask, askRisky: .ask, fullAuto: .ask),
         ])
-        XCTAssertTrue(policyHasDisabledLoosening(tight))
+        XCTAssertTrue(policyHasDisabledLoosening(tight, availability: .unenrolled))
+        XCTAssertFalse(policyHasDisabledLoosening(tight, availability: .canSign))
         XCTAssertEqual(
-            policyLooseningFootnote(locale: turkish),
-            "Gevşetmek için bu cihazda Face ID veya Touch ID gerekecek. Yakında."
+            policyLooseningFootnote(availability: .unenrolled, locale: turkish),
+            "Bu cihazda biyometrik onay anahtarı yok. "
+                + "Bu cihazı Mac'inizden kaldırıp yeniden eşleyin."
         )
+        XCTAssertNil(policyLooseningFootnote(availability: .canSign, locale: turkish))
     }
 
     /// The hint reads the engine's `effective` values and only shows when

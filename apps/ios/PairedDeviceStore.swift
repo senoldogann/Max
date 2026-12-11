@@ -32,7 +32,10 @@ enum PairedDeviceStore {
     }
 
     /// Removes every pairing item, after unpairing or a denied pairing.
+    /// The device-proof key goes with it: a re-pairing creates a fresh
+    /// key and enrolls that one, never the removed device's.
     static func clear() throws {
+        DeviceProofKeyStore().deleteKey()
         try store.clear()
     }
 

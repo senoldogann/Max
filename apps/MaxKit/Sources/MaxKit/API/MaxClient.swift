@@ -19,9 +19,12 @@ private struct ApprovalDecisionRequest: Encodable {
 
 private struct ApprovalModeRequest: Encodable {
     var approvalMode: ApprovalMode
+    /// Nil sends no field at all: tightening needs no proof.
+    var proof: DeviceProof?
 
     enum CodingKeys: String, CodingKey {
         case approvalMode = "approval_mode"
+        case proof
     }
 }
 
@@ -152,14 +155,17 @@ public actor MaxClient {
     }
 
     /// Sets how risky actions run in one conversation and returns it as maxd
-    /// stored it. maxd answers 404 for an unknown id.
+    /// stored it. A loosening to Full Auto carries the device `proof`;
+    /// tightening passes nil and sends no proof field. maxd answers 404
+    /// for an unknown id and 403 `needs_device_proof` for a loosening
+    /// without a valid proof.
     public func setApprovalMode(
-        conversationID: String, mode: ApprovalMode
+        conversationID: String, mode: ApprovalMode, proof: DeviceProof?
     ) async throws -> ConversationOut {
         try await perform(
             .patch,
             path: "v1/conversations/\(conversationID)",
-            body: ApprovalModeRequest(approvalMode: mode)
+            body: ApprovalModeRequest(approvalMode: mode, proof: proof)
         )
     }
 

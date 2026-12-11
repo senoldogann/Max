@@ -150,6 +150,17 @@ class ScheduleSpec(_Model):
         return self
 
 
+class ProofBody(_Model):
+    """The proof a loosening PATCH carries; extra fields are refused.
+
+    One shape for every loosening route (``docs/device-proof.md``
+    section 3): the client sends only the new value and this object.
+    """
+
+    challenge_id: str
+    signature: str
+
+
 class SchedulePatch(_Model):
     goal_id: Line | None = None
     prompt: Prompt | None = None
@@ -161,6 +172,7 @@ class SchedulePatch(_Model):
     approval_mode: ApprovalMode | None = None
     provider: ProviderName | None = None
     enabled: StrictBool | None = None
+    proof: ProofBody | None = None
 
     @field_validator("run_at", mode="before")
     @classmethod

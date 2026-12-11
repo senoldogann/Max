@@ -136,8 +136,13 @@ def test_rename_keeps_activity_and_requires_device_auth(
         assert client.get(PATH, params={"query": "çay"}).json() == [renamed.json()]
         both = client.patch(path, json={"title": "Both", "approval_mode": "ask_risky"})
         assert (both.json()["title"], both.json()["approval_mode"]) == ("Both", "ask_risky")
-        mode_only = client.patch(path, json={"approval_mode": "full_auto"}).json()
-        assert (mode_only["title"], mode_only["approval_mode"]) == ("Both", "full_auto")
+        # Loosening back to Full Auto without a device proof is refused
+        # and changes nothing (docs/device-proof.md section 4).
+        refused = client.patch(path, json={"approval_mode": "full_auto"})
+        assert refused.status_code == 403
+        assert refused.json()["detail"]["code"] == "needs_device_proof"
+        rows = {row["id"]: row for row in client.get(PATH).json()}
+        assert rows[chat.id]["approval_mode"] == "ask_risky"
         created = client.post(PATH, json={})
         assert created.status_code == 201
         assert created.json()["display_title"] is None
