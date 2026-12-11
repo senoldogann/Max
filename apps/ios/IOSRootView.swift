@@ -326,11 +326,10 @@ struct IOSRootView: View {
         profileSheetSegment = .activity
     }
 
-    /// Opens the screen a tapped push asked for, if one is waiting: an
-    /// approval opens the profile sheet on Approvals, a finished run the
-    /// Feed tab, a blocked run the profile sheet on Activity.
-    private func openPushedDestination() {
-        guard let destination = push.consumeDestination() else { return }
+    /// Opens the screen a tapped push asked for: an approval opens the
+    /// profile sheet on Approvals, a finished run the Feed tab, a blocked
+    /// run the profile sheet on Activity.
+    private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
         case .approvals:
