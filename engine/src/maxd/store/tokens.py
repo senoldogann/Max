@@ -160,6 +160,21 @@ class DeviceTokenStore:
             ).fetchone()
         return row is not None
 
+    def set_proof_key(self, device_id: int, proof_public_key: str) -> bool:
+        """Store the caller's enrolled proof key; False when not active.
+
+        Re-enrollment replaces the key: a biometric change invalidates
+        the old one, so the device enrolls the new key the same way.
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            row = connection.execute(
+                "UPDATE devices SET proof_public_key = ?"
+                " WHERE id = ? AND revoked_at IS NULL RETURNING id",
+                (proof_public_key, device_id),
+            ).fetchone()
+        return row is not None
+
     def push_targets(self) -> list[PushTarget]:
         """Every active device that can receive a push, oldest row first."""
         self.initialize()

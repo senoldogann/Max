@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from maxd.store.device_proof import (
     canonical_policy_bytes,
+    canonical_proof_bytes,
     decode_base64url,
     decode_proof_public_key,
     encode_base64url,
@@ -45,6 +46,23 @@ def test_canonical_policy_bytes_match_the_maxkit_vector() -> None:
     assert len(canonical) == 96
     assert canonical == (
         b"device-proof/v1\n7\npolicy:payment\nask\nallow\n3\npolicy\n"
+        b"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n"
+    )
+
+
+def test_canonical_mode_bytes_match_the_agreed_vectors() -> None:
+    """The fixed vectors muse (task 166) signs byte for byte."""
+    nonce = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+    assert canonical_proof_bytes(
+        7, "conversation:42", "ask_risky", "full_auto", "none", "conversation_mode", nonce
+    ) == (
+        b"device-proof/v1\n7\nconversation:42\nask_risky\nfull_auto\nnone\nconversation_mode\n"
+        b"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n"
+    )
+    assert canonical_proof_bytes(
+        7, "schedule:9", "ask_risky", "full_auto", "none", "schedule_mode", nonce
+    ) == (
+        b"device-proof/v1\n7\nschedule:9\nask_risky\nfull_auto\nnone\nschedule_mode\n"
         b"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n"
     )
 

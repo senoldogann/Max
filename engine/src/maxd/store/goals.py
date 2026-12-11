@@ -18,6 +18,7 @@ from maxd.schedules.models import (
     ScheduleSpec,
 )
 from maxd.store.db import connect
+from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
 
 _LOG = logging.getLogger(__name__)
 #: Schedule ids already logged as invalid, so a bad row logs once per process.
@@ -144,6 +145,48 @@ class GoalStore:
                 raise GoalInUseError from None
 
 
+def _apply_patch(
+    db: sqlite3.Connection,
+    schedule_id: str,
+    patch: SchedulePatch,
+    prior: ScheduleOut,
+    now: datetime,
+) -> ScheduleOut | None:
+    """Merge one patch over the stored spec and write it back."""
+    before = prior.model_dump(include=set(ScheduleSpec.model_fields))
+    spec = ScheduleSpec.model_validate(
+        before | patch.model_dump(exclude_unset=True, exclude={"proof"})
+    )
+    # Only a patch that sets run_at or kind=once revalidates the time,
+    # so pausing an old one-off still works.
+    rescheduled = "run_at" in patch.model_fields_set or patch.kind == "once"
+    if rescheduled:
+        spec.require_future_run_at(now)
+    # A one-off moved to a new time (or a schedule turned into one)
+    # must fire there even if an earlier slot already ran, so clear
+    # last_slot in the same UPDATE. Other patches keep it, so pausing
+    # or editing a spent one-off never resurrects it.
+    clear_slot = rescheduled and spec.kind == "once"
+    args = spec.model_dump(mode="json") | {
+        "id": schedule_id,
+        "clear_slot": clear_slot,
+    }
+    try:
+        row = db.execute(
+            """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
+               cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
+               approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
+               last_slot=CASE WHEN :clear_slot THEN NULL ELSE last_slot END
+               WHERE id=:id RETURNING *""",
+            args,
+        ).fetchone()
+    except sqlite3.IntegrityError as error:
+        if error.sqlite_errorname != "SQLITE_CONSTRAINT_FOREIGNKEY":
+            raise
+        raise UnknownGoalError from None
+    return schedule_from_row(row)
+
+
 @dataclass(frozen=True, slots=True)
 class ScheduleStore:
     database_path: Path
@@ -186,42 +229,55 @@ class ScheduleStore:
             return _required(schedule_from_row(row))
 
     def patch(self, schedule_id: str, patch: SchedulePatch, now: datetime) -> ScheduleOut | None:
+        """Apply a schedule patch; a loosening needs the proof method.
+
+        A loosening is refused here, not only in the API layer, so no
+        caller can widen the mode without the device proof
+        ``patch_with_proof`` carries.
+        """
+        return self.patch_with_proof(schedule_id, patch, None, now)
+
+    def patch_with_proof(
+        self,
+        schedule_id: str,
+        patch: SchedulePatch,
+        proof: DeviceProof | None,
+        now: datetime,
+    ) -> ScheduleOut | None:
+        """Apply a schedule patch, proving an Ask Risky to Full Auto loosening.
+
+        A loosening (``docs/device-proof.md`` section 4) needs a valid
+        proof, and a loosening PATCH carries no other change. Anything
+        else applies as before, and a proof attached to a non-loosening
+        change is ignored, never consumed. The check, the challenge
+        consumption and the write share one BEGIN IMMEDIATE transaction,
+        so any failure writes nothing.
+        """
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
             prior = _valid_schedule(row)
             if prior is None:
                 return None
-            before = prior.model_dump(include=set(ScheduleSpec.model_fields))
-            spec = ScheduleSpec.model_validate(before | patch.model_dump(exclude_unset=True))
-            # Only a patch that sets run_at or kind=once revalidates the time,
-            # so pausing an old one-off still works.
-            rescheduled = "run_at" in patch.model_fields_set or patch.kind == "once"
-            if rescheduled:
-                spec.require_future_run_at(now)
-            # A one-off moved to a new time (or a schedule turned into one)
-            # must fire there even if an earlier slot already ran, so clear
-            # last_slot in the same UPDATE. Other patches keep it, so pausing
-            # or editing a spent one-off never resurrects it.
-            clear_slot = rescheduled and spec.kind == "once"
-            args = spec.model_dump(mode="json") | {
-                "id": schedule_id,
-                "clear_slot": clear_slot,
-            }
-            try:
-                row = db.execute(
-                    """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
-                       cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
-                       approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
-                       last_slot=CASE WHEN :clear_slot THEN NULL ELSE last_slot END
-                       WHERE id=:id RETURNING *""",
-                    args,
-                ).fetchone()
-            except sqlite3.IntegrityError as error:
-                if error.sqlite_errorname != "SQLITE_CONSTRAINT_FOREIGNKEY":
-                    raise
-                raise UnknownGoalError from None
-            return schedule_from_row(row)
+            new_mode = (
+                patch.approval_mode if patch.approval_mode is not None else prior.approval_mode
+            )
+            if prior.approval_mode == "ask_risky" and new_mode == "full_auto":
+                if patch.model_fields_set - {"approval_mode", "proof"}:
+                    raise ValueError("a loosening changes only the approval mode")
+                if proof is None:
+                    raise DeviceProofError("loosening needs device proof")
+                verify_and_consume_proof(
+                    db,
+                    proof,
+                    f"schedule:{schedule_id}",
+                    prior.approval_mode,
+                    new_mode,
+                    "none",
+                    "schedule_mode",
+                    now,
+                )
+            return _apply_patch(db, schedule_id, patch, prior, now)
 
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:

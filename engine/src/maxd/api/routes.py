@@ -10,7 +10,7 @@ from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.conversations import register_conversations
-from maxd.api.devices import register_push_token
+from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_schedules
 from maxd.api.ideas import register_ideas
@@ -155,6 +155,7 @@ def register_routes(
     register_permissions(protected)
     register_policy(protected, PolicyStore(settings.database_path), parts.approval_broker)
     register_push_token(protected, parts.token_store)
+    register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
 
     register_devices(protected, parts.sessions, parts.pairing)

@@ -12,6 +12,7 @@ from maxd.engine_message_copy import EngineMessageKind, engine_message_kind
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
 from maxd.store.db import connect, initialize_database
+from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
 
 
 def _utc_now() -> str:
@@ -249,10 +250,61 @@ class ConversationStore:
     ) -> ConversationSummary | None:
         """Change the name and/or approval mode; ``None`` keeps the current value.
 
-        Neither change touches the conversation's activity time.
+        Neither change touches the conversation's activity time. A
+        loosening is refused here, not only in the API layer, so no
+        caller can widen the mode without the device proof a later
+        method carries.
+        """
+        return self.update_conversation_with_proof(
+            conversation_id, title, approval_mode, None, datetime.now(UTC)
+        )
+
+    def update_conversation_with_proof(
+        self,
+        conversation_id: str,
+        title: str | None,
+        approval_mode: ApprovalMode | None,
+        proof: DeviceProof | None,
+        now: datetime,
+    ) -> ConversationSummary | None:
+        """Change the name and/or approval mode, proving a loosening.
+
+        Ask Risky to Full Auto is a loosening (``docs/device-proof.md``
+        section 4): it needs a valid proof, and a loosening PATCH carries
+        no other change. Anything else applies as before, and a proof
+        attached to a non-loosening change is ignored, never consumed.
+        The check, the challenge consumption and the write share one
+        BEGIN IMMEDIATE transaction, so any failure writes nothing.
         """
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = cast(
+                "tuple[ApprovalMode] | None",
+                connection.execute(
+                    "SELECT approval_mode FROM conversations WHERE id = ?",
+                    (conversation_id,),
+                ).fetchone(),
+            )
+            if row is None:
+                return None
+            current = row[0]
+            new_mode = approval_mode if approval_mode is not None else current
+            if current == "ask_risky" and new_mode == "full_auto":
+                if title is not None:
+                    raise ValueError("a loosening changes only the approval mode")
+                if proof is None:
+                    raise DeviceProofError("loosening needs device proof")
+                verify_and_consume_proof(
+                    connection,
+                    proof,
+                    f"conversation:{conversation_id}",
+                    current,
+                    new_mode,
+                    "none",
+                    "conversation_mode",
+                    now,
+                )
             changed = connection.execute(
                 "UPDATE conversations SET title = coalesce(?, title),"
                 " title_kind = CASE WHEN ? IS NULL THEN title_kind ELSE 'literal' END,"

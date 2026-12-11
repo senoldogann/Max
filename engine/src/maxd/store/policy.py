@@ -17,11 +17,11 @@ from maxd.schedules.models import ApprovalMode
 from maxd.store.db import connect, initialize_database
 from maxd.store.device_proof import (
     CHALLENGE_TTL_SECONDS,
-    canonical_policy_bytes,
-    decode_base64url,
+    DeviceProof,
+    DeviceProofError,
     new_challenge_id,
     new_nonce,
-    verify_proof_signature,
+    verify_and_consume_proof,
 )
 
 type CategoryId = Literal[
@@ -185,40 +185,20 @@ def _verify_proof(
     proof: "PolicyProof",
     now: datetime,
 ) -> None:
-    """Check the challenge and the signature; any failure refuses the write."""
-    row = cast(
-        "tuple[int, str, float, float | None] | None",
-        connection.execute(
-            "SELECT device_id, nonce, expires_at, consumed_at FROM policy_challenges"
-            " WHERE challenge_id = ?",
-            (proof.challenge_id,),
-        ).fetchone(),
-    )
-    if row is None:
-        raise PolicyProofError("unknown challenge")
-    challenge_device, nonce, expires_at, consumed_at = row
-    if challenge_device != proof.device_id:
-        raise PolicyProofError("challenge belongs to another device")
-    if consumed_at is not None:
-        raise PolicyProofError("challenge already consumed")
-    if expires_at <= now.timestamp():
-        raise PolicyProofError("challenge expired")
-    key_row = cast(
-        "tuple[str | None] | None",
-        connection.execute(
-            "SELECT proof_public_key FROM devices WHERE id = ?", (proof.device_id,)
-        ).fetchone(),
-    )
-    key = key_row[0] if key_row is not None else None
-    if key is None:
-        raise PolicyProofError("device has no enrolled proof key")
+    """Check the challenge and the signature, then consume the challenge."""
     try:
-        der = decode_base64url(key)
-    except ValueError:
-        raise PolicyProofError("stored proof key is unreadable") from None
-    canonical = canonical_policy_bytes(proof.device_id, category, old, new, revision, nonce)
-    if not verify_proof_signature(der, proof.signature, canonical):
-        raise PolicyProofError("signature does not verify")
+        verify_and_consume_proof(
+            connection,
+            DeviceProof(proof.device_id, proof.challenge_id, proof.signature),
+            f"policy:{category}",
+            old,
+            new,
+            str(revision),
+            "policy",
+            now,
+        )
+    except DeviceProofError as error:
+        raise PolicyProofError(str(error)) from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,9 +276,5 @@ class PolicyStore:
             old = current.choice_for(category)
             if is_loosening(category, old, choice):
                 _verify_proof(connection, category, old, choice, expected_revision, proof, now)
-                connection.execute(
-                    "UPDATE policy_challenges SET consumed_at = ? WHERE challenge_id = ?",
-                    (now.timestamp(), proof.challenge_id),
-                )
             _write(connection, category, choice, expected_revision)
             return _read(connection)

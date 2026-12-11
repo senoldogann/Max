@@ -1,13 +1,15 @@
 """Device-authenticated CRUD for goals and schedules."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
+from maxd.api.auth import require_device_token
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
@@ -19,7 +21,10 @@ from maxd.schedules.models import (
 )
 from maxd.schedules.scheduler import Clock
 from maxd.settings import ProviderName as EngineProviderName
+from maxd.store.device_proof import DeviceProof, DeviceProofError
 from maxd.store.goals import GoalInUseError, GoalStore, ScheduleStore, UnknownGoalError
+
+_LOG = logging.getLogger(__name__)
 
 
 def _get[T](record: T | None, what: str) -> T:
@@ -133,6 +138,38 @@ def _out(schedule: ScheduleOut, configured: EngineProviderName) -> ScheduleOut:
     return schedule.model_copy(update={"blocked": schedule_blocked(schedule, configured)})
 
 
+async def _apply_schedule_patch(
+    store: ScheduleStore,
+    changed: asyncio.Event,
+    schedule_id: str,
+    body: SchedulePatch,
+    proof: DeviceProof | None,
+    clock: Clock,
+) -> ScheduleOut | None:
+    """Apply a schedule PATCH, proving a loosening; maps failures."""
+    try:
+        return await _change(
+            changed,
+            lambda: store.patch_with_proof(schedule_id, body, proof, clock.now()),
+        )
+    except DeviceProofError as error:
+        # Every proof failure answers the same 403; the reason goes
+        # only to the structured log, never to the client.
+        _LOG.info("schedule_proof_rejected", extra={"reason": str(error)})
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "needs_device_proof",
+                "error": "Loosening this schedule needs proof on this device.",
+            },
+        ) from None
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="A loosening changes only the approval mode.",
+        ) from None
+
+
 def register_schedules(
     router: APIRouter,
     store: ScheduleStore,
@@ -155,9 +192,18 @@ def register_schedules(
         return _out(_get(store.get(schedule_id), "Schedule"), configured_provider)
 
     @router.patch("/v1/schedules/{schedule_id}")
-    async def update_schedule(schedule_id: str, body: SchedulePatch) -> ScheduleOut:
+    async def update_schedule(
+        schedule_id: str,
+        body: SchedulePatch,
+        device_id: Annotated[int, Depends(require_device_token)],
+    ) -> ScheduleOut:
         _check_patch(body, configured_provider)
-        record = await _change(changed, lambda: store.patch(schedule_id, body, clock.now()))
+        proof = (
+            DeviceProof(device_id, body.proof.challenge_id, body.proof.signature)
+            if body.proof is not None
+            else None
+        )
+        record = await _apply_schedule_patch(store, changed, schedule_id, body, proof, clock)
         return _out(_get(record, "Schedule"), configured_provider)
 
     @router.delete("/v1/schedules/{schedule_id}", status_code=204)

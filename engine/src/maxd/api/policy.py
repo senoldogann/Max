@@ -18,6 +18,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
+from maxd.schedules.models import ProofBody
 from maxd.store.policy import (
     CATEGORIES,
     CHOICES,
@@ -59,15 +60,6 @@ class PolicyOut(BaseModel):
 
     revision: int
     categories: list[PolicyCategoryOut]
-
-
-class ProofBody(BaseModel):
-    """The proof a loosening PATCH carries; extra fields are refused."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    challenge_id: str
-    signature: str
 
 
 class PolicyPatchBody(BaseModel):

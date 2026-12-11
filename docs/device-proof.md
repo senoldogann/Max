@@ -18,6 +18,8 @@ The public key reaches maxd only inside the existing owner pairing flow. Today `
 
 Existing paired devices enroll later without a weaker path: the owner removes the device (DELETE /v1/devices/{id}) and pairs it again; the new pairing carries the public key. A bearer-only enrollment endpoint is explicitly rejected: a stolen bearer could enroll an attacker's key.
 
+The Mac itself enrolls without pairing, through the local-owner flow: PUT /v1/devices/self/proof-key takes `{proof_public_key}` and writes it only to the calling local device's row. The route requires the local device (`require_local_device` in `api/auth.py`): a paired device gets 403 before any write, so the rejected bearer-only endpoint stays rejected for every remote caller. The local bearer is different, because the local token file on the Mac's disk is already the owner trust root (section 1). The key passes the same strict P-256 SPKI check as the pairing exchange; a bad key is 422 and stores nothing. Re-enrollment replaces the key, so a biometric change that invalidates the old key is recovered by enrolling the new one; the enrollment is logged at info level with only the device id. A successful enrollment answers 200 `{"ok": true}`.
+
 Re-enrollment after a biometric change: `.biometryCurrentSet` invalidates the key, so the device can no longer sign. The app detects the invalid key, deletes the local key reference, and the device is unenrolled until it re-pairs (remove + re-pair). Reinstall, restore, or migration to new hardware also leaves the key unusable (`ThisDeviceOnly`, like the pairing token): re-pair, same as a biometric change. Signing needs an unlocked device. On re-pair maxd creates a new device row; the old row stays revoked.
 
 Device removal revokes the key: DELETE /v1/devices/{id} sets `revoked_at` and clears the stored public key in the same transaction; the old row is kept, revoked. A removed device's bearer is already dead (401); its proof key dies with it. Re-pairing after removal creates a new device row with a fresh key.
@@ -94,6 +96,8 @@ Engine (`engine/src/maxd/`):
 - Policy routes (task #153, patch 147): POST /v1/policy/challenges; PATCH /v1/policy/categories/{id} gains the `proof` field and the verify-and-consume step in the same transaction as the revision bump.
 - `api/conversations.py`: `update_conversation` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
 - `api/goals.py`: `update_schedule` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
+- `api/devices.py`: `PUT /v1/devices/self/proof-key` enrolls the Mac's key, local device only (`require_local_device`); `store/tokens.py` gains `set_proof_key`.
+- `store/device_proof.py`: the shared `DeviceProof` carrier and `verify_and_consume_proof`, used by the policy, conversation and schedule loosening paths; `canonical_proof_bytes` builds the signed bytes for any purpose.
 
 MaxKit (`apps/MaxKit/Sources/MaxKit/`):
 

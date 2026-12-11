@@ -10,6 +10,9 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from maxd.agent.run_context import RunContext
@@ -30,9 +33,11 @@ from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.approvals import ApprovalStore
+from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from maxd.store.tokens import hash_token
 
 
 class _FakeProvider:
@@ -109,6 +114,50 @@ async def _start(client: httpx.AsyncClient, mode: str) -> tuple[str, str]:
     return path, str(run.json()["run_id"])
 
 
+async def _loosen_with_proof(client: httpx.AsyncClient, path: str, tmp_path: Path) -> None:
+    """Loosen the conversation with a device proof, as the apps do.
+
+    The fixture phone has no enrolled key, so enroll one for it first:
+    the test owns the store, so it writes the key straight to the row.
+    """
+    private = ec.generate_private_key(ec.SECP256R1())
+    der = private.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    key_text = encode_base64url(der)
+    token = str(client.headers["Authorization"]).removeprefix("Bearer ").strip()
+    database_path = Settings(data_dir=tmp_path).database_path
+    with sqlite3.connect(database_path) as connection, connection:
+        row = connection.execute(
+            "SELECT id FROM devices WHERE token_hash = ?", (hash_token(token),)
+        ).fetchone()
+        assert row is not None
+        device_id = int(row[0])
+        connection.execute(
+            "UPDATE devices SET proof_public_key = ? WHERE id = ?", (key_text, device_id)
+        )
+    challenge = await client.post("/v1/policy/challenges")
+    challenge.raise_for_status()
+    payload = challenge.json()
+    conversation_id = path.rsplit("/", 1)[-1]
+    canonical = canonical_proof_bytes(
+        device_id,
+        f"conversation:{conversation_id}",
+        "ask_risky",
+        "full_auto",
+        "none",
+        "conversation_mode",
+        payload["nonce"],
+    )
+    signature = encode_base64url(private.sign(canonical, ec.ECDSA(hashes.SHA256())))
+    loosened = await client.patch(
+        path,
+        json={
+            "approval_mode": "full_auto",
+            "proof": {"challenge_id": payload["challenge_id"], "signature": signature},
+        },
+    )
+    assert loosened.is_success, loosened.text
+
+
 @pytest.mark.parametrize("allow", [True, False])
 def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> None:
     async def scenario() -> None:
@@ -128,7 +177,7 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
-            assert (await client.patch(path, json={"approval_mode": "full_auto"})).is_success
+            await _loosen_with_proof(client, path, tmp_path)
             decision = await client.post(decision_path, json={"allow": allow})
             assert decision.status_code == 200 and isinstance(
                 decision.json()["decided_by_device"], int

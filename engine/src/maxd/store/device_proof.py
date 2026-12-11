@@ -10,6 +10,10 @@ that form is rejected, never repaired.
 import base64
 import re
 import secrets
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime
+from typing import cast
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -56,6 +60,29 @@ def decode_proof_public_key(value: str) -> bytes:
     return der
 
 
+def canonical_proof_bytes(
+    device_id: int,
+    target: str,
+    old: str,
+    new: str,
+    revision: str,
+    purpose: str,
+    nonce: str,
+) -> bytes:
+    """The exact bytes a device signs for one loosening (section 3)."""
+    lines = [
+        "device-proof/v1",
+        str(device_id),
+        target,
+        old,
+        new,
+        revision,
+        purpose,
+        nonce,
+    ]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 def canonical_policy_bytes(
     device_id: int,
     category: str,
@@ -65,17 +92,9 @@ def canonical_policy_bytes(
     nonce: str,
 ) -> bytes:
     """The exact bytes a device signs for a policy loosening (section 3)."""
-    lines = [
-        "device-proof/v1",
-        str(device_id),
-        f"policy:{category}",
-        old,
-        new,
-        str(revision),
-        "policy",
-        nonce,
-    ]
-    return ("\n".join(lines) + "\n").encode("utf-8")
+    return canonical_proof_bytes(
+        device_id, f"policy:{category}", old, new, str(revision), "policy", nonce
+    )
 
 
 def verify_proof_signature(public_key_der: bytes, signature: str, canonical: bytes) -> bool:
@@ -102,3 +121,71 @@ def new_challenge_id() -> str:
 def new_nonce() -> str:
     """A fresh 32-byte nonce in base64url without padding."""
     return encode_base64url(secrets.token_bytes(_NONCE_BYTES))
+
+
+class DeviceProofError(RuntimeError):
+    """A loosening proof failed; the reason stays in the log, never the client."""
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceProof:
+    """The proof a loosening PATCH carries: whose challenge, whose signature."""
+
+    device_id: int
+    challenge_id: str
+    signature: str
+
+
+def verify_and_consume_proof(
+    connection: sqlite3.Connection,
+    proof: DeviceProof,
+    target: str,
+    old: str,
+    new: str,
+    revision: str,
+    purpose: str,
+    now: datetime,
+) -> None:
+    """Check the challenge and the signature, then consume the challenge.
+
+    Call inside a BEGIN IMMEDIATE transaction, with the target, diff,
+    revision and purpose derived from the route and the stored state.
+    Any failure raises DeviceProofError and writes nothing.
+    """
+    row = cast(
+        "tuple[int, str, float, float | None] | None",
+        connection.execute(
+            "SELECT device_id, nonce, expires_at, consumed_at FROM policy_challenges"
+            " WHERE challenge_id = ?",
+            (proof.challenge_id,),
+        ).fetchone(),
+    )
+    if row is None:
+        raise DeviceProofError("unknown challenge")
+    challenge_device, nonce, expires_at, consumed_at = row
+    if challenge_device != proof.device_id:
+        raise DeviceProofError("challenge belongs to another device")
+    if consumed_at is not None:
+        raise DeviceProofError("challenge already consumed")
+    if expires_at <= now.timestamp():
+        raise DeviceProofError("challenge expired")
+    key_row = cast(
+        "tuple[str | None] | None",
+        connection.execute(
+            "SELECT proof_public_key FROM devices WHERE id = ?", (proof.device_id,)
+        ).fetchone(),
+    )
+    key = key_row[0] if key_row is not None else None
+    if key is None:
+        raise DeviceProofError("device has no enrolled proof key")
+    try:
+        der = decode_base64url(key)
+    except ValueError:
+        raise DeviceProofError("stored proof key is unreadable") from None
+    canonical = canonical_proof_bytes(proof.device_id, target, old, new, revision, purpose, nonce)
+    if not verify_proof_signature(der, proof.signature, canonical):
+        raise DeviceProofError("signature does not verify")
+    connection.execute(
+        "UPDATE policy_challenges SET consumed_at = ? WHERE challenge_id = ?",
+        (now.timestamp(), proof.challenge_id),
+    )
