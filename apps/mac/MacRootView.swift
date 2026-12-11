@@ -272,11 +272,8 @@ struct MacRootView: View {
         case (_, .unavailable(let reason)), (_, .offline(_, let reason)):
             MacNotRunningScreen(reason: reason, isRetrying: isRetrying, onTryAgain: retry)
         default:
-            ContentUnavailableView(
-                "Coming soon",
-                systemImage: "hammer",
-                description: Text("This section lands after the chat.")
-            )
+            // No destination is selected; every listed destination is built.
+            Color.clear
         }
     }
 

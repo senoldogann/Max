@@ -257,22 +257,6 @@
         }
       }
     },
-    "Create space" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create space"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alan oluştur"
-          }
-        }
-      }
-    },
     "Delete this goal?" : {
       "localizations" : {
         "en" : {
@@ -419,22 +403,6 @@
         }
       }
     },
-    "Files" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Files"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosyalar"
-          }
-        }
-      }
-    },
     "Finished scheduled work shows up here." : {
       "localizations" : {
         "tr" : {
@@ -509,22 +477,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fikirler"
-          }
-        }
-      }
-    },
-    "Library" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Library"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kütüphane"
           }
         }
       }
@@ -669,22 +621,6 @@
         }
       }
     },
-    "Media" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Medya"
-          }
-        }
-      }
-    },
     "New ideas" : {
       "localizations" : {
         "tr" : {
@@ -779,22 +715,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti açar"
-          }
-        }
-      }
-    },
-    "Options for %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Options for %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ için seçenekler"
           }
         }
       }
@@ -939,22 +859,6 @@
         }
       }
     },
-    "Share the profile" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share the profile"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profili paylaş"
-          }
-        }
-      }
-    },
     "Shared browser" : {
       "localizations" : {
         "en" : {
@@ -1003,22 +907,6 @@
         }
       }
     },
-    "Spaces keep the tabs for one task together." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spaces keep the tabs for one task together."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alanlar, bir görevin sekmelerini bir arada tutar."
-          }
-        }
-      }
-    },
     "Start a new chat" : {
       "localizations" : {
         "en" : {
@@ -1063,22 +951,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'in ekranı, canlı"
-          }
-        }
-      }
-    },
-    "This screen is not built yet." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This screen is not built yet."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu ekran henüz hazır değil."
           }
         }
       }

@@ -5,8 +5,8 @@ import MaxKit
 /// of 60 pt rows with a leading outline icon and a trailing chevron.
 ///
 /// The sheet is `surfaceMuted`, so the white cards stand out. See `docs/design.md`, "Settings".
-/// Appearance and Permissions push their screens (Permissions on the connection); a row with no screen
-/// yet pushes a placeholder page.
+/// Devices, Permissions and Appearance push their screens (Devices and Permissions on the
+/// connection). Rows for screens that are not built are not listed at all.
 ///
 /// Every page, the root and each pushed page, hides the system navigation bar and pins the
 /// same custom header above its scroll view (`settingsHeader`). One header model means the
@@ -49,7 +49,8 @@ struct SettingsSheet: View {
                 case "Devices":
                     DevicesSettingsView(connection: connection, onUnpaired: onUnpaired)
                 default:
-                    SettingsPlaceholderView(item: item)
+                    // The catalog lists only built rows, so no other row can be pushed.
+                    EmptyView()
                 }
             }
         }
@@ -96,34 +97,6 @@ struct SettingsSheet: View {
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .contentShape(Rectangle())
-    }
-}
-
-/// The page a settings row opens until its screen exists: the pinned header carries the
-/// row's title, once, above one line.
-struct SettingsPlaceholderView: View {
-
-    let item: SettingsItem
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            MaxTheme.text(
-                "This screen is not built yet.",
-                style: .body,
-                color: .textSecondary
-            )
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(MaxTheme.Spacing.screenMargin)
-        .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
-        .settingsHeader(
-            title: item.title,
-            buttonIcon: .back,
-            buttonLabel: String(localized: "Back"),
-            buttonEdge: .leading
-        )
-        .accessibilityElement(children: .contain)
     }
 }
 

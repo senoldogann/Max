@@ -219,22 +219,6 @@
         }
       }
     },
-    "Coming soon" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coming soon"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yakında"
-          }
-        }
-      }
-    },
     "Couldn’t connect to Max." : {
       "localizations" : {
         "tr" : {
@@ -617,22 +601,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sonra"
-          }
-        }
-      }
-    },
-    "Library" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Library"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kütüphane"
           }
         }
       }
@@ -1575,22 +1543,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu cihaz artık Max'i kullanamayacak."
-          }
-        }
-      }
-    },
-    "This section lands after the chat." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This section lands after the chat."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu bölüm sohbetten sonra gelir."
           }
         }
       }
