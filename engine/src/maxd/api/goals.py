@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
+from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.auth import require_device_token
 from maxd.schedules.models import (
     GoalOut,
@@ -176,6 +177,7 @@ def register_schedules(
     changed: asyncio.Event,
     clock: Clock,
     configured_provider: EngineProviderName,
+    owner_zone: Callable[[], str],
 ) -> None:
     @router.get("/v1/schedules")
     def list_schedules(filters: Annotated[ScheduleFilter, Query()]) -> list[ScheduleOut]:
@@ -184,6 +186,14 @@ def register_schedules(
     @router.post("/v1/schedules", status_code=201)
     async def create_schedule(body: ScheduleSpec) -> ScheduleOut:
         spec = _create_spec(body, configured_provider)
+        if "timezone" not in spec.model_fields_set:
+            # A body without a zone is read in the owner's, so "every morning
+            # at 8" does not become 08:00 UTC.
+            try:
+                zone = owner_zone()
+            except LocalTimeUnavailable as error:
+                raise HTTPException(503, detail=str(error)) from None
+            spec = spec.model_copy(update={"timezone": zone})
         created = await _change(changed, lambda: store.create(spec, clock.now()))
         return _out(created, configured_provider)
 

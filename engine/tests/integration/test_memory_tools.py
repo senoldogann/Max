@@ -45,7 +45,7 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
 
         contents = files.read()
         return build_system_prompt(
-            base_system_prompt("claude-subscription"), contents.soul, contents.memory
+            base_system_prompt("claude-subscription"), contents.soul, contents.memory, ""
         )
 
     prompt = asyncio.run(scenario())

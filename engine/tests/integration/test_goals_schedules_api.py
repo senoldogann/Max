@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import cast
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
@@ -239,3 +240,23 @@ def test_schedules_run_on_the_configured_provider(tmp_path: Path) -> None:
         fixed = client.patch(stored_url, json={"provider": "opencode-go"})
         assert fixed.status_code == 200, fixed.text
         assert fixed.json()["blocked"] is None
+
+
+def test_a_schedule_without_a_zone_is_saved_in_the_owner_zone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Europe/Istanbul")
+    body = {"prompt": "Plan the day", "kind": "cron", "cron": "0 8 * * *"}
+    with _client(tmp_path, "claude-subscription") as client:
+        implied = client.post("/v1/schedules", json=body)
+        assert implied.status_code == 201, implied.text
+        assert implied.json()["timezone"] == "Europe/Istanbul"
+        named = client.post("/v1/schedules", json={**body, "timezone": "Etc/UTC"})
+        assert named.status_code == 201, named.text
+        assert named.json()["timezone"] == "Etc/UTC"
+
+        monkeypatch.setenv("TZ", "Mars/Olympus")
+        unreadable = client.post("/v1/schedules", json=body)
+        assert unreadable.status_code == 503
+        assert "Mars/Olympus" in unreadable.json()["detail"]
+        assert client.post("/v1/schedules", json={**body, "timezone": "Etc/UTC"}).status_code == 201

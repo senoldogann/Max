@@ -3,8 +3,11 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from functools import partial
 
+from maxd.agent.local_time import system_zone
+from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -13,9 +16,7 @@ from maxd.api.run_execute import (
     finish_existing_run,
     interrupt_crashed_run,
     keep_event,
-    owner_system_prompt,
-    tidy_system_prompt,
-    tool_free_owner_prompt,
+    owner_prompt,
 )
 from maxd.api.run_execute import (
     RunToolAccess as RunToolAccess,
@@ -28,8 +29,8 @@ from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
-from maxd.memory.consolidation import PROMPT, TITLE, tidy_event, tidy_history
-from maxd.providers.base import ChatMessage, Error, Provider
+from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
+from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleOut
@@ -63,10 +64,12 @@ class RunLauncher:
         access: RunToolAccess | None,
         broker: ApprovalBroker,
         limits: RunLimits,
+        now: Callable[[], datetime],
         tabs: RunTabs | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
+        self._now = now
         self.tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
@@ -213,14 +216,15 @@ class RunLauncher:
             )
             raise
 
-    def _chat_plan(self, history: list[ChatMessage]) -> RunPlan:
+    def _chat_plan(self, zone: Callable[[], str], history: list[ChatMessage]) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
-        prompt = (
-            partial(tool_free_owner_prompt, self.settings.data_dir)
+        base = (
+            TOOL_FREE_BASE_PROMPT
             if self._access is None
-            else partial(owner_system_prompt, self.settings.data_dir, self.settings.provider)
+            else base_system_prompt(self.settings.provider)
         )
-        return RunPlan(history, prompt, self._access, keep_event)
+        prompt = partial(owner_prompt, self.settings.data_dir, base, self._now, zone, history)
+        return RunPlan(prompt, self._access, keep_event)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.
@@ -236,7 +240,7 @@ class RunLauncher:
             message,
             None,
             lambda _history: RunPlan(
-                tidy_history(snapshot), tidy_system_prompt, access, tidy_event
+                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT), access, tidy_event
             ),
             False,
             "tidy",
@@ -257,9 +261,7 @@ class RunLauncher:
         started = self._start(
             message,
             None,
-            lambda _history: RunPlan(
-                [ChatMessage("user", job.data)], job.instructions, None, reply.keep, reply.finish
-            ),
+            lambda _history: RunPlan(job.prompt, None, reply.keep, reply.finish),
             False,
             "text_job",
         )
@@ -321,7 +323,8 @@ class RunLauncher:
                 False,
             )
         )
-        self._spawn(run, self._chat_plan(history), failure, True, finish_chat_message, "chat")
+        plan = self._chat_plan(system_zone, history)
+        self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
         if not self._paused():
@@ -371,10 +374,10 @@ class RunLauncher:
     def _launch_scheduled(self, due: DueSlot) -> str | None:
         schedule = due.schedule
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        # A scheduled run is one the owner can open, so its pushes go out.
-        started = self._start(
-            message, self._scheduled_failure(due), self._chat_plan, True, "scheduled"
-        )
+        # The owner can open a scheduled run, so its pushes go out. Its context
+        # block reads the time in the schedule's zone, the one its cron uses.
+        plan = partial(self._chat_plan, partial(str, schedule.timezone))
+        started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
         if started is None:
             # Edited or deleted between the scheduler's snapshot and the
             # claim; the slot is not consumed and the next tick retries.

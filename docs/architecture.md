@@ -300,7 +300,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
   records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
   numeric fields in the schedule's IANA timezone: nonexistent local minutes are skipped, and repeated minutes
-  run once at their earlier occurrence. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  run once at their earlier occurrence. A new schedule whose body names no timezone gets the Mac's own
+  zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
   are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
@@ -313,7 +314,14 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   mode, and so does its chat: it waits for the owner's decision on each risky action instead of running
   it as `full_auto`.
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
-  Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
+  Markdown the owner can edit. Both go into every system prompt, followed by a `<context>` block with the
+  owner's local date, weekday, IANA time zone and locale. The block changes once a day, so the system
+  prompt stays cacheable; the hour and minute go into the latest user turn the provider receives, as a
+  `[Current time: HH:MM]` line that is never stored in the conversation. Both are read when the run
+  starts: the Mac's zone (`TZ`, else the `/etc/localtime` link) for a chat, the schedule's zone for a
+  scheduled run, and the Mac's locale (`NSLocale`, cached by Foundation, so a change needs a maxd
+  restart). A zone that cannot be read fails the run with an `unavailable` error that says why, rather
+  than a guess. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
   run in Activity. It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
   set, so it reaches only a MEMORY.md rewrite tool, never browser, desktop, goals or SOUL.md, and `/mcp` refuses its
@@ -341,11 +349,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
   recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
-  check can start one visible Activity run per UTC day after 09:00; it skips a fresh install with no goals
-  or personal memory. `POST /v1/ideas/refresh` starts or joins one run and returns its id. The Ideas list
-  publishes only validated batches and keeps up to 20 suggestions in a private local file. Dismissing an
-  idea removes it. Accepting a chat starts it with approvals for risky actions. Accepting a recurring idea
-  saves a disabled schedule for the owner to review; no model-proposed schedule starts on its own.
+  check can start one visible Activity run per local day after 09:00 in the Mac's zone; it skips a fresh
+  install with no goals or personal memory; a failing check is logged at most once a UTC day. `POST
+  /v1/ideas/refresh` starts or joins one run and returns its id, or a 503 with the reason when the zone
+  cannot be read. The job gets the same `<context>` block as a run and writes recurring ideas' crons in that zone;
+  each idea keeps the zone it was written in (ideas stored before zones were kept were written in UTC).
+  The Ideas list publishes only validated batches and keeps up to 20 suggestions in a private local file.
+  Dismissing an idea removes it and keeps a hash of its kind, prompt (case and spacing ignored) and cron,
+  the latest 500 of them, so a later batch cannot bring it back. Accepting a chat starts it with approvals
+  for risky actions. Accepting a recurring idea saves a disabled schedule in the idea's zone for the owner
+  to review; no model-proposed schedule starts on its own.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A store whose `user_version` is newer than
   this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.

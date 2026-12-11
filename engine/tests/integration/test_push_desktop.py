@@ -26,6 +26,7 @@ from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
@@ -126,6 +127,7 @@ def _build(
         RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=True),
         broker,
         RUN_LIMITS,
+        SystemClock().now,
     )
     return _Fixture(settings, sender, notifier, launcher, schedules)
 

@@ -12,7 +12,7 @@ from pydantic import (
     TypeAdapter,
 )
 
-from maxd.schedules.models import Cron, Prompt
+from maxd.schedules.models import Cron, Prompt, Zone
 from maxd.schedules.slots import valid_cron
 
 
@@ -72,7 +72,11 @@ class StoredIdea(BaseModel):
     id: str
     created_at: datetime
     spec: IdeaSpec
+    #: The IANA zone the model was told to write the cron in; accepting the
+    #: idea saves its schedule in this zone. Ideas stored before the zone was
+    #: kept were asked for UTC crons, so a missing zone reads as UTC.
+    timezone: Zone = "Etc/UTC"
 
     @classmethod
-    def new(cls, key: str, now: datetime, spec: IdeaSpec) -> "StoredIdea":
-        return cls(id=key, created_at=now.astimezone(UTC), spec=spec)
+    def new(cls, key: str, now: datetime, spec: IdeaSpec, zone: str) -> "StoredIdea":
+        return cls(id=key, created_at=now.astimezone(UTC), spec=spec, timezone=zone)

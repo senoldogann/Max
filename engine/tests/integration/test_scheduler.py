@@ -25,6 +25,7 @@ from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore, connect
 from maxd.store.goals import ScheduleStore
+from support.turns import owner_turns
 
 
 def _time(value: str) -> datetime:
@@ -60,7 +61,7 @@ class RecordingProvider:
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        self.messages.append(messages)
+        self.messages.append(owner_turns(messages))
         yield TextDelta("done")
         yield Done()
 
