@@ -150,7 +150,7 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
     `chevron-down` (collapse the document viewer),
-  `panel-right` (Mac inspector).
+    `panel-right` (Mac inspector).
 
 ## Screens and components
 
