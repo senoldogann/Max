@@ -188,8 +188,9 @@ public struct ChatScreen: View {
     }
 
     /// Scrolls to the transcript's last item when the change calls for it:
-    /// always for the owner's own send, and for Max's additions only when
-    /// the owner reads at the bottom. Only the dots animate in.
+    /// always for the owner's own send and a new approval, and for the rest
+    /// of Max's additions only when the owner reads at the bottom. Only the
+    /// dots animate in.
     private func followTail(from old: ChatScrollTail, to new: ChatScrollTail, proxy: ScrollViewProxy) {
         guard chatScrollFollowsTail(from: old, to: new, atBottom: atBottom), let target = new.target
         else { return }
