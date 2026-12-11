@@ -2,8 +2,9 @@ import Foundation
 
 /// The body for creating a schedule. Mirrors the engine's `ScheduleSpec`.
 ///
-/// Every field is passed explicitly: the client invents no defaults for the
-/// server, so the caller states the timezone, provider and approval mode.
+/// The caller states the timezone and approval mode. The provider may be
+/// left out: the engine then pins the schedule to the provider it runs,
+/// and refuses a provider it does not run.
 public struct ScheduleSpec: Codable, Equatable, Sendable {
     public var goalID: String?
     public var prompt: String
@@ -13,13 +14,13 @@ public struct ScheduleSpec: Codable, Equatable, Sendable {
     public var timezone: String
     public var needsDesktop: Bool
     public var approvalMode: ApprovalMode
-    public var provider: ProviderName
+    public var provider: ProviderName?
     public var enabled: Bool
 
     public init(
         goalID: String?, prompt: String, kind: ScheduleKind, cron: String?,
         runAt: String?, timezone: String, needsDesktop: Bool,
-        approvalMode: ApprovalMode, provider: ProviderName, enabled: Bool
+        approvalMode: ApprovalMode, provider: ProviderName?, enabled: Bool
     ) {
         self.goalID = goalID
         self.prompt = prompt
@@ -46,7 +47,8 @@ public struct ScheduleSpec: Codable, Equatable, Sendable {
         case enabled
     }
 
-    /// Sends unset optionals as explicit nulls, so every field is on the wire.
+    /// Sends unset optionals as explicit nulls, except the provider: an
+    /// omitted provider is how the engine knows to use its configured one.
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(goalID, forKey: .goalID)
@@ -57,7 +59,7 @@ public struct ScheduleSpec: Codable, Equatable, Sendable {
         try container.encode(timezone, forKey: .timezone)
         try container.encode(needsDesktop, forKey: .needsDesktop)
         try container.encode(approvalMode, forKey: .approvalMode)
-        try container.encode(provider, forKey: .provider)
+        try container.encodeIfPresent(provider, forKey: .provider)
         try container.encode(enabled, forKey: .enabled)
     }
 }
@@ -130,6 +132,20 @@ public func scheduleGlyph(_ schedule: Schedule) -> MaxIcon {
     case .cron: return .clockThree
     case .once: return .calendar
     }
+}
+
+/// The line under a blocked schedule's row, in the given locale, or nil
+/// when the schedule can run or the blocked kind is not known here.
+public func scheduleBlockedLine(_ blocked: ScheduleBlocked?, locale: Locale) -> String? {
+    guard let blocked, blocked.kind == "provider_mismatch" else {
+        return nil
+    }
+    return String(
+        localized: LocalizedStringResource(
+            "Needs \(blocked.provider); Max runs \(blocked.configuredProvider).",
+            locale: locale, bundle: .module
+        )
+    )
 }
 
 /// A short line for a schedule row in the given locale: when it runs, plus the linked

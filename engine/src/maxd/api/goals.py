@@ -15,8 +15,10 @@ from maxd.schedules.models import (
     ScheduleOut,
     SchedulePatch,
     ScheduleSpec,
+    schedule_blocked,
 )
 from maxd.schedules.scheduler import Clock
+from maxd.settings import ProviderName as EngineProviderName
 from maxd.store.goals import GoalInUseError, GoalStore, ScheduleStore, UnknownGoalError
 
 
@@ -89,25 +91,74 @@ async def _change[T](changed: asyncio.Event, operation: Callable[[], T]) -> T:
     return await asyncio.to_thread(commit)
 
 
+def _provider_error(provider: str, configured: EngineProviderName) -> RequestValidationError:
+    """The 422 for a schedule pinned to a provider maxd does not run."""
+    if configured == "scripted":
+        message = "Max runs scripted, which cannot run schedules."
+    else:
+        message = f"This schedule needs {provider}; Max runs {configured}. Use {configured}."
+    return RequestValidationError(
+        [{"type": "value_error", "loc": ("body", "provider"), "msg": message}]
+    )
+
+
+def _create_spec(body: ScheduleSpec, configured: EngineProviderName) -> ScheduleSpec:
+    """Pin a new schedule to the configured provider, or refuse it.
+
+    A body that omits ``provider`` gets the configured one; a body that
+    names another provider is refused, so a schedule that can never run
+    is never stored.
+    """
+    if "provider" not in body.model_fields_set:
+        if configured == "scripted":
+            raise _provider_error(body.provider, configured)
+        return body.model_copy(update={"provider": configured})
+    if body.provider != configured:
+        raise _provider_error(body.provider, configured)
+    return body
+
+
+def _check_patch(body: SchedulePatch, configured: EngineProviderName) -> None:
+    """Refuse a patch that pins the schedule to another provider.
+
+    A patch that does not set ``provider`` still applies to a stored
+    schedule whose provider no longer matches, so it can be paused.
+    """
+    if body.provider is not None and body.provider != configured:
+        raise _provider_error(body.provider, configured)
+
+
+def _out(schedule: ScheduleOut, configured: EngineProviderName) -> ScheduleOut:
+    """The schedule as read, with why it is blocked computed now."""
+    return schedule.model_copy(update={"blocked": schedule_blocked(schedule, configured)})
+
+
 def register_schedules(
-    router: APIRouter, store: ScheduleStore, changed: asyncio.Event, clock: Clock
+    router: APIRouter,
+    store: ScheduleStore,
+    changed: asyncio.Event,
+    clock: Clock,
+    configured_provider: EngineProviderName,
 ) -> None:
     @router.get("/v1/schedules")
     def list_schedules(filters: Annotated[ScheduleFilter, Query()]) -> list[ScheduleOut]:
-        return store.list(filters.goal_id)
+        return [_out(schedule, configured_provider) for schedule in store.list(filters.goal_id)]
 
     @router.post("/v1/schedules", status_code=201)
     async def create_schedule(body: ScheduleSpec) -> ScheduleOut:
-        return await _change(changed, lambda: store.create(body, clock.now()))
+        spec = _create_spec(body, configured_provider)
+        created = await _change(changed, lambda: store.create(spec, clock.now()))
+        return _out(created, configured_provider)
 
     @router.get("/v1/schedules/{schedule_id}")
     def get_schedule(schedule_id: str) -> ScheduleOut:
-        return _get(store.get(schedule_id), "Schedule")
+        return _out(_get(store.get(schedule_id), "Schedule"), configured_provider)
 
     @router.patch("/v1/schedules/{schedule_id}")
     async def update_schedule(schedule_id: str, body: SchedulePatch) -> ScheduleOut:
+        _check_patch(body, configured_provider)
         record = await _change(changed, lambda: store.patch(schedule_id, body, clock.now()))
-        return _get(record, "Schedule")
+        return _out(_get(record, "Schedule"), configured_provider)
 
     @router.delete("/v1/schedules/{schedule_id}", status_code=204)
     async def delete_schedule(schedule_id: str) -> Response:

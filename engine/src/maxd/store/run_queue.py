@@ -60,8 +60,9 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             )
             conversation_id = uuid4().hex
             db.execute(
-                "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
-                (conversation_id, None, stamp),
+                "INSERT INTO conversations (id, title, created_at, approval_mode)"
+                " VALUES (?, ?, ?, ?)",
+                (conversation_id, None, stamp, mode),
             )
         else:
             row = cast(

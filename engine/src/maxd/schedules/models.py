@@ -168,7 +168,34 @@ class SchedulePatch(_Model):
         return _require_date(value)
 
 
+class ScheduleBlocked(_Model):
+    """Why a schedule cannot run, structured so the apps word it themselves."""
+
+    kind: Literal["provider_mismatch"]
+    provider: ProviderName
+    configured_provider: str
+
+
 class ScheduleOut(ScheduleSpec):
     id: str
     last_slot: AwareDatetime | None
     created_at: AwareDatetime
+    #: Why this schedule cannot run on the configured provider, computed at
+    #: read time by the API; never stored. Null when it can run.
+    blocked: ScheduleBlocked | None = None
+
+
+def schedule_blocked(schedule: ScheduleOut, configured_provider: str) -> ScheduleBlocked | None:
+    """Why ``schedule`` cannot run while maxd runs ``configured_provider``.
+
+    Null when the providers match. A blocked schedule is skipped without
+    consuming its slot, so when the provider matches again the skipped slot
+    runs at the next tick: a one-off schedule runs late rather than never.
+    """
+    if schedule.provider == configured_provider:
+        return None
+    return ScheduleBlocked(
+        kind="provider_mismatch",
+        provider=schedule.provider,
+        configured_provider=configured_provider,
+    )
