@@ -85,12 +85,21 @@ struct ScheduleRow: View {
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: MaxTheme.Spacing.minTouchTarget, height: MaxTheme.Spacing.minTouchTarget)
                 .contentShape(Rectangle())
+                // The glyph is the menu's only content, so the label goes on
+                // it: iOS builds the menu button's element from its label
+                // view, and a label on the menu alone left it unspoken.
+                .accessibilityLabel(menuLabel)
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
-        .accessibilityLabel(Text(localized("Options for \(activityPromptTitle(schedule.prompt))")))
+        .accessibilityLabel(menuLabel)
+    }
+
+    /// "Options for Check the inbox", read for the ellipsis menu.
+    private var menuLabel: Text {
+        Text(localized("Options for \(activityPromptTitle(schedule.prompt))"))
     }
 
     /// The menu's checkmarked choice; choosing the other mode asks the
