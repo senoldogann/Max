@@ -279,8 +279,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app shows the same two streams in its inspector's
   Live panel. Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
-  `run_id`, and shows the idle state while no run has a tab. The live view is watch-only: taking over from the
-  phone is **planned**. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  `run_id`, and shows the idle state while no run has a tab. Sending taps or keys from the phone is not
+  implemented: the live view forwards no input, and the owner acts in the Mac's own window. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
   The browser preview does not resize the browser viewport.
   **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
@@ -289,6 +289,15 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   decoder, at least every 100 ms while receiving. At most five desktop frames are in flight. A full window
   drops new frames; after 500 ms without ACK progress the host waits until outstanding frames are acknowledged.
   Delivery after a gap starts with a forced key frame. Invalid, backwards or future ACKs close with 1008.
+  **Owner control:** a connection sends `{"control":"owner","run_id":…}` to take control of one run and
+  `{"control":"agent","run_id":…}` to hand it back; the host answers `{"control":holder,"run_id":…}` with who
+  holds the run now. The run is the owner's while any connection holds it, and a connection that closes hands
+  back every run it held. While the owner holds a run, its input tools (`browser_navigate`, `browser_act`,
+  `browser_check`, `desktop_act`) are refused with `error [owner_has_control]`, never queued; looks still work.
+  The check runs before the tool, again after the gate answers, and before each step's input. After a hand-back,
+  `browser_act` and `desktop_act` on a view of that surface taken before it (even one taken while the owner held
+  control) are refused with `error [view_before_release]` until the run looks again. The state is per run, in
+  memory, and dropped when the run ends; it does not stop another run from using the desktop.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
