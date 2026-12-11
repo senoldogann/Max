@@ -25,6 +25,7 @@ from maxd.json_types import JsonObject
 from maxd.providers.base import ChatMessage, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 class HangingProvider:
@@ -44,11 +45,13 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    client = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False)
-    deadline = time.monotonic() + 10
+    client = httpx.Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=HANG_GUARD_SECONDS, trust_env=False
+    )
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while True:
         try:
-            if client.get("/v1/health", timeout=1).status_code == 200:
+            if client.get("/v1/health", timeout=HANG_GUARD_SECONDS).status_code == 200:
                 return client, server, thread
         except httpx.TransportError:
             pass
@@ -60,7 +63,7 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
 def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading.Thread) -> None:
     client.close()
     server.should_exit = True
-    thread.join(timeout=10)
+    thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -79,7 +82,9 @@ def _parse_frames(lines: Iterator[str]) -> Iterator[JsonObject]:
 
 def _first_frame(client: httpx.Client, headers: dict[str, str], run_id: str) -> JsonObject:
     """Read one frame, then drop the connection the way a crash does."""
-    with client.stream("GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=10) as response:
+    with client.stream(
+        "GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=HANG_GUARD_SECONDS
+    ) as response:
         assert response.status_code == 200
         for frame in _parse_frames(response.iter_lines()):
             return frame
@@ -94,14 +99,16 @@ def _start_a_run_and_crash(tmp_path: Path) -> tuple[Settings, str, str]:
     client, server, thread = _start_server(app)
     try:
         headers = _auth_headers(token)
-        created = client.post("/v1/conversations", json={}, headers=headers, timeout=5)
+        created = client.post(
+            "/v1/conversations", json={}, headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
         posted = client.post(
             f"/v1/conversations/{conversation_id}/messages",
             json={"text": "hi"},
             headers=headers,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert posted.status_code == 201
         run_id = str(posted.json()["run_id"])
@@ -113,7 +120,9 @@ def _start_a_run_and_crash(tmp_path: Path) -> tuple[Settings, str, str]:
 
 def _resumed_frames(client: httpx.Client, headers: dict[str, str], run_id: str) -> list[JsonObject]:
     frames: list[JsonObject] = []
-    with client.stream("GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=10) as response:
+    with client.stream(
+        "GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=HANG_GUARD_SECONDS
+    ) as response:
         assert response.status_code == 200
         frames.extend(_parse_frames(response.iter_lines()))
     return frames

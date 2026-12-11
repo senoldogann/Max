@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import math
 import time
 from pathlib import Path
 from typing import cast
@@ -180,11 +181,13 @@ def test_the_issued_at_is_wall_clock_time(tmp_path: Path, monkeypatch: pytest.Mo
     async def scenario() -> None:
         _ASKED.clear()
         monkeypatch.setattr(service_module, "ApnsSender", _SenderSpy)
+        before = math.floor(time.time())
         assert await _build(_settings(tmp_path, {}), _FixedSecrets(_pem(), None)) is not None
         [token] = _ASKED
         issued = _claims(token.token())["iat"]
+        after = math.ceil(time.time())
         assert isinstance(issued, int)
         # A monotonic clock would give seconds since boot, not this.
-        assert abs(issued - time.time()) < 5
+        assert before <= issued <= after
 
     asyncio.run(scenario())

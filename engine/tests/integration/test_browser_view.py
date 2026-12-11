@@ -23,6 +23,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
 from support.gates import ApprovingAskRiskyGate, FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 _RUN = RunContext("fixture", "full_auto", None)
 
@@ -222,7 +223,7 @@ class _DuringGate(FullAutoGate):
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         if tool == "browser_act":
-            async with asyncio.timeout(8 if self.mode == "session_restart" else 3):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 if self.mode == "tool_navigation":
                     result = await BrowserTools(self.browser, FullAutoGate()).navigate(
                         _RUN, {"url": self.url + "second"}

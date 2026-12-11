@@ -14,6 +14,11 @@ from maxd.store import ConversationStore, RunStore, db, search_backfill
 from maxd.store.approvals import ApprovalStore
 from maxd.store.run_queue import MessageRun, enqueue
 from maxd.store.run_wake import RunChangeWaiter, notify_run_changed
+from support.waits import HANG_GUARD_SECONDS
+
+#: A fallback poll past the hang guard: a wait that returns before the guard
+#: fires was woken, however long a loaded machine took to deliver the wake.
+_FALLBACK_PAST_GUARD = 10 * HANG_GUARD_SECONDS
 
 
 def _version(path: Path) -> int:
@@ -145,8 +150,8 @@ def test_append_event_wakes_a_registered_reader(tmp_path: Path) -> None:
         with RunChangeWaiter(path, run.id) as waiter:
             writer = threading.Thread(target=lambda: runs.append_event(run.id, TextDelta("delta")))
             writer.start()
-            # The fallback is far away; only the wake can return this fast.
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            # Only the wake can end this before the guard.
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
             writer.join()
         # A waiter for another run is not woken by this run's change.
         with RunChangeWaiter(path, "other") as waiter:
@@ -170,11 +175,11 @@ def test_approval_cards_wake_the_runs_readers(tmp_path: Path) -> None:
                 ApprovalRequest(run.id, "browser_act", "send", "Send", {}, categories=("send",))
             )
             assert opened is not None
-            # The fallback poll is far away; only the wake returns this fast.
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            # Only the wake can end this before the guard.
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
         with RunChangeWaiter(path, run.id) as waiter:
             approvals.expire(opened.id)
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
 
     asyncio.run(scenario())
 
