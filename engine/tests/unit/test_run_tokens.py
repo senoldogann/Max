@@ -29,7 +29,7 @@ def test_run_tokens_are_single_run_and_revocable() -> None:
 def test_cancelled_run_lease_is_revoked() -> None:
     async def scenario() -> None:
         tokens = RunTokens()
-        access = RunToolAccess("http://127.0.0.1:8770/mcp", tokens)
+        access = RunToolAccess("http://127.0.0.1:8770/mcp", tokens, web_search=True)
         run = RunContext("fixture", "full_auto", None)
         ready: asyncio.Queue[str] = asyncio.Queue()
 

@@ -204,6 +204,30 @@ final class ChatLiveBrowserTests: XCTestCase {
         XCTAssertNil(chatStatusLine(for: transcript, locale: english))
     }
 
+    func testAWebSearchSaysItSearchesWithoutTheBrowserCard() {
+        var transcript = startingRun(with: "Weather in Ankara?", at: now, in: .idle(messages: []))
+        transcript = applying(
+            .toolCall(id: "c1", name: "web_search", argumentsJSON: #"{"query": "Ankara weather"}"#),
+            at: now, to: transcript)
+        XCTAssertFalse(showsLiveBrowserCard(transcript))
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, locale: english),
+            ChatStatusLine(text: "Searching the web", needsApproval: false)
+        )
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, locale: turkish),
+            ChatStatusLine(text: "Web’de arıyor", needsApproval: false)
+        )
+    }
+
+    func testAWebSearchAfterBrowsingDoesNotNameTheLastPage() {
+        var transcript = browsingRun()
+        transcript = applying(
+            .toolCall(id: "c2", name: "web_search", argumentsJSON: nil), at: now, to: transcript)
+        XCTAssertEqual(chatStatusLine(for: transcript, locale: english)?.text, "Searching the web")
+        XCTAssertTrue(showsLiveBrowserCard(transcript))
+    }
+
     func testStatusLineIsEmptyWhenIdle() {
         XCTAssertNil(chatStatusLine(for: .idle(messages: []), locale: english))
     }
@@ -212,6 +236,7 @@ final class ChatLiveBrowserTests: XCTestCase {
 
     func testEveryMappedToolHasAKind() {
         let expected: [String: ActivityActionKind] = [
+            "web_search": .browsedWeb,
             "browser_navigate": .browsedWeb,
             "browser_look": .browsedWeb,
             "browser_find": .browsedWeb,

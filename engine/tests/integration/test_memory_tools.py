@@ -3,7 +3,7 @@
 import asyncio
 from pathlib import Path
 
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
+from maxd.agent.prompt import base_system_prompt, build_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.memory import MemoryTools
@@ -41,7 +41,9 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         assert not appended.is_error
 
         contents = files.read()
-        return build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
+        return build_system_prompt(
+            base_system_prompt("claude-subscription"), contents.soul, contents.memory
+        )
 
     prompt = asyncio.run(scenario())
     assert "<soul>\nAnswer in verse.\n</soul>" in prompt

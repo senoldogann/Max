@@ -272,7 +272,7 @@ def _launcher(
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens),
+        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
         broker,
         limit,
     )
@@ -356,7 +356,7 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             settings,
             provider,
             _desktop_ready,
-            RunToolAccess("http://127.0.0.1:1/mcp", tokens),
+            RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
             broker,
             0.2,
         )

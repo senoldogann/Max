@@ -123,7 +123,7 @@ def _build(
         settings,
         _FinishingProvider(event),
         desktop,
-        RunToolAccess("http://127.0.0.1:1/mcp", RunTokens()),
+        RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=True),
         broker,
         SCHEDULED_RUN_LIMIT_SECONDS,
     )

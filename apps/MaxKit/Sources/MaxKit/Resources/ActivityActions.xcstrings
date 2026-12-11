@@ -113,6 +113,22 @@
         }
       }
     },
+    "Searching the web" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching the web"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web’de arıyor"
+          }
+        }
+      }
+    },
     "Updated its memory" : {
       "localizations" : {
         "en" : {

@@ -110,8 +110,16 @@ RunEvent = StreamEvent | ApprovalRequested | ApprovalResolved
 
 @dataclass(frozen=True, slots=True)
 class McpConnection:
+    """One run's tool access: Max's loopback MCP endpoint and its run token.
+
+    ``web_search`` says whether the run may also search the web with the
+    provider's own search tool. Chat and scheduled runs may; the memory tidy
+    run may not, so it can never send memory text to a search engine.
+    """
+
     url: str
     token: str = field(repr=False)
+    web_search: bool
 
     def __post_init__(self) -> None:
         parsed = urlsplit(self.url)

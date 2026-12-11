@@ -2,8 +2,11 @@
 
 The two files are read from the data dir on every run (see
 :mod:`maxd.memory.files`) and joined here, a pure function, so an edit the
-owner makes while maxd runs takes effect on the next run.
+owner makes while maxd runs takes effect on the next run. The base prompt
+depends on the provider only in how Max searches the web.
 """
+
+from maxd.settings import ProviderName
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -11,7 +14,7 @@ OWNER_LANGUAGE_INSTRUCTION = (
     "Answer in the language the owner writes in (usually Turkish or English)."
 )
 
-BASE_SYSTEM_PROMPT = f"""\
+_BASE = f"""\
 You are Max, the owner's personal assistant on their Mac and iPhone.
 {OWNER_LANGUAGE_INSTRUCTION}
 Be direct and brief; skip filler. Use Markdown only when it helps reading.
@@ -38,9 +41,27 @@ How you work:
   before any screenshot, and press it like a person would, then carry on; the owner has told you
   to solve it without asking. Image or drag puzzles, blocks, and login walls stay the owner's.
   After three ways that fail, say what is left and keep the tab open.
+"""
+
+_SEARCH_WITH_TOOL = """\
+- For web research, use your WebSearch tool, not a search engine in the browser. Open the
+  primary source in the browser when you need more than the results show or must act on the page.
+"""
+
+_SEARCH_IN_BROWSER = """\
 - For web research, use https://html.duckduckgo.com/html/?q=... or bing.com rather than
   google.com, then open the primary source.
 """
+
+
+def base_system_prompt(provider: ProviderName) -> str:
+    """The base prompt for a run on ``provider``: the Claude CLI searches with its own
+    web search tool; a provider without one searches in the browser."""
+    match provider:
+        case "claude-subscription":
+            return _BASE + _SEARCH_WITH_TOOL
+        case "opencode-go" | "scripted":
+            return _BASE + _SEARCH_IN_BROWSER
 
 
 def build_system_prompt(base: str, soul: str, memory: str) -> str:

@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT, OWNER_LANGUAGE_INSTRUCTION
+from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION, base_system_prompt
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
@@ -116,4 +116,5 @@ def test_ideas_prompt_carries_the_chat_language_instruction(tmp_path: Path) -> N
 
     assert launcher.jobs
     assert OWNER_LANGUAGE_INSTRUCTION in launcher.jobs[0].system_prompt
-    assert OWNER_LANGUAGE_INSTRUCTION in BASE_SYSTEM_PROMPT
+    for provider in ("claude-subscription", "opencode-go", "scripted"):
+        assert OWNER_LANGUAGE_INSTRUCTION in base_system_prompt(provider)

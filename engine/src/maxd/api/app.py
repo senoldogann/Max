@@ -99,7 +99,9 @@ def _start_memory_maintenance(
     settings: Settings, launcher: RunLauncher, memory: MemoryMaintenance
 ) -> None:
     """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
-    tidy = RunToolAccess(f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}", memory.mcp.tokens)
+    tidy = RunToolAccess(
+        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}", memory.mcp.tokens, web_search=False
+    )
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
         latest_tidy_finish(settings.database_path),
@@ -141,7 +143,9 @@ def _build_launcher(
     browser: BrowserService,
 ) -> tuple[ApprovalBroker, RunLauncher]:
     access = (
-        RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens) if mcp else None
+        RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens, web_search=True)
+        if mcp
+        else None
     )
     approval_broker = broker or ApprovalBroker(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
