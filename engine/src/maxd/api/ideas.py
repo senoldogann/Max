@@ -70,9 +70,10 @@ def _out(idea: StoredIdea) -> IdeaOut:
     )
 
 
-def _read[T](operation: Callable[[], T]) -> T:
+async def _off_loop[T](operation: Callable[[], T]) -> T:
+    """Run one idea-file operation on a worker thread; its fsync never blocks the loop."""
     try:
-        return operation()
+        return await asyncio.to_thread(operation)
     except (OSError, ValidationError):
         raise HTTPException(503, detail="Ideas are unavailable.") from None
 
@@ -121,33 +122,36 @@ def _accept(
 def register_ideas(
     router: APIRouter, ideas: IdeaGeneration, schedules: ScheduleStore, changed: asyncio.Event
 ) -> None:
-    def take(idea_id: str) -> StoredIdea:
-        idea = _read(lambda: ideas.store.take(idea_id))
+    async def take(idea_id: str) -> StoredIdea:
+        idea = await _off_loop(lambda: ideas.store.take(idea_id))
         if idea is None:
             raise HTTPException(404, detail="Idea not found.")
         return idea
 
     @router.get("/v1/ideas")
     async def list_ideas() -> list[IdeaOut]:
-        return [_out(item) for item in _read(ideas.store.list_open)]
+        return [_out(item) for item in await _off_loop(ideas.store.list_open)]
 
     @router.post("/v1/ideas/refresh", status_code=202)
     async def refresh_ideas() -> CreatedRun:
-        run_id = _read(lambda: ideas.start(ideas.clock.now(), True))
+        try:
+            run_id = await ideas.refresh(ideas.clock.now())
+        except (OSError, ValidationError):
+            raise HTTPException(503, detail="Ideas are unavailable.") from None
         if run_id is None:
             raise HTTPException(503, detail="No provider is available.")
         return CreatedRun(run_id=run_id)
 
     @router.post("/v1/ideas/{idea_id}/dismiss", status_code=204)
     async def dismiss_idea(idea_id: str) -> Response:
-        _ = take(idea_id)
+        _ = await take(idea_id)
         return Response(status_code=204)
 
     @router.post("/v1/ideas/{idea_id}/accept")
     async def accept_idea(idea_id: str) -> AcceptedChatIdea | AcceptedScheduleIdea:
-        idea = take(idea_id)
+        idea = await take(idea_id)
         try:
             return _accept(ideas, idea, schedules, changed)
         except Exception:
-            _read(lambda: ideas.store.restore(idea))
+            await _off_loop(lambda: ideas.store.restore(idea))
             raise

@@ -1,6 +1,11 @@
 """Unit tests for the pure system prompt builder."""
 
-from maxd.agent.prompt import base_system_prompt, build_system_prompt
+from maxd.agent.prompt import (
+    OWNER_LANGUAGE_INSTRUCTION,
+    TOOL_FREE_BASE_PROMPT,
+    base_system_prompt,
+    build_system_prompt,
+)
 
 BASE_SYSTEM_PROMPT = base_system_prompt("claude-subscription")
 
@@ -61,3 +66,14 @@ def test_providers_without_web_search_search_in_the_browser() -> None:
         assert "https://html.duckduckgo.com/html/?q=... or bing.com" in how
         assert "WebSearch" not in how
         assert how.startswith("You are Max")
+
+
+def test_the_tool_free_prompt_names_no_tool_and_says_what_it_cannot_do() -> None:
+    how = TOOL_FREE_BASE_PROMPT
+    assert how.startswith("You are Max")
+    assert OWNER_LANGUAGE_INSTRUCTION in how
+    for tool_word in ("memory_append", "browser_check", "WebSearch", "duckduckgo", "bing.com"):
+        assert tool_word not in how
+    assert "you cannot browse or search the web" in how
+    assert "say you cannot save it in this mode" in how
+    assert "Never say you opened a page, searched, ran an action or saved something" in how

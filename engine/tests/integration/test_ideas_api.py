@@ -2,14 +2,16 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import cast
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.ideas.store import IdeaStore
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
@@ -190,3 +192,56 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
             assert (await client.get("/v1/ideas")).json() == []
 
     asyncio.run(run())
+
+
+def _on_loop() -> bool:
+    try:
+        _ = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def _spy(
+    name: str, original: Callable[..., object], seen: list[tuple[str, bool]]
+) -> Callable[..., object]:
+    def spy(*args: object) -> object:
+        seen.append((name, _on_loop()))
+        return original(*args)
+
+    return spy
+
+
+def _failed_accept(*args: object) -> None:
+    raise RuntimeError("fixture: dispatch failed")
+
+
+def test_idea_routes_write_the_idea_file_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every idea-file write fsyncs; the routes run them on worker threads."""
+    seen: list[tuple[str, bool]] = []
+    for name in ("reserve", "take", "restore", "list_open"):
+        original = cast(Callable[..., object], getattr(IdeaStore, name))
+        monkeypatch.setattr(IdeaStore, name, _spy(name, original, seen))
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, FakeIdeas())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(
+            app,
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            raise_server_exceptions=False,
+        ),
+    )
+    with client:
+        _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
+        first, second, _ = client.get("/v1/ideas").json()
+        assert client.post(f"/v1/ideas/{first['id']}/dismiss").status_code == 204
+        monkeypatch.setattr("maxd.api.ideas._accept", _failed_accept)
+        assert client.post(f"/v1/ideas/{second['id']}/accept").status_code == 500
+        assert second["id"] in [idea["id"] for idea in client.get("/v1/ideas").json()]
+
+    assert {name for name, _ in seen} == {"reserve", "take", "restore", "list_open"}
+    assert [entry for entry in seen if entry[1]] == []

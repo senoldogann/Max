@@ -2,7 +2,8 @@
 
 import os
 import tempfile
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
@@ -29,9 +30,14 @@ def _idea_key(spec: IdeaSpec) -> tuple[str, str, str | None]:
 
 @dataclass(frozen=True, slots=True)
 class IdeaStore:
-    """Used only from maxd's event loop; mutations have no suspension points."""
+    """Atomic file store; routes call it on worker threads, off the event loop.
+
+    Each read-modify-write holds the store's lock, so two threads cannot
+    both take one idea or lose each other's update.
+    """
 
     path: Path
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, compare=False)
 
     def _read(self) -> _State:
         try:
@@ -52,10 +58,15 @@ class IdeaStore:
             scratch.unlink(missing_ok=True)
 
     def list_open(self) -> list[StoredIdea]:
+        # A replace is atomic, so a read needs no lock.
         return self._read().ideas
 
     def reserve(self, day: date, manual: bool) -> bool:
         """Reserve one UTC day before provider access so a restart cannot repeat it."""
+        with self._lock:
+            return self._reserve(day, manual)
+
+    def _reserve(self, day: date, manual: bool) -> bool:
         current = self._read()
         if not manual and (
             (current.last_attempt is not None and current.last_attempt >= day)
@@ -66,6 +77,10 @@ class IdeaStore:
         return True
 
     def add(self, batch: list[IdeaSpec], now: datetime) -> None:
+        with self._lock:
+            self._add(batch, now)
+
+    def _add(self, batch: list[IdeaSpec], now: datetime) -> None:
         current = self._read()
         existing = {
             (i.spec.kind, i.spec.prompt, getattr(i.spec, "cron", None)) for i in current.ideas
@@ -82,6 +97,10 @@ class IdeaStore:
 
     def take(self, idea_id: str) -> StoredIdea | None:
         """Consume once before dispatch so repeated requests cannot run the idea twice."""
+        with self._lock:
+            return self._take(idea_id)
+
+    def _take(self, idea_id: str) -> StoredIdea | None:
         current = self._read()
         idea = next((idea for idea in current.ideas if idea.id == idea_id), None)
         if idea is not None:
@@ -95,7 +114,8 @@ class IdeaStore:
 
     def restore(self, idea: StoredIdea) -> None:
         """Put an idea back if a synchronous accept failed before dispatch."""
-        current = self._read()
-        self._write(
-            _State(last_attempt=current.last_attempt, ideas=[idea, *current.ideas][:_MAX_OPEN])
-        )
+        with self._lock:
+            current = self._read()
+            self._write(
+                _State(last_attempt=current.last_attempt, ideas=[idea, *current.ideas][:_MAX_OPEN])
+            )

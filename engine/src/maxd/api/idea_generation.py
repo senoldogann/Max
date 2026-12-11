@@ -1,5 +1,6 @@
 """Generate suggestions without tools, and record the attempt as ordinary Activity."""
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
@@ -114,6 +115,23 @@ class IdeaGeneration:
         reserved = self.store.reserve(day, manual)
         if not reserved:
             return None
+        self.current_run = self.launcher.text_job(job)
+        return self.current_run
+
+    async def refresh(self, now: datetime) -> str | None:
+        """The owner's manual refresh: like ``start(now, True)``, with the slot write
+        on a worker thread so the route never fsyncs on the event loop."""
+        active = self._active_run()
+        if active is not None or self.launcher.provider is None:
+            return active
+        job = self._job(True)
+        if job is None:
+            return None
+        _ = await asyncio.to_thread(self.store.reserve, now.astimezone(UTC).date(), True)
+        # Another refresh or the daily check may have started a job meanwhile.
+        active = self._active_run()
+        if active is not None:
+            return active
         self.current_run = self.launcher.text_job(job)
         return self.current_run
 

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from maxd.schedules.due import due_slots
+from maxd.schedules.due import DueSlot, due_slots, wait_in_line
 from maxd.schedules.models import ScheduleOut
 
 
@@ -64,3 +64,25 @@ def test_dst_second_fold_can_catch_a_later_first_fold_wall_minute() -> None:
     assert [item.at for item in due_slots([schedule], second_fold)] == [
         _time("2026-10-25T00:45:00Z")
     ]
+
+
+def _slot(schedule_id: str, at: str) -> DueSlot:
+    schedule = ScheduleOut(
+        id=schedule_id,
+        prompt="Summarize",
+        kind="cron",
+        cron="0 * * * *",
+        created_at=_time("2026-12-01T00:00:00Z"),
+        last_slot=None,
+    )
+    return DueSlot(schedule, _time(at))
+
+
+def test_a_waiting_schedule_keeps_its_turn_and_takes_its_newest_slot() -> None:
+    a, b = _slot("a", "2026-12-10T09:00:00Z"), _slot("b", "2026-12-10T09:00:00Z")
+    waiting = wait_in_line(wait_in_line((), a), b)
+    assert waiting == (a, b)
+    newer_a = _slot("a", "2026-12-10T10:00:00Z")
+    assert wait_in_line(waiting, newer_a) == (newer_a, b)
+    c = _slot("c", "2026-12-10T09:00:00Z")
+    assert wait_in_line(waiting, c) == (a, b, c)

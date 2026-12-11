@@ -99,7 +99,9 @@ class MemoryTools:
             async with self._lock:
                 if denied := decision.refusal("Max did not allow this action."):
                     return ToolResult(denied, True)
-                byte_count = self._files.write(request.file, request.content)
+                byte_count = await asyncio.to_thread(
+                    self._files.write, request.file, request.content
+                )
         except OSError as error:
             _LOG.warning(
                 "memory_tool_failed",
@@ -129,7 +131,7 @@ class MemoryTools:
             async with self._lock:
                 if denied := decision.refusal("Max did not allow this action."):
                     return ToolResult(denied, True)
-                byte_count = self._files.append_memory(request.text)
+                byte_count = await asyncio.to_thread(self._files.append_memory, request.text)
         except OSError as error:
             _LOG.warning(
                 "memory_tool_failed",
