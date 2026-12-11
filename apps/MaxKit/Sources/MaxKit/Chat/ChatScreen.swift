@@ -2,6 +2,10 @@ import SwiftUI
 
 /// The chat column: the transcript, the run's failure if any, and the composer.
 ///
+/// The transcript scrolls under the top chrome and under the composer: the composer sits in a
+/// bottom safe-area inset with no background of its own, and the platform soft edge fades rows
+/// at both ends instead of cutting them off under the chrome or the composer.
+///
 /// A reply that never arrived leaves its caption under the owner's message, where the
 /// reply would have been, so an old failure stays with its message as the chat goes on.
 public struct ChatScreen: View {
@@ -17,8 +21,15 @@ public struct ChatScreen: View {
     }
 
     public var body: some View {
+        transcript
+            .background(MaxTheme.ColorToken.background.color)
+    }
+
+    /// The composer and the status lines under it, in the bottom safe-area inset so the
+    /// transcript scrolls under them. The inset has no background of its own; only the
+    /// composer capsule keeps its opaque `surface` fill.
+    private var composerArea: some View {
         VStack(spacing: 0) {
-            transcript
             Composer(
                 text: draftBinding,
                 onSend: {
@@ -37,7 +48,6 @@ public struct ChatScreen: View {
             dictationStatus
             readOnlyStatus
         }
-        .background(MaxTheme.ColorToken.background.color)
     }
 
     /// The text field's binding: writes go through the session so an edit clears the
@@ -119,6 +129,12 @@ public struct ChatScreen: View {
             }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
+            // The transcript scrolls under the top chrome and under the composer; the
+            // platform soft edge fades rows at both ends instead of cutting them off.
+            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                composerArea
+            }
             // Scroll as a bubble pops in, not while its text is collected.
             .onChange(of: lastVisibleChatMessageID(session.transcript)) { _, last in
                 guard let last else { return }

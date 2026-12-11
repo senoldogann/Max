@@ -32,6 +32,7 @@ struct ApprovalsSegment: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .task { await session.load() }
     }
 

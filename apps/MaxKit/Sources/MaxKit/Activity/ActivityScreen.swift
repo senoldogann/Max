@@ -47,6 +47,7 @@ public struct ActivityScreen: View {
             .padding(MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         // Pull to refresh. A failure keeps the rows it had and the error line
         // on screen, so the owner can pull again.
         .refreshable {

@@ -41,6 +41,7 @@ struct MacIdeasScreen: View {
             .padding(MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbar {
             Button("New ideas", systemImage: "arrow.clockwise") {
                 Task { await session.refresh() }

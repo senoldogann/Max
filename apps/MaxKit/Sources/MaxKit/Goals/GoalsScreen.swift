@@ -23,6 +23,7 @@ public struct GoalsScreen: View {
             .padding(MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .task { await session.load() }
         .sheet(item: $creatingCategory) { category in
             CreateGoalSheet(session: session, category: category)
