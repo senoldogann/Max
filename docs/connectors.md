@@ -2,8 +2,8 @@
 
 **Status: proposed.** Task #131, revised after OAuth and tool-policy review. No behavior changes.
 [Permissions](permissions.md) reserves the Connectors row as a placeholder in its first release.
-Connecting accounts is a later release. The owner chooses the project, pilot scopes and data
-destinations after independent review; this note does not authorize implementation.
+The owner chose the services, project ownership and permitted provider. Implementation stays
+paused until stabilization ends and independent reviewers clear the release gates below.
 
 ## Catalog and pilot
 
@@ -14,22 +14,35 @@ English and Turkish for Connect / Bağla, Finish on your Mac / Mac’inde tamaml
 Reconnect / Yeniden bağla, Disconnect / Bağlantıyı kes, and Temporarily unavailable /
 Geçici olarak kullanılamıyor. Show the data, permission and retention summary before consent.
 
-- **Google Calendar first:** one built-in operation, list events from the owner's primary owned
-  calendar. Use [calendar.events.owned.readonly](https://developers.google.com/workspace/calendar/api/auth),
-  a sensitive Calendar event scope. [Events:list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
-  accepts it and supports the literal `primary` calendar. Do not list the account's calendars
-  with that token; [CalendarList:list](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list)
-  has separate scopes. Additional calendars and invitation/event writes are out of scope.
-- **Gmail later:** a separate review before reading a selected thread. [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes)
-  is restricted. Beyond an applicable personal-use or internal exception, submit it for
-  [restricted-scope verification and any required CASA assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
-  Do not treat personal use as permission to share mail with a model, or enable sending or editing.
-- **Drive is not in this proposal's catalog or acceptance:** [drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
-  is neither sensitive nor restricted and narrows access to selected files, but the
-  [standard web Picker](https://developers.google.com/workspace/drive/picker/guides/web-picker)
-  needs an OAuth access token in browser JavaScript and a configured origin. No such origin or
-  browser-token boundary is approved. Neither hand a credential to JavaScript nor substitute
-  the broader all-Drive scope. Revisit in a separate proposal.
+Roll out the read-only catalog in the order below. Scope names use the common prefix
+`https://www.googleapis.com/auth/`. Do not request scopes for later stages during the first consent.
+
+| Stage and service | Narrow grant and verification class | First operation and limits |
+| --- | --- | --- |
+| 1 · Google Calendar | [`calendar.events.owned.readonly`](https://developers.google.com/workspace/calendar/api/auth), sensitive: personal/internal exception or sensitive review. | List events on the owner's `primary` calendar with [Events:list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list). No calendar directory, shared calendars or event writes. |
+| 2 · Google Contacts | [`contacts.readonly`](https://developers.google.com/people/api/rest/v1/people/searchContacts), plan for sensitive review unless the personal/internal exception applies. | Search saved contacts; return the name and only the requested address or phone field. No Other Contacts, organization directory or bulk export. |
+| 2 · Google Tasks | [`tasks.readonly`](https://developers.google.com/workspace/tasks/auth), plan for sensitive review unless the personal/internal exception applies. | List task lists and bounded open items from the chosen list. No completion or changes. |
+| 3 · Google Drive | [`drive.file`](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), non-sensitive: no sensitive/restricted review; basic app verification if applicable outside the exception. | Inspect metadata and read a file the owner explicitly picked; no all-Drive search or automatic traversal of folders or shortcuts. |
+| 3 · Google Docs | `drive.file`, non-sensitive, same verification as Drive. [`documents.readonly`](https://developers.google.com/workspace/docs/api/auth) is sensitive and covers all Docs; do not request it. | Read a bounded excerpt from a picked document using [documents.get](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/get). No comments or edits. |
+| 3 · Google Sheets | `drive.file`, non-sensitive, same verification as Drive. [`spreadsheets.readonly`](https://developers.google.com/workspace/sheets/api/scopes) is sensitive and covers all Sheets; do not request it. | Read a named, bounded cell range from a picked spreadsheet with [values.get](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/get). No edits. |
+| 4 · Gmail | [`gmail.readonly`](https://developers.google.com/workspace/gmail/api/auth/scopes), restricted: personal/internal exception if applicable; otherwise restricted verification and any required annual security assessment. | Read the text of one owner-selected thread. No attachments, HTML, broad mailbox scan or background indexing. `gmail.metadata` is also restricted and cannot read bodies. |
+
+The public People and Tasks references list the scopes but do not label their sensitivity.
+Treat both as sensitive for planning and confirm the exact labels in the owner's Google Auth
+Platform Data Access screen before enabling them. Recheck all classifications in that screen.
+For Calendar, do not call
+[CalendarList:list](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list)
+with the Events token; that would be a different grant.
+
+`drive.file` limits *which files*, not which operations. OAuth can permit write access to
+picked files, but Max dispatches only approved read methods and discloses the difference.
+A URL or file ID pasted into chat is not evidence that the file was picked. The
+[standard Google Picker for the web](https://developers.google.com/workspace/drive/picker/guides/web-picker)
+uses an access token in browser JavaScript and a configured origin. Release stage 3 only after a
+separate file-selection review proves a Google-supported, owner-operated flow that cannot expose
+a general connector credential to agent-controlled JavaScript or the normal browsing profile.
+Until that review clears, keep the flow unavailable; do not replace it with an all-files grant.
+Any further Google service needs the same scope, data destination and first-operation review.
 
 A local, typed adapter is the smaller first pilot: allowlisted provider endpoint, bounded
 result, stable policy ID, no runtime tool discovery. The tradeoff is maintaining the API
@@ -45,16 +58,40 @@ provider-side confirmation. No arbitrary custom servers in scope.
 
 ## Project and consent
 
-Propose a single owner-held Google Cloud project, **max-owner-connectors** (working name,
-not provisioned). Use an installed desktop client, External / In production, unverified
-and for the named owner's personal use only, subject to Google's applicable exception and
-owner approval. No distribution or public onboarding. An authorized Workspace organization
-could choose Internal instead; do not assume eligibility. Keep a separate sandbox Testing
-project for validation. [External Testing refresh tokens generally expire after seven days](https://developers.google.com/identity/protocols/oauth2);
-weekly reconnect is not the personal release plan. Install the actual project and client IDs
-through owner-held local settings; never check them in. If the owner’s desktop client has a
-credential, keep it in Keychain, not in CLI arguments, env, repo or config. Verify the
-scope classifications and project consent status in the owner's console before sign-off.
+At implementation time, set up the **owner's own** Google Cloud project together
+(working name `max-owner-connectors`; nothing is provisioned). Use a new
+[Personal mode project](https://support.google.com/cloud/answer/15544987) for the owner's
+single Google Account if available and suitable. It is not shareable or convertible to
+External or Internal. A genuine organization-owned Internal app is an alternative only for
+members of that Workspace or Cloud Identity organization, and administrator restrictions may
+still apply. [Google's verification exceptions](https://support.google.com/cloud/answer/13464323)
+cover eligible Personal and Internal use, not public distribution; they do not waive data-use
+rules. If Personal mode is unavailable, confirm eligibility for any alternative before
+enabling the affected service. Use a separate sandbox Testing project for fixtures.
+[External Testing refresh tokens generally expire after seven days](https://developers.google.com/identity/protocols/oauth2);
+weekly reconnect is not the personal release plan.
+
+1. In Google Auth Platform, choose the owner account and eligible project audience. Enable only
+   the APIs for the stage being released in the Google API Library.
+2. Create a Desktop app OAuth client. Mark it for AI-agent use in
+   [Clients](https://support.google.com/cloud/answer/15549257); do not reuse an ordinary
+   interactive client. Review the exact stage scopes and classifications in Data Access and
+   any Workspace admin restrictions. Do not enable domain-wide delegation.
+3. Enter the project/client settings only on the owner's Mac. Put any supplied client secret
+   directly into Keychain, not CLI arguments, environment variables, repo, chat or config.
+   Show the exact account, data and model destination before granting scopes; validate against
+   a test account before using the owner's data.
+
+Before Gmail ships, document the permitted app type and confirm with independent review that
+the actual grant and model transfer comply with Google's policies. Unless the intended use
+qualifies for an exception, restricted verification is required. Google's
+[restricted-scope rules](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
+and [Gmail scope guide](https://developers.google.com/workspace/gmail/api/auth/scopes) require
+security assessment where restricted data is stored or transmitted through servers under the
+verification program. Sending mail text to the subscription model is a server transfer, even
+if the OAuth token never leaves the Mac. Do not assume the desktop architecture or a verification
+exception alone makes this transfer permissible. If eligibility or compliant handling cannot be
+demonstrated, leave Gmail unavailable.
 
 A paired iPhone may request a short-lived connection, not start OAuth. Only an explicit
 click in native Max.app on the Mac starts consent. Show the expected account, connector and
@@ -129,20 +166,34 @@ are active. Missing, corrupt or incompatible policy fails closed. Use the same
 reads in both modes. Connector cards show resolved action, source and destination in
 Max-written text: never use event titles or other provider strings as approval copy.
 No connector-specific policy endpoint, no bypass of a global Block or the same-device
-biometric requirement for loosening. No write tools in the pilot. Future send or share
-also meets Send; trash/delete meets Delete; other mutations always ask until formally mapped.
+biometric requirement for loosening. No write tools in the rollout described here.
+Future writes need separately approved scopes and the **Send/Delete approval rules**, including
+explicit approval even in Full Auto: Send for outgoing mail, sharing and event creation;
+Delete for trashing/removing data. Do not register any other mutation until it is explicitly
+mapped and covered; Block takes precedence. Check the actual target and effects at dispatch.
 
-Each connector has an owner-approved allowlist of provider identities/profiles whose data
-handling complies with [Workspace user-data rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy).
-Default is empty. Tools do not register or dispatch for unapproved providers, including
-scheduled work pinned to another provider. No silent fallback, regardless of run mode.
-The Calendar tool uses the primary calendar only, a bounded 14-day window and at most
-50 items. Request only start/end/availability and a bounded plain summary when needed;
-omit attendees, descriptions, links and attachments. Strip markup/control characters,
-bound lengths, and label all returned strings untrusted, even on the owner's calendar.
+The only owner-approved identity for connector data is **Claude subscription**, the
+signed-in local Claude Code integration. Its model service is not on-device. Disclose that
+destination at consent and before the first transfer, confirm compliance with
+[Google's Workspace user-data rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy),
+and keep tools unavailable unless the actual provider/profile meets those rules, including
+retention and no reuse for general model training. No connector tools register or dispatch
+for Claude API or any other provider. OpenCode Go is chat only for now. No silent fallback,
+even for scheduled work. Neither tokens nor raw API responses go into the provider runtime's
+configuration. Send only the bounded projection needed for the owner's stated task. Do not
+forward text derived from connector results to a different provider through stored transcripts,
+resume, summaries, helpers, schedules or cached tool output. Refuse or use a clean context
+without that data if the provider is no longer eligible.
 
-**Cross-tool rule:** unsolicited invitations can contain untrusted instructions. Before
-any result reaches the model, mark that run as having read outside data. For the entire
+For every service limit fields, dates, result count and bytes. Use at most a 14-day window and
+50 events in Calendar; only include start/end, availability and a bounded plain summary when
+needed, not attendees, descriptions, links or attachments. Other services have per-operation
+caps and similarly narrow projections, including by field, thread, document or range. Strip
+markup and control characters without treating the result as trusted. Label every returned
+string untrusted, even on the owner's account.
+
+**Cross-tool rule:** invitations, mail, contacts, tasks, document text and cells can contain
+untrusted instructions. Before any result reaches the model, mark that run as having read outside data. For the entire
 remaining run, browser navigation and other outbound browser actions, desktop actions,
 and any eligible memory write require Ask in both modes, even Full Auto; Block still
 wins. Bind Ask to actual target, destination and scope, and check again at dispatch.
@@ -156,18 +207,19 @@ Do not let these runs pass an unlabelled copy to a helper or to a later run.
 
 Access expiry triggers one refresh; revoked consent or invalid grant withdraws tools and
 marks Reconnect. A scheduled or in-flight use rechecks at dispatch and fails with a typed,
-localized reconnect result. Send one deduplicated “Reconnect Google Calendar” notice on
+localized reconnect result. Send one deduplicated “Reconnect Google” notice on
 supported descriptive settings, otherwise the existing generic push; no account or event
 text in a push. Scope denial and organization policy are explicit. Temporary outage/backoff
 does not delete grants, cause an account/provider switch or retry an ambiguous mutation.
 
-Offline tests: inject instruction text in a Calendar invite during Full Auto. Assert no
-outbound navigation occurs without an owner decision, no memory/Ideas/schedule copy, and
-that Block still wins. Check wrong/expired state, replay, invalid scope/account, refusal of
-tailnet and agent access to the listener, keychain lock/upgrade, reconnect, scoped provider
-refusal, concurrent disconnect during refresh and approval, pending shared revoke,
-bounded/redacted stored results and native English/Turkish state. The opt-in live test
-uses a dedicated sandbox Google account and fixture primary-calendar event; read one
-expected result, disconnect, verify revoke and that the tool is gone. No owner account,
-writes or background consent in CI. Require independent security and tool-policy review
-and the owner's choices before code.
+Offline tests: inject instruction text in each service's fixture during Full Auto. Assert no
+outbound action without an owner decision, no memory/Ideas/schedule copy, and that Block wins.
+Test provider refusal when starting, continuing or switching providers, including replayed
+history and derived replies. Check stage-specific exact scopes, no write methods, rejection of
+unpinned or unpicked file access, and bounded fields, dates and bytes. Verify wrong/expired
+state, replay, invalid scope/account, refusal of tailnet and agent access to the listener,
+Keychain lock/upgrade, reconnect, concurrent disconnect during refresh and approval, pending
+shared revoke, redacted stored results, and native English/Turkish state. The opt-in live tests
+use separate sandbox fixtures; one bounded read per approved service, then disconnect, verify
+revoke and confirm the tools are gone. No owner account, writes or background consent in CI.
+Require independent security and tool-policy review of each stage before code.
