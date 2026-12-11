@@ -16,7 +16,9 @@ struct MaxMacApp: App {
     /// Owned by the app and started with it, so a device asking to pair is
     /// confirmed wherever the owner is, even with no window open.
     @State private var pairingNotifier: PairingNotifier
-    @AppStorage("appearance") private var appearance: AppearanceChoice = .system
+    /// The device's appearance settings, injected into every scene so
+    /// the main window, Settings and the menu bar recolor together.
+    @State private var appearance = AppearanceSettingsStore()
 
     init() {
         let approvalNotifier = ApprovalNotifier()
@@ -35,7 +37,9 @@ struct MaxMacApp: App {
                 inspectorPanel: $inspectorPanel
             )
                 .modifier(OnboardingLauncher(session: onboardingSession))
-                .preferredColorScheme(colorScheme(for: appearance))
+                .appearanceSettings(appearance)
+                .tint(Color(pair: appearance.tokens.accent))
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
                 .onReceive(
                     NotificationCenter.default.publisher(
                         for: NSApplication.willTerminateNotification
@@ -48,13 +52,18 @@ struct MaxMacApp: App {
 
         Window("Welcome to Max", id: "onboarding") {
             MacOnboardingView(session: onboardingSession)
+                .appearanceSettings(appearance)
+                .tint(Color(pair: appearance.tokens.accent))
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
         .defaultSize(width: 560, height: 480)
         .windowResizability(.contentMinSize)
 
         Settings {
             MacPermissionsView()
-                .preferredColorScheme(colorScheme(for: appearance))
+                .appearanceSettings(appearance)
+                .tint(Color(pair: appearance.tokens.accent))
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
 
         MenuBarExtra {
@@ -63,6 +72,9 @@ struct MaxMacApp: App {
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )
+            .appearanceSettings(appearance)
+            .tint(Color(pair: appearance.tokens.accent))
+            .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         } label: {
             menuSession.status.icon.image
                 .accessibilityLabel(menuSession.status.title)

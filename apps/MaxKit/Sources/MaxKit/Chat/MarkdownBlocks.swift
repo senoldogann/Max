@@ -107,6 +107,8 @@ struct MarkdownBlocksView: View {
     /// Inline code takes the secondary color, except on the owner's
     /// inverted bubble, where it keeps the bubble's ink.
     var codeForeground: Color? = MaxTheme.ColorToken.textSecondary.color
+    /// Links take the `link` token; a chat bubble passes its theme's link color.
+    var linkColor: Color = MaxTheme.ColorToken.link.color
 
     @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 5
     @ScaledMetric(relativeTo: .body) private var indentStep: CGFloat = 16
@@ -156,7 +158,7 @@ struct MarkdownBlocksView: View {
             .lineSpacing(lineSpacing)
     }
 
-    /// The text with its inline Markdown, links in the `link` token and
+    /// The text with its inline Markdown, links in `linkColor` and
     /// code in the code face.
     private func styledInline(_ text: String) -> AttributedString {
         var attributed = MarkdownInline.attributed(text)
@@ -164,7 +166,7 @@ struct MarkdownBlocksView: View {
         let runs = attributed.runs.map { ($0.range, $0.link, $0.inlinePresentationIntent) }
         for (range, link, intent) in runs {
             if link != nil {
-                attributed[range].foregroundColor = MaxTheme.ColorToken.link.color
+                attributed[range].foregroundColor = linkColor
                 attributed[range].underlineStyle = .none
             } else if intent?.contains(.code) == true {
                 attributed[range].font = MaxTheme.TextStyle.code.font
@@ -174,7 +176,7 @@ struct MarkdownBlocksView: View {
             }
         }
         for range in references {
-            attributed[range].foregroundColor = MaxTheme.ColorToken.link.color
+            attributed[range].foregroundColor = linkColor
         }
         return attributed
     }

@@ -3,7 +3,7 @@ import SwiftUI
 /// One chat bubble.
 ///
 /// Assistant messages sit on the left in `surfaceMuted` without an avatar; the owner's
-/// messages sit on the right in `userBubble` with inverted text. See `docs/design.md`,
+/// messages sit on the right in the chat theme's bubble color. See `docs/design.md`,
 /// "Screens and components → Chat".
 ///
 /// A reply that just completed pops in whole: scale and opacity on a short
@@ -12,6 +12,9 @@ public struct MessageBubble: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var popped = false
+    /// The appearance store, when an app root injected one; previews and
+    /// components without it draw the default look.
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     private let message: ChatMessage
     private let popsIn: Bool
@@ -59,23 +62,32 @@ public struct MessageBubble: View {
                 content: message.text,
                 lists: false,
                 foreground: foregroundColor,
-                codeForeground: nil
+                codeForeground: nil,
+                linkColor: linkColor
             )
         } else {
-            MarkdownBlocksView(content: message.text, foreground: foregroundColor)
+            MarkdownBlocksView(content: message.text, foreground: foregroundColor, linkColor: linkColor)
         }
     }
 
     private var backgroundColor: Color {
         message.role.isOwner
-            ? MaxTheme.ColorToken.userBubble.color
+            ? Color(pair: appearance.tokens.userBubble)
             : MaxTheme.ColorToken.surfaceMuted.color
     }
 
     private var foregroundColor: Color {
         message.role.isOwner
-            ? MaxTheme.ColorToken.userBubble.contrastingColor
+            ? Color(pair: appearance.tokens.onUserBubble)
             : MaxTheme.TextStyle.body.colorToken.color
+    }
+
+    /// Links take the chat theme's accent, except on the owner's bubble,
+    /// where the bubble's own text color is the readable one.
+    private var linkColor: Color {
+        message.role.isOwner
+            ? Color(pair: appearance.tokens.onUserBubble)
+            : Color(pair: appearance.tokens.accent)
     }
 
     /// VoiceOver says who spoke before it reads the text.

@@ -21,6 +21,10 @@ public struct Composer: View {
     private static let controlSize: CGFloat = 36
 
     @Environment(\.displayScale) private var displayScale
+    /// The appearance store, when an app root injected one; previews and
+    /// components without it draw the default look.
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+
     @Binding private var text: String
     private let onSend: () -> Void
     private let onMic: () -> Void
@@ -87,9 +91,9 @@ public struct Composer: View {
             .accessibilityLabel(Text(localized("Stop dictation")))
         } else if ComposerSendRule.canSend(text) {
             Button { send() } label: {
-                icon(.send, color: MaxTheme.ColorToken.userBubble.contrastingColor)
+                icon(.send, color: Color(pair: appearance.tokens.onAccent))
                     .frame(width: Self.controlSize, height: Self.controlSize)
-                    .background(MaxTheme.ColorToken.userBubble.color, in: Circle())
+                    .background(Color(pair: appearance.tokens.accent), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))
