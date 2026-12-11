@@ -1,7 +1,6 @@
-"""Browser live view: watcher mailboxes and frame pacing (task 196).
+"""Browser live view: watcher mailboxes and frame pacing.
 
-Split out of ``maxd.live.browser`` so that module stays inside the project
-line limit. These helpers carry no CDP state: the hub in ``browser`` owns
+These helpers carry no CDP state: the hub in ``browser`` owns
 the screencast and hands frames to the subscriptions defined here.
 """
 

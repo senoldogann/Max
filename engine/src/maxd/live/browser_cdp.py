@@ -1,4 +1,4 @@
-"""Small CDP helpers for the browser live view (task 196).
+"""Small CDP helpers for the browser live view.
 
 The hub in ``maxd.live.browser`` owns capture; these are the raw calls and
 the page-URL probe it shares with the watchdog.

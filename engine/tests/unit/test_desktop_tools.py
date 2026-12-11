@@ -186,6 +186,10 @@ def test_a_failed_restore_never_replaces_the_original_error() -> None:
             assert "The desktop changed." in result.text
             assert "Steps completed: 1" in result.text
             assert "the app you had in front could not be brought back" in result.text
+            # One restore per focus step: a second one would find nothing
+            # remembered and report a focus the owner never had.
+            assert driver.applied.count("restore_focus") == 1
+            assert driver.restore_lock_held is True
         finally:
             await service.close()
 

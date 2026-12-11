@@ -17,10 +17,10 @@ from maxd.live import (
     BrowserLiveHub,
     LiveSubscription,
     LiveSubscriptionClosed,
+    browser_cdp,
     decode_frame,
 )
 from maxd.live import browser as live_browser
-from maxd.live import browser_cdp
 from maxd.live.browser import next_send_time
 
 

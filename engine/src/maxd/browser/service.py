@@ -13,8 +13,9 @@ logger = logging.getLogger(__name__)
 HANDOFF_KEEP_SECONDS = 600.0
 
 #: Whole-service shutdown budget (task 198). Runs are cancelled before this
-#: in the lifespan, so the actions lock should already be free; the bound
-#: only guards against a wedged action or session close holding exit open.
+#: in the lifespan, so no run should still hold its actions lock; close does
+#: not wait for them, and the bound only guards against a wedged session
+#: close holding exit open.
 CLOSE_TIMEOUT_SECONDS = 7.0
 
 

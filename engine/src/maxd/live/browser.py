@@ -6,11 +6,9 @@ last one stops it. All frames are acknowledged, but rate-limited delivery
 and newest-only mailboxes prevent a slow socket from backing up capture. A
 watchdog follows a page that appears, restarts capture after a browser
 restart and shows the idle state while no run has a page. The screencast
-never holds the browser actions lock.
-
-Task 196 split the module: watcher mailboxes and pacing live in
-``browser_stream``, the raw CDP calls in ``browser_cdp``. The names earlier
-code imports from here are re-exported unchanged.
+never holds a run's browser actions lock. Watcher mailboxes and pacing live
+in ``browser_stream``, the raw CDP calls in ``browser_cdp``; the public names
+are re-exported here.
 """
 
 import asyncio
@@ -178,7 +176,7 @@ class BrowserLiveHub:
         for watcher in watchers:
             watcher.close(error)
 
-    async def _sync_capture(self, subscription: LiveSubscription | None = None) -> None:
+    async def _sync_capture(self, subscription: LiveSubscription | None) -> None:
         """Match capture to the wanted size and the watched run.
 
         Capture keeps running while the watched run has a page; a stale CDP
@@ -306,7 +304,7 @@ class BrowserLiveHub:
                 if self._closed or not self._watchers:
                     return
                 try:
-                    await self._sync_capture()
+                    await self._sync_capture(None)
                 except Exception:
                     logger.exception("live_browser_restart_failed")
                     self._end_watchers(BROWSER_UNAVAILABLE)

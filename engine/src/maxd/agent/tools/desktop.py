@@ -120,22 +120,13 @@ class DesktopTools:
     async def _restore_focus(self, app: str | None) -> str | None:
         """Return the owner's app to the front after a focus step, and say so.
 
-        Takes the desktop actions lock, and reports a failed restore in the
-        step text: a restore never replaces the tool's own result or error.
-        Only when the focus step really ran: a step the gate refused never
-        moved focus, so nothing is put back.
+        The caller holds the desktop actions lock from the focus step through
+        the restore, so another run's desktop step cannot slip in between and
+        take over what the driver remembered. A failed restore is reported in
+        the step text: it never replaces the tool's own result or error. Only
+        when the focus step really ran: a step the gate refused never moved
+        focus, so nothing is put back.
         """
-        if app is None:
-            return None
-        try:
-            async with self._desktop.actions:
-                restored = await self._desktop.restore_focus()
-        except Exception as error:
-            return self._restore_failed(app, error)
-        return self._focus_note(app, restored)
-
-    async def _restore_focus_under_lock(self, app: str | None) -> str | None:
-        """The same restore for a caller that already holds the actions lock."""
         if app is None:
             return None
         try:
@@ -144,9 +135,29 @@ class DesktopTools:
             return self._restore_failed(app, error)
         return self._focus_note(app, restored)
 
-    async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+    async def _apply(
+        self, targets: list[Target], steps: list[Step], decisions: list[GateDecision]
+    ) -> ToolResult:
+        """Run the approved steps, restore focus once and read the app, in one lock hold."""
         completed = 0
         focused: str | None = None
+        async with self._desktop.actions:
+            try:
+                for target, step, decision in zip(targets, steps, decisions, strict=True):
+                    await self._desktop.apply_checked(target, step, decision.live)
+                    completed += 1
+                    if step.action == "focus":
+                        focused = target.app
+            except Exception as error:
+                return _failed(error, completed, await self._restore_focus(focused))
+            note = await self._restore_focus(focused)
+            try:
+                view = await self._desktop.look(targets[-1].app)
+            except Exception as error:
+                return _failed(error, completed, note)
+        return ToolResult(f"{note}\n{view}" if note else view, False)
+
+    async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             steps = _Act.model_validate(arguments).steps
             async with self._desktop.actions:
@@ -164,27 +175,23 @@ class DesktopTools:
                 if denied := decision.refusal("Desktop action was not approved."):
                     raise DesktopError(denied)
                 decisions.append(decision)
-            async with self._desktop.actions:
-                for target, step, decision in zip(targets, steps, decisions, strict=True):
-                    await self._desktop.apply_checked(target, step, decision.live)
-                    completed += 1
-                    if step.action == "focus":
-                        focused = target.app
-                note = await self._restore_focus_under_lock(focused)
-                view = await self._desktop.look(targets[-1].app)
-                return ToolResult(f"{note}\n{view}" if note else view, False)
         except ValidationError:
             return ToolResult("Give 1 to 25 valid desktop steps.", True)
-        except DesktopError as error:
-            note = await self._restore_focus(focused)
-            suffix = f" {note}" if note else ""
-            return ToolResult(f"{error} Steps completed: {completed}.{suffix}", True)
         except Exception as error:
-            _LOG.warning(
-                "desktop_tool_failed", extra={"tool": "desktop_act", "error": type(error).__name__}
-            )
-            note = await self._restore_focus(focused)
-            suffix = f" {note}" if note else ""
-            return ToolResult(
-                f"The desktop action failed. Steps completed: {completed}.{suffix}", True
-            )
+            return _failed(error, 0, None)
+        return await self._apply(targets, steps, decisions)
+
+
+def _failed(error: Exception, completed: int, note: str | None) -> ToolResult:
+    """The error result of desktop_act; an unexpected error is logged, not shown."""
+    if isinstance(error, DesktopError):
+        reason = str(error)
+    else:
+        _LOG.warning(
+            "desktop_tool_failed",
+            extra={"tool": "desktop_act", "error": type(error).__name__},
+            exc_info=error,
+        )
+        reason = "The desktop action failed."
+    suffix = f" {note}" if note else ""
+    return ToolResult(f"{reason} Steps completed: {completed}.{suffix}", True)
