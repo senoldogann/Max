@@ -51,6 +51,7 @@ struct ApprovalsSegment: View {
                 }
                 .tint(MaxTheme.ColorToken.statusGreen.color)
                 .disabled(!chatSession.canSetApprovalMode)
+                .accessibilityIdentifier("ask-first-switch")
                 .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             }

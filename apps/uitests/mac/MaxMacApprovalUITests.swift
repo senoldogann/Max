@@ -261,62 +261,19 @@ final class MaxMacApprovalUITests: XCTestCase {
         return try E2EHarness.requireDataDirectory()
     }
 
-    /// A fresh ask_risky conversation through the API, then the app on it:
-    /// a new conversation is full_auto, so the PATCH must land before the
-    /// send, and the app opens the newest chat, which is this one.
+    /// The app on a new chat with "Ask before risky actions" turned on
+    /// through its switch: a new conversation is full_auto, so the mode
+    /// must land before the send.
     @MainActor
     private func launchAskRiskyChat() async throws -> XCUIApplication {
         let dataDirectory = try requirePhase("MAX_E2E_APPROVALS")
-        let token = try String(
-            contentsOfFile: dataDirectory + "/local-device-token", encoding: .utf8
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
-        let created: CreatedConversation = try await api(
-            method: "POST", path: "v1/conversations", token: token,
-            body: CreateConversationBody()
-        )
-        let _: CreatedConversation = try await api(
-            method: "PATCH", path: "v1/conversations/\(created.id)", token: token,
-            body: ApprovalModeBody(approvalMode: "ask_risky")
-        )
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
+        E2EHarness.turnOnAskFirst(in: app)
         return app
-    }
-
-    /// The conversation the API answers with; only the id is read.
-    private struct CreatedConversation: Decodable {
-        let id: String
-    }
-
-    /// The empty body a conversation creation takes.
-    private struct CreateConversationBody: Encodable {}
-
-    /// The approval-mode patch body.
-    private struct ApprovalModeBody: Encodable {
-        let approvalMode: String
-
-        enum CodingKeys: String, CodingKey {
-            case approvalMode = "approval_mode"
-        }
-    }
-
-    /// One authenticated JSON call to the local maxd.
-    @MainActor
-    private func api<Body: Encodable, Response: Decodable>(
-        method: String, path: String, token: String, body: Body
-    ) async throws -> Response {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:8770/\(path)")!)
-        request.httpMethod = method
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(body)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        XCTAssertTrue((200..<300).contains(status), "\(method) \(path) answered \(status)")
-        return try JSONDecoder().decode(Response.self, from: data)
     }
 
     /// Types `text` into the composer and sends it.

@@ -100,6 +100,7 @@ struct ApprovalsInspector: View {
             }
             .tint(MaxTheme.ColorToken.statusGreen.color)
             .disabled(!chatSession.canSetApprovalMode)
+            .accessibilityIdentifier("ask-first-switch")
             MaxTheme.text(
                 "Max asks before paying, sending, deleting or changing system settings in the open chat.",
                 style: .caption
