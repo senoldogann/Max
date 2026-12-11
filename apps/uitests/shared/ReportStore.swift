@@ -21,18 +21,38 @@ enum ReportStore {
 
     /// The note of every stored report, oldest first.
     ///
-    /// Opened read-only with a busy timeout, never `immutable=1`:
-    /// a report maxd just committed may still live in the WAL, and
-    /// an immutable open would miss it.
+    /// Opened read-only with a busy timeout: a report maxd just
+    /// committed may still live in the WAL, which a read-only open
+    /// reads. maxd closes its connections between requests, and the
+    /// last close checkpoints the WAL into the main file and removes
+    /// it; a read-only open of the WAL-mode store then fails, because
+    /// it may not create the WAL itself (the Mac runner cannot write
+    /// into the data directory at all). Without a WAL the main file
+    /// holds every commit, so the store is then read as `immutable`.
     static func storedNotes(dataDirectory: String) throws -> [String] {
-        let path = URL(fileURLWithPath: dataDirectory)
-            .appendingPathComponent("maxd.sqlite3").path
+        let store = URL(fileURLWithPath: dataDirectory)
+            .appendingPathComponent("maxd.sqlite3")
+        do {
+            return try notes(in: store.absoluteString + "?mode=ro")
+        } catch Failure.sqlite(let message)
+            where !FileManager.default.fileExists(atPath: store.path + "-wal")
+        {
+            do {
+                return try notes(in: store.absoluteString + "?immutable=1")
+            } catch Failure.sqlite(let immutableMessage) {
+                throw Failure.sqlite("\(message); immutable: \(immutableMessage)")
+            }
+        }
+    }
+
+    /// The notes in the store a SQLite `file:` URI names.
+    private static func notes(in uri: String) throws -> [String] {
         var database: OpaquePointer?
-        guard sqlite3_open_v2(path, &database, SQLITE_OPEN_READONLY, nil)
+        guard sqlite3_open_v2(uri, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
             == SQLITE_OK, let database
         else {
             let message = database.map { String(cString: sqlite3_errmsg($0)) }
-                ?? "could not open \(path)"
+                ?? "could not open \(uri)"
             if let database { sqlite3_close(database) }
             throw Failure.sqlite(message)
         }
