@@ -34,6 +34,8 @@ class BrowserService:
         self._held: set[str] = set()
         self._handoff_keep_seconds = handoff_keep_seconds
         self._closed = False
+        #: maxd's own ports: the browser tools never open a local page on them.
+        self.engine_ports = config.engine_ports
 
     def actions(self, run_id: str) -> asyncio.Lock:
         """The lock for this run's page work.

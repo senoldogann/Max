@@ -137,7 +137,12 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
         RUN_LIMITS,
         SystemClock().now,

@@ -25,9 +25,13 @@ class _FakeSession:
 
     def __init__(self, pages: dict[str, tuple[str, str]]) -> None:
         self.pages = pages
+        self.engine_ports = frozenset({8770})
 
     def generation(self, run_id: str) -> int:
         return 0
+
+    def notices(self, run_id: str) -> tuple[str, ...]:
+        return ()
 
     async def snapshot(self, run_id: str) -> RawSnapshot:
         url, text = self.pages[run_id]
@@ -47,6 +51,7 @@ class _FakeSession:
         steps: Sequence[Step],
         approved: Sequence[ActionIdentity] | None,
         live: Sequence[Callable[[], bool] | None] | None,
+        commits: Sequence[bool] | None,
     ) -> ActResult:
         return ActResult(
             results=tuple(

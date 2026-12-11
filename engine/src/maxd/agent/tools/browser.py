@@ -10,11 +10,12 @@ from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity
+from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
+from maxd.agent.tools.targets import RISKY_BATCH, classifier_target, risky_batch
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckRefusedError,
@@ -26,8 +27,11 @@ from maxd.browser.driver import (
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
+from maxd.local_network import is_engine_url
 
 _LOG = logging.getLogger(__name__)
+
+_ENGINE_PAGE = "Max does not open or read its own engine's pages."
 
 
 class _NoArguments(BaseModel):
@@ -161,6 +165,9 @@ class BrowserTools:
             return ToolResult(
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
+        if is_engine_url(url, self._browser.engine_ports):
+            # Hard deny before the gate: no policy choice or approval opens it.
+            return ToolResult(_ENGINE_PAGE, True)
         async with self._browser.actions(run.run_id):
             view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
@@ -212,9 +219,14 @@ class BrowserTools:
             previous_epoch = view.epoch
             try:
                 url = await view.current_url()
+                served_locally = await view.served_locally()
             except BrowserDriverError:
                 url = None  # The lazy browser has not started yet.
-        decision = await self._gate.check(run, tool, ToolTarget(url or "about:blank", "look"))
+                served_locally = False
+        if url is not None and is_engine_url(url, self._browser.engine_ports):
+            return ToolResult(_ENGINE_PAGE, True)
+        target = ToolTarget(url or "about:blank", "look", local_network=served_locally)
+        decision = await self._gate.check(run, tool, target)
         async with self._browser.actions(run.run_id):
             if view.epoch != previous_epoch:
                 return _changed()
@@ -286,12 +298,18 @@ class BrowserTools:
                 if denied := decision.refusal("Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
+            # A step the gate passed as a commit may have its own confirm()
+            # accepted; every other dialog is dismissed.
+            commits = [
+                classify(classifier_target("browser_act", target)).risky
+                for target in planned.targets
+            ]
             async with self._browser.actions(run.run_id):
                 if view.epoch != planned.epoch:
                     return _changed()
                 return _result(
                     await view.act_checked(
-                        steps, planned.identities, [item.live for item in decisions]
+                        steps, planned.identities, [item.live for item in decisions], commits
                     )
                 )
         except BrowserDriverError as error:

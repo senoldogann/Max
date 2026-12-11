@@ -36,6 +36,7 @@ from maxd.providers.base import (
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -45,17 +46,37 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class RunToolAccess:
+    """A run's tool endpoint; ``web_search`` says whether it offers the provider's search.
+
+    The search is offered per run, from the permission policy when the run
+    starts: Web browsing on Block turns it off, and an unreadable policy
+    fails closed. A Block set later in the run cannot reach a CLI that is
+    already running; Max's own browser tools still refuse at once.
+    """
+
     url: str
     tokens: RunTokens
     web_search: bool
+    policy: PolicyStore
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
+        web_search = self.web_search and self._search_allowed(run)
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, web_search=self.web_search)
+            yield McpConnection(self.url, token, web_search=web_search)
         finally:
             self.tokens.revoke(token)
+
+    def _search_allowed(self, run: RunContext) -> bool:
+        try:
+            return allows_web_search(self.policy.read(), run.approval_mode)
+        except PolicyCorruptError as error:
+            logger.warning(
+                "web_search_off_policy_unreadable",
+                extra={"run_id": run.run_id, "error": str(error)},
+            )
+            return False
 
 
 @dataclass(frozen=True, slots=True)

@@ -52,11 +52,16 @@ Decisions worth knowing:
   Run words count only on buttons and menu items.
 - Viewing is not acting: opening System Settings or a checkout page is
   fine; toggling a setting or pressing the checkout button is not.
+- Opening or reading a browser page on the owner's own network (the
+  router, a LAN admin panel, a service on the Mac) is System settings,
+  not web browsing: the host is local by its URL, or the driver saw the
+  page served from a local address. maxd's own ports are refused before
+  the gate (see ``maxd.local_network``).
 - Typing pauses only into a card, CVC or IBAN field itself; filling the
-  e-mail or address fields of the same form does not. The exception is a
-  typed newline: in a terminal it runs the line, and in a
-  messaging app or compose page it sends, so it pauses like Return does
-  there. A newline typed anywhere else (Notes, a document) is just text.
+  e-mail or address fields of the same form does not. A typed newline
+  pauses where Return commits: it runs the line in a terminal and sends in
+  a messaging app or compose page. Elsewhere (Notes, a document, a script
+  app, where Return only edits) it is just text.
 - Matching is whole-token on lowercase ASCII, in English, Turkish and
   German, so "PayPal", "sender" and "silence" do not match "pay", "send"
   or "sil", while "ÖDE", "Ode" and "SIPARISI TAMAMLA" still match.
@@ -74,6 +79,7 @@ from maxd.agent.gate.page import (
     is_subscription_url,
 )
 from maxd.agent.gate.text import compact, fold, fold_all, has_token, matches_phrase
+from maxd.local_network import is_local_url
 
 
 class RiskCategory(StrEnum):
@@ -98,8 +104,9 @@ class GateTarget:
     """The resolved target of one tool call, as the gate sees it.
 
     ``key`` is the key a ``press`` action sends ("Enter", "Meta+Enter").
-    ``typed_text`` is the bounded text a typing action sends; it is only
-    classified, never logged, and stays out of the repr.
+    ``typed_text`` is the bounded typed text: classified, never logged or
+    in the repr. ``local_network``: the driver saw the page served from a
+    local address even though its URL names a public host.
     """
 
     tool_name: str
@@ -111,6 +118,7 @@ class GateTarget:
     app_bundle_id: str = ""
     key: str = ""
     typed_text: str = field(default="", repr=False)
+    local_network: bool = False
 
 
 @dataclass(frozen=True)
@@ -189,9 +197,6 @@ def _typing_category(target: GateTarget) -> RiskCategory:
     bundle_id = _bundle(target)
     if bundle_id in v.SETTINGS_BUNDLE_IDS:
         return RiskCategory.SYSTEM_SETTINGS
-    # A typed newline commits where Return does: it runs the line in a
-    # terminal and sends in a messaging app or compose page. In a script
-    # app Return only edits, so a typed newline there stays text.
     if "\n" in target.typed_text or "\r" in target.typed_text:
         if bundle_id in v.TERMINAL_BUNDLE_IDS:
             return RiskCategory.SYSTEM_SETTINGS
@@ -351,10 +356,21 @@ def _control_category(
     return _commit_category(target, action, role, name, submitting)
 
 
+def _opens_local_page(target: GateTarget, action: str) -> bool:
+    """Opening or reading a browser page on the owner's own network."""
+    return (
+        target.tool_name.startswith("browser_")
+        and action in v.PAGE_VISIT_ACTIONS
+        and (target.local_network or is_local_url(target.url))
+    )
+
+
 def _category(target: GateTarget) -> RiskCategory:
     action = fold(target.action)
     role = _role(target.element_role)
     name = fold(target.element_name)
+    if _opens_local_page(target, action):
+        return RiskCategory.SYSTEM_SETTINGS
     if action in v.PASSIVE_ACTIONS:
         return RiskCategory.NONE
     if action in v.TYPING_ACTIONS:

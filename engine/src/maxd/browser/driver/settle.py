@@ -51,3 +51,16 @@ async def wait_dom_quiet(page: Page, quiet_ms: int, max_ms: int, load_timeout_ms
         return cast(bool, await page.evaluate(_QUIET_SCRIPT, [quiet_ms, max_ms]))
     except PlaywrightError:
         return False
+
+
+async def wait_opened(page: Page, load_timeout_ms: int, quiet_timeout_ms: int) -> bool:
+    """Wait for a tab that just opened to load its first document, then settle.
+
+    The step that opened the tab already happened, so a tab that does not
+    load in time is read as it is, reported False, never raised.
+    """
+    try:
+        await page.wait_for_load_state("domcontentloaded", timeout=load_timeout_ms)
+    except PlaywrightError:
+        return False
+    return await wait_dom_quiet(page, SETTLE_QUIET_MS, SETTLE_MAX_MS, quiet_timeout_ms)
