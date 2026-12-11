@@ -63,21 +63,15 @@ public func deviceProofKeyErrorOutcome(
 }
 
 /// The outcome one thrown load or signing error means, unwrapping the
-/// CoreFoundation error CryptoKit carries for Secure Enclave failures.
+/// Security framework error behind Secure Enclave failures.
 func deviceProofKeyErrorOutcome(for error: Error) -> DeviceProofKeyErrorOutcome {
     if let laError = error as? LAError {
         return DeviceProofKeyErrorOutcome(
             failure: deviceProofFailure(for: laError.code), deletesKey: false
         )
     }
-    if let cryptoError = error as? CryptoKitError,
-        case .underlyingCoreFoundationError(let cfError) = cryptoError
-    {
-        return deviceProofKeyErrorOutcome(
-            domain: CFErrorGetDomain(cfError) as String,
-            code: CFErrorGetCode(cfError)
-        )
-    }
+    // Secure Enclave key operations throw the Security framework's CFError,
+    // which bridges to NSError (NSOSStatusErrorDomain with the OSStatus).
     let nsError = error as NSError
     return deviceProofKeyErrorOutcome(domain: nsError.domain, code: nsError.code)
 }
