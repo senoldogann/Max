@@ -73,15 +73,22 @@ public struct ApprovalCard: View {
         approval.icon.map(approvalIconGlyph) ?? approvalCategoryIcon(approval.category)
     }
 
+    /// One Category row per category the approval covers, with the
+    /// engine's detail rows around them: never fewer categories than
+    /// the approval actually spans.
     private var detailRows: [ApprovalDetailRow] {
-        approval.details.isEmpty
-            ? [
-                ApprovalDetailRow(
-                    label: String(localized: "Category", bundle: .module),
-                    value: approval.category.label
-                )
-            ]
-            : approvalDetailRows(approval.details, locale: locale)
+        approvalCardRows(
+            categories: approval.categories,
+            details: approval.details,
+            locale: locale
+        )
+    }
+
+    /// Whether any covered category is one this build does not know:
+    /// then the card is neutral and only Deny is enabled, however
+    /// specific the primary category is.
+    private var hasUnknownCategory: Bool {
+        approval.categories.contains(where: \.isUnknown)
     }
 
     private var details: some View {
@@ -110,7 +117,7 @@ public struct ApprovalCard: View {
         switch approval.status {
         case .pending:
             VStack(alignment: .leading, spacing: 8) {
-                if approval.category.isUnknown {
+                if hasUnknownCategory {
                     MaxTheme.text(
                         localized("Max asks about an action this app does not know yet; update this app to allow it."),
                         style: .caption, color: .textSecondary
@@ -118,7 +125,7 @@ public struct ApprovalCard: View {
                 }
                 VStack(spacing: 4) {
                     ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
-                        .disabled(approval.isDeciding || approval.category.isUnknown)
+                        .disabled(approval.isDeciding || hasUnknownCategory)
                     Button {
                         onDecide(false)
                     } label: {

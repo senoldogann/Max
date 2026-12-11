@@ -7,7 +7,11 @@ import Foundation
 /// preceded the request.
 public struct ChatApproval: Identifiable, Equatable, Sendable {
     public var id: String
+    /// The most specific category, as older engines sent it alone.
     public var category: ApprovalCategory
+    /// Every category the approval covers, in the engine's catalog order.
+    /// Never empty, so the card shows a row per category.
+    public var categories: [ApprovalCategory]
     /// What Max wants to do, as the engine worded it. Untrusted text.
     public var summary: String
     /// The card's title kind and typed arguments, icon kind and detail
@@ -27,6 +31,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     public init(
         id: String,
         category: ApprovalCategory,
+        categories: [ApprovalCategory],
         summary: String,
         titleKey: ApprovalTitleKey? = nil,
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
@@ -39,6 +44,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     ) {
         self.id = id
         self.category = category
+        self.categories = categories.isEmpty ? [category] : categories
         self.summary = summary
         self.titleKey = titleKey
         self.titleArgs = titleArgs
@@ -249,6 +255,7 @@ public func requestingApproval(
         ChatApproval(
             id: request.id,
             category: request.category,
+            categories: request.categories,
             summary: request.summary,
             titleKey: request.titleKey,
             titleArgs: request.titleArgs,

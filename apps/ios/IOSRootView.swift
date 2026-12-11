@@ -206,6 +206,14 @@ struct IOSRootView: View {
                             )
                         case .staleToken:
                             Task { await reconnect(trigger: .tokenRejected(currentToken)) }
+                        case .updateNeeded(let side):
+                            // The engine changed API version mid-session:
+                            // the same unavailable state the version gate
+                            // shows at connect, with no retry into 426s.
+                            becomeUnavailable(
+                                reason: chatSession.lastConnectionError ?? "",
+                                transition: .unavailableUpdateNeeded(side)
+                            )
                         case .live:
                             break
                         }

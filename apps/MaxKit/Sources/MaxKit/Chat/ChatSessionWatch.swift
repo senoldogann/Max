@@ -45,16 +45,35 @@ extension ChatSession {
     /// One watch poll: the authenticated version route, the lightest call
     /// the apps already use. Any HTTP answer means maxd is up, even a 500;
     /// only a transport failure counts against it, and a 401 means the
-    /// token is no longer accepted.
+    /// token is no longer accepted. An engine that now speaks another API
+    /// version — upgraded or rolled back mid-session, so protected calls
+    /// answer 426 — is the update-needed state the version gate shows at
+    /// connect, never a live chat polling into refusals.
     private func pollOnce() async {
         do {
             let info = try await client.serverInfo()
+            if let side = updateSide(compatibility(server: info, client: .current)) {
+                consecutiveFailures = 0
+                await applyConnectionSignal(
+                    .updateNeeded(side),
+                    error: MaxClientError.updateNeeded(body: ""),
+                    saveCache: true
+                )
+                return
+            }
             engineHasQueue = info.chatQueue == true
             consecutiveFailures = 0
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
             flushPendingPosts()
         } catch {
             if let clientError = error as? MaxClientError,
+                case .updateNeeded = clientError
+            {
+                consecutiveFailures = 0
+                await applyConnectionSignal(
+                    .updateNeeded(.app), error: error, saveCache: true
+                )
+            } else if let clientError = error as? MaxClientError,
                 case .http(let statusCode, _) = clientError,
                 statusCode == 401
             {
@@ -129,6 +148,17 @@ extension ChatSession {
             isReadOnly = true
             cacheSavedAt = .now
             lastConnectionError = error?.localizedDescription
+        case .updateNeeded(let side):
+            connectionState = .updateNeeded(side)
+            isConnected = false
+            isReadOnly = true
+            cacheSavedAt = .now
+            // The sentence names the side to update; a 426's own words
+            // only ever name this app, which is wrong for an old engine.
+            lastConnectionError = updateNeededMessage(side: side)
+            if saveCache {
+                writeCache()
+            }
         }
         // The trail keeps the transition with a fixed reason naming the
         // signal, never the error's words; recording a connection event
@@ -147,6 +177,7 @@ extension ChatSession {
         case .reachable: return "reachable"
         case .unreachable: return "unreachable"
         case .unauthorized: return "unauthorized"
+        case .updateNeeded: return "update_needed"
         }
     }
 }

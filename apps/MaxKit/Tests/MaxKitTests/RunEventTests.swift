@@ -66,7 +66,7 @@ final class RunEventTests: XCTestCase {
         XCTAssertEqual(frames.map(\.id), ["8", "9", "10"])
         let events = try frames.map { try decode($0.data) }
         XCTAssertEqual(events, [
-            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .systemSettings, summary: "Change a setting")),
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .systemSettings, categories: [.systemSettings], summary: "Change a setting")),
             .approvalResolved(id: "a1", status: .allowed),
             .done,
         ])
@@ -77,7 +77,51 @@ final class RunEventTests: XCTestCase {
         let event = try decode(#"{"type":"approval_requested","approval_id":"a1","category":"none","summary":"Change"}"#)
         XCTAssertEqual(
             event,
-            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .unknown(raw: "none"), summary: "Change"))
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .unknown(raw: "none"), categories: [.unknown(raw: "none")], summary: "Change"))
+        )
+    }
+
+    /// Every category the approval covers decodes from the event, in the
+    /// engine's order; absent or empty from an older engine reads as the
+    /// single category, and an unknown value decodes as `.unknown`.
+    func testApprovalRequestedCategoriesDecode() throws {
+        let event = try decode(
+            #"{"type":"approval_requested","approval_id":"a1","category":"payment","categories":["web_browsing","payment"],"summary":"Pay"}"#
+        )
+        XCTAssertEqual(
+            event,
+            .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: "a1", category: .payment,
+                    categories: [.webBrowsing, .payment], summary: "Pay"
+                )
+            )
+        )
+
+        let empty = try decode(
+            #"{"type":"approval_requested","approval_id":"a1","category":"memory","categories":[],"summary":"Remember"}"#
+        )
+        XCTAssertEqual(
+            empty,
+            .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: "a1", category: .memory, categories: [.memory],
+                    summary: "Remember"
+                )
+            )
+        )
+
+        let unknown = try decode(
+            #"{"type":"approval_requested","approval_id":"a1","category":"send","categories":["teleport","send"],"summary":"Send"}"#
+        )
+        XCTAssertEqual(
+            unknown,
+            .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: "a1", category: .send,
+                    categories: [.unknown(raw: "teleport"), .send], summary: "Send"
+                )
+            )
         )
     }
 

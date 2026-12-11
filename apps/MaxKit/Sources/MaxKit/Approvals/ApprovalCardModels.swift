@@ -133,7 +133,12 @@ public struct ApprovalDetail: Codable, Equatable, Sendable {
 /// reads as the generic title.
 public struct ApprovalRequestedEvent: Equatable, Sendable {
     public var id: String
+    /// The most specific category, as older engines sent it alone.
     public var category: ApprovalCategory
+    /// Every category the approval covers, in the engine's catalog order.
+    /// Never empty: an older engine that sent no array reads as
+    /// `[category]`, so the card never shows fewer categories than today.
+    public var categories: [ApprovalCategory]
     public var summary: String
     public var titleKey: ApprovalTitleKey?
     public var titleArgs: ApprovalTitleArgs
@@ -143,6 +148,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
     public init(
         id: String,
         category: ApprovalCategory,
+        categories: [ApprovalCategory],
         summary: String,
         titleKey: ApprovalTitleKey? = nil,
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
@@ -151,6 +157,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
     ) {
         self.id = id
         self.category = category
+        self.categories = categories.isEmpty ? [category] : categories
         self.summary = summary
         self.titleKey = titleKey
         self.titleArgs = titleArgs
@@ -164,7 +171,12 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var runID: String
     public var tool: String
+    /// The most specific category, as older engines sent it alone.
     public var category: ApprovalCategory
+    /// Every category the approval covers, in the engine's catalog order.
+    /// Never empty: an older engine that sent no array reads as
+    /// `[category]`, so a row never shows fewer categories than today.
+    public var categories: [ApprovalCategory]
     public var summary: String
     public var status: ApprovalStatus
     public var createdAt: String
@@ -189,6 +201,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         runID: String,
         tool: String,
         category: ApprovalCategory,
+        categories: [ApprovalCategory],
         summary: String,
         status: ApprovalStatus,
         createdAt: String,
@@ -206,6 +219,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.runID = runID
         self.tool = tool
         self.category = category
+        self.categories = categories.isEmpty ? [category] : categories
         self.summary = summary
         self.status = status
         self.createdAt = createdAt
@@ -225,6 +239,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case runID = "run_id"
         case tool
         case category
+        case categories
         case summary
         case status
         case createdAt = "created_at"
@@ -237,6 +252,57 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case titleArgs = "title_args"
         case icon
         case details
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        runID = try container.decode(String.self, forKey: .runID)
+        tool = try container.decode(String.self, forKey: .tool)
+        category = try container.decode(ApprovalCategory.self, forKey: .category)
+        // An older engine sent no array, and an empty one covers nothing:
+        // both read as the single category, never fewer than today. An
+        // unknown value in the array decodes as `.unknown`, like the
+        // single category, instead of dropping the whole list.
+        let decoded = try container.decodeIfPresent(
+            [ApprovalCategory].self, forKey: .categories
+        )
+        categories = decoded.flatMap { $0.isEmpty ? nil : $0 } ?? [category]
+        summary = try container.decode(String.self, forKey: .summary)
+        status = try container.decode(ApprovalStatus.self, forKey: .status)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        decidedAt = try container.decodeIfPresent(String.self, forKey: .decidedAt)
+        decidedByDevice = try container.decodeIfPresent(Int.self, forKey: .decidedByDevice)
+        conversationID = try container.decodeIfPresent(String.self, forKey: .conversationID)
+        conversationTitle = try container.decodeIfPresent(
+            String.self, forKey: .conversationTitle
+        )
+        scheduleID = try container.decodeIfPresent(String.self, forKey: .scheduleID)
+        titleKey = try container.decodeIfPresent(ApprovalTitleKey.self, forKey: .titleKey)
+        titleArgs = try container.decodeIfPresent(ApprovalTitleArgs.self, forKey: .titleArgs)
+        icon = try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon)
+        details = try container.decodeIfPresent([ApprovalDetail].self, forKey: .details)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(runID, forKey: .runID)
+        try container.encode(tool, forKey: .tool)
+        try container.encode(category, forKey: .category)
+        try container.encode(categories, forKey: .categories)
+        try container.encode(summary, forKey: .summary)
+        try container.encode(status, forKey: .status)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(decidedAt, forKey: .decidedAt)
+        try container.encodeIfPresent(decidedByDevice, forKey: .decidedByDevice)
+        try container.encodeIfPresent(conversationID, forKey: .conversationID)
+        try container.encodeIfPresent(conversationTitle, forKey: .conversationTitle)
+        try container.encodeIfPresent(scheduleID, forKey: .scheduleID)
+        try container.encodeIfPresent(titleKey, forKey: .titleKey)
+        try container.encodeIfPresent(titleArgs, forKey: .titleArgs)
+        try container.encodeIfPresent(icon, forKey: .icon)
+        try container.encodeIfPresent(details, forKey: .details)
     }
 }
 

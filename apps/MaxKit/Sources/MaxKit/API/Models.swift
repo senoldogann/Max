@@ -255,6 +255,7 @@ extension RunEvent: Decodable {
         case errorDetail = "error_detail"
         case approvalID = "approval_id"
         case category
+        case categories
         case summary
         case titleKey = "title_key"
         case titleArgs = "title_args"
@@ -291,11 +292,19 @@ extension RunEvent: Decodable {
         case "approval_requested":
             let id = try container.decode(String.self, forKey: .approvalID)
             let raw = try container.decode(String.self, forKey: .category)
+            let category = ApprovalCategory(rawValue: raw)
+            // Every category the approval covers; absent or empty from an
+            // older engine reads as the single category. An unknown value
+            // decodes as `.unknown`, like the single category.
+            let categories = try container.decodeIfPresent(
+                [ApprovalCategory].self, forKey: .categories
+            )
             let summary = try container.decode(String.self, forKey: .summary)
             self = .approvalRequested(
                 ApprovalRequestedEvent(
                     id: id,
-                    category: ApprovalCategory(rawValue: raw),
+                    category: category,
+                    categories: categories.flatMap { $0.isEmpty ? nil : $0 } ?? [category],
                     summary: summary,
                     titleKey: try container.decodeIfPresent(
                         ApprovalTitleKey.self, forKey: .titleKey

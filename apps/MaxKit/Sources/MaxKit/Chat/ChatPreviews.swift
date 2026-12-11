@@ -156,7 +156,8 @@ private struct ChatTranscriptPreview: View {
 #Preview("Approval card") {
     ApprovalCard(
         approval: ChatApproval(
-            id: "preview", category: .send, summary: "Send the draft to Ada.",
+            id: "preview", category: .send, categories: [.desktopControl, .send],
+            summary: "Send the draft to Ada.",
             status: .pending, afterMessageID: nil, isDeciding: false, decisionError: nil
         ),
         onDecide: { _ in }
