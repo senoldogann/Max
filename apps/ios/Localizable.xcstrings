@@ -331,6 +331,16 @@
         }
       }
     },
+    "Device name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz adı"
+          }
+        }
+      }
+    },
     "Dismiss" : {
       "localizations" : {
         "tr" : {
@@ -819,6 +829,16 @@
         }
       }
     },
+    "Rename device" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazı yeniden adlandır"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "tr" : {
@@ -1005,6 +1025,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'in ekranı, canlı"
+          }
+        }
+      }
+    },
+    "This device" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz"
           }
         }
       }
@@ -1252,7 +1282,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone'un eşleştirmesini kaldır"
+            "value" : "Bu iPhone için eşleştirmeyi kaldır"
           }
         }
       }
@@ -1268,7 +1298,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone'un eşleştirmesi kaldırılsın mı?"
+            "value" : "Bu iPhone için eşleştirme kaldırılsın mı?"
           }
         }
       }

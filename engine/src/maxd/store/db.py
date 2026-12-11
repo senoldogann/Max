@@ -152,6 +152,12 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE UNIQUE INDEX messages_run_role ON messages(run_id, role) WHERE run_id IS NOT NULL;
     CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
     """,
+    # A device name the owner set by renaming: startup must not overwrite it
+    # with the Mac's ComputerName.
+    """
+    ALTER TABLE devices ADD COLUMN name_set_by_owner INTEGER NOT NULL DEFAULT 0
+        CHECK (name_set_by_owner IN (0, 1));
+    """,
 )
 
 

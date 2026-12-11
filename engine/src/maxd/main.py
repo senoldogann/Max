@@ -43,7 +43,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
-from maxd.store.local_token import ensure_local_token
+from maxd.store.local_token import computer_name, ensure_local_token
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +194,7 @@ def main() -> None:
     token_store = DeviceTokenStore(settings.database_path)
     token_store.initialize()
     token_file = ensure_local_token(token_store, settings.data_dir)
+    token_store.set_local_name(computer_name())
     logger.info(
         "maxd_starting",
         extra={

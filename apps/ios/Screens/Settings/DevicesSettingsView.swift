@@ -13,6 +13,8 @@ struct DevicesSettingsView: View {
     @State private var devices: [Device]?
     @State private var failure: String?
     @State private var isUnpairPresented = false
+    @State private var renaming: Device?
+    @State private var renameText = ""
 
     var body: some View {
         content
@@ -33,6 +35,42 @@ struct DevicesSettingsView: View {
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {}
             }
+            .alert(
+                Text(verbatim: String(localized: "Rename device")),
+                isPresented: renamePresented
+            ) {
+                TextField(String(localized: "Device name"), text: $renameText)
+                Button(String(localized: "Save")) {
+                    Task { await rename() }
+                }
+                .disabled(deviceRenameName(renameText) == nil)
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            }
+    }
+
+    private var renamePresented: Binding<Bool> {
+        Binding(
+            get: { renaming != nil },
+            set: { isPresented in
+                if !isPresented { renaming = nil }
+            }
+        )
+    }
+
+    /// Renames the device in maxd, then reloads so the row shows the new
+    /// name on both apps.
+    private func rename() async {
+        guard case .connected(let client) = connection,
+            let device = renaming,
+            let name = deviceRenameName(renameText)
+        else { return }
+        renaming = nil
+        do {
+            try await client.renameDevice(id: device.id, name: name)
+            await load()
+        } catch {
+            failure = error.localizedDescription
+        }
     }
 
     @ViewBuilder
@@ -131,7 +169,12 @@ struct DevicesSettingsView: View {
             failure = error.localizedDescription
             return
         }
-        PairedDeviceStore.clear()
+        do {
+            try PairedDeviceStore.clear()
+        } catch {
+            failure = error.localizedDescription
+            return
+        }
         onUnpaired()
     }
 
@@ -164,10 +207,12 @@ struct DevicesSettingsView: View {
                 .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(device.name, style: .body)
+                MaxTheme.verbatim(presentation.nameText, style: .body)
                     .lineLimit(1)
                 MaxTheme.verbatim(
-                    "\(presentation.kindText) · \(presentation.lastSeenText)",
+                    presentation.subtitleText(
+                        thisDeviceText: String(localized: "This device")
+                    ),
                     style: .rowSubtitle
                 )
                 .lineLimit(1)
@@ -177,5 +222,11 @@ struct DevicesSettingsView: View {
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button(String(localized: "Rename")) {
+                renameText = device.name
+                renaming = device
+            }
+        }
     }
 }

@@ -131,4 +131,73 @@ final class PairingLinkTests: XCTestCase {
             ])
         )
     }
+
+    // MARK: - Keychain failures
+
+    func testKeychainFailureThrowsWithStatusAndLogsOnce() {
+        let adapter = FailingKeychainAdapter(status: -25308)
+        var logged: [PairedKeychainError] = []
+        let store = PairedCredentialsStore(adapter: adapter) { logged.append($0) }
+        for _ in 0..<2 {
+            XCTAssertThrowsError(try store.load()) { error in
+                XCTAssertEqual(
+                    error as? PairedKeychainError,
+                    PairedKeychainError(operation: .read, item: .baseURL, status: -25308)
+                )
+            }
+        }
+        XCTAssertEqual(logged.count, 1)
+        XCTAssertTrue(logged[0].localizedDescription.contains("-25308"))
+    }
+
+    func testKeychainStoreRoundTripsThroughAFakeAdapter() throws {
+        let adapter = FakeKeychainAdapter()
+        let store = PairedCredentialsStore(adapter: adapter) { _ in
+            XCTFail("no failure to log")
+        }
+        XCTAssertNil(try store.load())
+        let credentials = PairedCredentials(
+            baseURL: try XCTUnwrap(URL(string: "https://mac.tail1234.ts.net")),
+            deviceID: 7,
+            token: "secret"
+        )
+        try store.save(credentials)
+        XCTAssertEqual(try store.load(), credentials)
+        try store.clear()
+        XCTAssertNil(try store.load())
+    }
+}
+
+/// A Keychain that refuses every read with one OSStatus.
+private struct FailingKeychainAdapter: PairedKeychainAdapter {
+    var status: Int32
+
+    func read(item: PairedKeychainItem) throws -> String? {
+        throw PairedKeychainError(operation: .read, item: item, status: status)
+    }
+
+    func write(item: PairedKeychainItem, value: String) throws {
+        throw PairedKeychainError(operation: .write, item: item, status: status)
+    }
+
+    func delete(item: PairedKeychainItem) throws {
+        throw PairedKeychainError(operation: .delete, item: item, status: status)
+    }
+}
+
+/// An in-memory Keychain.
+private final class FakeKeychainAdapter: PairedKeychainAdapter, @unchecked Sendable {
+    private var values: [PairedKeychainItem: String] = [:]
+
+    func read(item: PairedKeychainItem) throws -> String? {
+        values[item]
+    }
+
+    func write(item: PairedKeychainItem, value: String) throws {
+        values[item] = value
+    }
+
+    func delete(item: PairedKeychainItem) throws {
+        values[item] = nil
+    }
 }

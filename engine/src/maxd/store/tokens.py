@@ -14,8 +14,8 @@ from maxd.store.db import connect, initialize_database
 
 type DeviceKind = Literal["local", "paired"]
 type Revocation = Literal["revoked", "not_found", "forbidden", "local"]
-type _DeviceRow = tuple[int, str, DeviceKind, str, float | None, str | None]
-_COLUMNS = "id, name, kind, created_at, pending_until, tailscale_login"
+type _DeviceRow = tuple[int, str, DeviceKind, str, float | None, str | None, int]
+_COLUMNS = "id, name, kind, created_at, pending_until, tailscale_login, name_set_by_owner"
 PAIR_APPROVAL_SECONDS = 120
 
 
@@ -40,6 +40,12 @@ class Device:
     created_at: str
     pending_until: float | None
     tailscale_login: str | None
+    name_set_by_owner: bool
+
+
+def _device(row: _DeviceRow) -> Device:
+    key, name, kind, created, pending, login, owner_named = row
+    return Device(key, name, kind, created, pending, login, bool(owner_named))
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,15 +99,15 @@ class DeviceTokenStore:
         candidate = hash_token(token)
         with closing(connect(self.database_path)) as db:
             rows = cast(
-                "list[tuple[int, str, DeviceKind, str, float | None, str | None, str]]",
+                "list[tuple[int, str, DeviceKind, str, float | None, str | None, int, str]]",
                 db.execute(
                     f"SELECT {_COLUMNS}, token_hash FROM devices WHERE revoked_at IS NULL"
                 ).fetchall(),
             )
         matched: Device | None = None
-        for key, name, kind, created, pending, login, stored in rows:
+        for key, name, kind, created, pending, login, owner_named, stored in rows:
             if hmac.compare_digest(stored, candidate):
-                matched = Device(key, name, kind, created, pending, login)
+                matched = Device(key, name, kind, created, pending, login, bool(owner_named))
         return matched
 
     def verify(self, token: str) -> bool:
@@ -131,7 +137,7 @@ class DeviceTokenStore:
                     " AND pending_until IS NULL ORDER BY id"
                 ).fetchall(),
             )
-        return [Device(*row) for row in rows]
+        return [_device(row) for row in rows]
 
     def set_push_token(self, device_id: int, token: str, environment: PushEnvironment) -> bool:
         """Store the caller's APNs token; False when the device is not active.
@@ -219,7 +225,7 @@ class DeviceTokenStore:
                     (now.timestamp(),),
                 ).fetchall(),
             )
-        return [Device(*row) for row in rows]
+        return [_device(row) for row in rows]
 
     def decide(self, device_id: int, allow: bool, now: datetime) -> bool:
         self.expire(now)
@@ -231,6 +237,32 @@ class DeviceTokenStore:
                     (None if allow else now.isoformat(), device_id, now.timestamp()),
                 ).rowcount
                 == 1
+            )
+
+    def rename(self, device_id: int, name: str) -> bool:
+        """Rename one active device and mark the name as the owner's.
+
+        Any active device may be renamed, the local Mac included; the flag
+        keeps startup from replacing an owner-chosen local name with the
+        Mac's ComputerName. False when no such active device exists.
+        """
+        with closing(connect(self.database_path)) as db, db:
+            return (
+                db.execute(
+                    "UPDATE devices SET name=?, name_set_by_owner=1 WHERE id=?"
+                    " AND revoked_at IS NULL AND pending_until IS NULL",
+                    (name, device_id),
+                ).rowcount
+                == 1
+            )
+
+    def set_local_name(self, name: str) -> None:
+        """Name the local device after this Mac, unless the owner renamed it."""
+        with closing(connect(self.database_path)) as db, db:
+            db.execute(
+                "UPDATE devices SET name=? WHERE kind='local' AND revoked_at IS NULL"
+                " AND name_set_by_owner=0",
+                (name,),
             )
 
     def revoke(self, caller: Device, target: int, now: datetime) -> Revocation:

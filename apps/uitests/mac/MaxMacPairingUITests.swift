@@ -199,21 +199,28 @@ final class MaxMacPairingUITests: XCTestCase {
     }
 
     /// Opens the Settings window with its standard shortcut and selects
-    /// the Appearance tab. The window remembers the last tab, so an earlier
-    /// test that left it on General must not decide where this one starts.
+    /// the Appearance section. The window remembers the last section, so
+    /// an earlier test that left it on Devices must not decide where this
+    /// one starts.
     @MainActor
     private func openSettings(in app: XCUIApplication) {
         app.typeKey(",", modifierFlags: .command)
-        let appearanceTab = app.buttons["Görünüm"]
-        XCTAssertTrue(
-            appearanceTab.waitForExistence(timeout: 10),
-            "Settings has no Appearance tab"
-        )
-        E2EHarness.activate(appearanceTab)
+        selectSettingsSection("appearance", in: app)
         XCTAssertTrue(
             app.scrollViews["appearance-settings"].waitForExistence(timeout: 10),
-            "Settings did not show the Appearance tab"
+            "Settings did not show the Appearance section"
         )
+    }
+
+    /// Clicks the Settings sidebar row for `section` (its raw value).
+    @MainActor
+    private func selectSettingsSection(_ section: String, in app: XCUIApplication) {
+        let row = app.descendants(matching: .any)["settings-section-\(section)"].firstMatch
+        XCTAssertTrue(
+            row.waitForExistence(timeout: 10),
+            "Settings sidebar has no '\(section)' section"
+        )
+        E2EHarness.activate(row)
     }
 
     /// Closes the Settings window with its standard shortcut.
@@ -222,19 +229,14 @@ final class MaxMacPairingUITests: XCTestCase {
         app.typeKey("w", modifierFlags: .command)
     }
 
-    /// Opens the pairing sheet from Settings → General → Devices.
+    /// Opens the pairing sheet from Settings → Devices.
     @MainActor
     private func openPairingSheet(in app: XCUIApplication) {
-        let generalTab = app.buttons["Genel"]
-        XCTAssertTrue(
-            generalTab.waitForExistence(timeout: 10),
-            "Settings has no General tab"
-        )
-        E2EHarness.activate(generalTab)
-        let pairButton = app.buttons["iPhone eşle"]
+        selectSettingsSection("devices", in: app)
+        let pairButton = app.buttons["iPhone eşleştir"]
         XCTAssertTrue(
             pairButton.waitForExistence(timeout: 15),
-            "Settings → Devices did not show 'iPhone eşle'"
+            "Settings → Devices did not show 'iPhone eşleştir'"
         )
         E2EHarness.activate(pairButton)
     }
@@ -243,15 +245,15 @@ final class MaxMacPairingUITests: XCTestCase {
     /// for the question to go away.
     @MainActor
     private func answerPanel(deviceName: String, allow: Bool, in app: XCUIApplication) {
-        let title = "“\(deviceName)” eşlensin mi?"
+        let title = "“\(deviceName)” eşleştirilsin mi?"
         XCTAssertTrue(
             app.staticTexts[title].waitForExistence(timeout: 20),
             "pairing panel did not ask about '\(deviceName)'"
         )
-        let button = app.buttons[allow ? "Eşle" : "Eşleme"]
+        let button = app.buttons[allow ? "Eşleştir" : "Eşleştirme"]
         XCTAssertTrue(
             button.waitForExistence(timeout: 5),
-            "pairing panel has no '\(allow ? "Eşle" : "Eşleme")' button"
+            "pairing panel has no '\(allow ? "Eşleştir" : "Eşleştirme")' button"
         )
         waitForEnabled(button, timeout: 10)
         E2EHarness.activate(button)
@@ -261,21 +263,21 @@ final class MaxMacPairingUITests: XCTestCase {
     /// Revokes `name` from the Devices list and confirms the dialog.
     @MainActor
     private func revokeDevice(named name: String, in app: XCUIApplication) {
-        let revoke = app.buttons["\(name) erişimini kaldır"]
+        let revoke = app.buttons["\(name) için eşleştirmeyi kaldır"]
         XCTAssertTrue(
             revoke.waitForExistence(timeout: 10),
             "Devices list has no revoke button for '\(name)'"
         )
         E2EHarness.activate(revoke)
-        let dialogTitle = "“\(name)” cihazının erişimi kaldırılsın mı?"
+        let dialogTitle = "“\(name)” için eşleştirme kaldırılsın mı?"
         XCTAssertTrue(
             app.staticTexts[dialogTitle].waitForExistence(timeout: 10),
             "revoke confirmation did not appear"
         )
-        let confirm = app.sheets.firstMatch.buttons["Erişimi kaldır"]
+        let confirm = app.sheets.firstMatch.buttons["Eşleştirmeyi kaldır"]
         XCTAssertTrue(
             confirm.waitForExistence(timeout: 5),
-            "revoke confirmation has no 'Erişimi kaldır' button"
+            "revoke confirmation has no 'Eşleştirmeyi kaldır' button"
         )
         E2EHarness.activate(confirm)
     }
@@ -295,7 +297,7 @@ final class MaxMacPairingUITests: XCTestCase {
         }
     }
 
-    /// The Mode row for `choice` on the Appearance tab. "Sistem" also
+    /// The Mode row for `choice` in the Appearance section. "Sistem" also
     /// labels the avatar-background swatch above the mode rows, so the
     /// last matching button is the mode row.
     @MainActor

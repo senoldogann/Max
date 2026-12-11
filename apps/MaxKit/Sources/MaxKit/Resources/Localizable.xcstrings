@@ -209,6 +209,16 @@
         }
       }
     },
+    "The pairing could not be read from the Keychain (error %lld)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri'nden okunamadı (hata %lld)."
+          }
+        }
+      }
+    },
     "Unlock the Mac before using desktop controls." : {
       "localizations" : {
         "en" : {
@@ -2272,7 +2282,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşlenmiş cihaz"
+            "value" : "Eşleştirilmiş cihaz"
           }
         }
       }
