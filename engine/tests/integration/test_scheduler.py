@@ -333,6 +333,70 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
     asyncio.run(scenario())
 
 
+def test_rescheduled_one_off_fires_once_more_at_its_new_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = RecordingProvider()
+        clock = FakeClock("2026-12-10T08:59:50Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        schedule_id = _seed(
+            settings,
+            ScheduleSpec(
+                prompt="Tell me",
+                kind="once",
+                run_at=_time("2026-12-10T09:00:00Z"),
+                approval_mode="full_auto",
+            ),
+        )
+        url = f"/v1/schedules/{schedule_id}"
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client,
+        ):
+            assert await clock.slept() == 10.0
+            await clock.advance("2026-12-10T09:00:00Z")
+            assert await clock.slept() == 60.0
+            assert len(_runs(settings)) == 1
+            # Pausing the spent one-off still works and keeps its slot.
+            paused = await client.patch(url, json={"enabled": False})
+            assert paused.status_code == 200, paused.text
+            assert paused.json()["last_slot"] == "2026-12-10T09:00:00Z"
+            assert await clock.slept() == 60.0
+            moved = await client.patch(
+                url, json={"run_at": "2026-12-10T10:00:00Z", "enabled": True}
+            )
+            assert moved.status_code == 200, moved.text
+            assert moved.json()["last_slot"] is None
+            assert await clock.slept() == 60.0
+            await clock.advance("2026-12-10T09:59:59Z")
+            assert await clock.slept() == 1.0
+            assert len(_runs(settings)) == 1
+            await clock.advance("2026-12-10T10:00:00Z")
+            assert await clock.slept() == 60.0
+            assert len(_runs(settings)) == 2
+            await clock.advance("2026-12-10T10:01:00Z")
+            assert await clock.slept() == 60.0
+            assert len(_runs(settings)) == 2
+            assert provider.messages == [[ChatMessage(role="user", text="Tell me")]] * 2
+            paused_again = await client.patch(url, json={"enabled": False})
+            assert paused_again.status_code == 200, paused_again.text
+            assert paused_again.json()["last_slot"] == "2026-12-10T10:00:00Z"
+            assert await clock.slept() == 60.0
+        schedule = ScheduleStore(settings.database_path).get(schedule_id)
+        assert schedule is not None and schedule.last_slot == _time("2026-12-10T10:00:00Z")
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("phase", ["fire", "slot"])
 def test_failed_schedule_is_logged_and_other_schedule_still_runs(
     tmp_path: Path,

@@ -46,14 +46,15 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             current = schedule_from_row(
                 db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
             )
-            if (
-                current is None
-                or current != due.schedule
+            spent = current is not None and (
+                (current.kind == "once" and current.last_slot == due.at)
                 or (
-                    current.last_slot is not None
-                    and (current.kind == "once" or due.at <= current.last_slot)
+                    current.kind != "once"
+                    and current.last_slot is not None
+                    and due.at <= current.last_slot
                 )
-            ):
+            )
+            if current is None or current != due.schedule or spent:
                 return None
             db.execute(
                 "UPDATE schedules SET last_slot=? WHERE id=?", (due.at.isoformat(), schedule_id)
