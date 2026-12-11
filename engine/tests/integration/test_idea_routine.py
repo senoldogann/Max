@@ -1,5 +1,6 @@
 """The built-in morning summary starter (task 285): offered once, never duplicated."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -61,8 +62,8 @@ def test_a_new_install_gets_the_starter_once_in_its_language(tmp_path: Path) -> 
     settings = Settings(data_dir=tmp_path)
     generation = _generation(settings, "tr-TR")
     for minute in range(3):
-        generation.daily(_NOW + timedelta(minutes=minute))
-    generation.daily(_NOW + timedelta(days=1))
+        asyncio.run(generation.daily(_NOW + timedelta(minutes=minute)))
+    asyncio.run(generation.daily(_NOW + timedelta(days=1)))
 
     ideas = generation.store.list_open()
     assert [idea.spec for idea in ideas] == [morning_summary_idea("tr-TR")]
@@ -75,12 +76,12 @@ def test_a_new_install_gets_the_starter_once_in_its_language(tmp_path: Path) -> 
 def test_a_dismissed_starter_stays_away_in_any_language(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     generation = _generation(settings, "tr-TR")
-    generation.daily(_NOW)
+    asyncio.run(generation.daily(_NOW))
     (offered,) = generation.store.list_open()
     assert generation.store.dismiss(offered.id) is not None
 
     english = _generation(settings, "en-US")
-    english.daily(_NOW + timedelta(days=1))
+    asyncio.run(english.daily(_NOW + timedelta(days=1)))
     assert english.store.list_open() == []
 
 
@@ -99,7 +100,7 @@ def test_an_accepted_starter_is_never_offered_again_even_after_its_schedule_is_d
 ) -> None:
     settings = Settings(data_dir=tmp_path)
     generation = _generation(settings, "en-US")
-    generation.daily(_NOW)
+    asyncio.run(generation.daily(_NOW))
     (offered,) = generation.store.list_open()
 
     app = create_app(settings, _NoRuns())
@@ -116,7 +117,7 @@ def test_an_accepted_starter_is_never_offered_again_even_after_its_schedule_is_d
     assert ScheduleStore(settings.database_path).list(None) == []
 
     for locale in ("en-US", "tr-TR"):
-        _generation(settings, locale).daily(_NOW + timedelta(days=1))
+        asyncio.run(_generation(settings, locale).daily(_NOW + timedelta(days=1)))
     assert generation.store.list_open() == []
 
 
@@ -124,7 +125,7 @@ def test_a_similar_owner_schedule_keeps_the_starter_away(tmp_path: Path) -> None
     settings = Settings(data_dir=tmp_path)
     _ = _schedule(settings, "Her sabah bana kısa bir haber ÖZETİ ver", "0 7 * * 1-5")
     generation = _generation(settings, "tr-TR")
-    generation.daily(_NOW)
+    asyncio.run(generation.daily(_NOW))
     assert generation.store.list_open() == []
 
 

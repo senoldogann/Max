@@ -670,7 +670,7 @@ def test_builtin_and_clock_failures_do_not_stop_the_scheduler(
         fired: list[str] = []
         builtin_calls = 0
 
-        def check_builtin(_now: datetime) -> None:
+        async def check_builtin(_now: datetime) -> None:
             nonlocal builtin_calls
             builtin_calls += 1
             if builtin_calls == 1:
