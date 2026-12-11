@@ -86,6 +86,17 @@ extension ChatSession {
         }
     }
 
+    /// Drops the deleted chat's unaccepted sends, journal included, so the
+    /// queue never posts into a conversation maxd no longer has.
+    func dropPendingPosts(conversationID id: String) {
+        for post in posts where post.conversationID == id {
+            acknowledgePending(post.id)
+        }
+        if retryPost?.conversationID == id {
+            retryPost = nil
+        }
+    }
+
     func reviewPendingMessage(_ id: UUID) {
         guard draft.isEmpty, !isReadOnly,
               let post = posts.first(where: { $0.id == id && $0.conversationID == conversationID })

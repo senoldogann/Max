@@ -23,6 +23,7 @@ extension IOSRootView {
             onSearch: { text in sideChatList?.setQuery(text) },
             onOpenSideChat: openSideChat,
             onRenameSideChat: renameSideChat,
+            onDeleteSideChat: deleteSideChat,
             onSettings: { openSettingsFromDrawer() },
             onNewChat: { openNewChatFromDrawer() }
         )
@@ -63,6 +64,16 @@ extension IOSRootView {
 
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
+    }
+
+    /// Deletes one side chat; when it was somehow the open one, the
+    /// session opens the newest remaining chat or a new one.
+    private func deleteSideChat(id: String) {
+        Task {
+            if await sideChatList?.delete(id: id) == true {
+                await chatSession?.conversationWasDeleted(id: id)
+            }
+        }
     }
 
     private func openSettingsFromDrawer() {

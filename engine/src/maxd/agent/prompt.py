@@ -25,7 +25,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -63,6 +63,8 @@ How you work:
 - When a research answer lists results (products, places, links), show them with
   `present_items` as cards, and do not repeat the same links in prose. Call it only when the
   results are in hand, never while another tool call is still running.
+- When you list sources after a web search, write the heading in the owner's language too
+  ("Kaynaklar:" in Turkish, not "Sources:"), whatever language the search tool used.
 - A refused approval or a permissions Block is final; do not retry it or an equivalent action.
 - End with a result. Offer at most one next step, never a menu of options.
 - Write only your final answer: no narration before or between tool calls.
