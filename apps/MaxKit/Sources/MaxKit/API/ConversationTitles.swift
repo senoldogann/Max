@@ -38,14 +38,11 @@ public enum ConversationTitleKind: OpenEnum {
 
 public enum ConversationTitleError: Error, Equatable, LocalizedError {
     case missingKind
-    case unknownKind(String)
 
     public var errorDescription: String? {
         switch self {
         case .missingKind:
             String(localized: "The conversation has no title kind.", bundle: .module)
-        case .unknownKind(let kind):
-            String(localized: "The conversation has an unknown title kind: \(kind).", bundle: .module)
         }
     }
 }

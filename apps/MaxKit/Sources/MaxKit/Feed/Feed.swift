@@ -73,18 +73,12 @@ public enum FeedTitleKind: OpenEnum {
 
 /// Why one feed row could not be read.
 public enum FeedMappingError: Error, Equatable {
-    case unknownStatus(String)
-    case unknownTitleKind(String)
     case invalidDate(String)
 }
 
 extension FeedMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .unknownStatus(let status):
-            return String(localized: "the feed returned an unknown status: \(status)", bundle: .module)
-        case .unknownTitleKind(let kind):
-            return String(localized: "the feed returned an unknown title kind: \(kind)", bundle: .module)
         case .invalidDate(let time):
             return String(localized: "the feed returned an invalid time: \(time)", bundle: .module)
         }

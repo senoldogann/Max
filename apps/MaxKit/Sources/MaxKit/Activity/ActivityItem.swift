@@ -2,11 +2,6 @@ import Foundation
 
 /// Why an activity row could not be read.
 public enum ActivityMappingError: Error, Equatable {
-    case unknownKind(String)
-    case unknownIcon(String)
-    case unknownState(String)
-    case unknownTitleKind(String)
-    case unknownAction(String)
     case missingApprovalSummary(String)
     case invalidDate(String)
 }
@@ -14,20 +9,6 @@ public enum ActivityMappingError: Error, Equatable {
 extension ActivityMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .unknownKind(let kind):
-            return String(localized: "the activity feed returned an unknown kind: \(kind)", bundle: .module)
-        case .unknownIcon(let icon):
-            return String(localized: "the activity feed returned an unknown icon: \(icon)", bundle: .module)
-        case .unknownState(let state):
-            return String(localized: "the activity feed returned an unknown state: \(state)", bundle: .module)
-        case .unknownTitleKind(let kind):
-            return String(localized: "the activity feed returned an unknown title kind: \(kind)", bundle: .module)
-        case .unknownAction(let action):
-            return String(
-                localized: "the activity feed returned an unknown action: \(action)",
-                table: activityActionsTable,
-                bundle: .module
-            )
         case .missingApprovalSummary(let id):
             return String(
                 localized: "the activity feed returned a waiting row without its approval summary: \(id)",

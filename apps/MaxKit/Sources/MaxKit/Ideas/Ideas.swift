@@ -35,15 +35,12 @@ public enum IdeaKind: OpenEnum {
 
 /// Why one idea, or the answer to accepting it, could not be read.
 public enum IdeaMappingError: Error, Equatable {
-    case unknownKind(String)
     case invalidDate(String)
 }
 
 extension IdeaMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .unknownKind(let kind):
-            return String(localized: "the ideas list returned an unknown kind: \(kind)", bundle: .module)
         case .invalidDate(let time):
             return String(localized: "the ideas list returned an invalid time: \(time)", bundle: .module)
         }

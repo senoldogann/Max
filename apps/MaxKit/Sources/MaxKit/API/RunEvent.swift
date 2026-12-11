@@ -30,8 +30,6 @@ extension RunEvent {
 /// Thrown when a run event payload does not match the published schema.
 public enum RunEventDecodingError: Error, Equatable {
     case unknownType(String)
-    case unknownApprovalResolution(String)
-    case missingField(String)
 }
 
 extension RunEvent: Decodable {
