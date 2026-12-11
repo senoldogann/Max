@@ -46,8 +46,8 @@ src = [".", "src", "tests"]
 
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
-# Turkish text (dotless i) is product content, not a confusable.
-allowed-confusables = ["ı"]
+# Turkish text (dotless i) and the curly apostrophe (’) of product text are not confusables.
+allowed-confusables = ["ı", "’"]
 
 [tool.basedpyright]
 typeCheckingMode = "strict"

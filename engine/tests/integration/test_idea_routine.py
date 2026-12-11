@@ -84,6 +84,32 @@ def test_a_dismissed_starter_stays_away_in_any_language(tmp_path: Path) -> None:
     assert english.store.list_open() == []
 
 
+#: The Turkish why as it shipped before it took the curly apostrophe.
+_OLD_TURKISH_WHY = "Güne her sabah 08:30'da kısa bir özetle başla."
+
+
+def test_the_turkish_why_uses_the_curly_apostrophe() -> None:
+    why = morning_summary_idea("tr-TR").why
+    assert "08:30’da" in why and "'" not in why
+
+
+@pytest.mark.parametrize("dismissed", [False, True])
+def test_a_starter_seen_in_its_old_wording_is_never_offered_twice(
+    tmp_path: Path, dismissed: bool
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    store = IdeaStore(settings.data_dir / "ideas.json")
+    old = morning_summary_idea("tr-TR").model_copy(update={"why": _OLD_TURKISH_WHY})
+    assert store.offer(old, (old,), _NOW, _ZONE)
+    (seen,) = store.list_open()
+    if dismissed:
+        assert store.dismiss(seen.id) is not None
+
+    for locale in ("tr-TR", "en-US"):
+        _generation(settings, locale).daily(_NOW + timedelta(days=1))
+    assert store.list_open() == ([] if dismissed else [seen])
+
+
 class _NoRuns:
     """The accept route needs a provider; accepting a schedule starts no run."""
 
