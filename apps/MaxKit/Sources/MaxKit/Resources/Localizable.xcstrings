@@ -3871,6 +3871,22 @@
         }
       }
     },
+    "Turn on Face ID or Touch ID for Max in Settings to approve from this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on Face ID or Touch ID for Max in Settings to approve from this device."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazdan onaylamak için Ayarlar’da Max için Face ID veya Touch ID’yi aç."
+          }
+        }
+      }
+    },
     "Unknown" : {
       "localizations" : {
         "tr" : {
