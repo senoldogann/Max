@@ -51,7 +51,7 @@ public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -
     let kind = conversation.previewKind
     // An unknown kind has no words of its own, so the stored preview
     // reads instead of an empty line.
-    let kindText = kind?.text(locale: locale).flatMap { $0.isEmpty ? nil : $0 }
+    let kindText = (kind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
     let preview = (kindText ?? conversation.preview).flatMap(oneLineText)
     return DrawerSideChat(
         id: conversation.id,
