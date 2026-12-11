@@ -1,9 +1,9 @@
 """Read the rows the activity feed derives from.
 
 Only the newest finished runs, plus scheduled runs waiting on an approval,
-are loaded, with just the events, first user messages and schedule prompts
-those runs need, so the feed stays a cheap read over the existing tables
-instead of a parallel log.
+are loaded, with just the events, the message that started each run and
+schedule prompts those runs need, so the feed stays a cheap read over the
+existing tables instead of a parallel log.
 """
 
 import json
@@ -79,15 +79,31 @@ class ActivityStore:
             events = _events(connection, run_ids)
             conversation_ids = sorted({run.conversation_id for run in runs})
             title_kinds = _engine_title_kinds(connection, conversation_ids)
-            message_rows = cast(
-                "list[tuple[str, str]]",
+            # The message that started each run: the newest owner message
+            # in its conversation at or before the run was created. The
+            # enqueue writes that message and the run in one commit with
+            # one stamp; a later message starts its own run and is newer
+            # than this run, so it never names this row.
+            prompt_rows = cast(
+                "list[tuple[str, str | None]]",
                 connection.execute(
-                    "SELECT conversation_id, text FROM messages WHERE role = 'user'"
-                    f" AND conversation_id IN ({_placeholders(conversation_ids)})"
-                    " ORDER BY rowid ASC",
+                    "SELECT r.id, (SELECT m.text FROM messages m"
+                    " WHERE m.conversation_id = r.conversation_id AND m.role = 'user'"
+                    " AND m.created_at <= r.created_at"
+                    " ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)"
+                    f" FROM runs r WHERE r.id IN ({_placeholders(run_ids)})",
+                    run_ids,
+                ).fetchall(),
+            )
+            title_rows = cast(
+                "list[tuple[str, str | None]]",
+                connection.execute(
+                    "SELECT id, title FROM conversations WHERE title_kind = 'literal'"
+                    f" AND id IN ({_placeholders(conversation_ids)})",
                     conversation_ids,
                 ).fetchall(),
             )
+            main_chat_id = _main_chat_id(connection)
             schedule_ids = sorted({run.schedule_id for run in runs if run.schedule_id is not None})
             schedule_rows: list[tuple[str, str]] = []
             if schedule_ids:
@@ -99,10 +115,10 @@ class ActivityStore:
                         schedule_ids,
                     ).fetchall(),
                 )
-        first_user_messages: dict[str, str] = {}
-        for conversation_id, text in message_rows:
-            first_user_messages.setdefault(conversation_id, text)
-        rows = activity_items(runs, events, first_user_messages, dict(schedule_rows))
+        run_prompts = {run_id: text for run_id, text in prompt_rows if text is not None}
+        rows = activity_items(
+            runs, events, run_prompts, dict(schedule_rows), dict(title_rows), main_chat_id
+        )
         return [
             replace(row, engine_title_kind=title_kinds.get(row.conversation_id)) for row in rows
         ]
@@ -143,3 +159,21 @@ def _engine_title_kinds(
         ).fetchall(),
     )
     return dict(rows)
+
+
+def _main_chat_id(connection: sqlite3.Connection) -> str | None:
+    """The owner's main chat: the chat conversation with the newest
+    activity, the same pick the apps make on a cold connect. A scheduled
+    run's conversation is never the main chat."""
+    row = cast(
+        "tuple[str] | None",
+        connection.execute(
+            "SELECT c.id FROM conversations c"
+            " WHERE NOT EXISTS (SELECT 1 FROM runs r"
+            " WHERE r.conversation_id = c.id AND r.schedule_id IS NOT NULL)"
+            " ORDER BY coalesce("
+            "(SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id),"
+            " c.created_at) DESC, c.id DESC LIMIT 1"
+        ).fetchone(),
+    )
+    return None if row is None else row[0]

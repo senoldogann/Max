@@ -3,8 +3,8 @@ import XCTest
 @testable import MaxKit
 
 /// What an activity row says Max did: the engine's `actions` names a closed
-/// set of kinds, the row shows them in words, and the chat's own title drops
-/// to the second line. A kind this app does not know fails decoding.
+/// set of kinds, and the row shows them in words on its second line, under
+/// what was asked. A kind this app does not know fails decoding.
 final class ActivityActionTests: XCTestCase {
 
     // MARK: - Decoding
@@ -44,14 +44,14 @@ final class ActivityActionTests: XCTestCase {
 
     // MARK: - The row's words
 
-    func testTheTitleIsWhatMaxDid() {
+    func testTheActionsAreWhatMaxDidInWords() {
         let item = Self.item(actions: [.browsedWeb, .readGoals])
         XCTAssertEqual(
-            activityActionTitleText(for: item, locale: Locale(identifier: "tr")),
+            activityActionsText(for: item, locale: Locale(identifier: "tr")),
             "Web'de araştırdı, Hedeflerine baktı"
         )
         XCTAssertEqual(
-            activityActionTitleText(for: item, locale: Locale(identifier: "en_US")),
+            activityActionsText(for: item, locale: Locale(identifier: "en_US")),
             "Searched the web, Looked at your goals"
         )
     }
@@ -73,20 +73,39 @@ final class ActivityActionTests: XCTestCase {
         }
     }
 
-    func testARowWithoutActionsKeepsItsOwnTitle() {
+    func testARowWithoutActionsHasNoSecondLineOfItsOwn() {
         let item = Self.item(actions: [])
-        XCTAssertEqual(
-            activityActionTitleText(for: item, locale: Locale(identifier: "en_US")),
-            "Book the flight"
-        )
+        XCTAssertEqual(activityActionsText(for: item, locale: Locale(identifier: "en_US")), "")
         XCTAssertNil(activitySecondaryText(for: item, locale: Locale(identifier: "en_US")))
     }
 
-    func testTheChatTitleBecomesTheSecondLine() {
-        let item = Self.item(actions: [.browsedWeb])
+    func testTheSecondLineNamesTheMainChatThenWhatMaxDid() {
+        var item = Self.item(actions: [.browsedWeb])
+        item.isMainChat = true
+        XCTAssertEqual(
+            activitySecondaryText(for: item, locale: Locale(identifier: "tr")),
+            "Ana sohbet · Web'de araştırdı"
+        )
         XCTAssertEqual(
             activitySecondaryText(for: item, locale: Locale(identifier: "en_US")),
-            "Book the flight"
+            "Chat · Searched the web"
+        )
+    }
+
+    func testTheSecondLineNamesTheSideChatThenWhatMaxDid() {
+        var item = Self.item(actions: [.replied])
+        item.conversationTitle = "Trip planning"
+        XCTAssertEqual(
+            activitySecondaryText(for: item, locale: Locale(identifier: "en_US")),
+            "Trip planning · Replied"
+        )
+    }
+
+    func testTheSecondLineFromAnOlderEngineIsJustWhatMaxDid() {
+        let item = Self.item(actions: [.replied])
+        XCTAssertEqual(
+            activitySecondaryText(for: item, locale: Locale(identifier: "en_US")),
+            "Replied"
         )
     }
 

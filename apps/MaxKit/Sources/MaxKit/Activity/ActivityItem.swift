@@ -122,10 +122,12 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var engineTitleKind: ConversationTitleKind? = nil
     public var errorCode: RunErrorCode? = nil
     public var errorDetail: RunErrorDetail? = nil
-    /// What Max did, in words' worth of kinds: the row's title. Empty for a
-    /// waiting, failed or interrupted row, and for an older maxd that sends
-    /// no `actions` key at all; those rows keep `title` as their title.
+    /// What Max did, in words' worth of kinds: the row's second line.
+    /// Empty for a waiting, failed or interrupted row, and for an older
+    /// maxd that sends no `actions` key at all.
     public var actions: [ActivityActionKind] = []
+    public var conversationTitle: String? = nil
+    public var isMainChat: Bool = false
 
     public init(
         id: String,
@@ -169,6 +171,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case errorCode = "error_code"
         case errorDetail = "error_detail"
         case actions
+        case conversationTitle = "conversation_title"
+        case isMainChat = "is_main_chat"
     }
 }
 
@@ -227,14 +231,19 @@ extension ActivityItem: Decodable {
             }
             return action
         }
+        conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle)
+        isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
     }
 }
 
-/// The title a row shows, in the given locale.
+/// The title a row shows, in the given locale: what was asked.
 ///
-/// A prompt title shows as it arrived; the engine's own fallbacks format
-/// from the catalog, so a Turkish screen never shows the English text the
-/// engine kept in `title` for older clients.
+/// A prompt title is the first line of the owner's message that started
+/// the run, trimmed to about 60 characters, so two runs in one chat read
+/// differently instead of both saying "Chat". A run whose message has no
+/// text falls back to its side chat's title, and the engine's own
+/// fallbacks format from the catalog, so a Turkish screen never shows
+/// the English text the engine kept in `title` for older clients.
 public func activityTitleText(for item: ActivityItem, locale: Locale) -> String {
     if item.titleKind != .restarted, let kind = item.engineTitleKind,
         let title = engineConversationTitle(kind: kind, locale: locale)
@@ -243,11 +252,15 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
     }
     switch item.titleKind {
     case .prompt:
-        return item.title
+        let asked = activityPromptTitle(item.title)
+        if !asked.isEmpty { return asked }
+        return sideChatTitle(for: item)
+            ?? String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
+    case .chat:
+        if !item.isMainChat, let title = sideChatTitle(for: item) { return title }
+        return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
     case .scheduled:
         return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
-    case .chat:
-        return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
     case .restarted:
         return String(
             localized: LocalizedStringResource(
@@ -257,6 +270,26 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
     case .memoryTidy:
         return String(localized: LocalizedStringResource("Tidy up memory", locale: locale, bundle: .module))
     }
+}
+
+/// The first line of what was asked, whitespace collapsed, at most 60
+/// characters with an ellipsis. Empty when the message has no text, for
+/// example an attachment-only message.
+public func activityPromptTitle(_ prompt: String) -> String {
+    let firstLine = prompt.split(separator: "\n", omittingEmptySubsequences: false)
+        .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+    let flat = firstLine.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    guard flat.count > 60 else { return flat }
+    return String(flat.prefix(59)).trimmingCharacters(in: .whitespaces) + "…"
+}
+
+/// The side chat's own title, trimmed; nil for the main chat, an untitled
+/// chat, or an older maxd that sends no title.
+private func sideChatTitle(for item: ActivityItem) -> String? {
+    guard let title = item.conversationTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !title.isEmpty
+    else { return nil }
+    return title
 }
 
 /// One action kind in words, in the given locale, e.g. "Searched the web".
@@ -277,22 +310,36 @@ public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> 
 }
 
 /// What the row says Max did: its action kinds in words, joined for reading.
-///
-/// A row with no actions keeps its own title: a failed run, a waiting
-/// approval, a restart, or an older maxd that sends no `actions` key.
-public func activityActionTitleText(for item: ActivityItem, locale: Locale) -> String {
-    guard !item.actions.isEmpty else {
-        return activityTitleText(for: item, locale: locale)
-    }
-    return item.actions.map { activityActionText(for: $0, locale: locale) }.joined(separator: ", ")
+public func activityActionsText(for item: ActivityItem, locale: Locale) -> String {
+    item.actions.map { activityActionText(for: $0, locale: locale) }.joined(separator: ", ")
 }
 
-/// The chat's own title, shown as the row's second line under the action
-/// words; nil when the row has no actions, because then the title is the title.
+/// The row's second line under what was asked: which chat the run came
+/// from, then what Max did in words. Nil when the row has no actions,
+/// because then the detail (the error, the approval) is the second line.
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
     guard !item.actions.isEmpty else { return nil }
-    let title = activityTitleText(for: item, locale: locale)
-    return title.isEmpty ? nil : title
+    var parts: [String] = []
+    if let origin = activityOriginText(for: item, locale: locale) { parts.append(origin) }
+    parts.append(activityActionsText(for: item, locale: locale))
+    return parts.joined(separator: " · ")
+}
+
+/// Which chat a run came from, in the given locale: the main chat, the
+/// side chat's title, or scheduled work. Nil when the title already says
+/// it, or an older maxd sends neither the title nor the main-chat flag.
+private func activityOriginText(for item: ActivityItem, locale: Locale) -> String? {
+    switch item.kind {
+    case .scheduled:
+        guard item.titleKind == .prompt else { return nil }
+        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+    case .chat, .failed, .interrupted:
+        if item.isMainChat {
+            return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
+        }
+        guard item.titleKind == .prompt, let title = sideChatTitle(for: item) else { return nil }
+        return title
+    }
 }
 
 /// The detail a row shows, in the given locale.
