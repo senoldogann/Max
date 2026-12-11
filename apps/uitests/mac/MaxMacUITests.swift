@@ -43,16 +43,16 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openSidebarDestination(E2EHarness.Label.activity, in: app)
         assertActivityLoaded(in: app)
 
-        openSidebarDestination(E2EHarness.Label.sidebarChat, in: app)
+        E2EHarness.openSidebarDestination(E2EHarness.Label.sidebarChat, in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 10),
             "composer did not return with Sohbet"
         )
 
-        openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openSidebarDestination(E2EHarness.Label.activity, in: app)
         assertActivityLoaded(in: app)
     }
 
@@ -75,7 +75,7 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openSidebarDestination(E2EHarness.Label.activity, in: app)
         assertActivityLoaded(in: app)
 
         // The row shows the localized waiting detail ("Onayınızı
@@ -102,23 +102,6 @@ final class MaxMacUITests: XCTestCase {
     }
 
     // MARK: - Sidebar and activity helpers
-
-    /// Clicks a sidebar destination by its Turkish title. The row surfaces
-    /// as a cell wrapping a static text, so try the cell first and fall
-    /// back to the text itself.
-    @MainActor
-    private func openSidebarDestination(_ title: String, in app: XCUIApplication) {
-        let cell = app.cells
-            .matching(NSPredicate(format: "label == %@", title))
-            .firstMatch
-        if cell.waitForExistence(timeout: 10) {
-            E2EHarness.activate(cell)
-            return
-        }
-        let text = app.staticTexts[title].firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: 5), "sidebar row '\(title)' not found")
-        E2EHarness.activate(text)
-    }
 
     /// Activity has loaded when its refresh button is up and the column
     /// shows the empty state or at least one row. A failed load shows an

@@ -128,6 +128,19 @@ enum E2EHarness {
         #endif
     }
 
+    #if os(macOS)
+        /// Clicks a Mac sidebar destination by its Turkish title. Each row
+        /// is a plain button labelled with its title (`MacDestinationRow`).
+        static func openSidebarDestination(_ title: String, in app: XCUIApplication) {
+            let row = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+            XCTAssertTrue(
+                row.waitForExistence(timeout: 10),
+                "sidebar row '\(title)' not found. Accessibility tree:\n\(app.debugDescription)"
+            )
+            activate(row)
+        }
+    #endif
+
     /// Starts a new chat, so a test never lands in the chat an earlier test
     /// left behind (the app reopens the newest chat with messages).
     static func startNewChat(in app: XCUIApplication) {

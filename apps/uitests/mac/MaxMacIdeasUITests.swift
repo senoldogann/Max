@@ -80,7 +80,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        openSidebarDestination(Label.ideas, in: app)
+        E2EHarness.openSidebarDestination(Label.ideas, in: app)
         assertTextExists(Label.ideasEmpty, in: app)
 
         // Failure path first, while the list is still empty: only then
@@ -109,7 +109,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear after relaunch"
         )
-        openSidebarDestination(Label.ideas, in: app)
+        E2EHarness.openSidebarDestination(Label.ideas, in: app)
         assertTextExists(Fixture.chatTitle, in: app)
         assertTextExists(Fixture.scheduleTitle, in: app)
         XCTAssertFalse(
@@ -123,14 +123,14 @@ final class MaxMacIdeasUITests: XCTestCase {
         activateRowButton(Label.accept, nearTitle: Fixture.scheduleTitle, in: app)
         assertTextExists(Fixture.scheduleError, in: app)
         assertTextExists(Fixture.scheduleTitle, in: app)
-        openSidebarDestination(Label.schedules, in: app)
+        E2EHarness.openSidebarDestination(Label.schedules, in: app)
         assertTextExists(Label.createSchedule, in: app)
         XCTAssertFalse(
             textElement(Fixture.schedulePrompt, in: app).exists,
             "a Schedules entry appeared for the refused schedule idea"
         )
 
-        openSidebarDestination(Label.ideas, in: app)
+        E2EHarness.openSidebarDestination(Label.ideas, in: app)
         activateRowButton(Label.accept, nearTitle: Fixture.chatTitle, in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
@@ -151,7 +151,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        openSidebarDestination(Label.feed, in: app)
+        E2EHarness.openSidebarDestination(Label.feed, in: app)
         assertTextExists(Label.feedEmpty, in: app)
         XCTAssertTrue(
             app.buttons[Label.goToSchedules].waitForExistence(timeout: 15),
@@ -171,22 +171,6 @@ final class MaxMacIdeasUITests: XCTestCase {
                 + "(run-ui-tests.sh runs that phase; see apps/uitests/README.md)."
         )
         return try E2EHarness.requireDataDirectory()
-    }
-
-    /// Clicks a sidebar destination by its Turkish title, as in
-    /// `MaxMacUITests`: the row surfaces as a cell wrapping a static text.
-    @MainActor
-    private func openSidebarDestination(_ title: String, in app: XCUIApplication) {
-        let cell = app.cells
-            .matching(NSPredicate(format: "label == %@", title))
-            .firstMatch
-        if cell.waitForExistence(timeout: 10) {
-            E2EHarness.activate(cell)
-            return
-        }
-        let text = app.staticTexts[title].firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: 5), "sidebar row '\(title)' not found")
-        E2EHarness.activate(text)
     }
 
     /// The first element whose label or value contains `text`. On macOS a
