@@ -2,7 +2,7 @@
 
 Status: built. The engine issues challenges and verifies proofs (`store/device_proof.py`, `store/policy.py`, and the conversation and schedule stores, behind `api/policy.py`, `api/conversations.py`, `api/goals.py`, `api/devices.py` and `api/pairing.py`), and MaxKit creates the key and signs (`Pairing/DeviceProof.swift`, `DeviceProofKeyStore.swift`, `DeviceProofFlow.swift`). It implements `docs/permissions.md`, section "Editing permissions", and the wire shape in t3 decision 1040 (GET /v1/policy, PATCH /v1/policy/categories/{id}), on top of the policy store and read/tighten API. Two independent reviewers (security, platform) approved the design with changes; their verified findings are folded in.
 
-Loosening means: a policy choice that makes any mode less strict, enabling Full Auto on an existing chat, or a schedule change from Ask Risky to Full Auto. Tightening never needs proof. A paired bearer token alone never suffices to loosen policy.
+Loosening means: a policy choice that makes any mode less strict, enabling Full Auto on an existing chat, a schedule change from Ask Risky to Full Auto, or creating a schedule in Full Auto. Deciding an approval on a device with an enrolled proof key needs the same proof (section 4). Tightening never needs proof. A paired bearer token alone never suffices to loosen policy.
 
 ## 1. Keys
 
@@ -42,10 +42,10 @@ device-proof/v1
 ```
 
 - `device_id`: the integer device id, decimal (`devices.id INTEGER PRIMARY KEY` in `store/db.py`; `Device.id: int` in `store/tokens.py`).
-- `target`: `policy:{category}` | `conversation:{id}` | `schedule:{id}`.
-- `old`, `new`: the choice strings (`inherit`/`allow`/`ask`/`block`) for policy; the approval mode (`ask_risky`/`full_auto`) otherwise.
+- `target`: `policy:{category}` | `conversation:{id}` | `schedule:{id}` | `schedule:new:<sha256 of the canonical spec>` (section 4) | `approval:{id}`.
+- `old`, `new`: the choice strings (`inherit`/`allow`/`ask`/`block`) for policy; the approval mode (`ask_risky`/`full_auto`) for the mode routes; `none` to `full_auto` for a schedule create; `pending` to `allowed` for approving.
 - `revision`: the policy revision, decimal, for purpose `policy`; the literal `none` otherwise.
-- `purpose`: `policy` | `conversation_mode` | `schedule_mode`.
+- `purpose`: `policy` | `conversation_mode` | `schedule_mode` | `schedule_create` | `approval_decision`.
 - `nonce`: the base64url nonce from the challenge, exactly as issued.
 
 maxd verifies, in order: the challenge exists, belongs to the calling device, is not expired and not consumed; the device is neither revoked nor still pending; the stored public key is a canonical P-256 key and the signature verifies against it over exactly these bytes; the `old` value still matches the stored value. The clock for the expiry check and `consumed_at` is read inside the BEGIN IMMEDIATE transaction, never from the caller. Then it consumes the challenge (sets `consumed_at`) and applies the write in the same BEGIN IMMEDIATE transaction as the revision bump. Any failure writes nothing. A missing or invalid proof answers 403 `needs_device_proof` with the error body shape from decision 1040 (`{detail: {code, error}}`). Unknown, expired, consumed and wrong-device challenges all share that one code; the detailed reason goes only to a structured log, never to the client. On 403 the app fetches a new challenge once and prompts again.
@@ -55,9 +55,13 @@ maxd verifies, in order: the challenge exists, belongs to the calling device, is
 | Change | Route today | Proof purpose |
 | --- | --- | --- |
 | Existing chat Ask Risky to Full Auto | PATCH /v1/conversations/{id}, `approval_mode` (`engine/src/maxd/api/conversations.py`; `ApprovalMode` in `engine/src/maxd/schedules/models.py:24`) | `conversation_mode` |
-| Schedule Ask Risky to Full Auto | PATCH /v1/schedules/{id}, `approval_mode` (`engine/src/maxd/api/goals.py`, `SchedulePatch` in `engine/src/maxd/schedules/models.py:153`) | `schedule_mode` |
+| Schedule Ask Risky to Full Auto | PATCH /v1/schedules/{id}, `approval_mode` (`engine/src/maxd/api/goals.py`, `SchedulePatch` in `engine/src/maxd/schedules/models.py`) | `schedule_mode` |
+| Schedule created in Full Auto | POST /v1/schedules, `approval_mode` (`engine/src/maxd/api/goals.py`, `ScheduleCreate` in `engine/src/maxd/schedules/models.py`) | `schedule_create` |
+| Approving, device has a proof key | POST /v1/approvals/{id}/decision with `allow: true` (`engine/src/maxd/api/approvals.py`, `engine/src/maxd/store/approvals.py`) | `approval_decision` |
 
-New chats default to Full Auto and new schedules to Ask Risky, so creation needs no proof: nothing existing is being loosened. Changing a mode from Full Auto to Ask Risky is tightening and needs no proof. One challenge cannot loosen two things: the signature binds the exact target, diff, revision and purpose.
+New chats default to Full Auto, so creating one needs no proof: that is the owner's standing decision. A new schedule defaults to Ask Risky, so one created in Full Auto is born loosened and needs proof like the switch does: old `none`, new `full_auto`, purpose `schedule_create`. The target binds the content, not just the mode, so a signature captured for one schedule cannot create a different one before its challenge is consumed: `schedule:new:<sha256 of the canonical spec>`, where the canonical spec is the prompt, the cron (null for a one-off), the timezone and the approval mode as sorted-key JSON with no spaces, UTF-8, with JSON escapes only for the quote, the backslash and control characters (lowercase `\u00xx`), the prompt trimmed of Unicode White_Space (exactly what the engine strips before storing, so U+001C..U+001F stay) and the cron's whitespace collapsed as stored. One pure function builds it on each side (`schedule_create_canonical_spec` in `engine/src/maxd/schedules/models.py`, `scheduleCreateCanonicalSpec` in MaxKit), pinned by one shared test vector. The timezone is the stored one, so a client that wants the proof to verify states its timezone instead of leaving the server to fill it. A device with no proof key cannot create a Full Auto schedule. Changing a mode from Full Auto to Ask Risky is tightening and needs no proof. One challenge cannot loosen two things: the signature binds the exact target, diff, revision and purpose.
+
+Approving is the other bearer-only hole: a stolen credential could allow a pending approval. So only `allow: true` needs proof: an allow from a device with an enrolled proof key needs a proof over target `approval:{id}`, old `pending`, new `allowed`. Denying tightens, and tightening never needs proof, so a deny by bearer alone is fine and any proof sent with it is ignored, never consumed. Creating a Full Auto schedule always needs proof while approving needs it only when the device has a key; that asymmetry is intended, and a device with no key still allows by bearer, so an unenrolled phone is not locked out of its own approvals. Either way the row records `decided_by_device` and `decided_credential_kind` (`device_proof` or `bearer`), so a bearer-only decision is visible in the approvals store and on the wire.
 
 ## 5. Failure table
 
@@ -95,7 +99,8 @@ Engine (`engine/src/maxd/`):
 - `store/db.py`: one migration adds the column above plus a `policy_challenges` table (`challenge_id`, `device_id`, `nonce`, `expires_at`, `consumed_at`).
 - `api/policy.py` and `store/policy.py`: POST /v1/policy/challenges; PATCH /v1/policy/categories/{id} takes the `proof` field and runs the verify-and-consume step in the same transaction as the revision bump.
 - `api/conversations.py`: `update_conversation` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
-- `api/goals.py`: `update_schedule` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
+- `api/goals.py`: `update_schedule` requires proof when `approval_mode` goes `ask_risky` to `full_auto`, and `create_schedule` requires it for a schedule created in `full_auto`.
+- `api/approvals.py`, `store/approvals.py` and `store/approval_credential.py`: an allow from a device with a proof key requires proof, a deny never does; the row records `decided_credential_kind` beside `decided_by_device`.
 - `api/devices.py`: `PUT /v1/devices/self/proof-key` enrolls the Mac's key, local device only (`require_local_device`), through `set_proof_key` in `store/tokens.py`.
 - `store/device_proof.py`: the shared `DeviceProof` carrier and `verify_and_consume_proof`, used by the policy, conversation and schedule loosening paths; `canonical_proof_bytes` builds the signed bytes for any purpose.
 
@@ -105,7 +110,7 @@ MaxKit (`apps/MaxKit/Sources/MaxKit/`):
 - `Pairing/DeviceProofKeyStore.swift`: creates the Secure Enclave key, prompts with `LAContext`, signs, and keeps a Keychain item holding the proof key's `dataRepresentation` as binary Data (generic password, `ThisDeviceOnly`; on macOS with `kSecUseDataProtectionKeychain` true). The private key itself stays in the enclave; only the enclave-encrypted blob is stored.
 - `Pairing/DeviceProofFlow.swift`: the challenge, prompt and sign sequence the chat, schedule and permission screens use, and the Mac's launch-time enrollment.
 - `Pairing/PairingLink.swift`: the exchange sends `proof_public_key`.
-- `API/MaxClient+PolicyProof.swift`: `createPolicyChallenge`, `enrollProofKey` and the schedule mode call; the policy (`MaxClient+Policy.swift`) and conversation mode (`MaxClient.swift`) calls carry the same optional `proof`.
+- `API/MaxClient+PolicyProof.swift`: `createPolicyChallenge`, `enrollProofKey` and the schedule mode call; the policy (`MaxClient+Policy.swift`), conversation mode, schedule create and approval decision (`MaxClient.swift`) calls carry the same optional `proof`. The approval sessions and the notification Allow actions (`apps/mac/ApprovalNotifier.swift`, `apps/ios/Push/PushRegistrar.swift`, both bringing Max to the foreground) send no proof first and sign only when maxd answers 403 `needs_device_proof`, so a deny or a device with no key never prompts; a failed or cancelled proof from a notification leaves the approval pending and opens Approvals.
 - `apps/project.yml`: `INFOPLIST_KEY_NSFaceIDUsageDescription` on the MaxIOS target (Face ID prompt; the app crashes without it on Face ID devices). macOS needs none.
 
 Open questions: none.

@@ -193,7 +193,7 @@ def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
             devices = DeviceTokenStore(setup.settings.database_path)
             device_id = devices.device_id(devices.create_device_token("mac"))
             assert device_id is not None
-            assert setup.broker.decide(card.id, True, device_id) is not None
+            assert setup.broker.decide(card.id, True, device_id, None) is not None
             await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), 10)
             assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidy fact\n"
             [result] = setup.provider.results

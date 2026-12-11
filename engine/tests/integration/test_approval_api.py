@@ -118,7 +118,9 @@ async def _start(client: httpx.AsyncClient, mode: str) -> tuple[str, str]:
     return path, str(run.json()["run_id"])
 
 
-async def _loosen_with_proof(client: httpx.AsyncClient, path: str, tmp_path: Path) -> None:
+async def _loosen_with_proof(
+    client: httpx.AsyncClient, path: str, tmp_path: Path
+) -> tuple[ec.EllipticCurvePrivateKey, int]:
     """Loosen the conversation with a device proof, as the apps do.
 
     The fixture phone has no enrolled key, so enroll one for it first:
@@ -160,6 +162,32 @@ async def _loosen_with_proof(client: httpx.AsyncClient, path: str, tmp_path: Pat
         },
     )
     assert loosened.is_success, loosened.text
+    return private, device_id
+
+
+async def _decision_proof(
+    client: httpx.AsyncClient,
+    private: ec.EllipticCurvePrivateKey,
+    device_id: int,
+    approval_id: str,
+    allow: bool,
+) -> dict[str, str]:
+    challenge = await client.post("/v1/policy/challenges")
+    challenge.raise_for_status()
+    payload = challenge.json()
+    canonical = canonical_proof_bytes(
+        device_id,
+        f"approval:{approval_id}",
+        "pending",
+        "allowed" if allow else "denied",
+        "none",
+        "approval_decision",
+        payload["nonce"],
+    )
+    return {
+        "challenge_id": payload["challenge_id"],
+        "signature": encode_base64url(private.sign(canonical, ec.ECDSA(hashes.SHA256()))),
+    }
 
 
 @pytest.mark.parametrize("allow", [True, False])
@@ -181,11 +209,26 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
-            await _loosen_with_proof(client, path, tmp_path)
-            decision = await client.post(decision_path, json={"allow": allow})
+            private, device_id = await _loosen_with_proof(client, path, tmp_path)
+            if allow:
+                # The loosening enrolled a proof key, so allowing now
+                # needs proof too (task 215): the bearer alone is
+                # refused and the approval stays pending.
+                refused = await client.post(decision_path, json={"allow": allow})
+                assert refused.status_code == 403, refused.text
+                assert refused.json()["detail"]["code"] == "needs_device_proof"
+                proof = await _decision_proof(client, private, device_id, approval["id"], allow)
+                decision = await client.post(decision_path, json={"allow": allow, "proof": proof})
+                expected_kind = "device_proof"
+            else:
+                # Denying tightens and never needs proof, key or not:
+                # the bearer alone decides and the row says so.
+                decision = await client.post(decision_path, json={"allow": allow})
+                expected_kind = "bearer"
             assert decision.status_code == 200 and isinstance(
                 decision.json()["decided_by_device"], int
             )
+            assert decision.json()["decided_credential_kind"] == expected_kind
             assert (await client.post(decision_path, json={"allow": not allow})).status_code == 409
             result, again = await fake.results.get()
             assert result.is_error != allow
@@ -202,6 +245,28 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             assert '"categories":["web_browsing","send"]' in events.text
             assert store.list(["pending"], 1) == []
             assert len(store.list(["allowed" if allow else "denied"], 10)) == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_device_without_a_proof_key_decides_by_bearer(tmp_path: Path) -> None:
+    """No enrolled key, no proof needed, and the row says so (task 215)."""
+
+    async def scenario() -> None:
+        async with _fixture(tmp_path, 3) as (client, fake, store, _):
+            await _start(client, "ask_risky")
+            await fake.started.wait()
+            [approval] = (await client.get("/v1/approvals?status=pending&limit=1")).json()
+            decision = await client.post(
+                f"/v1/approvals/{approval['id']}/decision", json={"allow": True}
+            )
+            assert decision.status_code == 200, decision.text
+            assert decision.json()["decided_credential_kind"] == "bearer"
+            [row] = store.list(["allowed"], 10)
+            assert row.decided_credential_kind == "bearer"
+            assert row.decided_by_device == decision.json()["decided_by_device"]
+            result, _ = await fake.results.get()
+            assert not result.is_error and fake.effects == ["Send reply"]
 
     asyncio.run(scenario())
 
@@ -462,7 +527,7 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
         [pending] = store.list(["pending"], 1)
         assert pending.category == "system_settings"
         assert pending.categories == ("memory", "system_settings")
-        assert broker.decide(pending.id, True, device_id) is not None
+        assert broker.decide(pending.id, True, device_id, None) is not None
         assert await task
 
     asyncio.run(scenario())

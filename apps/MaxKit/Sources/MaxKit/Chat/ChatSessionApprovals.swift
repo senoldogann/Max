@@ -5,6 +5,9 @@ import Foundation
 /// another device, or it timed out); anything else is the owner-facing
 /// sentence for the failure.
 func approvalDecisionErrorText(for error: Error) -> String {
+    if error is DeviceProofFailure {
+        return looseningFailureText(for: error, locale: .current)
+    }
     if let clientError = error as? MaxClientError, case .http(409, _) = clientError {
         return String(localized: "This approval is no longer pending.", bundle: .module)
     }
@@ -23,7 +26,14 @@ extension ChatSession {
         else { return }
         transcript = decidingApproval(id: id, in: transcript)
         do {
-            let decided = try await client.decideApproval(id: id, allow: allow)
+            let decided = try await proofFlow.deciding(
+                approvalID: id,
+                allow: allow,
+                reason: approvalDecisionReason(),
+                send: { [client] proof in
+                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                }
+            )
             transcript = decidedApproval(decided, in: transcript)
         } catch {
             transcript = failingApprovalDecision(

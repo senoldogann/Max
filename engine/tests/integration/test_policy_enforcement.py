@@ -99,7 +99,7 @@ def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
         [pending] = fixture.store.list(["pending"], 10)
         assert pending.category == "send"
         assert pending.categories == ("web_browsing", "send")
-        assert fixture.broker.decide(pending.id, True, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
         assert (await task).allowed
 
         fixture.set_policy("send", "block")
@@ -124,7 +124,7 @@ def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
         [pending] = fixture.store.list(["pending"], 10)
         assert pending.categories == ("desktop_control", "send")
         assert pending.category == "send"
-        assert fixture.broker.decide(pending.id, False, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, False, fixture.device_id, None) is not None
         assert not (await task).allowed
 
         # A Desktop Block refuses without a card, even while Send asks.

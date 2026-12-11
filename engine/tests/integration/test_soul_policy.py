@@ -72,7 +72,7 @@ def test_a_soul_write_asks_under_both_memory_and_system_settings(tmp_path: Path)
         rows = {detail.label: detail.value for detail in pending.details}
         assert rows["Change"] == "+1 line, -0 lines"
         assert rows["Adds"] == "- Be terse."
-        assert fixture.broker.decide(pending.id, False, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, False, fixture.device_id, None) is not None
         assert (await task).is_error
 
     asyncio.run(scenario())
@@ -103,7 +103,7 @@ def test_full_auto_still_asks_for_a_soul_write(tmp_path: Path, allow: bool) -> N
         [pending] = fixture.store.list(["pending"], 10)
         assert {detail.label: detail.value for detail in pending.details}["Adds"] == "- Be terse."
         assert (tmp_path / "SOUL.md").read_bytes() == before
-        assert fixture.broker.decide(pending.id, True, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
         assert not (await task).is_error
         assert (tmp_path / "SOUL.md").read_bytes() == before + b"- Be terse.\n"
 

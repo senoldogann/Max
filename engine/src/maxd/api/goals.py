@@ -15,9 +15,9 @@ from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
     GoalSpec,
+    ScheduleCreate,
     ScheduleOut,
     SchedulePatch,
-    ScheduleSpec,
     schedule_blocked,
 )
 from maxd.schedules.scheduler import Clock
@@ -108,7 +108,7 @@ def _provider_error(provider: str, configured: EngineProviderName) -> RequestVal
     )
 
 
-def _create_spec(body: ScheduleSpec, configured: EngineProviderName) -> ScheduleSpec:
+def _create_spec(body: ScheduleCreate, configured: EngineProviderName) -> ScheduleCreate:
     """Pin a new schedule to the configured provider, or refuse it.
 
     A body that omits ``provider`` gets the configured one; a body that
@@ -184,7 +184,10 @@ def register_schedules(
         return [_out(schedule, configured_provider) for schedule in store.list(filters.goal_id)]
 
     @router.post("/v1/schedules", status_code=201)
-    async def create_schedule(body: ScheduleSpec) -> ScheduleOut:
+    async def create_schedule(
+        body: ScheduleCreate,
+        device_id: Annotated[int, Depends(require_device_token)],
+    ) -> ScheduleOut:
         spec = _create_spec(body, configured_provider)
         if "timezone" not in spec.model_fields_set:
             # A body without a zone is read in the owner's, so "every morning
@@ -194,7 +197,26 @@ def register_schedules(
             except LocalTimeUnavailable as error:
                 raise HTTPException(503, detail=str(error)) from None
             spec = spec.model_copy(update={"timezone": zone})
-        created = await _change(changed, lambda: store.create(spec, clock.now()))
+        proof = (
+            DeviceProof(device_id, spec.proof.challenge_id, spec.proof.signature)
+            if spec.proof is not None
+            else None
+        )
+        try:
+            created = await _change(
+                changed, lambda: store.create_with_proof(spec, proof, clock.now())
+            )
+        except DeviceProofError as error:
+            # Every proof failure answers the same 403; the reason goes
+            # only to the structured log, never to the client.
+            _LOG.info("schedule_create_proof_rejected", extra={"reason": str(error)})
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "needs_device_proof",
+                    "error": "Creating a Full Auto schedule needs proof on this device.",
+                },
+            ) from None
         return _out(created, configured_provider)
 
     @router.get("/v1/schedules/{schedule_id}")

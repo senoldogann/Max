@@ -293,7 +293,6 @@ def test_schedule_mutations_reschedule_without_advancing_clock(
                     "prompt": "Never start",
                     "kind": "once",
                     "run_at": "2026-12-10T09:00:00Z",
-                    "approval_mode": "full_auto",
                 },
             )
             assert created.status_code == 201
@@ -337,7 +336,6 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
                     "prompt": "Call",
                     "kind": "once",
                     "run_at": "2026-12-10T11:00:00+02:00",
-                    "approval_mode": "full_auto",
                 },
             )
             assert created.status_code == 201
