@@ -7,7 +7,9 @@ one browser process, one Chrome profile.
 
 import asyncio
 import contextlib
-from collections.abc import Callable, Sequence
+import logging
+import time
+from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 from typing import TypedDict, cast
 
@@ -42,6 +44,46 @@ from maxd.browser.driver.types import (
     RawSnapshot,
     Step,
 )
+
+logger = logging.getLogger(__name__)
+
+#: Shutdown budget (task 198): closing the context and stopping the driver
+#: are each bounded, so a wedged Chrome cannot hold maxd's exit hostage.
+#: Playwright's stop kills the browser process, so giving up on a slow
+#: context close still leaves no Chrome holding the profile. A clean close
+#: lets Chrome flush cookies and session state; headed Chrome with three
+#: tabs and a screencast took 0.8-2.8 s on the owner's Mac, so the bound
+#: leaves room for that and only cuts off a wedged browser.
+CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
+DRIVER_STOP_TIMEOUT_SECONDS = 1.0
+
+
+async def _bounded(step: str, work: Awaitable[None], timeout: float) -> None:
+    """Run one shutdown step, giving up (loudly) after ``timeout`` seconds."""
+    started = time.monotonic()
+    try:
+        async with asyncio.timeout(timeout):
+            await work
+    except TimeoutError:
+        logger.warning(
+            "browser_close_step_timeout",
+            extra={"step": step, "timeout_seconds": timeout},
+        )
+    except PlaywrightError as error:
+        # A crash already took the browser; there is nothing left to close.
+        logger.debug(
+            "browser_close_step_failed",
+            extra={"step": step, "error": str(error)},
+        )
+    else:
+        logger.debug(
+            "browser_close_step_done",
+            extra={
+                "step": step,
+                "duration_ms": round((time.monotonic() - started) * 1000, 3),
+            },
+        )
+
 
 _VIEWPORT_SCRIPT = """() => ({
   width: window.innerWidth,
@@ -182,25 +224,19 @@ class ChromeSession:
 
     async def _close(self) -> None:
         context, playwright = self._context, self._playwright
-        pages = self._pages.clear()
-        startup, self._startup_page = self._startup_page, None
+        self._pages.clear()
+        self._startup_page = None
         self._context = None
         self._playwright = None
         self._issued_refs = {}
         self._crashed = []
-        for page in (*pages, startup):
-            if page is not None and not page.is_closed():
-                with contextlib.suppress(PlaywrightError):
-                    await page.close()
-        try:
-            if context is not None:
-                await context.close()
-        except PlaywrightError:
-            # A crash already took the browser; the pages are gone with it.
-            pass
-        finally:
-            if playwright is not None:
-                await playwright.stop()
+        # Close the context directly: it closes every page with it, so the
+        # old page-by-page loop only added a round trip per tab (and each
+        # one could stall on a wedged renderer) before the real close.
+        if context is not None:
+            await _bounded("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
+        if playwright is not None:
+            await _bounded("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_SECONDS)
 
     async def close_page(self, run_id: str) -> None:
         """Close the run's own tab, if it still has one."""

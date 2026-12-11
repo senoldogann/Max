@@ -2,6 +2,8 @@
 
 import asyncio
 import base64
+import logging
+import time
 from collections.abc import Callable
 from typing import cast
 
@@ -358,3 +360,65 @@ def test_frame_interval_limits_heavier_pages_without_slowing_small_frames() -> N
             sent += 1
     # A large frame may send immediately, but the long-run rate accounts for every byte.
     assert 240 <= sent <= 246
+
+
+def test_stop_after_page_closed_logs_at_debug_not_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class ClosedCdp(FakeCdp):
+        async def detach(self) -> None:
+            raise PlaywrightError("Target page, context or browser has been closed")
+
+    async def run() -> None:
+        cdp = ClosedCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        await hub.subscribe(640, 400)
+        # The run's tab closed under the screencast (task 138).
+        cdp.dead = True
+        with caplog.at_level(logging.DEBUG, logger="maxd.live.browser"):
+            await hub.close()
+
+    asyncio.run(run())
+    stops = [r for r in caplog.records if r.getMessage().startswith("live_browser_")]
+    assert {r.getMessage() for r in stops} == {
+        "live_browser_stop_failed",
+        "live_browser_detach_failed",
+    }
+    assert all(r.levelno == logging.DEBUG for r in stops)
+
+
+def test_stop_capture_is_bounded_when_page_never_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live_browser, "STOP_TIMEOUT_SECONDS", 0.05)
+
+    class HangingCdp(FakeCdp):
+        async def send(
+            self, method: str, params: dict[str, object] | None = None
+        ) -> dict[str, object] | None:
+            if method == "Page.stopScreencast":
+                await asyncio.sleep(60)
+            return await super().send(method, params)
+
+        async def detach(self) -> None:
+            await asyncio.sleep(60)
+
+    async def run() -> float:
+        cdp = HangingCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        await hub.subscribe(640, 400)
+        started = time.monotonic()
+        await hub.close()
+        return time.monotonic() - started
+
+    assert asyncio.run(run()) < 1.0

@@ -97,7 +97,15 @@ async def serve_listeners(settings: Settings, local: ASGIApp, tailnet: ASGIApp) 
     app = Listeners(local, tailnet, settings.tailnet_port)
     # The proxy identity does not rewrite ASGI client/server addresses.
     config = uvicorn.Config(
-        app, interface="asgi3", proxy_headers=False, log_config=None, access_log=False
+        app,
+        interface="asgi3",
+        proxy_headers=False,
+        log_config=None,
+        access_log=False,
+        # Bound the wait for open SSE/WebSocket connections before the
+        # lifespan runs, so a client that stays connected cannot hold
+        # shutdown (and every update restart) open indefinitely.
+        timeout_graceful_shutdown=2,
     )
     server = uvicorn.Server(config)
     _attach_restart(local, server)

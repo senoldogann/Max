@@ -1,13 +1,21 @@
 """One browser profile for Max tools and the live view, one tab per run."""
 
 import asyncio
+import logging
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.view import BrowserView
 
+logger = logging.getLogger(__name__)
+
 #: How long the page of a run that ended while the owner still has to act
 #: on it (a human check handed over) stays open.
 HANDOFF_KEEP_SECONDS = 600.0
+
+#: Whole-service shutdown budget (task 198). Runs are cancelled before this
+#: in the lifespan, so the actions lock should already be free; the bound
+#: only guards against a wedged action or session close holding exit open.
+CLOSE_TIMEOUT_SECONDS = 7.0
 
 
 class BrowserService:
@@ -99,11 +107,19 @@ class BrowserService:
             keep.cancel()
 
     async def close(self) -> None:
-        async with self.actions, self._lifecycle:
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
+                async with self.actions, self._lifecycle:
+                    self._closed = True
+                    for task in tuple(self._keep.values()):
+                        task.cancel()
+                    self._keep.clear()
+                    self._held.clear()
+                    self._views.clear()
+                    await self._session.close()
+        except TimeoutError:
             self._closed = True
-            for task in tuple(self._keep.values()):
-                task.cancel()
-            self._keep.clear()
-            self._held.clear()
-            self._views.clear()
-            await self._session.close()
+            logger.warning(
+                "browser_service_close_timeout",
+                extra={"timeout_seconds": CLOSE_TIMEOUT_SECONDS},
+            )
