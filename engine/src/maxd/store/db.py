@@ -161,6 +161,19 @@ MIGRATIONS: tuple[str, ...] = (
 )
 
 
+class NewerDatabaseError(RuntimeError):
+    """The store was written by a newer maxd than this one."""
+
+    def __init__(self, stored_version: int, known_version: int) -> None:
+        self.stored_version = stored_version
+        self.known_version = known_version
+        super().__init__(
+            f"database schema version {stored_version} is newer than this maxd "
+            f"knows ({known_version}); update Max, or restore the backup taken "
+            "before the update"
+        )
+
+
 def connect(database_path: Path) -> sqlite3.Connection:
     """Open the store, creating its directory if needed."""
     database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,12 +206,21 @@ def _execute_migration(connection: sqlite3.Connection, sql: str) -> None:
 
 
 def migrate(connection: sqlite3.Connection) -> None:
-    """Apply schema and version changes in one transaction on the slow path."""
-    if _version(connection) >= len(MIGRATIONS):
+    """Apply schema and version changes in one transaction on the slow path.
+
+    A store from a newer maxd is refused untouched: running on a schema this
+    build does not know could corrupt it.
+    """
+    stored = _version(connection)
+    if stored > len(MIGRATIONS):
+        raise NewerDatabaseError(stored, len(MIGRATIONS))
+    if stored == len(MIGRATIONS):
         return
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         stored = _version(connection)
+        if stored > len(MIGRATIONS):
+            raise NewerDatabaseError(stored, len(MIGRATIONS))
         for version, sql in enumerate(MIGRATIONS[stored:], start=stored + 1):
             _execute_migration(connection, sql)
             connection.execute(f"PRAGMA user_version = {version}")

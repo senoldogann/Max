@@ -40,7 +40,7 @@ from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore
+from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
@@ -192,7 +192,20 @@ def main() -> None:
     report_settings(settings)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     token_store = DeviceTokenStore(settings.database_path)
-    token_store.initialize()
+    try:
+        token_store.initialize()
+    except NewerDatabaseError as error:
+        # Fail closed before anything else starts: an older maxd must not
+        # write to a schema it does not know.
+        logger.error(
+            "database_newer_than_maxd",
+            extra={
+                "stored_version": error.stored_version,
+                "known_version": error.known_version,
+                "database_path": str(settings.database_path),
+            },
+        )
+        raise SystemExit(1) from error
     token_file = ensure_local_token(token_store, settings.data_dir)
     token_store.set_local_name(computer_name())
     logger.info(
