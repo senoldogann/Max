@@ -61,7 +61,9 @@ async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
 
 async def _call_slow_tool(tmp_path: Path) -> types.CallToolResult:
     registry = ToolRegistry(((ToolSpec("slow", "Answer late.", {"type": "object"}), _slow),))
-    browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
+    browser = BrowserService(
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+    )
     mcp = LocalMcp(browser, registry, RunTokens())
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
