@@ -33,6 +33,7 @@ public func actionKind(forTool name: String) -> ActivityActionKind? {
     case "desktop_look", "desktop_act": return .usedMac
     case "goal_list": return .readGoals
     case "goal_update_progress": return .updatedGoals
+    case "memory_recall": return .readMemory
     case "memory_write", "memory_append": return .updatedMemory
     default: return nil
     }
@@ -65,6 +66,7 @@ public func liveActionText(for kind: ActivityActionKind, host: String?, locale: 
     case .usedMac: return word("Using your Mac")
     case .readGoals: return word("Looking at your goals")
     case .updatedGoals: return word("Updating your goals")
+    case .readMemory: return word("Looking at past chats")
     case .updatedMemory: return word("Updating its memory")
     case .replied: return nil
     }

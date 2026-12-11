@@ -27,6 +27,7 @@ EXPECTED_TOOLS = {
     "desktop_act",
     "goal_list",
     "goal_update_progress",
+    "memory_recall",
     "memory_write",
     "memory_append",
     "present_items",
