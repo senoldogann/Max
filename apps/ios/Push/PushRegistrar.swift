@@ -203,7 +203,9 @@ final class PushRegistrar: NSObject {
     /// logged, never retried blindly against a possibly decided approval.
     /// An allow from a device with a proof key asks for Face ID when maxd
     /// answers 403 `needs_device_proof`; a deny never does. A failed or
-    /// cancelled proof leaves the approval pending and opens Approvals.
+    /// cancelled proof, or a 403 `needs_device_key` (this phone has no key
+    /// while another device has one), leaves the approval pending and opens
+    /// Approvals, where allowing again shows the hint.
     private func decide(id: String, allow: Bool) async {
         guard let client else {
             queuedDecisions.append((id: id, allow: allow))

@@ -6884,6 +6884,22 @@
           }
         }
       }
+    },
+    "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazdan onaylamak için onu Mac'inizden kaldırıp Face ID veya Touch ID açıkken yeniden eşleyin."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

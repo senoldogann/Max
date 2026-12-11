@@ -239,8 +239,9 @@ public actor MaxClient {
     /// Allows or denies one pending approval, carrying the device
     /// `proof` when maxd requires one (task 215). maxd answers 403
     /// `needs_device_proof` when this device has a proof key and the
-    /// proof is missing or invalid, and 409 when the approval is no
-    /// longer pending or its run has ended.
+    /// proof is missing or invalid, 403 `needs_device_key` for an allow
+    /// from a paired device with no key while another device has one,
+    /// and 409 when the approval is no longer pending or its run has ended.
     public func decideApproval(
         id: String, allow: Bool, proof: DeviceProof?
     ) async throws -> Approval {
