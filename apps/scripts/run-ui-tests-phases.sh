@@ -35,8 +35,8 @@ mac_approvals_expire() {
 }
 
 # The ideas phase (task 104): a fresh ideas-fixture maxd, because the
-# fixture's scripted turns are consumed in order and accept/dismiss
-# mutate the open ideas.
+# fixture's scripted turns are consumed in order and taking or hiding an
+# idea mutates the open ideas.
 mac_ideas() {
   TEST_RUNNER_MAX_E2E_IDEAS=1
   export TEST_RUNNER_MAX_E2E_IDEAS

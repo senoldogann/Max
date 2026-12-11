@@ -37,6 +37,9 @@ public struct Composer: View {
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
     private let isRecording: Bool
+    private let focusRequested: Bool
+    private let onFocused: () -> Void
+    @FocusState private var isFocused: Bool
 
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
@@ -45,13 +48,17 @@ public struct Composer: View {
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
     ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
     ///   - isRecording: Dictation is recording; the mic control stops it instead of starting it.
+    ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
+    ///   - onFocused: Runs once the field took focus for a request, so the request can end.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
         onStop: (() -> Void)?,
-        isRecording: Bool
+        isRecording: Bool,
+        focusRequested: Bool = false,
+        onFocused: @escaping () -> Void = {}
     ) {
         _text = text
         self.placeholder = placeholder
@@ -59,6 +66,8 @@ public struct Composer: View {
         self.onMic = onMic
         self.onStop = onStop
         self.isRecording = isRecording
+        self.focusRequested = focusRequested
+        self.onFocused = onFocused
     }
 
     public var body: some View {
@@ -73,6 +82,7 @@ public struct Composer: View {
                 .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
                 .onSubmit { send() }
                 .disabled(isRecording)
+                .focused($isFocused)
                 .accessibilityLabel(Text(localized("Message")))
             trailingControls
         }
@@ -81,6 +91,18 @@ public struct Composer: View {
         .padding(.vertical, 2)
         .frame(minHeight: MaxTheme.Spacing.minTouchTarget + 4)
         .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
+        .onAppear { takeFocusIfRequested() }
+        .onChange(of: focusRequested) { takeFocusIfRequested() }
+    }
+
+    /// Focuses the field when asked to. A field that just appeared, as on a
+    /// switch to the chat, takes focus on the next main-actor turn.
+    private func takeFocusIfRequested() {
+        guard focusRequested else { return }
+        Task { @MainActor in
+            isFocused = true
+            onFocused()
+        }
     }
 
     /// Sends only when the draft has content.
