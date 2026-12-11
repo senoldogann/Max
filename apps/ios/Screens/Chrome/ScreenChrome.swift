@@ -7,7 +7,13 @@ import MaxKit
 /// The chrome is a tight top safe-area inset, never a toolbar band. The system toolbar clips
 /// the 80 pt avatar to its own bar height and draws its glass capsule behind the circles, which
 /// gives them a second ring. The inset keeps the whole avatar below the status bar, above the
-/// scrolling content. See `docs/design.md`, "Main chrome".
+/// scrolling content.
+///
+/// The chrome has no background of its own: the content scrolls under it, and each screen
+/// softens its top edge (`scrollEdgeEffectStyle(.soft, for: .top)`), so rows fade instead of
+/// cutting off under the chrome. The circles and the name pill keep their opaque `surface`
+/// fills, so they stay legible over any content, in light and dark.
+/// See `docs/design.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
     let avatarState: AvatarState
@@ -47,7 +53,6 @@ struct MainScreenChrome: ViewModifier {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
         .padding(.bottom, MaxTheme.Spacing.chromeBottomPadding)
-        .background(MaxTheme.ColorToken.background.color.ignoresSafeArea(edges: .top))
     }
 }
 

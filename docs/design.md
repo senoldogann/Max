@@ -105,11 +105,14 @@ Line height: system default; chat bubbles use 1.3x.
   and edit badge, and the composer's `plus`. Each comes back with its working screen.
 - **Main chrome:** top-left menu button, top-center avatar + name pill, top-right context button (more, filters, or
   an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
-  the content starts under the chrome on the `background` color. The two circles are 44 pt, and every touch target is
-  at least 44 pt.
+  the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
+  edge with the platform soft scroll-edge effect, so rows fade instead of cutting off under it. The two circles are
+  44 pt, and every touch target is at least 44 pt.
 - **Chat:** assistant messages are left-aligned `surfaceMuted` bubbles without avatars; owner messages are
   right-aligned `userBubble` bubbles. Date separators are centered `caption`. Composer is a capsule with `plus` on
-  the left, placeholder "Message", `mic` on the right, sitting above the tab bar. Action cards inside the chat (a
+  the left, placeholder "Message", `mic` on the right, sitting above the tab bar in a bottom safe-area inset with no
+  background of its own, so the transcript scrolls under it and softens at the bottom edge the same way it does
+  under the top chrome. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name

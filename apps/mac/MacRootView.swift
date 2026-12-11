@@ -59,6 +59,9 @@ struct MacRootView: View {
                 }
                 .padding(.vertical, 12)
             }
+            // Side chats scroll under the avatar; the soft edge fades them instead of
+            // cutting them off.
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .navigationSplitViewColumnWidth(min: 220, ideal: 240)
         } detail: {
             detail

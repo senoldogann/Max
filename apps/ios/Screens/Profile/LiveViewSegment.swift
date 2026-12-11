@@ -38,6 +38,7 @@ struct LiveViewSegment: View {
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
         }
         .scrollIndicators(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .sheet(item: $liveBrowser) { model in
             ChatBrowserSheet(model: model)
         }

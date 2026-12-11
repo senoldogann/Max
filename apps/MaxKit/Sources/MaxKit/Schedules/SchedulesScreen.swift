@@ -39,6 +39,7 @@ public struct SchedulesScreen: View {
             .padding(MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .task { await session.load() }
         .sheet(isPresented: $showCreate, onDismiss: session.clearSheetFailure) {
             CreateScheduleSheet(session: session)
