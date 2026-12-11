@@ -1,6 +1,15 @@
 import Foundation
 import XCTest
 
+/// The API version every protected maxd route wants: `X-Max-API: 3`.
+/// `GET /v1/version` and the local pairing routes are exempt; `/v1/policy`
+/// and `/v1/devices` are not, so both test helpers send it on every call.
+/// The engine refuses a protected route with 426 without it.
+enum MaxdAPI {
+    static let versionHeader = "X-Max-API"
+    static let version = "3"
+}
+
 /// The local maxd's permission policy over plain HTTP, authenticated with
 /// the local device token the runner's data directory holds (the same file
 /// `PairingAPI` reads). The permission UI tests use it to prove that a tap
@@ -36,6 +45,7 @@ struct PolicyAPI {
     func policy() async throws -> Snapshot {
         var request = URLRequest(url: baseURL.appendingPathComponent("v1/policy"))
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(MaxdAPI.version, forHTTPHeaderField: MaxdAPI.versionHeader)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw Failure.notHTTP
