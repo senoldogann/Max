@@ -81,5 +81,8 @@ git -C "$root" ls-files -z -- engine/src/maxd | while IFS= read -r -d '' path; d
     mkdir -p "$(dirname "$to")"
     cp "$from" "$to"
 done
+# The installer compares this id, not the marketing version, so every engine change ships.
+build_id="$(/bin/bash "$root/apps/scripts/engine_build_id.sh" "$source")"
+printf '%s\n' "$build_id" > "$source/src/maxd/build-id"
 mkdir -p "$resources/Licenses"
 cp "$root/apps/scripts/uv-LICENSE-MIT" "$resources/Licenses/uv.txt"

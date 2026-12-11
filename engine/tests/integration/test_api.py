@@ -74,6 +74,8 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
         assert version.json() == {
             "api_version": 3,
             "engine_version": __version__,
+            # A development checkout has no build-id file.
+            "engine_build": None,
             "chat_queue": True,
         }
     finally:

@@ -60,9 +60,13 @@ onboarding below it are built.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
   Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
-  build time. On first launch or a version change it prepares a relocatable environment with pinned Python
-  before stopping the old engine. It atomically switches trees, keeps the previous engine until loopback
-  health and the authenticated version match, and restores it if startup fails. Restarting Max resumes
+  build time. The build writes an engine build id into the bundled source (`src/maxd/build-id`): a SHA-256
+  over the bundled engine source, `uv.lock` and `.python-version`. On first launch, or whenever the bundled
+  build id differs from the installed `.max-version` receipt, it prepares a relocatable environment with
+  pinned Python before stopping the old engine; the marketing version alone never decides. An install from
+  before build ids holds its marketing version in that receipt, so it updates once. It atomically switches
+  trees, keeps the previous engine until loopback health and the authenticated `GET /v1/version` report
+  that build, and restores it if startup fails. Restarting Max resumes
   verification after an interrupted switch. The installer does not rewrite user data or roll back database
   migrations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
@@ -352,6 +356,9 @@ onboarding below it are built.
   interrupted and tells the owner, and deletes any `.system-prompt-*.txt` a crashed run left in the data dir.
   Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version, currently API 3.
+  `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
+  installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
+  and `chat_queue`.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
   `{"detail": {"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}}`.
@@ -368,7 +375,7 @@ onboarding below it are built.
   Older maxd versions can open a newer user_version so an engine rollback remains viable. A non-additive
   change needs a separate owner-approved plan.
   Before a new engine starts, Max stops the agent and copies maxd.sqlite3 and any WAL/SHM sidecars to
-  `backups/maxd-<previous engine version>.sqlite3` and matching sidecar names in its data directory.
+  `backups/maxd-<previous engine build id>.sqlite3` and matching sidecar names in its data directory.
   The three latest backups are kept. The installer never writes the live database; if health fails, Max
   rolls back only the engine and shows the backup path. Restoring database data is the owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
