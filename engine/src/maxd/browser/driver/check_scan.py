@@ -145,10 +145,25 @@ async def _cdp_call(cdp: CDPSession, method: str, params: dict[str, object]) -> 
     return await call(method, params)
 
 
+def _page_origin(metrics: object) -> tuple[float, float]:
+    """Where the visual viewport sits in the document, in CSS pixels, from
+    ``Page.getLayoutMetrics``."""
+    if not isinstance(metrics, dict):
+        raise PlaywrightError("Page.getLayoutMetrics returned no metrics")
+    visual = cast(dict[str, object], metrics).get("cssVisualViewport")
+    if not isinstance(visual, dict):
+        raise PlaywrightError("Page.getLayoutMetrics returned no cssVisualViewport")
+    origin = cast(dict[str, object], visual)
+    return (_as_float(origin.get("pageX")), _as_float(origin.get("pageY")))
+
+
 async def crop_check(
     page: Page, box: CheckBox, viewport: dict[str, float]
 ) -> tuple[bytes, CheckBox] | None:
-    """The check's own picture, twice its size, and the box it came from."""
+    """The check's own picture, twice its size, and the box it came from.
+
+    ``box`` is in viewport pixels, but CDP clips in document pixels, so the
+    clip is moved by where the visual viewport sits in the document."""
     width: float = viewport.get("width") or 1280.0
     height: float = viewport.get("height") or 800.0
     inside: CheckBox | None = box.clipped(width, height)
@@ -158,6 +173,7 @@ async def crop_check(
     try:
         cdp = await page.context.new_cdp_session(page)
         try:
+            page_x, page_y = _page_origin(await _cdp_call(cdp, "Page.getLayoutMetrics", {}))
             result = await _cdp_call(
                 cdp,
                 "Page.captureScreenshot",
@@ -165,8 +181,8 @@ async def crop_check(
                     "format": "jpeg",
                     "quality": 80,
                     "clip": {
-                        "x": inside.x,
-                        "y": inside.y,
+                        "x": inside.x + page_x,
+                        "y": inside.y + page_y,
                         "width": inside.width,
                         "height": inside.height,
                         "scale": scale,

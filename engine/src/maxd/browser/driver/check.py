@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page
 
+from maxd.browser.driver.check_end import entry, read_after
 from maxd.browser.driver.check_logic import (
     Check,
     CheckOutcome,
@@ -37,12 +38,9 @@ from maxd.browser.driver.check_logic import (
     boxes_still,
     checks_passed,
     counterpart,
-    decide_after,
-    front_check,
     make_outcome,
     press_point,
     reading_settled,
-    verify_box,
 )
 from maxd.browser.driver.check_probe import FRAME_ON_TOP_SCRIPT, UNDER_SCRIPT
 from maxd.browser.driver.check_scan import (
@@ -50,7 +48,6 @@ from maxd.browser.driver.check_scan import (
     find_checks,
     frame_offset,
     poll_checks,
-    wait_cleared,
 )
 from maxd.browser.driver.types import BrowserDriverError
 
@@ -243,230 +240,92 @@ async def _hold_attempt(
     return (None, front)
 
 
-async def _read_after(
+async def _click_attempt(
     page: Page,
-    check: Check,
-    reading: Reading,
+    press: _Press,
+    until: float,
+    watched: set[Frame],
     started: float,
-    did: tuple[str, ...],
+    did: list[str],
     attempts: int,
-    attempts_left: int,
-    passed_note: str,
-    unfinished_note: str,
-) -> CheckOutcome | None:
-    """What a read after a press comes to, or ``None`` when the check is still
-    there and an attempt is left. A challenge that opened comes back with its
-    picture; a page that could not be read never comes back as passed."""
-    decision = decide_after(reading.checks, reading.unreadable, attempts_left)
-    if decision is None:
-        return None
-    seconds = time.monotonic() - started
-    after: Check | None = front_check(reading.checks)
-    if decision == "challenge" and after is not None:
-        crop = await crop_check(page, after.box, reading.viewport)
-        return make_outcome(
-            "challenge",
-            after,
-            seconds,
-            did,
-            cols=after.cols,
-            rows=after.rows,
-            verify=verify_box(reading.checks),
-            crop=crop,
-            attempts=attempts,
-        )
-    if decision == "passed":
-        return make_outcome("passed", check, seconds, did, passed_note, attempts=attempts)
-    if decision == "unreadable":
-        shown = after or check
-        return make_outcome(
-            "unreadable",
-            shown,
-            seconds,
-            did,
-            "" if did else unfinished_note,
-            unreadable=True,
-            attempts=attempts,
-        )
-    shown = after or check
-    crop = await crop_check(page, shown.box, reading.viewport)
-    return make_outcome(
-        "unfinished",
-        shown,
-        seconds,
-        did,
-        f"{unfinished_note} after three attempts",
-        crop=crop,
-        attempts=attempts,
+) -> tuple[CheckOutcome | None, Check, Reading]:
+    """One click attempt: the outcome when it ends the call, or ``None`` with
+    the check to press again, and the reading after the click."""
+    check: Check = press.check
+    x, y = press.point
+    await page.mouse.click(x, y)
+    did.append(f"pressed the check at {x:.0f},{y:.0f}")
+    after = await poll_checks(page, until, watched)
+    outcome = await read_after(
+        page,
+        check,
+        after,
+        started,
+        tuple(did),
+        attempts,
+        _MAX_ATTEMPTS - attempts,
+        "it cleared",
+        "it did not clear",
     )
-
-
-async def _entry(
-    page: Page,
-    reading: Reading,
-    started: float,
-    timeout_s: float,
-    authorized: tuple[str, str] | None,
-) -> tuple[CheckOutcome | None, Check | None]:
-    """What the first read comes to without a press, or ``(None, front)``
-    when a press is the next step. A grid, a block and a login wall are
-    handed over at once; a page already working its own check is waited on."""
-    front: Check | None = front_check(reading.checks)
-    seconds = time.monotonic() - started
-    if front is None:
-        if reading.unreadable:
-            return (
-                make_outcome(
-                    "unreadable",
-                    None,
-                    seconds,
-                    note="could not read the page, look at it",
-                    unreadable=True,
-                ),
-                None,
-            )
-        return (make_outcome("none", None, seconds), None)
-    if front.passed:
-        return (
-            make_outcome("passed", front, seconds, note="the page already says it passed"),
-            None,
-        )
-    if front.role == "challenge":
-        crop = await crop_check(page, front.box, reading.viewport)
-        return (
-            make_outcome(
-                "unfinished",
-                front,
-                seconds,
-                note="a picture grid is showing",
-                cols=front.cols,
-                rows=front.rows,
-                verify=verify_box(reading.checks),
-                crop=crop,
-            ),
-            None,
-        )
-    if front.role in ("blocked", "login"):
-        crop = await crop_check(page, front.box, reading.viewport)
-        note = (
-            "the page says it is blocked" if front.role == "blocked" else "a login wall is showing"
-        )
-        return (make_outcome("unfinished", front, seconds, note=note, crop=crop), None)
-    if front.role == "wait":
-        waited: bool = await wait_cleared(page, timeout_s)
-        return (
-            make_outcome(
-                "passed" if waited else "unfinished",
-                front,
-                time.monotonic() - started,
-                ("waited for the page's own check to clear",),
-                "the page went on" if waited else "the page is still checking",
-            ),
-            None,
-        )
-    if authorized is not None and (front.kind, front.role) != authorized:
-        return (
-            make_outcome(
-                "unfinished", front, seconds, note="the check changed before it was pressed"
-            ),
-            None,
-        )
-    return (None, front)
+    return (outcome, counterpart(after.checks, check) or check, after)
 
 
 async def pass_human_check(
     page: Page,
     timeout_s: float,
-    authorized: tuple[str, str] | None = None,
-    live: Callable[[], bool] | None = None,
+    authorized: tuple[str, str] | None,
+    live: Callable[[], bool] | None,
 ) -> CheckOutcome:
     """Find the human check in front of the page and pass the part of it a
     press can pass. ``authorized`` is the (kind, role) the gate approved for
-    pressing; a check that changed into something else is not pressed.
+    pressing; ``None`` means nothing was approved, so nothing is pressed, and
+    a check that changed into something else is not pressed either.
     ``live`` is re-checked before every press, so a run that ended or a
     policy that flipped to Block stops the call without pressing."""
     started: float = time.monotonic()
     deadline: float = started + timeout_s
     watched: set[Frame] = set()
     reading: Reading = await find_checks(page, watched)
-    outcome, front = await _entry(page, reading, started, timeout_s, authorized)
-    if outcome is not None or front is None:
-        return (
-            outcome
-            if outcome is not None
-            else make_outcome("none", None, time.monotonic() - started)
-        )
+    outcome, front = await entry(page, reading, started, timeout_s, authorized)
+    if outcome is not None:
+        return outcome
+    if front is None or authorized is None:
+        return make_outcome("none", None, time.monotonic() - started)
     attempts = 0
     did: list[str] = []
     last: Reading = reading
-    while attempts < _MAX_ATTEMPTS:
-        if time.monotonic() >= deadline:
-            break
+    while attempts < _MAX_ATTEMPTS and time.monotonic() < deadline:
         attempts += 1
         attempt_until = min(deadline, time.monotonic() + timeout_s / _MAX_ATTEMPTS)
-        press, latest, why = await _confirm_press(page, front, watched)
-        last = latest
+        press, last, why = await _confirm_press(page, front, watched)
         if press is None:
-            outcome = await _read_after(
-                page,
-                front,
-                latest,
-                started,
-                tuple(did),
-                attempts,
-                _MAX_ATTEMPTS - attempts,
-                "it cleared",
-                why,
+            left = _MAX_ATTEMPTS - attempts
+            outcome = await read_after(
+                page, front, last, started, tuple(did), attempts, left, "it cleared", why
             )
             if outcome is not None:
                 return outcome
-            front = counterpart(latest.checks, front) or front
+            front = counterpart(last.checks, front) or front
             continue
-        check: Check = press.check
-        if authorized is not None and (check.kind, check.role) != authorized:
+        if (press.check.kind, press.check.role) != authorized:
+            note, seconds = "the check changed before it was pressed", time.monotonic() - started
             return make_outcome(
-                "unfinished",
-                check,
-                time.monotonic() - started,
-                tuple(did),
-                "the check changed before it was pressed",
-                attempts=attempts,
+                "unfinished", press.check, seconds, tuple(did), note, attempts=attempts
             )
         if live is not None and not live():
             raise CheckRefusedError("This run has ended. The action was not taken.")
-        if check.role == "hold":
+        if press.check.role == "hold":
             outcome, front = await _hold_attempt(
                 page, press, attempt_until, watched, started, did, attempts
             )
-            if outcome is not None:
-                return outcome
-            continue
-        point: tuple[float, float] = press.point
-        await page.mouse.click(point[0], point[1])
-        did.append(f"pressed the check at {point[0]:.0f},{point[1]:.0f}")
-        after = await poll_checks(page, attempt_until, watched)
-        last = after
-        outcome = await _read_after(
-            page,
-            check,
-            after,
-            started,
-            tuple(did),
-            attempts,
-            _MAX_ATTEMPTS - attempts,
-            "it cleared",
-            "it did not clear",
-        )
+        else:
+            outcome, front, last = await _click_attempt(
+                page, press, attempt_until, watched, started, did, attempts
+            )
         if outcome is not None:
             return outcome
-        front = counterpart(after.checks, check) or front
     crop = await crop_check(page, front.box, last.viewport)
+    seconds = time.monotonic() - started
     return make_outcome(
-        "unfinished",
-        front,
-        time.monotonic() - started,
-        tuple(did),
-        "it did not clear",
-        crop=crop,
-        attempts=attempts,
+        "unfinished", front, seconds, tuple(did), "it did not clear", crop=crop, attempts=attempts
     )

@@ -17,6 +17,8 @@ from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckRefusedError,
+    ChromeSession,
+    Reading,
     Step,
     front_check,
     render_check,
@@ -331,6 +333,28 @@ class BrowserTools:
             _log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
 
+    async def _probe_check(
+        self, view: BrowserView, url: str, epoch: int
+    ) -> tuple[ChromeSession, Reading] | ToolResult:
+        """The checks on the page the model last saw, read under the actions
+        lock; a page that moved on since then is reported as changed."""
+        try:
+            async with self._browser.actions:
+                if view.epoch != epoch:
+                    return _changed()
+                session = await self._browser.session()
+                if await view.current_url() != url:
+                    return _changed()
+                return (session, await session.probe_checks())
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
+            )
+            return ToolResult("The browser could not read this page. Look again.", True)
+        except PlaywrightError as error:
+            _log_browser_failure("browser_check", error)
+            return ToolResult("The browser could not read this page. Look again.", True)
+
     async def check(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             timeout_s = _Check.model_validate(arguments).timeout_s
@@ -342,23 +366,13 @@ class BrowserTools:
             url = view.issued_url()
         if url == "about:blank":
             return ToolResult("Open or look at a page before using browser_check.", True)
-        try:
-            async with self._browser.actions:
-                if view.epoch != previous_epoch:
-                    return _changed()
-                session = await self._browser.session()
-                reading = await session.probe_checks()
-        except BrowserDriverError as error:
-            _LOG.warning(
-                "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
-            )
-            return ToolResult("The browser could not read this page. Look again.", True)
-        except PlaywrightError as error:
-            _log_browser_failure("browser_check", error)
-            return ToolResult("The browser could not read this page. Look again.", True)
+        probed = await self._probe_check(view, url, previous_epoch)
+        if isinstance(probed, ToolResult):
+            return probed
+        session, reading = probed
         # The gate is consulted before any press, outside the actions lock so
-        # waiting on the owner does not hold the browser; the press itself is
-        # re-checked live inside the check.
+        # waiting on the owner does not hold the browser. Without an approval
+        # nothing is pressed; with one, ``live`` is re-checked before each press.
         front = front_check(reading.checks)
         authorized: tuple[str, str] | None = None
         live: Callable[[], bool] | None = None
@@ -372,7 +386,7 @@ class BrowserTools:
             live = decision.live
         try:
             async with self._browser.actions:
-                if view.epoch != previous_epoch:
+                if view.epoch != previous_epoch or await view.current_url() != url:
                     return _changed()
                 outcome = await session.check(timeout_s, authorized, live)
         except CheckRefusedError as error:
@@ -385,8 +399,5 @@ class BrowserTools:
         except PlaywrightError as error:
             _log_browser_failure("browser_check", error)
             return ToolResult("The browser could not finish this check. Look again.", True)
-        return ToolResult(
-            render_check(outcome),
-            False,
-            (outcome.crop,) if outcome.crop is not None else (),
-        )
+        images = (outcome.crop,) if outcome.crop is not None else ()
+        return ToolResult(render_check(outcome), False, images)

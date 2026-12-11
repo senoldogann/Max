@@ -230,8 +230,8 @@ class ChromeSession:
     async def check(
         self,
         timeout_s: float,
-        authorized: tuple[str, str] | None = None,
-        live: Callable[[], bool] | None = None,
+        authorized: tuple[str, str] | None,
+        live: Callable[[], bool] | None,
     ) -> CheckOutcome:
         """Find the human check in front of the page and press it like a person.
 
