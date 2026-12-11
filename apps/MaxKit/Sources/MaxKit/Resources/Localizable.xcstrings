@@ -145,6 +145,22 @@
         }
       }
     },
+    "Describe the problem" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Describe the problem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorunu anlat"
+          }
+        }
+      }
+    },
     "File" : {
       "localizations" : {
         "en" : {
@@ -205,6 +221,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fikirler incelemeye hazır."
+          }
+        }
+      }
+    },
+    "Include screenshot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include screenshot"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran görüntüsünü ekle"
+          }
+        }
+      }
+    },
+    "Keep the note to 4000 characters or fewer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the note to 4000 characters or fewer."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notu en fazla 4000 karakter tut."
           }
         }
       }
@@ -289,6 +337,38 @@
         }
       }
     },
+    "Remove screenshot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove screenshot"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran görüntüsünü kaldır"
+          }
+        }
+      }
+    },
+    "Report a problem" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report a problem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sorun bildir"
+          }
+        }
+      }
+    },
     "Schedule requires %@; Max is configured for %@." : {
       "localizations" : {
         "en" : {
@@ -301,6 +381,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zamanlanmış iş %@ gerektiriyor; Max şu anda %@ kullanıyor."
+          }
+        }
+      }
+    },
+    "Screenshot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screenshot"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran görüntüsü"
           }
         }
       }
@@ -447,6 +543,22 @@
         }
       }
     },
+    "The report could not be saved. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The report could not be saved. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor kaydedilemedi. Tekrar dene."
+          }
+        }
+      }
+    },
     "Timed out: the scheduled run took too long." : {
       "localizations" : {
         "en" : {
@@ -559,6 +671,38 @@
         }
       }
     },
+    "What gets attached" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What gets attached"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neler ekleniyor"
+          }
+        }
+      }
+    },
+    "What went wrong?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What went wrong?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne ters gitti?"
+          }
+        }
+      }
+    },
     "Your model provider reset the run. Try again." : {
       "localizations" : {
         "en" : {
@@ -587,6 +731,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model sağlayıcının kullanım sınırına ulaşıldı."
+          }
+        }
+      }
+    },
+    "Your note, the screen name, app and device details, recent diagnostic events and, if included, the screenshot are attached. Reports stay on your Mac, but the AI lead that reads them sends their contents to its model provider." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your note, the screen name, app and device details, recent diagnostic events and, if included, the screenshot are attached. Reports stay on your Mac, but the AI lead that reads them sends their contents to its model provider."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notun, ekran adı, uygulama ve cihaz bilgileri, son tanılama olayları ve eklenirse ekran görüntüsü iliştirilir. Raporlar Mac’inde kalır, ancak onları okuyan yapay zekâ lideri içeriklerini model sağlayıcısına gönderir."
           }
         }
       }
