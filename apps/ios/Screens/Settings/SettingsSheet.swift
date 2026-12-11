@@ -1,10 +1,11 @@
 import SwiftUI
 import MaxKit
 
-/// Settings: a centered title with a close circle on the right, then grouped `surface` cards
-/// of 60 pt rows with a leading outline icon and a trailing chevron.
+/// Settings: a centered title with a close circle on the right, then grouped cards
+/// of 52 pt rows with a leading outline icon and a trailing chevron.
 ///
-/// The sheet is `surfaceMuted`, so the white cards stand out. See `docs/design.md`, "Settings".
+/// The sheet is `groupedBackground` and the cards `groupedSurface`, so the cards stand
+/// out in light and dark. See `docs/design.md`, "Settings".
 /// Devices, Permissions and Appearance push their screens (Devices and Permissions on the
 /// connection). Rows for screens that are not built are not listed at all.
 ///
@@ -46,7 +47,7 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: MaxTheme.Spacing.sectionGap) {
+                VStack(spacing: MaxTheme.Spacing.settingsSectionGap) {
                     ForEach(SettingsCatalog.groups.indices, id: \.self) { index in
                         card(rows: SettingsCatalog.groups[index])
                     }
@@ -54,10 +55,12 @@ struct SettingsSheet: View {
                         center: reportCenter, onReportProblem: onReportProblem
                     )
                 }
-                .padding(MaxTheme.Spacing.screenMargin)
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.bottom, MaxTheme.Spacing.screenMargin)
             }
             .scrollIndicators(.hidden)
-            .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
             .settingsHeader(
                 title: String(localized: "Settings"),
                 buttonIcon: .close,
@@ -88,7 +91,7 @@ struct SettingsSheet: View {
     }
 
     private func card(rows: [SettingsItem]) -> some View {
-        VStack(spacing: 0) {
+        SettingsCard {
             ForEach(rows) { row in
                 NavigationLink(value: row) {
                     rowContent(row)
@@ -97,130 +100,20 @@ struct SettingsSheet: View {
                 .accessibilityLabel(row.title)
                 .accessibilityIdentifier("settings-row-\(row.id.lowercased())")
                 if row.id != rows.last?.id {
-                    RowDivider().padding(.leading, MaxTheme.Spacing.screenMargin)
+                    SettingsDivider()
                 }
             }
         }
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
     }
 
     private func rowContent(_ row: SettingsItem) -> some View {
-        HStack(spacing: 12) {
-            row.icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
+        HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
+            SettingsRowIcon(row.icon)
             MaxTheme.verbatim(row.title, style: .body)
             Spacer(minLength: 8)
-            MaxIcon.disclosure.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 16, height: 16)
-                .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
-                .accessibilityHidden(true)
+            SettingsChevron()
         }
-        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .settingsRowFrame()
         .contentShape(Rectangle())
-    }
-}
-
-/// The one header of every settings page: a centered `sheetTitle` and one 44 pt circle,
-/// pinned in a top safe-area inset outside the scroll view, with the system navigation
-/// bar hidden.
-///
-/// The root puts its close circle on the trailing edge; a pushed page puts its back
-/// circle on the leading edge. Both circles dismiss: at the root that closes the sheet,
-/// on a pushed page it pops. The bar is hidden the same way on every page and the back
-/// button is never hidden separately, so the top inset is identical on the root and on
-/// every pushed page and the swipe-back gesture keeps its usual target.
-private struct SettingsHeader: ViewModifier {
-
-    let title: String
-    let buttonIcon: MaxIcon
-    let buttonLabel: String
-    let buttonEdge: HorizontalEdge
-
-    @Environment(\.dismiss) private var dismiss
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .top, spacing: 0) {
-                header
-            }
-            .toolbar(.hidden, for: .navigationBar)
-    }
-
-    private var header: some View {
-        ZStack {
-            MaxTheme.verbatim(title, style: .sheetTitle)
-                .lineLimit(1)
-                .padding(
-                    .horizontal,
-                    MaxTheme.Spacing.chromeButtonSize + MaxTheme.Spacing.screenMargin
-                )
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 0) {
-                if buttonEdge == .leading {
-                    button
-                } else {
-                    Color.clear.frame(
-                        width: MaxTheme.Spacing.chromeButtonSize,
-                        height: MaxTheme.Spacing.chromeButtonSize
-                    )
-                }
-                Spacer(minLength: MaxTheme.Spacing.screenMargin)
-                if buttonEdge == .trailing {
-                    button
-                } else {
-                    Color.clear.frame(
-                        width: MaxTheme.Spacing.chromeButtonSize,
-                        height: MaxTheme.Spacing.chromeButtonSize
-                    )
-                }
-            }
-        }
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .padding(.top, MaxTheme.Spacing.screenMargin)
-        .padding(.bottom, MaxTheme.Spacing.screenMargin)
-        .background {
-            MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea(edges: .top)
-        }
-    }
-
-    private var button: some View {
-        CircleIconButton(
-            icon: buttonIcon,
-            label: buttonLabel,
-            diameter: MaxTheme.Spacing.chromeButtonSize
-        ) {
-            dismiss()
-        }
-    }
-}
-
-extension View {
-    /// Pins the shared settings header above this page. See `SettingsHeader`.
-    func settingsHeader(
-        title: String,
-        buttonIcon: MaxIcon,
-        buttonLabel: String,
-        buttonEdge: HorizontalEdge
-    ) -> some View {
-        modifier(
-            SettingsHeader(
-                title: title,
-                buttonIcon: buttonIcon,
-                buttonLabel: buttonLabel,
-                buttonEdge: buttonEdge
-            )
-        )
     }
 }

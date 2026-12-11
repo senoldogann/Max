@@ -193,22 +193,6 @@
         }
       }
     },
-    "Describe the problem" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Describe the problem"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sorunu anlat"
-          }
-        }
-      }
-    },
     "File" : {
       "localizations" : {
         "en" : {
@@ -381,38 +365,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu iş bitmeden Max yeniden başladı."
-          }
-        }
-      }
-    },
-    "Remove screenshot" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove screenshot"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ekran görüntüsünü kaldır"
-          }
-        }
-      }
-    },
-    "Report a problem" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Report a problem"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sorun bildir"
           }
         }
       }
@@ -591,22 +543,6 @@
         }
       }
     },
-    "The report could not be saved. Try again." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The report could not be saved. Try again."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rapor kaydedilemedi. Tekrar dene."
-          }
-        }
-      }
-    },
     "Timed out: the scheduled run took too long." : {
       "localizations" : {
         "en" : {
@@ -735,22 +671,6 @@
         }
       }
     },
-    "What gets attached" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What gets attached"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neler ekleniyor"
-          }
-        }
-      }
-    },
     "What went wrong?" : {
       "localizations" : {
         "en" : {
@@ -795,22 +715,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model sağlayıcının kullanım sınırına ulaşıldı."
-          }
-        }
-      }
-    },
-    "Your note, the screen name, app and device details, recent diagnostic events and, if included, the screenshot are attached. Reports stay on your Mac, but the AI lead that reads them sends their contents to its model provider." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your note, the screen you were on, app and device details, recent diagnostics and the screenshot (if on) are attached. Reports are saved on your Mac; if an AI assistant reads one to fix the problem, its contents go to that assistant’s model provider."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notun, bulunduğun ekran, uygulama ve cihaz bilgileri, son tanılama kayıtları ve (açıksa) ekran görüntüsü eklenir. Raporlar Mac’inde saklanır; sorunu çözmek için bir yapay zekâ asistanı okursa içeriği o asistanın model sağlayıcısına gider."
           }
         }
       }
@@ -6341,6 +6245,134 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’in yaptıkları burada görünür."
+          }
+        }
+      }
+    },
+    "The Mac running Max" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac running Max"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in çalıştığı Mac"
+          }
+        }
+      }
+    },
+    "This iPhone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone"
+          }
+        }
+      }
+    },
+    "Last seen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last seen: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son görülme: %@"
+          }
+        }
+      }
+    },
+    "The report could not be saved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The report could not be saved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor kaydedilemedi."
+          }
+        }
+      }
+    },
+    "What happened? Describe it briefly" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What happened? Describe it briefly"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne oldu? Kısaca anlat"
+          }
+        }
+      }
+    },
+    "Will be attached" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Will be attached"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapora eklenecek"
+          }
+        }
+      }
+    },
+    "Won’t be attached" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Won’t be attached"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eklenmeyecek"
+          }
+        }
+      }
+    },
+    "Your note, the screen you were on, app and device details, recent diagnostics and the screenshot (if on) are attached. Reports are saved on your Mac; if an AI assistant reads one to fix the problem, its contents go to that assistant’s model provider." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your note, the screen you were on, app and device details, recent diagnostics and the screenshot (if on) are attached. Reports are saved on your Mac; if an AI assistant reads one to fix the problem, its contents go to that assistant’s model provider."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notun, bulunduğun ekran, uygulama ve cihaz bilgileri, son tanılama kayıtları ve (açıksa) ekran görüntüsü eklenir. Raporlar Mac’inde saklanır; sorunu çözmek için bir yapay zekâ asistanı okursa içeriği o asistanın model sağlayıcısına gider."
           }
         }
       }

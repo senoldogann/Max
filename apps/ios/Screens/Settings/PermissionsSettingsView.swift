@@ -4,8 +4,9 @@ import MaxKit
 /// Settings → Permissions. The screen itself is shared with the Mac
 /// (`PermissionPolicyScreen` in MaxKit): the seven policy rows to read
 /// and tighten, then the Mac's grant report. iOS only adds the settings
-/// sheet's pinned header and, without a connection, the same unavailable
-/// view as the other screens.
+/// sheet's pinned header (with the soft top edge it needs, since it has no
+/// fill of its own) and, without a connection, the same unavailable view as
+/// the other screens.
 struct PermissionsSettingsView: View {
 
     let connection: IOSConnection
@@ -20,7 +21,9 @@ struct PermissionsSettingsView: View {
 
     var body: some View {
         content
-            .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+            .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .environment(\.maxStateFill, .groupedSurface)
             .settingsHeader(
                 title: String(localized: "Permissions"),
                 buttonIcon: .back,

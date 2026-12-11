@@ -6,202 +6,179 @@ import SwiftUI
     import UIKit
 #endif
 
-/// The shared problem-report sheet: a required note, what gets
-/// attached, and the screenshot the caller captured.
+/// The shared problem-report sheet: a required note, the screenshot the
+/// caller captured, what gets attached, and Send.
 ///
-/// The caller owns capture and delivery: it passes the screenshot
-/// JPEG (or nil) and whether it starts included — on by default, and
-/// off when the Live browser or desktop view is on screen, which only
-/// the caller can know. `onSend` receives the trimmed note and the
-/// screenshot to attach, or nil when the owner turned it off or
-/// removed it; the sheet dismisses when `onSend` returns, and stays
-/// with the note intact when it throws.
+/// The sheet is a grouped settings page without its own header: the caller
+/// pins the title and the close circle above it (on the iPhone the same
+/// header as Settings), and closing is a dismiss, so there is no Cancel
+/// button. The caller owns capture and delivery: it passes the screenshot
+/// JPEG (or nil) and whether it starts included — on by default, and off
+/// when the Live browser or desktop view is on screen, which only the caller
+/// can know. `onSend` receives the trimmed note and the screenshot to attach,
+/// or nil when the owner turned it off; the sheet dismisses when `onSend`
+/// returns, and stays with the note intact when it throws.
 public struct ReportSheet: View {
+    private let screenshot: Data?
     private let onSend: (String, Data?) async throws -> Void
-    private let onCancel: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var note: String
-    @State private var screenshot: Data?
     @State private var includeScreenshot: Bool
-    @State private var showsAttachments: Bool
     @State private var isSending: Bool
-    @State private var failure: String?
+    @State private var saveFailed: Bool
+    @FocusState private var isNoteFocused: Bool
 
     public init(
         screenshotJPEG: Data?,
         includeScreenshotInitially: Bool,
-        onSend: @escaping (String, Data?) async throws -> Void,
-        onCancel: @escaping () -> Void
+        onSend: @escaping (String, Data?) async throws -> Void
     ) {
+        self.screenshot = screenshotJPEG
         self.onSend = onSend
-        self.onCancel = onCancel
         _note = State(initialValue: "")
-        _screenshot = State(initialValue: screenshotJPEG)
         _includeScreenshot = State(
             initialValue: includeScreenshotInitially && screenshotJPEG != nil
         )
-        _showsAttachments = State(initialValue: true)
         _isSending = State(initialValue: false)
-        _failure = State(initialValue: nil)
+        _saveFailed = State(initialValue: false)
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
+        VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    noteField
-                    attachmentsDisclosure
-                    screenshotRow
-                    if let failure {
-                        failureText(failure)
-                    }
-                }
-            }
-            buttons
-        }
-        .padding(MaxTheme.Spacing.screenMargin)
-        .frame(minWidth: 320, maxWidth: 560, minHeight: 420)
-        .background(MaxTheme.ColorToken.background.color)
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            MaxIcon.alert.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-            MaxTheme.text(localized("Report a problem"), style: .sheetTitle)
-            Spacer()
-        }
-    }
-
-    private var noteField: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            MaxTheme.text(localized("What went wrong?"), style: .caption)
-            ZStack(alignment: .topLeading) {
-                if note.isEmpty {
-                    MaxTheme.text(
-                        localized("Describe the problem"), style: .body,
-                        color: .textTertiary
-                    )
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                }
-                TextEditor(text: $note)
-                    .font(MaxTheme.TextStyle.body.font)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .frame(minHeight: 120)
-                    .accessibilityLabel(Text(localized("What went wrong?")))
-                    .accessibilityIdentifier("report-note-field")
-            }
-            .background(MaxTheme.ColorToken.surface.color)
-            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card))
-            .overlay {
-                RoundedRectangle(cornerRadius: MaxTheme.Radius.card)
-                    .stroke(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-            }
-            if trimmedNote.unicodeScalars.count > 4000 {
-                MaxTheme.text(
-                    localized("Keep the note to 4000 characters or fewer."),
-                    style: .caption, color: .destructive
-                )
-            } else {
-                MaxTheme.verbatim("\(trimmedNote.unicodeScalars.count) / 4000", style: .caption)
-            }
-        }
-    }
-
-    /// What a report carries, in plain words, including where the
-    /// contents go after they reach the Mac. It starts open: the
-    /// owner reads it before sending, not after tapping to reveal it.
-    private var attachmentsDisclosure: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                showsAttachments.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    MaxTheme.text(localized("What gets attached"), style: .body)
-                    Spacer()
-                    MaxIcon.disclosure.image
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16, height: 16)
-                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                        .rotationEffect(.degrees(showsAttachments ? 90 : 0))
-                }
-                .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if showsAttachments {
-                MaxTheme.text(
-                    localized(
-                        "Your note, the screen name, app and device details, recent diagnostic events and, if included, the screenshot are attached. Reports stay on your Mac, but the AI lead that reads them sends their contents to its model provider."
-                    ),
-                    style: .rowSubtitle
-                )
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var screenshotRow: some View {
-        if let screenshot {
-            HStack(spacing: 12) {
-                thumbnail(screenshot)
-                VStack(alignment: .leading, spacing: 4) {
-                    MaxTheme.text(localized("Screenshot"), style: .body)
-                    Toggle(isOn: $includeScreenshot) {
-                        MaxTheme.text(localized("Include screenshot"), style: .caption)
-                    }
-                    .tint(MaxTheme.ColorToken.textPrimary.color)
-                }
-                Spacer()
-                Button {
-                    self.screenshot = nil
-                    includeScreenshot = false
-                } label: {
-                    MaxIcon.close.image
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 20, height: 20)
-                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                        .frame(
-                            width: MaxTheme.Spacing.minTouchTarget,
-                            height: MaxTheme.Spacing.minTouchTarget
+                VStack(alignment: .leading, spacing: 0) {
+                    if saveFailed {
+                        MaxInlineError(
+                            message: String(localized: localized("The report could not be saved.")),
+                            action: MaxStateAction(
+                                title: localized("Try again"), isRunning: isSending,
+                                perform: send
+                            )
                         )
-                        .contentShape(Rectangle())
+                        .padding(.bottom, 16)
+                    }
+                    noteField
+                    noteLimit
+                    if let screenshot {
+                        screenshotCard(screenshot)
+                            .padding(.top, MaxTheme.Spacing.settingsSectionGap)
+                    }
+                    SettingsFooter(
+                        localized(
+                            "Your note, the screen you were on, app and device details, recent diagnostics and the screenshot (if on) are attached. Reports are saved on your Mac; if an AI assistant reads one to fix the problem, its contents go to that assistant’s model provider."
+                        )
+                    )
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(localized("Remove screenshot")))
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.bottom, MaxTheme.Spacing.screenMargin)
             }
-            .padding(12)
-            .background(MaxTheme.ColorToken.surface.color)
-            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card))
-            .overlay {
-                RoundedRectangle(cornerRadius: MaxTheme.Radius.card)
-                    .stroke(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+            .scrollIndicators(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            sendButton
+                .padding(MaxTheme.Spacing.screenMargin)
+        }
+        .frame(minWidth: 320, maxWidth: 560, minHeight: 420)
+        .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
+        .environment(\.maxStateFill, .groupedSurface)
+        .onAppear { isNoteFocused = true }
+    }
+
+    /// The note in a grouped card. The placeholder sits exactly where the
+    /// editor draws its first line, so the caret starts on it.
+    private var noteField: some View {
+        ZStack(alignment: .topLeading) {
+            if note.isEmpty {
+                MaxTheme.text(
+                    localized("What happened? Describe it briefly"), style: .body,
+                    color: .textTertiary
+                )
+                .padding(.horizontal, 13)
+                .padding(.vertical, 12)
+                .accessibilityHidden(true)
             }
+            TextEditor(text: $note)
+                .font(MaxTheme.TextStyle.body.font)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .frame(minHeight: 140)
+                .focused($isNoteFocused)
+                .accessibilityLabel(Text(localized("What went wrong?")))
+                .accessibilityIdentifier("report-note-field")
+        }
+        .background(
+            MaxTheme.ColorToken.groupedSurface.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+        )
+    }
+
+    /// Nothing while the note is comfortably short; the count from 3500
+    /// characters, and why Send is off once the note is over 4000.
+    @ViewBuilder
+    private var noteLimit: some View {
+        let count = trimmedNote.unicodeScalars.count
+        if count > ReportNoteLimit.maximum {
+            HStack(spacing: 8) {
+                MaxIcon.alert.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .accessibilityHidden(true)
+                MaxTheme.text(
+                    localized("Keep the note to 4000 characters or fewer."), style: .caption
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.top, 8)
+        } else if count >= ReportNoteLimit.countShownFrom {
+            MaxTheme.verbatim("\(count) / \(ReportNoteLimit.maximum)", style: .caption)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.top, 8)
+        }
+    }
+
+    /// The screenshot as a phone-shaped thumbnail, what happens to it, and
+    /// one switch to leave it out.
+    private func screenshotCard(_ data: Data) -> some View {
+        SettingsCard {
+            HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
+                thumbnail(data)
+                VStack(alignment: .leading, spacing: 2) {
+                    MaxTheme.text(localized("Screenshot"), style: .body)
+                    MaxTheme.text(
+                        includeScreenshot
+                            ? localized("Will be attached") : localized("Won’t be attached"),
+                        style: .caption
+                    )
+                }
+                Spacer(minLength: 8)
+                Toggle(isOn: $includeScreenshot) {
+                    Text(localized("Include screenshot"))
+                }
+                .labelsHidden()
+                .toggleStyle(.maxSwitch)
+            }
+            .padding(.vertical, 12)
+            .settingsRowFrame()
         }
     }
 
     @ViewBuilder
     private func thumbnail(_ data: Data) -> some View {
         if let image = platformImage(data) {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
             image
                 .resizable()
-                .scaledToFit()
-                .frame(width: 72, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card))
+                .scaledToFill()
+                .frame(width: 44, height: 88)
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(MaxTheme.ColorToken.groupedSeparator.color, lineWidth: 1) }
                 .opacity(includeScreenshot ? 1 : 0.4)
                 .accessibilityHidden(true)
         }
@@ -215,50 +192,32 @@ public struct ReportSheet: View {
         #endif
     }
 
-    private func failureText(_ failure: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            MaxTheme.text(
-                localized("The report could not be saved. Try again."),
-                style: .caption, color: .destructive
-            )
-            MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                .textSelection(.enabled)
-        }
-    }
-
-    private var buttons: some View {
-        HStack(spacing: 12) {
-            Button {
-                onCancel()
-                dismiss()
-            } label: {
-                MaxTheme.text(localized("Cancel"), style: .body)
-                    .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-                    .background(MaxTheme.ColorToken.surface.color)
-                    .clipShape(Capsule())
-                    .overlay {
-                        Capsule().stroke(
-                            MaxTheme.ColorToken.separator.color, lineWidth: 1
-                        )
-                    }
-            }
-            .buttonStyle(.plain)
-            .disabled(isSending)
-            Button {
-                send()
-            } label: {
+    /// One full-width capsule: ink when the note can go, a quiet grouped
+    /// fill with a dimmed label while it cannot, a spinner while it saves.
+    private var sendButton: some View {
+        Button(action: send) {
+            ZStack {
                 MaxTheme.text(
-                    localized("Send"), style: .body, color: .background
+                    localized("Send"), style: .body,
+                    color: canSend ? .background : .textTertiary
                 )
-                .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-                .background(MaxTheme.ColorToken.textPrimary.color)
-                .clipShape(Capsule())
-                .opacity(canSend ? 1 : 0.4)
+                .opacity(isSending ? 0 : 1)
+                if isSending {
+                    ProgressView().controlSize(.small)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .accessibilityIdentifier("report-send-button")
+            .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.settingsRowHeight)
+            .background(
+                canSend || isSending
+                    ? MaxTheme.ColorToken.textPrimary.color
+                    : MaxTheme.ColorToken.groupedSurface.color,
+                in: Capsule()
+            )
+            .contentShape(Capsule())
         }
+        .buttonStyle(MaxPressedOpacityStyle())
+        .disabled(!canSend)
+        .accessibilityIdentifier("report-send-button")
     }
 
     private var trimmedNote: String {
@@ -266,21 +225,31 @@ public struct ReportSheet: View {
     }
 
     private var canSend: Bool {
-        !isSending && (1...4000).contains(trimmedNote.unicodeScalars.count)
+        !isSending && (1...ReportNoteLimit.maximum).contains(trimmedNote.unicodeScalars.count)
     }
 
     private func send() {
         isSending = true
-        failure = nil
         let attached = includeScreenshot ? screenshot : nil
         Task {
             do {
                 try await onSend(trimmedNote, attached)
                 dismiss()
             } catch {
-                failure = error.localizedDescription
+                // The owner sees a plain sentence; the cause goes to the log.
+                outboxLogger.error(
+                    "report_save_failed error=\(String(describing: error), privacy: .public)"
+                )
+                saveFailed = true
                 isSending = false
             }
         }
     }
+}
+
+/// The note's length limits: the most a report may carry, and where the
+/// sheet starts showing the count.
+enum ReportNoteLimit {
+    static let maximum = 4000
+    static let countShownFrom = 3500
 }

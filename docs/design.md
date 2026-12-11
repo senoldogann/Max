@@ -31,8 +31,15 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `badgeYellow` | `#E3B341` | same | scheduled-once badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
 | `cardText` | `#FFFFFF` | same | text and glyphs on the Soul and Memory image cards |
+| `groupedBackground` | `#F2F2F3` | `#1C1C1E` | the page behind grouped settings cards (settings sheet, its pages, report sheet) |
+| `groupedSurface` | `#FFFFFF` | `#2C2C2E` | grouped settings cards, lighter than their page in dark mode too |
+| `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
+| `destructiveText` | `#C8333A` | `#FF6369` | destructive words the owner reads, such as "Unpair this iPhone" (4.5:1 on grouped cards) |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
+
+Every switch is the system switch on a `statusGreen` track (`.toggleStyle(.maxSwitch)`, set once at the iOS
+root): the ink accent would put the white knob on a near-white track in dark mode.
 
 ## Chat themes and appearance settings
 
@@ -119,7 +126,8 @@ Line height: system default; chat bubbles use 1.3x.
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
     Ideas rows: `lightbulb`.
   - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running).
-  - Settings: `plug` (connectors), `smartphone` (devices), `wallet`, `key-round` (credentials), `hand` (permissions),
+  - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
+    `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
     `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`.
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
@@ -182,11 +190,17 @@ Line height: system default; chat bubbles use 1.3x.
   detail, time), Approvals (approval history rows), Live view (desktop/browser preview card with an "Open browser"
   capsule), Schedules (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge), Soul and Memory
   (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or speech glyph).
-- **Settings:** sheet with a `surfaceMuted` background, a centered title and a close circle (`surface` fill, hairline
-  border); grouped `surface` cards, 60 pt rows, leading outline icon, `body` label, trailing `chevron-right`. The
-  system navigation bar stays hidden on the root and on every pushed page; the same header (centered title, one
-  44 pt circle: close on the root, back on a pushed page) is pinned above the scroll view, so the top inset never
-  changes during a push or pop and the header never scrolls away.
+- **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,
+  hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
+  target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
+  start 52 pt from the card's edge, a `body` label, and a 20 pt `textSecondary` `chevron-right` on rows that push a
+  page (a row that opens a sheet has none). Dividers are hairlines inset 16 pt on both sides. A destructive action
+  is its own one-row card a section below, its label in `destructiveText`. Notes about a card are `caption` footers
+  under it, inset 16 pt. The system navigation bar stays hidden on the root and on every pushed page; the same
+  header (centered title, one 44 pt circle: close on the root, back on a pushed page) is pinned above the scroll
+  view, so the top inset never changes during a push or pop and the header never scrolls away. The header has no
+  fill of its own: each page softens its top edge, as under the main chrome. The problem-report sheet wears the
+  same header, titled like the row that opens it, with a full-width 52 pt Send capsule at the bottom.
   Appearance is the shared screen above: phone-shaped live preview (avatar at 60% of header size, two
   assistant and two owner bubbles, composer mock), a horizontal swatch row with a ring on the selected
   swatch, avatar size and background, and System/Light/Dark checkmark rows.
@@ -204,6 +218,8 @@ Line height: system default; chat bubbles use 1.3x.
   - A failure that keeps rows on screen is one `MaxInlineError` directly under the screen title: a 16 pt
     `destructive` `circle-alert`, the sentence in `caption` `textSecondary`, and a "Try again" text button 44 pt
     tall, on a `surfaceMuted` rounded rectangle. Never at the bottom of a long list.
+  - On a grouped settings page the circle, the capsule and the inline error take `groupedSurface` instead of
+    `surfaceMuted` (`maxStateFill` in the environment), since `surfaceMuted` is the page's own color in light mode.
   - The words come from `ownerFacingErrorText(for:)`: what happened and what to do, never a process name, a status
     code or a response body. Error text is never `destructive`; red is only for the glyph and destructive actions.
 
@@ -213,7 +229,7 @@ Same color tokens and text styles; Mac conventions for size and controls. `Navig
 and the drawer's sections in the sidebar, the chat in the detail column, and the profile segments (Activity,
 Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with a
 sidebar of sections — Devices, Permissions and Appearance first, matching the iOS Settings list,
-then the Mac-only Dictation and Setup — Appearance is the shared screen, every other section a `Form(.grouped)`, opening on Devices. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
+then the Mac-only Dictation and Setup — Appearance is the shared screen, every other section a `Form(.grouped)`, opening on Devices. No 44 pt circles or 52 pt settings rows on the Mac; use standard toolbar buttons and list rows. A menu bar
 item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint
 (idle, working with a run count, or not running), "Open Max", "Show live view", and a destructive
 "Stop everything" that asks before it stops every run. The question is inline in the panel, not a sheet:

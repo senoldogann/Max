@@ -40,6 +40,15 @@ public enum MaxTheme {
         case destructive
         /// White text and glyphs on the Soul and Memory image cards, in both appearances.
         case cardText
+        /// The page behind grouped settings cards: the settings sheet and its pages.
+        case groupedBackground
+        /// A grouped settings card, lighter than its page in dark mode too.
+        case groupedSurface
+        /// A divider inside a grouped settings card, visible on `groupedSurface`.
+        case groupedSeparator
+        /// Destructive text, such as an unpair row's label: `destructive` darkened in light
+        /// mode and lightened in dark mode so the words read at 4.5:1.
+        case destructiveText
 
         public var pair: ColorPair {
             switch self {
@@ -58,6 +67,10 @@ public enum MaxTheme {
             case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
             case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
             case .cardText: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
+            case .groupedBackground: return ColorPair(light: "#F2F2F3", dark: "#1C1C1E")
+            case .groupedSurface: return ColorPair(light: "#FFFFFF", dark: "#2C2C2E")
+            case .groupedSeparator: return ColorPair(light: "#E6E6E8", dark: "#3A3A3C")
+            case .destructiveText: return ColorPair(light: "#C8333A", dark: "#FF6369")
             }
         }
 
@@ -153,7 +166,11 @@ public enum MaxTheme {
         /// The gap between the drawer's sections.
         public static let drawerSectionGap: CGFloat = 24
         /// A row in the grouped cards of settings.
-        public static let settingsRowHeight: CGFloat = 60
+        public static let settingsRowHeight: CGFloat = 52
+        /// The gap between a settings row's icon and its label.
+        public static let settingsRowSpacing: CGFloat = 12
+        /// The gap between the grouped cards of a settings page.
+        public static let settingsSectionGap: CGFloat = 24
         public static let leadingAvatarSize: CGFloat = 56
         public static let sectionDotSize: CGFloat = 10
         public static let sectionDotContainer: CGFloat = 28
