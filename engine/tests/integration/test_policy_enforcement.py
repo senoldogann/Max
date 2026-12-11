@@ -207,7 +207,9 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         fixture = PolicyFixture(tmp_path, 30)
         fixture.set_policy("send", "ask")
         # The app first: startup recovery would expire a card made before it.
-        browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
+        browser = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        )
         registry = MemoryTools(
             MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate, tmp_path / "memory-backups"
         ).registry()
@@ -300,7 +302,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         driver = _Driver()
         service = DesktopService(driver)
         browser = BrowserService(
-            BrowserConfig(tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,
             HANDOFF_KEEP_SECONDS,
         )

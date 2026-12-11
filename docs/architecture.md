@@ -245,8 +245,17 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
   unfinished; an unfinished check leaves the tab open (up to ten minutes past the run's end) and returns a cropped image
   for the owner. The document title is labeled separately from visible headings, inside the same untrusted
-  view and budget. There is no screenshot tool: the only image a browser tool returns is `browser_check`'s
-  cropped image of an unfinished check. The tools and live view share one session and profile, but every run
+  view and budget. Two browser tools return an image: `browser_check`'s cropped JPEG of an unfinished
+  check, and `browser_screenshot`, a PNG of the run's tab's viewport, read through the gate like a look
+  and saved as `<data_dir>/runs/<run_id>/screenshots/screenshot-<n>.png`. A download a run's tab starts
+  (a click, or an address that serves a file) is copied to `<data_dir>/runs/<run_id>/downloads` under a
+  safe, unique name, and the next result names it with its size; it is never opened. Chrome's download
+  progress cancels one past 200 MB mid-transfer, and nothing of it is kept. Actions and navigations wait
+  up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
+  the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
+  current tab. Files from the run's own downloads folder go as web browsing; any other file is a Send,
+  one absolute path per call, shown in full on the approval card. Chat attachments do not exist in the
+  engine yet. The tools and live view share one session and profile, but every run
   owns its own tab: it opens on the run's first browser action, every tool acts only on that
   tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page

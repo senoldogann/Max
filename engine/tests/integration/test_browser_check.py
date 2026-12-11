@@ -259,7 +259,12 @@ class _DenyGate:
 
 def _service(tmp_path: Path) -> BrowserService:
     return BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        ),
         None,
         HANDOFF_KEEP_SECONDS,
     )
@@ -359,7 +364,7 @@ def test_grid_after_press_returns_challenge(tmp_path: Path) -> None:
             assert "3x3 tiles" in result.text
             assert "Verify button at box=" in result.text
             assert len(result.images) == 1
-            assert result.images[0][:2] == b"\xff\xd8"
+            assert result.images[0].data[:2] == b"\xff\xd8"
         finally:
             await service.close()
 
@@ -378,7 +383,7 @@ def test_grid_already_showing_is_unfinished_at_once(tmp_path: Path) -> None:
             assert result.text.startswith("unfinished:")
             assert "a picture grid is showing" in result.text
             assert len(result.images) == 1
-            assert result.images[0][:2] == b"\xff\xd8"
+            assert result.images[0].data[:2] == b"\xff\xd8"
             assert counter["pressed"] == 0
         finally:
             await service.close()
@@ -431,7 +436,7 @@ def test_blocked_page_is_unfinished_with_picture(tmp_path: Path) -> None:
             assert "blocked" in result.text
             assert "The tab is left open" in result.text
             assert len(result.images) == 1
-            assert result.images[0][:2] == b"\xff\xd8"
+            assert result.images[0].data[:2] == b"\xff\xd8"
             assert counter["pressed"] == 0
             assert await service.view(_RUN.run_id).current_url() == url + "/blocked"
             # The tab left open for the owner outlives the run, bounded.
@@ -474,12 +479,12 @@ def test_stubborn_check_is_unfinished_after_three_presses(tmp_path: Path) -> Non
             assert "three attempts" in result.text
             assert counter["pressed"] == 3
             assert len(result.images) == 1
-            assert result.images[0][:2] == b"\xff\xd8"
+            assert result.images[0].data[:2] == b"\xff\xd8"
             assert await service.view(_RUN.run_id).current_url() == url + "/stubborn"
             # The crop is twice the check's own size.
             match = re.search(r"box=(\d+),(\d+) (\d+)x(\d+)", result.text)
             assert match is not None
-            size = _jpeg_size(result.images[0])
+            size = _jpeg_size(result.images[0].data)
             assert size is not None
             assert abs(size[0] - 2 * int(match.group(3))) <= 2
             assert abs(size[1] - 2 * int(match.group(4))) <= 2

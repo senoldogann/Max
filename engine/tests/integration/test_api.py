@@ -86,7 +86,9 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
 
 def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
-    browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
+    browser = BrowserService(
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+    )
     tokens = RunTokens()
     mcp = LocalMcp(browser, ToolRegistry(()), tokens)
     app = create_app_with_mcp(settings, _NullProvider(), mcp)

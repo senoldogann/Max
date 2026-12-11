@@ -19,7 +19,12 @@ def test_shutdown_with_browser_page_open_is_fast(tmp_path: Path) -> None:
     async def run() -> float:
         settings = Settings(data_dir=tmp_path / "data")
         browser = BrowserService(
-            BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(
+                profile_dir=tmp_path / "profile",
+                runs_dir=tmp_path / "runs",
+                channel=None,
+                headless=True,
+            ),
             None,
             HANDOFF_KEEP_SECONDS,
         )
@@ -27,7 +32,7 @@ def test_shutdown_with_browser_page_open_is_fast(tmp_path: Path) -> None:
         async with app.router.lifespan_context(app):
             session = await browser.session()
             await session.navigate("run-shutdown", "data:text/html,<title>x</title>hello")
-            assert session.has_live_page
+            assert session.active_run() == "run-shutdown"
             await app.state.live_browser.subscribe(800, 600, None)
             started = time.monotonic()
         return time.monotonic() - started

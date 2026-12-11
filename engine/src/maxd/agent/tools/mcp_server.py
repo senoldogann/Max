@@ -53,7 +53,9 @@ class LocalMcp:
             content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
             content.extend(
                 types.ImageContent(
-                    type="image", data=base64.b64encode(image).decode(), mimeType="image/jpeg"
+                    type="image",
+                    data=base64.b64encode(image.data).decode(),
+                    mimeType=image.mime_type,
                 )
                 for image in result.images
             )

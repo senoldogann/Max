@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
@@ -129,6 +130,7 @@ def _tool_registry(
     return (
         BrowserTools(browser, gate)
         .registry()
+        .combined(BrowserFileTools(browser, gate, Path.home()).registry())
         .combined(DesktopTools(desktop, gate).registry())
         .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
         .combined(memory_tools.registry())

@@ -22,6 +22,7 @@ from mcp.client.streamable_http import streamable_http_client
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -58,9 +59,13 @@ class _RecordingGate:
 
 def _make_mcp(tmp_path: Path, gate: Gate) -> LocalMcp:
     browser = BrowserService(
-        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+        None,
+        HANDOFF_KEEP_SECONDS,
     )
-    return LocalMcp(browser, BrowserTools(browser, gate).registry(), RunTokens())
+    registry = BrowserTools(browser, gate).registry()
+    files = BrowserFileTools(browser, gate, tmp_path).registry()
+    return LocalMcp(browser, registry.combined(files), RunTokens())
 
 
 def _app(settings: Settings, mcp: LocalMcp, provider: Provider) -> FastAPI:
@@ -106,6 +111,8 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
         "browser_find",
         "browser_act",
         "browser_check",
+        "browser_screenshot",
+        "browser_upload",
     }
     navigated = await client.call_tool("browser_navigate", {"url": url})
     assert not navigated.isError
@@ -132,6 +139,11 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
     assert len(images) == 1
     assert images[0].mimeType == "image/jpeg"
     assert base64.b64decode(images[0].data)[:2] == b"\xff\xd8"
+    shot = await client.call_tool("browser_screenshot", {})
+    assert not shot.isError
+    [png] = [item for item in shot.content if isinstance(item, types.ImageContent)]
+    assert png.mimeType == "image/png"
+    assert base64.b64decode(png.data)[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 async def _integration(tmp_path: Path) -> None:
@@ -303,7 +315,9 @@ async def _concurrent_runs(tmp_path: Path) -> None:
         )
     )
     mcp = LocalMcp(
-        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        ),
         registry,
         RunTokens(),
     )
@@ -360,7 +374,9 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         )
     )
     mcp = LocalMcp(
-        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        ),
         registry,
         RunTokens(),
     )
