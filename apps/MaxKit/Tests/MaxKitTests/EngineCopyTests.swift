@@ -9,7 +9,7 @@ final class EngineCopyTests: XCTestCase {
     func testEngineTitlesAreLocalizedWithoutRewritingOwnerTitles() throws {
         for (kind, stored, turkish) in [
             ("ideas", "Generate ideas", "Fikir üret"),
-            ("memory_tidy", "Tidy up memory", "Belleği düzenle"),
+            ("memory_tidy", "Tidy up memory", "Hafızayı düzenle"),
         ] {
             var item = try conversation(kind: kind, title: stored)
             item.previewKind = kind == "ideas" ? .ideasPrompt : .memoryTidyPrompt
