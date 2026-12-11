@@ -6788,6 +6788,38 @@
           }
         }
       }
+    },
+    "This chat is still working. Stop it first, then delete it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chat is still working. Stop it first, then delete it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet hâlâ çalışıyor. Önce durdur, sonra sil."
+          }
+        }
+      }
+    },
+    "Delete this chat?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this chat?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet silinsin mi?"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

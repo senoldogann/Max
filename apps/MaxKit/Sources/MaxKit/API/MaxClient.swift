@@ -144,6 +144,13 @@ public actor MaxClient {
         )
     }
 
+    /// Deletes one conversation and everything that belongs to it. maxd
+    /// answers 204 with no body, 404 for an unknown id, and 409 while the
+    /// chat has a queued or running run.
+    public func deleteConversation(id: String) async throws {
+        try await performVoid(.delete, path: "v1/conversations/\(id)")
+    }
+
     /// One conversation as the list shows it, with its approval mode, even
     /// before it has a message. maxd answers 404 for an unknown id.
     public func conversation(id: String) async throws -> ConversationOut {

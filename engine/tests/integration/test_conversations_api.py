@@ -12,7 +12,7 @@ from maxd.api import create_app
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
-from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
+from maxd.store import Conversation, ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
 
@@ -216,3 +216,88 @@ def test_a_legacy_scheduled_title_reads_as_no_title(
         [row] = client.get(PATH).json()
     assert row["title"] is None
     assert row["display_title"] == "Summarize"
+
+
+def test_delete_removes_the_chat_and_everything_that_belongs_to_it(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    chat = store.create_conversation("Delete me")
+    other = store.create_conversation("Keep me")
+    store.add_message(other.id, "user", "Keep me")
+    stamp = "2026-12-11T00:00:00+00:00"
+    with connect(store.database_path) as db:
+        db.execute(
+            "INSERT INTO runs (id, conversation_id, status, created_at, finished_at)"
+            " VALUES ('run-1', ?, 'done', ?, ?)",
+            (chat.id, stamp, stamp),
+        )
+        db.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
+            " VALUES ('msg-1', ?, 'user', 'Delete me', ?, 'run-1')",
+            (chat.id, stamp),
+        )
+        db.execute(
+            "INSERT INTO run_events (run_id, type, data, created_at)"
+            " VALUES ('run-1', 'done', '{}', ?)",
+            (stamp,),
+        )
+        db.execute(
+            "INSERT INTO approvals (id, run_id, tool, category, categories_json, summary,"
+            " target_json, status, created_at)"
+            " VALUES ('approval-1', 'run-1', 'browser_act', 'send', '[\"send\"]', 'Send',"
+            " '{}', 'allowed', ?)",
+            (stamp,),
+        )
+    with client:
+        assert client.delete(f"{PATH}/missing").status_code == 404
+        deleted = client.delete(f"{PATH}/{chat.id}")
+        assert deleted.status_code == 204
+        assert deleted.content == b""
+        assert [row["id"] for row in client.get(PATH).json()] == [other.id]
+        assert client.get(f"{PATH}/{chat.id}").status_code == 404
+        assert client.delete(f"{PATH}/{chat.id}").status_code == 404
+    with connect(store.database_path) as db:
+        for table, where in (
+            ("conversations", "id = ?"),
+            ("messages", "conversation_id = ? OR run_id = 'run-1'"),
+            ("runs", "conversation_id = ?"),
+            ("run_events", "run_id = 'run-1' AND ? IS NOT NULL"),
+            ("approvals", "run_id = 'run-1' AND ? IS NOT NULL"),
+        ):
+            count = db.execute(
+                f"SELECT count(*) FROM {table} WHERE {where}", (chat.id,)
+            ).fetchone()[0]
+            assert count == 0, table
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_delete_refuses_a_chat_with_a_queued_or_running_run(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    stamp = "2026-12-11T00:00:00+00:00"
+    chats: list[Conversation] = []
+    for status in ("queued", "running"):
+        chat = store.create_conversation(status)
+        store.add_message(chat.id, "user", status)
+        with connect(store.database_path) as db:
+            db.execute(
+                "INSERT INTO runs (id, conversation_id, status, created_at) VALUES (?, ?, ?, ?)",
+                (f"run-{status}", chat.id, status, stamp),
+            )
+        chats.append(chat)
+    with client:
+        for chat in chats:
+            refused = client.delete(f"{PATH}/{chat.id}")
+            assert refused.status_code == 409
+            assert client.get(f"{PATH}/{chat.id}").status_code == 200
+    with connect(store.database_path) as db:
+        # Refused means untouched: the run and its message are still there.
+        for chat in chats:
+            assert db.execute(
+                "SELECT count(*) FROM runs WHERE conversation_id = ?", (chat.id,)
+            ).fetchone() == (1,)
+            assert db.execute(
+                "SELECT count(*) FROM messages WHERE conversation_id = ?", (chat.id,)
+            ).fetchone() == (1,)

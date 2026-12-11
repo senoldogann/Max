@@ -1,0 +1,142 @@
+import SwiftUI
+import MaxKit
+
+/// One side chat row in the drawer: a tap opens it, a swipe left reveals
+/// Delete, and a long press offers Rename and Delete chat. Both delete
+/// paths ask first, in the drawer's confirmation. The drawer is a scroll
+/// view, not a list, so the swipe is a drag that reveals the button
+/// behind the row instead of `swipeActions`.
+///
+/// The drag runs alongside the scroll view's own pan. Its axis is locked on
+/// the first movement (`DrawerSwipe.axis`): a mostly vertical drag stays
+/// the scroll and never moves the row, and a swipe never turns into a
+/// scroll halfway. The drawer has no drag of its own to close (the scrim
+/// tap closes it), so there is no second horizontal gesture to fight.
+/// VoiceOver reaches Delete through the row's "Delete chat" action.
+struct DrawerSideChatRow: View {
+    let chat: DrawerSideChat
+    let onOpen: () -> Void
+    let onRename: () -> Void
+    let onDelete: () -> Void
+
+    /// Whether Delete rests revealed behind the row.
+    @State private var isDeleteRevealed = false
+    /// The drag in flight: its locked axis, width, and predicted end width.
+    @State private var swipeAxis = DrawerSwipeAxis.undecided
+    @State private var dragWidth: CGFloat = 0
+    @State private var predictedWidth: CGFloat = 0
+    /// True while a drag is in flight; its reset also covers a drag the
+    /// scroll view cancelled, which never reports an end.
+    @GestureState private var isDragging = false
+
+    var body: some View {
+        rowButton
+            .offset(x: DrawerSwipe.rowOffset(isRevealed: isDeleteRevealed, dragWidth: dragWidth))
+            .frame(maxWidth: .infinity)
+            .background(alignment: .trailing) { deleteButton }
+            .clipped()
+            .simultaneousGesture(swipeGesture)
+            .onChange(of: isDragging) { _, dragging in
+                if !dragging { settleSwipe() }
+            }
+    }
+
+    /// Sized by the row it sits behind, so it is always the row's height.
+    private var deleteButton: some View {
+        Button(role: .destructive) {
+            requestDelete()
+        } label: {
+            Text("Delete")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: DrawerSwipe.deleteButtonWidth)
+                .frame(maxHeight: .infinity)
+                .background(MaxTheme.ColorToken.destructive.color)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(!isDeleteRevealed)
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($isDragging) { _, dragging, _ in dragging = true }
+            .onChanged { value in
+                swipeAxis = DrawerSwipe.axis(
+                    locked: swipeAxis,
+                    translationWidth: value.translation.width,
+                    translationHeight: value.translation.height
+                )
+                guard swipeAxis == .horizontal else { return }
+                dragWidth = value.translation.width
+                predictedWidth = value.predictedEndTranslation.width
+            }
+    }
+
+    /// Runs when the finger lifts or the drag is cancelled: a horizontal
+    /// drag settles revealed or hidden, anything else leaves the row alone.
+    private func settleSwipe() {
+        let wasSwipe = swipeAxis == .horizontal
+        let reveals = DrawerSwipe.revealsDelete(
+            isRevealed: isDeleteRevealed, predictedWidth: predictedWidth
+        )
+        swipeAxis = .undecided
+        withAnimation(.snappy(duration: 0.2)) {
+            dragWidth = 0
+            if wasSwipe { isDeleteRevealed = reveals }
+        }
+        predictedWidth = 0
+    }
+
+    private func requestDelete() {
+        withAnimation(.snappy(duration: 0.2)) { isDeleteRevealed = false }
+        onDelete()
+    }
+
+    private var rowButton: some View {
+        Button {
+            if isDeleteRevealed {
+                withAnimation(.snappy(duration: 0.2)) { isDeleteRevealed = false }
+            } else {
+                onOpen()
+            }
+        } label: {
+            rowLabel
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(chat.preview.map { "\(chat.title). \($0)" } ?? chat.title)
+        .accessibilityHint("Opens the chat")
+        .accessibilityAction(named: "Rename") { onRename() }
+        .accessibilityAction(named: "Delete chat") { requestDelete() }
+        .contextMenu {
+            Button("Rename…") { onRename() }
+            Button("Delete chat", role: .destructive) { requestDelete() }
+        }
+    }
+
+    private var rowLabel: some View {
+        HStack(alignment: .firstTextBaseline, spacing: MaxTheme.Spacing.drawerRowSpacing) {
+            MaxIcon.chat.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                MaxTheme.verbatim(chat.title, style: .body)
+                    .lineLimit(1)
+                if let preview = chat.preview {
+                    MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: DrawerMetrics.rowTouchHeight)
+        .contentShape(Rectangle())
+        .background(MaxTheme.ColorToken.background.color)
+    }
+}
