@@ -224,6 +224,39 @@ final class DeviceProofFlowTests: XCTestCase {
         )
     }
 
+    /// The edit vector the engine pins in test_device_proof.py
+    /// (task 278): like the create spec, plus kind and run_at as
+    /// whole epoch seconds, hashed into `schedule:{id}:<sha256>`.
+    func testScheduleEditCanonicalSpecMatchesTheSharedVector() {
+        XCTAssertEqual(
+            scheduleEditCanonicalSpec(
+                prompt: "  Plan \"x\" ä  ", kind: "cron", cron: "0  9 * * 1-5",
+                runAt: nil, timezone: "Europe/Helsinki", approvalMode: "full_auto"
+            ),
+            "{\"approval_mode\":\"full_auto\",\"cron\":\"0 9 * * 1-5\",\"kind\":\"cron\","
+                + "\"prompt\":\"Plan \\\"x\\\" ä\",\"run_at\":null,"
+                + "\"timezone\":\"Europe/Helsinki\"}"
+        )
+        XCTAssertEqual(
+            scheduleEditProofTarget(
+                id: "9", prompt: "Plan \"x\" ä", kind: "cron", cron: "0 9 * * 1-5",
+                runAt: nil, timezone: "Europe/Helsinki", approvalMode: "full_auto"
+            ),
+            "schedule:9:6e279949f89cfdbfc423499778fc2c32484748dec93377a88e890a7f2181361b"
+        )
+        // The same instant at another offset signs the same seconds.
+        XCTAssertEqual(
+            scheduleEditCanonicalSpec(
+                prompt: "Plan", kind: "once", cron: nil,
+                runAt: "2027-01-01T11:00:00+02:00", timezone: "Europe/Helsinki",
+                approvalMode: "full_auto"
+            ),
+            "{\"approval_mode\":\"full_auto\",\"cron\":null,\"kind\":\"once\","
+                + "\"prompt\":\"Plan\",\"run_at\":1798794000,"
+                + "\"timezone\":\"Europe/Helsinki\"}"
+        )
+    }
+
     // MARK: - Request shapes
 
     func testChatPatchCarriesTheProofOnlyWhenGiven() async throws {

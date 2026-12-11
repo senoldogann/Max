@@ -244,9 +244,11 @@ extension ChatSession {
         pendingReply = .empty
         let language = spokenRuns.removeValue(forKey: runID)
         var startedSpeech = false
+        var completed = false
         do {
             for try await event in client.events(runID: runID) {
                 guard conversationID == id, replyGeneration == generation else { return }
+                if case .done = event { completed = true }
                 receive(event)
                 if let language {
                     if !startedSpeech {
@@ -269,6 +271,23 @@ extension ChatSession {
             }
         }
         publishPendingReply()
+        writeCache()
+        if completed {
+            await reloadFinishedReply(in: id, generation: generation)
+        }
+    }
+
+    /// One read of the stored chat after a run's Done. The reply's cards are
+    /// written with the stored message at the end of the run and no stream
+    /// event carries them, so this refetch is what puts them under the reply
+    /// without leaving the chat. A failed read, or an engine that still has
+    /// no message stored, keeps what the stream drew.
+    private func reloadFinishedReply(in id: String, generation: UUID) async {
+        guard let stored = try? await client.messages(conversationID: id) else { return }
+        guard conversationID == id, replyGeneration == generation else { return }
+        guard let messages = try? stored.map(chatMessage(from:)), !messages.isEmpty else { return }
+        transcript.messages = messages
+        restorePendingBubbles()
         writeCache()
     }
 

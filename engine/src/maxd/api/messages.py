@@ -14,6 +14,7 @@ from typing import cast
 from maxd.api.responses import ChatRunState, MessageFailureOut, MessageOut
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
+from maxd.rich_items import decode_items
 from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
@@ -121,6 +122,9 @@ def message_responses(
             text_kind=engine_message_kind(
                 conversation.title_kind, position, message.role, message.text
             ),
+            items_schema=message.items_schema if items else None,
+            items=items,
         )
         for position, message in enumerate(messages, start=1)
+        for items in [decode_items(message.items_json, message.items_schema)]
     ]

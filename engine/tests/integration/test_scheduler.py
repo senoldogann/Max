@@ -27,6 +27,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore, connect
 from maxd.store.goals import ScheduleStore
 from support.turns import owner_turns
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _time(value: str) -> datetime:
@@ -51,7 +52,7 @@ class FakeClock:
         await self.tick.put(None)
 
     async def slept(self) -> float:
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             return await self.delays.get()
 
 
@@ -82,7 +83,7 @@ async def _wait_done(settings: Settings, run_id: str) -> None:
     """A run persists its deltas and outcome on worker threads (task 183),
     so completion is observed by polling, not assumed synchronous."""
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -194,7 +195,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
             async with app.router.lifespan_context(app):
                 await clock.slept()
                 [run_id] = _runs(settings)
-                async with asyncio.timeout(5):
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
                     stream = await client.get(f"/v1/runs/{run_id}/events")
                 assert stream.status_code == 200
                 events = [
@@ -268,7 +269,7 @@ def test_blocked_schedule_records_error_without_calling_provider(
         async with app.router.lifespan_context(app):
             await clock.slept()
             # The blocked run writes its terminal event on a worker thread.
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 while not _runs(settings):
                     await asyncio.sleep(0.01)
             [run_id] = _runs(settings)
@@ -380,13 +381,16 @@ def test_rescheduled_one_off_fires_once_more_at_its_new_time(
         monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
         app = create_app(settings, provider)
         token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        # Ask Risky: moving a Full Auto schedule needs a device proof
+        # (task 278, covered in test_device_proof_schedule_modes.py),
+        # and the mode is not what this test is about.
         schedule_id = _seed(
             settings,
             ScheduleSpec(
                 prompt="Tell me",
                 kind="once",
                 run_at=_time("2026-12-10T09:00:00Z"),
-                approval_mode="full_auto",
+                approval_mode="ask_risky",
             ),
         )
         url = f"/v1/schedules/{schedule_id}"
@@ -696,7 +700,7 @@ def test_builtin_and_clock_failures_do_not_stop_the_scheduler(
         with caplog.at_level(logging.ERROR, logger="maxd.schedules.scheduler"):
             task = asyncio.create_task(scheduler.run())
             try:
-                async with asyncio.timeout(2):
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
                     while builtin_calls < 2:
                         await asyncio.sleep(0.01)
                 # The loop survived both failures and ticked again; the

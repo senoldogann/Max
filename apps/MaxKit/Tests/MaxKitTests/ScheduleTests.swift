@@ -185,6 +185,43 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(object, ["enabled": false])
     }
 
+    /// Task 278: the session signs only when the merged content
+    /// changes; re-saving the same prompt, cron or instant (at
+    /// another offset) and disabling change no content.
+    func testMergedScheduleContentDetectsContentEdits() {
+        let stored = schedule(
+            kind: .once, cron: nil, runAt: "2026-12-31T10:00:00Z",
+            goalID: nil, timezone: "Europe/Helsinki"
+        )
+        func patch(
+            prompt: String? = nil, runAt: String? = nil, enabled: Bool? = nil
+        ) -> SchedulePatch {
+            SchedulePatch(
+                goalID: nil, prompt: prompt, kind: nil, cron: nil, runAt: runAt,
+                timezone: nil, needsDesktop: nil, approvalMode: nil,
+                provider: nil, enabled: enabled
+            )
+        }
+        XCTAssertTrue(
+            mergedScheduleContent(stored, patch(prompt: "Other")).contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(prompt: "  Check the inbox "))
+                .contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(runAt: "2026-12-31T12:00:00+02:00"))
+                .contentChanged
+        )
+        XCTAssertTrue(
+            mergedScheduleContent(stored, patch(runAt: "2026-12-31T11:00:00Z"))
+                .contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(enabled: false)).contentChanged
+        )
+    }
+
     func testScheduleSpecOmitsProviderAndAsksRisky() throws {
         let spec = ScheduleSpec(
             goalID: nil, prompt: "Plan the week", kind: .once, cron: nil,

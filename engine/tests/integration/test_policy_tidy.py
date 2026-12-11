@@ -35,6 +35,8 @@ from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
+from support.mcp_client import mcp_http_client
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _TidyProvider:
@@ -48,9 +50,7 @@ class _TidyProvider:
     ) -> AsyncGenerator[StreamEvent]:
         assert mcp is not None
         async with (
-            httpx.AsyncClient(
-                headers={"Authorization": f"Bearer {mcp.token}"}, trust_env=False
-            ) as authorized,
+            mcp_http_client(mcp.token) as authorized,
             streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
             ClientSession(read, write) as session,
         ):
@@ -102,7 +102,7 @@ class _Setup:
         server = uvicorn.Server(uvicorn.Config(self.app, log_config=None, access_log=False))
         task = asyncio.create_task(server.serve(sockets=[self.listener]))
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 while not server.started:
                     await asyncio.sleep(0.01)
             yield
@@ -152,7 +152,7 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
         async with setup.serve():
             await setup.write_over_budget()
             before = (tmp_path / "MEMORY.md").read_bytes()
-            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), 10)
+            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_bytes() == before
             [result] = setup.provider.results
             assert result.isError
@@ -160,7 +160,9 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
             assert expired.category == "memory"
             assert expired.categories == ("memory",)
             async with httpx.AsyncClient(
-                base_url=f"http://127.0.0.1:{setup.port}", trust_env=False
+                base_url=f"http://127.0.0.1:{setup.port}",
+                timeout=HANG_GUARD_SECONDS,
+                trust_env=False,
             ) as client:
                 response = await client.get(
                     "/v1/activity", headers=setup.headers, params={"limit": 10}
@@ -194,7 +196,7 @@ def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
             device_id = devices.device_id(devices.create_device_token("mac"))
             assert device_id is not None
             assert setup.broker.decide(card.id, True, device_id, None) is not None
-            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), 10)
+            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidy fact\n"
             [result] = setup.provider.results
             assert not result.isError

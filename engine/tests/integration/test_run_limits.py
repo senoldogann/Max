@@ -35,6 +35,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from support.turns import owner_text
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -110,7 +111,7 @@ def _launcher(
 
 async def _finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -119,7 +120,7 @@ async def _finished(settings: Settings, run_id: str) -> Run:
 
 
 async def _until(check: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while not check():
             await asyncio.sleep(0.01)
 
@@ -146,7 +147,14 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
     finishes: list[str] = []
     attempts: list[str] = []
 
-    def broken_finish(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
+    def broken_finish(
+        path: Path,
+        run: Run,
+        event: Error | Done,
+        reply: str,
+        items_json: str | None = None,
+        items_schema: int | None = None,
+    ) -> bool:
         finishes.append(run.id)
         if len(finishes) == 1:
             raise sqlite3.OperationalError("disk I/O error")

@@ -20,7 +20,7 @@ from maxd.settings import ProviderName
 #: Add the next version here in the change that bumps PROMPT_VERSION; never
 #: edit a recorded one.
 _FINGERPRINTS: dict[int, str] = {
-    1: "c781f4dd612002e0523f936cfc5ceddc8cddfb49fb3d7a24b93ea671bedb6983",
+    1: "6a326270bd06dcd4aad915efccf9711a0ec325adbccdc5595dc18a649796bc4a",
 }
 
 

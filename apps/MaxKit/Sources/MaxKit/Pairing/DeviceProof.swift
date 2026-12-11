@@ -21,6 +21,13 @@ public enum DeviceProofTarget: Equatable, Sendable {
     /// signature captured for one schedule cannot create a different
     /// one before its challenge is consumed.
     case newSchedule(prompt: String, cron: String?, timezone: String, approvalMode: String)
+    /// A Full Auto schedule being edited (task 278): the id plus the
+    /// hash of the merged spec, so a signature captured for one edit
+    /// cannot edit another schedule or move this one to other content.
+    case editedSchedule(
+        id: String, prompt: String, kind: String, cron: String?, runAt: String?,
+        timezone: String, approvalMode: String
+    )
     case approval(id: String)
 
     /// The `target` line of the canonical bytes.
@@ -33,6 +40,13 @@ public enum DeviceProofTarget: Equatable, Sendable {
             return scheduleCreateProofTarget(
                 prompt: prompt, cron: cron, timezone: timezone, approvalMode: approvalMode
             )
+        case .editedSchedule(
+            let id, let prompt, let kind, let cron, let runAt, let timezone, let approvalMode
+        ):
+            return scheduleEditProofTarget(
+                id: id, prompt: prompt, kind: kind, cron: cron, runAt: runAt,
+                timezone: timezone, approvalMode: approvalMode
+            )
         case .approval(let id): return "approval:\(id)"
         }
     }
@@ -44,6 +58,7 @@ public enum DeviceProofPurpose: String, Equatable, Sendable {
     case conversationMode = "conversation_mode"
     case scheduleMode = "schedule_mode"
     case scheduleCreate = "schedule_create"
+    case scheduleEdit = "schedule_edit"
     case approvalDecision = "approval_decision"
 }
 
@@ -123,6 +138,50 @@ public func scheduleCreateProofTarget(
     let hash = SHA256.hash(data: Data(canonical.utf8))
         .map { String(format: "%02x", $0) }.joined()
     return "schedule:new:\(hash)"
+}
+
+/// The canonical spec a Full Auto edit signature binds (task 278):
+/// like the create spec, plus the kind and the one-off time as whole
+/// epoch seconds (null for a cron schedule), so an edit signature
+/// binds when it runs too. The engine builds the same string in
+/// `schedule_edit_canonical_spec`; both sides pin one test vector.
+/// A `runAt` that does not parse signs as null, which no stored
+/// one-off matches, so maxd refuses it like the patch itself.
+public func scheduleEditCanonicalSpec(
+    prompt: String, kind: String, cron: String?, runAt: String?,
+    timezone: String, approvalMode: String
+) -> String {
+    let trimmedPrompt = prompt.trimmingCharacters(in: scheduleSpecWhitespace)
+    let collapsedCron = cron.map { value in
+        value.unicodeScalars
+            .split(whereSeparator: { scheduleCronWhitespace.contains($0) })
+            .map { String($0) }
+            .joined(separator: " ")
+    }
+    let cronJSON = collapsedCron.map(jsonStringLiteral) ?? "null"
+    let runAtJSON =
+        runAt.flatMap(parseISO8601Date)
+        .map { String(Int($0.timeIntervalSince1970.rounded(.down))) } ?? "null"
+    return "{\"approval_mode\":\(jsonStringLiteral(approvalMode)),\"cron\":\(cronJSON),"
+        + "\"kind\":\(jsonStringLiteral(kind)),"
+        + "\"prompt\":\(jsonStringLiteral(trimmedPrompt)),\"run_at\":\(runAtJSON),"
+        + "\"timezone\":\(jsonStringLiteral(timezone))}"
+}
+
+/// The proof target for editing a schedule: `schedule:{id}:<sha256>`,
+/// the hash over `scheduleEditCanonicalSpec`. The rest of the signed
+/// bytes stay old mode, new `full_auto`, purpose `schedule_edit`.
+public func scheduleEditProofTarget(
+    id: String, prompt: String, kind: String, cron: String?, runAt: String?,
+    timezone: String, approvalMode: String
+) -> String {
+    let canonical = scheduleEditCanonicalSpec(
+        prompt: prompt, kind: kind, cron: cron, runAt: runAt,
+        timezone: timezone, approvalMode: approvalMode
+    )
+    let hash = SHA256.hash(data: Data(canonical.utf8))
+        .map { String(format: "%02x", $0) }.joined()
+    return "schedule:\(id):\(hash)"
 }
 
 /// One JSON string literal, escaped exactly as the engine's

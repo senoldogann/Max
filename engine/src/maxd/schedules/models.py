@@ -230,6 +230,50 @@ def schedule_create_proof_target(
     return f"schedule:new:{hashlib.sha256(canonical.encode()).hexdigest()}"
 
 
+def schedule_edit_canonical_spec(
+    prompt: str,
+    kind: ScheduleKind,
+    cron: str | None,
+    run_at: datetime | None,
+    timezone: str,
+    approval_mode: ApprovalMode,
+) -> str:
+    """The canonical spec a Full Auto edit signature binds (task 278).
+
+    Like the create spec, plus the kind and the one-off time, so a
+    signature for one edit cannot move the schedule to another time
+    before its challenge is consumed. ``run_at`` is whole epoch
+    seconds (null for a cron schedule): the client signs the instant
+    it picked, and a sub-second shift is not a different schedule.
+    MaxKit builds the same string in ``scheduleEditCanonicalSpec``;
+    both sides pin one test vector.
+    """
+    spec = {
+        "approval_mode": approval_mode,
+        "cron": " ".join(cron.split()) if cron is not None else None,
+        "kind": kind,
+        "prompt": prompt.strip(SPEC_WHITESPACE),
+        "run_at": int(run_at.timestamp()) if run_at is not None else None,
+        "timezone": timezone,
+    }
+    return json.dumps(spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def schedule_edit_proof_target(schedule_id: str, spec: ScheduleSpec) -> str:
+    """The proof target for editing a schedule: ``schedule:{id}:<sha256>``.
+
+    The hash is over ``schedule_edit_canonical_spec`` of the merged
+    spec the edit would store; the rest of the signed bytes stay old
+    mode, new ``full_auto``, purpose ``schedule_edit``
+    (``docs/device-proof.md`` section 4). Naming the id keeps a
+    captured edit signature from creating or editing another schedule.
+    """
+    canonical = schedule_edit_canonical_spec(
+        spec.prompt, spec.kind, spec.cron, spec.run_at, spec.timezone, spec.approval_mode
+    )
+    return f"schedule:{schedule_id}:{hashlib.sha256(canonical.encode()).hexdigest()}"
+
+
 class ScheduleCreate(ScheduleSpec):
     """The create body: a Full Auto schedule carries a device proof.
 

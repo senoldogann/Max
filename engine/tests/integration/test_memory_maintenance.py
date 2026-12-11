@@ -36,6 +36,7 @@ from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 _RUN = RunContext("owner-chat", "full_auto", None)
 
@@ -111,7 +112,7 @@ async def _scenario(tmp_path: Path) -> None:
         assert not app.state.run_tasks
         await setup.append("b" * 500)
         assert len(app.state.run_tasks) == 1
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await provider.started.wait()
         # One copy from the agent's own write, then the tidy's own.
         backups = sorted((tmp_path / "memory-backups").glob("MEMORY-*.md"))
@@ -218,7 +219,7 @@ async def _restricted_scenario(tmp_path: Path) -> None:
     restricted = setup.restricted
     assert [spec.name for spec in restricted.specs] == ["memory_write"]
     await setup.write("a" * 17000)
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         await provider.started.wait()
     soul = await restricted.call(_RUN, "memory_write", {"file": "soul", "content": "no"})
     assert soul.is_error
@@ -301,7 +302,7 @@ def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> 
         consolidation.start_with(launch, datetime.now(UTC))
         consolidation.changed(17000)
         assert launched == []
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not launched:
                 await asyncio.sleep(0.01)
         assert len(launched) == 1
@@ -341,7 +342,7 @@ def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
         # not retry inside the cooldown.
         consolidation.changed(17000)
         assert attempts == 1
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while attempts < 2:
                 await asyncio.sleep(0.01)
 
@@ -373,7 +374,7 @@ def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path)
         consolidation.start_with(launch, None)
         consolidation.changed(17000)
         assert launched == 1
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while launched < 2:
                 await asyncio.sleep(0.01)
 
