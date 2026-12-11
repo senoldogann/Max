@@ -33,7 +33,7 @@ enum IOSConnection {
         do {
             stored = try PairedDeviceStore.load()
         } catch {
-            return .unavailable(error.localizedDescription)
+            return .unavailable(error.localizedDescription, nil)
         }
         if let credentials = stored {
             return .connected(

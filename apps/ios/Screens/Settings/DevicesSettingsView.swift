@@ -60,7 +60,7 @@ struct DevicesSettingsView: View {
     /// Renames the device in maxd, then reloads so the row shows the new
     /// name on both apps.
     private func rename() async {
-        guard case .connected(let client) = connection,
+        guard case .connected(let client, _) = connection,
             let device = renaming,
             let name = deviceRenameName(renameText)
         else { return }
