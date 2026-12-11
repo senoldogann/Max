@@ -1,6 +1,7 @@
 """Durable acceptance, serial claims, and atomic completion of chat messages."""
 
 import json
+import logging
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,8 @@ from uuid import uuid4
 from maxd.providers.base import Done, Error, event_to_dict
 from maxd.store.db import connect
 from maxd.store.runs import Run, RunRow, run_from_row
+
+logger = logging.getLogger(__name__)
 
 _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id"
@@ -90,7 +93,7 @@ def waiting_chats(path: Path) -> list[str]:
         ]
 
 
-def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -> None:
+def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
     """Commit the transcript, terminal event and status as one outcome."""
     data = event_to_dict(event)
     now = datetime.now(UTC).isoformat()
@@ -100,7 +103,8 @@ def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -
             ("done" if isinstance(event, Done) else "error", now, run.id),
         )
         if changed.rowcount != 1:
-            return
+            logger.info("chat_completion_already_terminal", extra={"run_id": run.id})
+            return False
         if reply:
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
@@ -111,6 +115,8 @@ def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
             (run.id, data["type"], json.dumps(data), now),
         )
+
+    return True
 
 
 def waiting_run_ids(path: Path) -> set[str]:
@@ -124,10 +130,3 @@ def waiting_run_ids(path: Path) -> set[str]:
                 ).fetchall(),
             )
         }
-
-
-def chat_started(path: Path, run_id: str) -> bool:
-    with closing(connect(path)) as db:
-        return bool(
-            db.execute("SELECT 1 FROM runs WHERE id = ? AND chat_started = 1", (run_id,)).fetchone()
-        )

@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import cast
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from pydantic import UUID4, BaseModel, Field
@@ -28,13 +28,15 @@ from maxd.api.permissions import register_permissions
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
+    ActiveRunState,
+    ChatRunState,
     CreatedRun,
     HealthOut,
     StoppedRunsOut,
     VersionOut,
 )
 from maxd.api.run_events import register_run_events
-from maxd.api.run_launch import RunLauncher, RunToolAccess
+from maxd.api.run_launch import EngineClosing, RunLauncher, RunToolAccess
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
@@ -63,27 +65,42 @@ logger = logging.getLogger(__name__)
 API_VERSION = 2
 
 
-class CreateMessageBody(BaseModel):
-    """Body of ``POST /v1/conversations/{id}/messages``."""
-
+class MessageText(BaseModel):
     text: str = Field(min_length=1)
+
+
+class CreateMessageBody(MessageText):
+    """Body of POST /v1/conversations/{id}/messages."""
+
     message_id: UUID4 | None = None
+
+
+def _admit_message(
+    launcher: RunLauncher, conversation_id: str, text: str, message_id: UUID4 | None
+) -> CreatedRun:
+    try:
+        run_id = launcher.interactive(conversation_id, text, message_id.hex if message_id else None)
+    except EngineClosing:
+        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except MessageIDConflict:
+        raise HTTPException(status_code=409, detail="message id already used") from None
+    if run_id is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    run = RunStore(launcher.settings.database_path).get_run(run_id)
+    state = cast(ChatRunState, run.status) if run else None
+    return CreatedRun(run_id=run_id, run_state=state)
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
     @protected.post("/v1/conversations/{conversation_id}/messages", status_code=201)
     async def create_message(conversation_id: str, body: CreateMessageBody) -> CreatedRun:
-        try:
-            run_id = launcher.interactive(
-                conversation_id, body.text, body.message_id.hex if body.message_id else None
-            )
-        except MessageIDConflict:
-            raise HTTPException(status_code=409, detail="message id already used") from None
-        if run_id is None:
-            raise HTTPException(status_code=404, detail="conversation not found")
-        run = RunStore(launcher.settings.database_path).get_run(run_id)
-        state = cast("Literal['queued', 'running', 'done', 'error']", run.status) if run else None
-        return CreatedRun(run_id=run_id, run_state=state)
+        return _admit_message(launcher, conversation_id, body.text, body.message_id)
+
+    @protected.put("/v1/conversations/{conversation_id}/messages/{message_id}", status_code=201)
+    async def put_message(conversation_id: str, message_id: UUID4, body: MessageText) -> CreatedRun:
+        # Distinct route so rollback between discovery and retry cannot submit
+        # a duplicate to the older POST handler that ignores message_id.
+        return _admit_message(launcher, conversation_id, body.text, message_id)
 
 
 def _register_run_stop_routes(
@@ -98,6 +115,7 @@ def _register_run_stop_routes(
                 id=run.id,
                 conversation_id=run.conversation_id,
                 schedule_id=run.schedule_id,
+                status=cast(ActiveRunState, run.status),
                 created_at=run.created_at,
             )
             for run in run_store.list_in_flight()
@@ -276,7 +294,7 @@ def _create_app(
 
     @protected.get("/v1/version")
     def version() -> VersionOut:
-        return VersionOut(api_version=API_VERSION, engine_version=__version__)
+        return VersionOut(api_version=API_VERSION, engine_version=__version__, chat_queue=True)
 
     register_conversations(protected, conversation_store, run_store)
     _register_message_route(protected, launcher)

@@ -13,7 +13,6 @@ from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.responses import RunEventOut, StartedEvent, run_event_from_json
 from maxd.settings import Settings
 from maxd.store import RunStore
-from maxd.store.chat_queue import chat_started
 
 POLL_INTERVAL_SECONDS = 0.05
 
@@ -59,20 +58,20 @@ async def _stream_run_events(
     sent_id = last_event_id
     needs_start = include_started and last_event_id == 0
     while not revoked.is_set():
-        # Read status first: if the terminal commit lands during this iteration,
-        # either the event is already readable or the next poll will see it.
-        run = run_store.get_run(run_id)
-        if needs_start and chat_started(database_path, run_id):
+        status, started, events = run_store.stream_batch(run_id, sent_id)
+        if revoked.is_set() or status is None:
+            return
+        if needs_start and started:
             yield None, StartedEvent(type="started")
             needs_start = False
-        for event in run_store.list_events(run_id, sent_id):
+        for event in events:
             if revoked.is_set():
                 return
             yield event.id, run_event_from_json(event.data)
             sent_id = event.id
             if event.type in ("done", "error"):
                 return
-        if run is not None and run.status in ("done", "error"):
+        if status in ("done", "error"):
             return
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 

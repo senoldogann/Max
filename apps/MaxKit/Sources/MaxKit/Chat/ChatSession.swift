@@ -49,7 +49,7 @@ public final class ChatSession {
     /// The reply text not yet spoken, held back until a sentence completes.
     var speechBuffer = ""
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
-    private let cacheStore: ChatCacheStore?
+    let cacheStore: ChatCacheStore?
     var conversationID: String?
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
@@ -58,6 +58,9 @@ public final class ChatSession {
     var replyGeneration = UUID()
     var postTask: Task<Void, Never>?
     var posts: [PendingChatSend] = []
+    var pendingStore: PendingChatStore?
+    var loadedPendingPosts = false
+    var acceptsPosts = true
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
@@ -106,10 +109,12 @@ public final class ChatSession {
     /// maxd answering with an error, not a lost engine, so the chat is not
     /// marked read-only for it.
     public func start() async {
+        await loadPendingPosts()
         let connection: ChatConnection
         var openedApprovalMode: ApprovalMode?
         do {
-            _ = try await client.health()
+            let info = try await client.serverInfo()
+            engineHasQueue = info.chatQueue == true
             let conversation = try await mainChatToOpen()
             let stored = try await client.messages(conversationID: conversation.id)
             conversationID = conversation.id
@@ -127,7 +132,8 @@ public final class ChatSession {
         case .unreachable: .lost
         case .failed: .live
         }
-        switch resolveChatStart(connection: connection, cache: loadCache()) {
+        let cache = loadCache()
+        switch resolveChatStart(connection: connection, cache: cache) {
         case .live(let messages):
             detachReply()
             transcript = .idle(messages: messages)
@@ -140,7 +146,9 @@ public final class ChatSession {
             lastConnectionError = nil
             writeCache()
         case .readOnly(let messages, let savedAt, let error):
+            if case .cache(let history) = cache { conversationID = history.conversationID }
             transcript = failingRun(with: error, in: .idle(messages: messages))
+            restorePendingBubbles()
             approvalMode = nil
             isConnected = false
             isReadOnly = true

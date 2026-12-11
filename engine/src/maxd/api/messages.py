@@ -8,9 +8,9 @@ function over stored rows; the adapter below reads the rows and calls it.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import cast
 
-from maxd.api.responses import MessageFailureOut, MessageOut
+from maxd.api.responses import ChatRunState, MessageFailureOut, MessageOut
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
 from maxd.run_error_detail import error_detail
@@ -117,9 +117,9 @@ def conversation_failures(
     return failures
 
 
-def _active_state(message: Message) -> Literal["queued", "running"] | None:
-    if message.role == USER_ROLE and message.run_status in ("queued", "running"):
-        return message.run_status
+def _run_state(message: Message, failed: bool) -> ChatRunState | None:
+    if message.role == USER_ROLE and message.run_id is not None:
+        return "error" if failed else cast(ChatRunState | None, message.run_status)
     return None
 
 
@@ -138,7 +138,7 @@ def message_responses(
             created_at=message.created_at,
             failure=failures.get(message.id),
             run_id=message.run_id,
-            run_state=_active_state(message) if message.id not in failures else None,
+            run_state=_run_state(message, message.id in failures),
             text_kind=engine_message_kind(
                 conversation.title_kind, position, message.role, message.text
             ),

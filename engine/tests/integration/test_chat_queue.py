@@ -1,16 +1,18 @@
 """The paired chat API admits messages durably before running them in order."""
 
 import asyncio
+import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import closing
 from pathlib import Path
 
 import httpx
+from pytest import MonkeyPatch
 
 from maxd.api import create_app
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
-from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, RunStore, connect
+from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, Message, RunStore, connect
 
 
 class HeldReply:
@@ -59,6 +61,12 @@ async def _two_devices_send_into_one_ordered_chat(tmp_path: Path) -> None:
         third = await client.post(path, headers=mac, json={"text": "third"})
         assert second.status_code == third.status_code == 201
         run_id = str(second.json()["run_id"])
+        version = await client.get("/v1/version", headers=phone)
+        assert version.json()["chat_queue"] is True
+        active = await client.get("/v1/runs/active", headers=phone)
+        assert [row["status"] for row in active.json()] == ["running", "queued", "queued"]
+        waiting = (await client.get(path, headers=phone)).json()
+        assert [row["run_state"] for row in waiting] == ["running", "queued", "queued"]
         queued = RunStore(settings.database_path).get_run(run_id)
         assert queued is not None
         assert queued.status == "queued"
@@ -151,8 +159,11 @@ async def _stopping_all_does_not_dispatch_waiting_messages(tmp_path: Path) -> No
             path, headers=headers, json={**message, "text": "different"}
         )
         assert first.status_code == second.status_code == duplicate.status_code == 201
-        assert second.json() == duplicate.json()
-        assert conflicting.status_code == 409
+        by_id = f"{path}/{message['message_id']}"
+        replay = await client.put(by_id, headers=headers, json={"text": message["text"]})
+        changed = await client.put(by_id, headers=headers, json={"text": "not the same"})
+        assert second.json() == duplicate.json() == replay.json()
+        assert conflicting.status_code == changed.status_code == 409
         stopped = await client.post("/v1/runs/stop", headers=headers)
         assert stopped.status_code == 200
         assert stopped.json()["stopped"] == [first.json()["run_id"], second.json()["run_id"]]
@@ -212,3 +223,62 @@ def test_queue_migration_keeps_legacy_message_and_reply(tmp_path: Path) -> None:
     store.initialize()
     rows = store.list_messages("old")
     assert [(row.text, row.run_id) for row in rows] == [("old prompt", None), ("old reply", None)]
+
+
+def test_start_failure_terminalizes_claim_and_preserves_accepted_response(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    asyncio.run(
+        _start_failure_terminalizes_claim_and_preserves_accepted_response(tmp_path, monkeypatch)
+    )
+
+
+async def _start_failure_terminalizes_claim_and_preserves_accepted_response(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    held = HeldReply()
+    app = create_app(settings, held)
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    headers = {"Authorization": f"Bearer {token}"}
+    original = ConversationStore.list_messages
+
+    def broken_history(store: ConversationStore, conversation_id: str) -> list[Message]:
+        monkeypatch.setattr(ConversationStore, "list_messages", original)
+        raise sqlite3.OperationalError("test: cannot read after claim")
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://test",
+        ) as client,
+    ):
+        created = await client.post("/v1/conversations", headers=headers, json={})
+        assert created.status_code == 201
+        path = f"/v1/conversations/{created.json()['id']}/messages"
+        monkeypatch.setattr(ConversationStore, "list_messages", broken_history)
+        failed = await client.post(path, headers=headers, json={"text": "never sent to provider"})
+        assert failed.status_code == 201
+        assert failed.json()["run_state"] == "error"
+        second = await client.post(path, headers=headers, json={"text": "second"})
+        assert second.status_code == 201
+        async with asyncio.timeout(4):
+            await client.get(f"/v1/runs/{second.json()['run_id']}/events", headers=headers)
+        messages = (await client.get(path, headers=headers)).json()
+        assert messages[0]["failure"] is not None
+        assert messages[-1]["text"] == "reply to second"
+
+        first = await client.post(path, headers=headers, json={"text": "first"})
+        await asyncio.wait_for(held.first_started.wait(), 2)
+        blocked = await client.post(path, headers=headers, json={"text": "blocked"})
+        final = await client.post(path, headers=headers, json={"text": "after blocked"})
+        assert first.status_code == blocked.status_code == final.status_code == 201
+        # The same failure from a completion callback must advance the queue, too.
+        monkeypatch.setattr(ConversationStore, "list_messages", broken_history)
+        held.finish_first.set()
+        async with asyncio.timeout(4):
+            await client.get(f"/v1/runs/{final.json()['run_id']}/events", headers=headers)
+        messages = (await client.get(path, headers=headers)).json()
+        assert messages[-3]["text"] == "blocked" and messages[-3]["failure"] is not None
+        assert messages[-1]["text"] == "reply to after blocked"

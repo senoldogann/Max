@@ -7,9 +7,11 @@ from functools import partial
 from typing import Literal
 
 from maxd.api.run_execute import (
+    FinalizeRun,
     RunPlan,
     StartFailure,
     execute_run,
+    finish_existing_run,
     keep_event,
     owner_system_prompt,
     tidy_system_prompt,
@@ -27,11 +29,24 @@ from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
-from maxd.store.chat_queue import accept_chat_message, claim_next_chat_message, waiting_chats
+from maxd.store.chat_queue import (
+    accept_chat_message,
+    claim_next_chat_message,
+    finish_chat_message,
+    waiting_chats,
+)
 from maxd.store.run_queue import MessageRun, enqueue
 
 logger = logging.getLogger(__name__)
 StopOutcome = Literal["stopped", "unknown", "finished"]
+
+
+class EngineClosing(Exception):
+    """No more new chat work is accepted during shutdown."""
+
+
+class QueuedStartFailed(Exception):
+    """A claim failed to spawn and the run was recorded as interrupted."""
 
 
 class RunLauncher:
@@ -110,7 +125,7 @@ class RunLauncher:
         plan: RunPlan,
         failure: StartFailure | None,
         owner_visible: bool,
-        queued_chat: bool,
+        finalize: FinalizeRun,
     ) -> asyncio.Task[None]:
         task = asyncio.create_task(
             execute_run(
@@ -122,7 +137,7 @@ class RunLauncher:
                 failure,
                 self._broker.notify,
                 owner_visible,
-                queued_chat,
+                finalize,
             )
         )
         self.tasks.add(task)
@@ -146,7 +161,7 @@ class RunLauncher:
                 run.conversation_id
             )
         ]
-        return run.id, self._spawn(run, plan(history), failure, owner_visible, False)
+        return run.id, self._spawn(run, plan(history), failure, owner_visible, finish_existing_run)
 
     def _chat_plan(self, history: list[ChatMessage]) -> RunPlan:
         return RunPlan(
@@ -201,7 +216,7 @@ class RunLauncher:
 
     def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
         if self._closing:
-            return None
+            raise EngineClosing
         run_id = accept_chat_message(
             self.settings.database_path, conversation_id, text, self.settings.provider, message_id
         )
@@ -213,10 +228,27 @@ class RunLauncher:
         if self._closing or self._stopping_all:
             return
         path = self.settings.database_path
-        run = claim_next_chat_message(path, conversation_id)
-        if run is None:
+        while (run := claim_next_chat_message(path, conversation_id)) is not None:
+            try:
+                self._start_claimed(run)
+            except QueuedStartFailed as error:
+                # The POST may already be durable. Report the incident in logs
+                # and the run's terminal event, not as a failed admission.
+                logger.error(
+                    "chat_run_start_failed",
+                    extra={"run_id": run.id, "error_type": type(error.__cause__).__name__},
+                )
+                continue
             return
-        self._start_queued_chat(run)
+
+    def _start_claimed(self, run: Run) -> None:
+        try:
+            self._start_queued_chat(run)
+        except Exception as error:
+            RunStore(self.settings.database_path).try_interrupt_run(
+                run.id, "maxd could not start this reply"
+            )
+            raise QueuedStartFailed from error
 
     def _start_queued_chat(self, run: Run) -> None:
         history: list[ChatMessage] = []
@@ -238,7 +270,7 @@ class RunLauncher:
                 False,
             )
         )
-        self._spawn(run, self._chat_plan(history), failure, True, True)
+        self._spawn(run, self._chat_plan(history), failure, True, finish_chat_message)
 
     def resume_queue(self) -> None:
         if not self._closing and not self._stopping_all:

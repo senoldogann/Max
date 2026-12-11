@@ -162,6 +162,15 @@ public struct ChatScreen: View {
                 if let failure = message.failure {
                     failureLine(failure)
                 }
+                if message.needsSendReview {
+                    Button {
+                        session.reviewPendingMessage(message.id)
+                    } label: {
+                        Text(localized("Review draft"))
+                    }
+                    .disabled(session.isReadOnly || !session.draft.isEmpty)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
         case .approval(let approval):
             ApprovalCard(approval: approval) { allow in

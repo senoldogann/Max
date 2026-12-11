@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 private struct CreateConversationRequest: Encodable {
@@ -6,12 +7,6 @@ private struct CreateConversationRequest: Encodable {
 
 private struct CreateMessageRequest: Encodable {
     var text: String
-    var messageID: UUID?
-
-    enum CodingKeys: String, CodingKey {
-        case text
-        case messageID = "message_id"
-    }
 }
 
 private struct RenameConversationRequest: Encodable {
@@ -64,6 +59,12 @@ public actor MaxClient {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
         self.session = session
+    }
+
+    /// Keep a journal scoped to the paired endpoint; never store the token itself.
+    func pendingChatScope() -> String {
+        let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)\0\(deviceToken)".utf8)
+        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Reuses the existing device-authenticated browser stream for an explicit chat view.
@@ -130,14 +131,16 @@ public actor MaxClient {
     }
 
     public func sendMessage(conversationID: String, text: String) async throws -> CreatedRun {
-        try await sendMessage(conversationID: conversationID, text: text, messageID: nil)
+        try await perform(
+            .post, path: "v1/conversations/\(conversationID)/messages",
+            body: CreateMessageRequest(text: text)
+        )
     }
 
-    func sendMessage(conversationID: String, text: String, messageID: UUID?) async throws -> CreatedRun {
+    func sendQueuedMessage(conversationID: String, text: String, messageID: UUID) async throws -> CreatedRun {
         try await perform(
-            .post,
-            path: "v1/conversations/\(conversationID)/messages",
-            body: CreateMessageRequest(text: text, messageID: messageID)
+            .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
+            body: CreateMessageRequest(text: text)
         )
     }
 

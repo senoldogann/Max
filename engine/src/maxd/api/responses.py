@@ -46,6 +46,10 @@ class MessageFailureOut(BaseModel):
     error_detail: RunErrorDetail | None = None
 
 
+ChatRunState = Literal["queued", "running", "done", "error"]
+ActiveRunState = Literal["queued", "running"]
+
+
 class MessageOut(BaseModel):
     """One message, as returned by the message routes.
 
@@ -60,9 +64,7 @@ class MessageOut(BaseModel):
     created_at: str
     failure: MessageFailureOut | None
     run_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    run_state: Literal["queued", "running"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
     text_kind: EngineMessageKind | None = Field(default=None, exclude_if=lambda kind: kind is None)
 
 
@@ -70,9 +72,7 @@ class CreatedRun(BaseModel):
     """The run started by posting a message."""
 
     run_id: str
-    run_state: Literal["queued", "running", "done", "error"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActiveRunOut(BaseModel):
@@ -82,6 +82,7 @@ class ActiveRunOut(BaseModel):
     conversation_id: str
     schedule_id: str | None
     created_at: str
+    status: ActiveRunState
 
 
 class StoppedRunsOut(BaseModel):
@@ -95,6 +96,7 @@ class VersionOut(BaseModel):
 
     api_version: int
     engine_version: str
+    chat_queue: bool
 
 
 class HealthOut(BaseModel):

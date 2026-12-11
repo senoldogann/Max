@@ -25,7 +25,6 @@ from maxd.providers.base import (
 )
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
-from maxd.store.chat_queue import finish_chat_message
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -120,6 +119,19 @@ class StartFailure:
     desktop: bool
 
 
+type FinalizeRun = Callable[[Path, Run, Error | Done, str], bool]
+
+
+def finish_existing_run(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
+    """Finish the scheduled/private path, which has no linked transcript rows."""
+    store = RunStore(path)
+    if reply:
+        ConversationStore(path).add_message(run.conversation_id, "assistant", reply)
+    store.append_event(run.id, event)
+    store.finish_run(run.id, "done" if isinstance(event, Done) else "error")
+    return True
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -129,10 +141,9 @@ async def execute_run(
     failure: StartFailure | None,
     notify: "PushNotifier | None",
     owner_visible: bool,
-    queued_chat: bool,
+    finalize: FinalizeRun,
 ) -> None:
     run = RunContext(record.id, record.approval_mode, record.schedule_id)
-    store = RunStore(settings.database_path)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
@@ -157,15 +168,8 @@ async def execute_run(
         finally:
             broker.end_run(run.run_id)
     # Never publish a terminal event while its tool token is still authorized.
-    if queued_chat:
-        finish_chat_message(settings.database_path, record, outcome.event, outcome.reply)
-    else:
-        if outcome.reply:
-            ConversationStore(settings.database_path).add_message(
-                record.conversation_id, "assistant", outcome.reply
-            )
-        store.append_event(run.run_id, outcome.event)
-        store.finish_run(run.run_id, "done" if isinstance(outcome.event, Done) else "error")
+    if not finalize(settings.database_path, record, outcome.event, outcome.reply):
+        return
     if notify is not None:
         event = outcome.event
         try:

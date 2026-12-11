@@ -189,6 +189,28 @@ class RunStore:
             )
         return [_row_to_event(row) for row in rows]
 
+    def stream_batch(self, run_id: str, after_id: int) -> tuple[str | None, bool, list[RunEvent]]:
+        """Read the claim and events from one snapshot of an initialized store."""
+        with closing(connect(self.database_path)) as db, db:
+            db.execute("BEGIN")
+            row = cast(
+                "tuple[str, int] | None",
+                db.execute(
+                    "SELECT status, chat_started FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
+            if row is None:
+                return None, False, []
+            rows = cast(
+                "list[tuple[int, str, str, str, str]]",
+                db.execute(
+                    "SELECT id, run_id, type, data, created_at FROM run_events"
+                    " WHERE run_id = ? AND id > ? ORDER BY id ASC",
+                    (run_id, after_id),
+                ).fetchall(),
+            )
+        return row[0], bool(row[1]), [_row_to_event(item) for item in rows]
+
     def list_in_flight(self) -> list[Run]:
         """List the runs that have not reached a terminal status, oldest first."""
         self.initialize()

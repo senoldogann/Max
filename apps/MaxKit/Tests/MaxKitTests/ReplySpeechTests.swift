@@ -15,8 +15,10 @@ final class ReplySpeechTests: XCTestCase {
             #"{"type":"text_delta","text":" little"}"#,
             #"{"type":"done"}"#,
         ])
+        defer { session.stopWatching() }
         session.setDraft("find a flight")
         await session.send(spoken: true, language: "en-US")
+        await finishSend(session)
 
         XCTAssertEqual(
             speaker.sentences.map(\.text),
@@ -31,8 +33,10 @@ final class ReplySpeechTests: XCTestCase {
             #"{"type":"text_delta","text":"Merhaba. Uçuş hazır."}"#,
             #"{"type":"done"}"#,
         ])
+        defer { session.stopWatching() }
         session.setDraft("uçuş bul")
         await session.send(spoken: false, language: "tr-TR")
+        await finishSend(session)
 
         XCTAssertTrue(speaker.sentences.isEmpty)
         XCTAssertEqual(speaker.stopCount, 0)
@@ -44,22 +48,26 @@ final class ReplySpeechTests: XCTestCase {
             #"{"type":"text_delta","text":"Bakıyorum. Bir saniye"}"#,
             #"{"type":"error","code":"quota","message":"window used up"}"#,
         ])
+        defer { session.stopWatching() }
         session.setDraft("bak")
         await session.send(spoken: true, language: "tr-TR")
+        await finishSend(session)
 
         XCTAssertEqual(speaker.sentences.map(\.text), ["Bakıyorum."])
         XCTAssertEqual(speaker.stopCount, 2)
     }
 
     /// A send that never reaches maxd puts the text back in the composer,
-    /// keeps the message on screen as sent, and marks the chat lost.
+    /// keeps the message on screen for review, and marks the chat lost.
     func testSendToLostEngineRestoresTheDraftAndMarksTheChatLost() async {
         let speaker = FakeSpeaker()
         let session = await makeSession(speaker: speaker, events: [])
+        defer { session.stopWatching() }
         session.setDraft("find a flight")
         StubEngine.failRequests = true
         defer { StubEngine.failRequests = false }
         await session.send(spoken: false, language: "en-US")
+        await finishSend(session)
 
         XCTAssertEqual(session.draft, "find a flight")
         XCTAssertTrue(session.isReadOnly)
@@ -67,6 +75,11 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertEqual(session.connectionState, .lost)
         XCTAssertEqual(session.transcript.messages.last?.text, "find a flight")
         XCTAssertFalse(session.transcript.isRunning)
+    }
+
+    private func finishSend(_ session: ChatSession) async {
+        await session.postTask?.value
+        await session.replyTask?.value
     }
 
     /// A session connected to the stub engine, ready to send.
@@ -131,13 +144,13 @@ private final class StubEngine: URLProtocol {
         case ("GET", "/v1/health"):
             body = #"{"status":"ok"}"#
         case ("GET", "/v1/version"):
-            body = #"{"api_version":1,"engine_version":"test"}"#
+            body = #"{"api_version":2,"engine_version":"test","chat_queue":true}"#
         case ("GET", "/v1/conversations"):
             body = #"[{"id":"c1","title":"Chat","created_at":"2026-12-10T04:00:00Z","origin":"chat","title_kind":"literal"}]"#
         case ("GET", "/v1/conversations/c1/messages"):
             body = "[]"
-        case ("POST", "/v1/conversations/c1/messages"):
-            body = #"{"run_id":"r1"}"#
+        case ("PUT", let path) where path.hasPrefix("/v1/conversations/c1/messages/"):
+            body = #"{"run_id":"r1","run_state":"running"}"#
         case ("GET", "/v1/runs/r1/events"):
             body = Self.events.map { "data: \($0)\n\n" }.joined()
         default:

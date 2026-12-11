@@ -211,7 +211,7 @@ public func requestingApproval(
             category: category,
             summary: summary,
             status: .pending,
-            afterMessageID: next.messages.last { $0.runState != .queued }?.id,
+            afterMessageID: next.messages.prefix(replyInsertionIndex(next)).last?.id,
             isDeciding: false,
             decisionError: nil
         )
@@ -286,12 +286,21 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
         return
     }
     let id = UUID()
-    let index = transcript.messages.firstIndex { $0.runState == .queued }
-        ?? transcript.messages.endIndex
+    let index = replyInsertionIndex(transcript)
     transcript.messages.insert(
         ChatMessage(id: id, role: .assistant, text: text, date: date, failure: nil), at: index
     )
     transcript.collectingReplyID = id
+}
+
+private func replyInsertionIndex(_ transcript: ChatTranscript) -> Int {
+    let messages = transcript.messages
+    if let owner = messages.firstIndex(where: { $0.id == transcript.runOwnerMessageID }),
+       let followingOwner = messages[(owner + 1)...].firstIndex(where: { $0.role == .owner })
+    {
+        return followingOwner
+    }
+    return messages.endIndex
 }
 
 /// The transcript after the run stops without a reply: the messages stay,

@@ -294,10 +294,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   message and its run together, then claims the oldest waiting item only when that chat is idle. Different
   chats can still run independently. The prompt sees only its owner message and earlier turns, not later
   waiting messages or work stopped before its turn. A running reply's approval still blocks that chat.
-  The optional UUID `message_id` makes resending the same message safe; reusing it for different
-  text or chat fails with 409. Acknowledgements include `run_state`; history adds `run_id` and the
-  queued or running state to its owner bubble. Reply and error events are bound to that run, not to
-  message timestamps. The optional SSE query `include_started=true` signals actual start without assigning a
+  Devices discover support from the optional `chat_queue` capability on `GET /v1/version`.
+  The native clients save a private, per-pairing pending message under Application Support before clearing
+  the composer. Retrying `PUT /v1/conversations/{id}/messages/{message_id}` with the same UUID and text is
+  safe. A rollback to a daemon without the PUT route cannot accept a duplicate. The POST route remains for
+  older clients. A different chat or text for an existing UUID fails with 409. An ambiguous legacy POST is
+  kept for owner review, not resent automatically. Acknowledgements and linked owner history use the same
+  `run_state` values: `queued`, `running`, `done`, `error`. Legacy rows may omit the field. Replies and error
+  events are bound to that run, not to message timestamps. `GET /v1/runs/active` lists unfinished work with
+  `status` (`queued` or `running`). Both intentionally count for the forced settings-restart check, because a
+  settings change can also invalidate the provider selected for waiting work.
+  The optional SSE query `include_started=true` signals actual start without assigning a
   resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
