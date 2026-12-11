@@ -5,9 +5,9 @@ from pathlib import Path
 
 from maxd.agent.prompt import base_system_prompt, build_system_prompt
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.memory import MemoryTools
 from maxd.memory import MemoryFiles
+from support.gates import FullAutoGate
 
 
 def _templates(tmp_path: Path) -> Path:

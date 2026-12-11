@@ -94,7 +94,7 @@ async def _current_page_url(cdp: CDPSession) -> str | None:
 
 
 JPEG_QUALITY = 70
-# Bound the live preview, not the browser viewport or a requested screenshot.
+# Bound the live preview, not the browser viewport or browser_check's cropped image.
 # At 1280x800, 42 fps exceeds the bandwidth target even at lower JPEG quality.
 MAX_PREVIEW_WIDTH = 1024
 MAX_PREVIEW_HEIGHT = 640

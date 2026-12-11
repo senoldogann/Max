@@ -22,7 +22,7 @@ from mcp.client.streamable_http import streamable_http_client
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.gate import FullAutoGate, Gate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app_with_mcp
@@ -32,6 +32,7 @@ from maxd.providers.base import ChatMessage, Done, Provider, StreamEvent, TextDe
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from support.gates import FullAutoGate
 
 _PAGE = """<!doctype html><h1>Max fixture heading</h1>
 <button onclick="document.querySelector('h1').textContent='Max fixture clicked'">Change</button>"""

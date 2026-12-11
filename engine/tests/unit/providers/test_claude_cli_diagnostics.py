@@ -9,12 +9,12 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.service import BrowserService
 from maxd.json_logging import JsonFormatter
 from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
+from support.gates import FullAutoGate
 
 _TOKEN = "private-fixture-mcp-token"
 _PRIVATE_INPUT = "private-fixture-value"

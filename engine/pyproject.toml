@@ -41,6 +41,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+# tests/ is a root so the shared test doubles in tests/support sort as first-party.
+src = [".", "src", "tests"]
 
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
@@ -51,7 +53,11 @@ allowed-confusables = ["ı"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 include = ["src", "tests"]
+# src is listed because setting extraPaths drops its implicit default; tests/ lets tests
+# import shared doubles as `support.<module>` (pytest pythonpath below).
+extraPaths = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 markers = ["mac: macOS-only tests", "live: calls a real model provider; skipped when it is not set up"]

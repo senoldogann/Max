@@ -15,13 +15,14 @@ from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.gate import FullAutoGate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
 from maxd.agent.tools.targets import classifier_target
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
+from support.gates import FullAutoGate
 
 _RUN = RunContext("fixture", "full_auto", None)
 

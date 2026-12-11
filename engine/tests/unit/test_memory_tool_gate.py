@@ -4,9 +4,10 @@ import asyncio
 from pathlib import Path
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import FullAutoGate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MAX_CONTENT_BYTES, MemoryTools
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
+from support.gates import FullAutoGate
 
 _RUN = RunContext("fixture", "full_auto", None)
 

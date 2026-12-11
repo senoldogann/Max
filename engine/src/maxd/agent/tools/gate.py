@@ -35,8 +35,3 @@ class GateDecision:
 
 class Gate(Protocol):
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision: ...
-
-
-class FullAutoGate:
-    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        return GateDecision(True)

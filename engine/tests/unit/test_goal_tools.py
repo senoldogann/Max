@@ -2,11 +2,11 @@ import asyncio
 from pathlib import Path
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.goals import GoalTools
 from maxd.schedules.models import GoalSpec
 from maxd.store import initialize_database
 from maxd.store.goals import GoalStore
+from support.gates import FullAutoGate
 
 _RUN = RunContext("fixture", "full_auto", None)
 
