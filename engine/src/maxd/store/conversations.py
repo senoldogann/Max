@@ -10,7 +10,7 @@ from typing import Literal, cast
 
 from maxd.engine_message_copy import EngineMessageKind, engine_message_kind
 from maxd.schedules.models import ApprovalMode
-from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
+from maxd.store.conversation_text import display_title, message_preview, search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
 
@@ -78,49 +78,47 @@ def _row_to_conversation(row: _ConversationRow) -> Conversation:
     return Conversation(*row)
 
 
-type _MessageRow = tuple[str, str, str, str, str, str | None, str | None, int]
+type _MessageRow = tuple[str, str, str, str, str, str | None, str | None, int, int]
 
 
 def _row_to_message(row: _MessageRow) -> Message:
-    return Message(*row[:-1], bool(row[-1]))
+    return Message(*row[:6], row[6], bool(row[7]))
 
 
-# Rank message ids, not text, so the sorts do not copy all message bodies.
+# Per-conversation correlated lookups over the
+# messages(conversation_id, created_at, id) index: the window-function
+# version ranked every message in the store for every list read, and
+# search called a Python function per message. Search runs instr() over
+# the folded text every writer stores (migration 15 backfilled older
+# rows); an untitled chat has no folded title and matches on messages.
 _SUMMARIES = """
-WITH ranked AS (
-    SELECT id, conversation_id, role,
-           row_number() OVER (
-               PARTITION BY conversation_id ORDER BY created_at DESC, id DESC
-           ) AS latest,
-           count(*) OVER (PARTITION BY conversation_id) AS message_count,
-           row_number() OVER (
-               PARTITION BY conversation_id ORDER BY role != 'user', created_at, id
-           ) AS first_user
-    FROM messages
-    WHERE :id IS NULL OR conversation_id = :id
-),
--- One pass over runs for the whole list; a per-row EXISTS rescans runs for
--- every conversation, because runs has no conversation_id index.
-scheduled AS (
-    SELECT DISTINCT conversation_id FROM runs
-    WHERE schedule_id IS NOT NULL AND (:id IS NULL OR conversation_id = :id)
-)
 SELECT c.id, c.title, c.created_at, c.approval_mode,
-       CASE WHEN s.conversation_id IS NOT NULL THEN 'scheduled' ELSE 'chat' END,
-       c.title_kind, first.text, last.created_at, last.text, newest.role, newest.message_count
+       CASE WHEN EXISTS (SELECT 1 FROM runs r
+           WHERE r.conversation_id = c.id AND r.schedule_id IS NOT NULL)
+           THEN 'scheduled' ELSE 'chat' END,
+       c.title_kind,
+       (SELECT m.text FROM messages m
+           WHERE m.conversation_id = c.id AND m.role = 'user'
+           ORDER BY m.created_at, m.id LIMIT 1),
+       (SELECT m.created_at FROM messages m
+           WHERE m.conversation_id = c.id
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_at,
+       (SELECT m.text FROM messages m
+           WHERE m.conversation_id = c.id
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
+       (SELECT m.role FROM messages m
+           WHERE m.conversation_id = c.id
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
+       (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id)
 FROM conversations c
-LEFT JOIN scheduled s ON s.conversation_id = c.id
-LEFT JOIN ranked oldest ON oldest.conversation_id = c.id
-    AND oldest.first_user = 1 AND oldest.role = 'user'
-LEFT JOIN ranked newest ON newest.conversation_id = c.id AND newest.latest = 1
-LEFT JOIN messages first ON first.id = oldest.id
-LEFT JOIN messages last ON last.id = newest.id
 WHERE (:id IS NULL OR c.id = :id)
-    AND (:query = '' OR search_matches(coalesce(c.title, ''), :query, :turkish_query)
-         OR c.id IN (
-             SELECT conversation_id FROM messages WHERE search_matches(text, :query, :turkish_query)
-         ))
-ORDER BY coalesce(last.created_at, c.created_at) DESC, c.id DESC
+    AND (:query = ''
+         OR instr(c.title_search, :query) > 0
+         OR instr(c.title_search_tr, :turkish_query) > 0
+         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
+             AND (instr(m.search_text, :query) > 0
+                  OR instr(m.search_text_tr, :turkish_query) > 0)))
+ORDER BY coalesce(last_at, c.created_at) DESC, c.id DESC
 """
 
 
@@ -161,7 +159,6 @@ def _stored_title(title: str | None, origin: ConversationOrigin) -> str | None:
 def _summary_rows(
     connection: sqlite3.Connection, query: str | None, conversation_id: str | None
 ) -> list[_SummaryRow]:
-    connection.create_function("search_matches", 3, search_matches, deterministic=True)
     folded, turkish = search_keys(query or "")
     return cast(
         "list[_SummaryRow]",
@@ -223,9 +220,11 @@ class ConversationStore:
             title_kind=kind,
         )
         with closing(connect(self.database_path)) as connection, connection:
+            folded, turkish = search_keys(title) if title is not None else (None, None)
             connection.execute(
-                "INSERT INTO conversations (id, title, created_at, title_kind) VALUES (?, ?, ?, ?)",
-                (conversation.id, conversation.title, conversation.created_at, kind),
+                "INSERT INTO conversations (id, title, created_at, title_kind,"
+                " title_search, title_search_tr) VALUES (?, ?, ?, ?, ?, ?)",
+                (conversation.id, title, conversation.created_at, kind, folded, turkish),
             )
         return conversation
 
@@ -308,11 +307,14 @@ class ConversationStore:
                     "none",
                     "conversation_mode",
                 )
+            folded, turkish = search_keys(title) if title is not None else (None, None)
             changed = connection.execute(
                 "UPDATE conversations SET title = coalesce(?, title),"
+                " title_search = coalesce(?, title_search),"
+                " title_search_tr = coalesce(?, title_search_tr),"
                 " title_kind = CASE WHEN ? IS NULL THEN title_kind ELSE 'literal' END,"
                 " approval_mode = coalesce(?, approval_mode) WHERE id = ?",
-                (title, title, approval_mode, conversation_id),
+                (title, folded, turkish, title, approval_mode, conversation_id),
             ).rowcount
             return (
                 _summary(_summary_rows(connection, None, conversation_id)[0]) if changed else None
@@ -347,37 +349,49 @@ class ConversationStore:
             created_at=_utc_now(),
         )
         with closing(connect(self.database_path)) as connection, connection:
+            folded, turkish = search_keys(text)
             connection.execute(
-                "INSERT INTO messages (id, conversation_id, role, text, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO messages (id, conversation_id, role, text, created_at,"
+                " search_text, search_text_tr) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     message.id,
                     message.conversation_id,
                     message.role,
                     message.text,
                     message.created_at,
+                    folded,
+                    turkish,
                 ),
             )
         return message
 
     def list_messages(self, conversation_id: str) -> list[Message]:
-        """Place each linked reply directly after its owner message."""
+        """Place each linked reply directly after its owner message.
+
+        The index serves the read in creation order; the linked-reply
+        placement is a sort over this conversation's rows only, where
+        the self-join it replaces scanned and sorted the whole table.
+        Unlinked messages come first in creation order, then each
+        linked pair by its owner message's row, owner before reply.
+        """
         self.initialize()
         with closing(connect(self.database_path)) as db:
             rows = cast(
                 "list[_MessageRow]",
                 db.execute(
                     "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
-                    " r.status, coalesce(r.chat_started, 0) FROM messages m"
+                    " r.status, coalesce(r.chat_started, 0), m.rowid FROM messages m"
                     " LEFT JOIN runs r ON r.id = m.run_id"
-                    " LEFT JOIN messages u ON u.run_id = m.run_id"
-                    " AND u.role = 'user' AND u.conversation_id = m.conversation_id"
-                    " WHERE m.conversation_id = ?"
-                    " ORDER BY u.id IS NOT NULL,"
-                    " CASE WHEN u.id IS NULL THEN m.created_at END,"
-                    " CASE WHEN u.id IS NULL THEN m.id END,"
-                    " u.rowid, m.role != 'user'",
+                    " WHERE m.conversation_id = ? ORDER BY m.created_at, m.id",
                     (conversation_id,),
                 ).fetchall(),
             )
-        return [_row_to_message(row) for row in rows]
+        owner_row = {row[5]: row[8] for row in rows if row[2] == "user" and row[5] is not None}
+
+        def placement(row: _MessageRow) -> tuple[int, str, str, int, bool]:
+            owner = owner_row.get(row[5]) if row[5] is not None else None
+            if owner is None:
+                return (0, row[4], row[0], 0, False)
+            return (1, "", "", owner, row[2] != "user")
+
+        return [_row_to_message(row) for row in sorted(rows, key=placement)]

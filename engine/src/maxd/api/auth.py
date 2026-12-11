@@ -22,8 +22,12 @@ def device_sessions(request: Request) -> DeviceSessions:
     return cast(DeviceSessions, request.app.state.device_sessions)
 
 
-async def require_device(request: Request) -> Device:
-    """Reject unauthenticated, revoked, and pending devices."""
+def require_device(request: Request) -> Device:
+    """Reject unauthenticated, revoked, and pending devices.
+
+    A plain ``def`` dependency, so FastAPI runs the SQLite lookup in
+    its threadpool instead of on the event loop (task 183).
+    """
     sessions = device_sessions(request)
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     device = sessions.store.lookup(token.strip()) if scheme.lower() == "bearer" else None
@@ -42,7 +46,7 @@ async def require_device(request: Request) -> Device:
     return device
 
 
-async def require_device_token(device: Annotated[Device, Depends(require_device)]) -> int:
+def require_device_token(device: Annotated[Device, Depends(require_device)]) -> int:
     return device.id
 
 
@@ -51,7 +55,7 @@ def api_version_matches(headers: Mapping[str, str]) -> bool:
     return headers.get(API_VERSION_HEADER) == str(API_VERSION)
 
 
-async def require_api_version(request: Request) -> None:
+def require_api_version(request: Request) -> None:
     """Refuse protected device routes without ``X-Max-API: 3`` (426)."""
     if not api_version_matches(request.headers):
         raise HTTPException(
@@ -60,7 +64,7 @@ async def require_api_version(request: Request) -> None:
         )
 
 
-async def require_local_device(device: Annotated[Device, Depends(require_device)]) -> Device:
+def require_local_device(device: Annotated[Device, Depends(require_device)]) -> Device:
     if device.kind != "local":
         raise HTTPException(status_code=403, detail="This action needs your Mac.")
     return device

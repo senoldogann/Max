@@ -6,9 +6,12 @@ never edit one that has shipped.
 """
 
 import sqlite3
+import threading
 from contextlib import closing
 from pathlib import Path
 from typing import cast
+
+from maxd.store.search_backfill import backfill_search_text
 
 MIGRATIONS: tuple[str, ...] = (
     """
@@ -244,7 +247,27 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX policy_challenges_device_expires
         ON policy_challenges(device_id, expires_at);
     """,
+    # Hot paths (task 183, umbrella 181): the indexes the chat list, the
+    # message list, run history, terminal errors and activity events were
+    # scanning whole tables for, plus the stored folded text search runs
+    # instr() over instead of a Python function per message. Additive
+    # only; migrate() backfills the folded columns in the same
+    # transaction, because SQLite cannot casefold like Python.
+    # MIGRATION GATE: t3 confirms with the owner before this merges.
+    """
+    ALTER TABLE conversations ADD COLUMN title_search TEXT;
+    ALTER TABLE conversations ADD COLUMN title_search_tr TEXT;
+    ALTER TABLE messages ADD COLUMN search_text TEXT;
+    ALTER TABLE messages ADD COLUMN search_text_tr TEXT;
+    CREATE INDEX messages_conversation_created
+        ON messages(conversation_id, created_at, id);
+    CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
+    CREATE INDEX run_events_run_id ON run_events(run_id, id);
+    """,
 )
+
+#: The migration that added the folded search columns migrate() backfills.
+_SEARCH_TEXT_MIGRATION = 15
 
 
 class NewerDatabaseError(RuntimeError):
@@ -260,19 +283,24 @@ class NewerDatabaseError(RuntimeError):
         )
 
 
+def _prepare(connection: sqlite3.Connection) -> sqlite3.Connection:
+    # Writers run on worker threads next to SSE readers; a contended write
+    # waits out sqlite3.connect's default 5 s busy timeout instead of
+    # failing with "database is locked".
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
 def connect(database_path: Path) -> sqlite3.Connection:
     """Open the store, creating its directory if needed."""
     database_path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(database_path)
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    return _prepare(sqlite3.connect(database_path))
 
 
 def connect_existing(database_path: Path) -> sqlite3.Connection:
     """Open an existing store with writes allowed but never create or migrate it."""
     connection = sqlite3.connect(database_path.resolve().as_uri() + "?mode=rw", uri=True)
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    return _prepare(connection)
 
 
 def _version(connection: sqlite3.Connection) -> int:
@@ -314,6 +342,8 @@ def migrate(connection: sqlite3.Connection) -> None:
                 raise NewerDatabaseError(stored, len(MIGRATIONS))
             for version, sql in enumerate(MIGRATIONS[stored:], start=stored + 1):
                 _execute_migration(connection, sql)
+                if version == _SEARCH_TEXT_MIGRATION:
+                    backfill_search_text(connection)
                 connection.execute(f"PRAGMA user_version = {version}")
             violations = connection.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
@@ -322,7 +352,45 @@ def migrate(connection: sqlite3.Connection) -> None:
         connection.execute("PRAGMA foreign_keys = ON")
 
 
+_initialized: set[tuple[str, int, int, int]] = set()
+_initialize_lock = threading.Lock()
+
+
+def _store_key(database_path: Path) -> tuple[str, int, int, int] | None:
+    try:
+        stat = database_path.stat()
+    except OSError:
+        return None
+    # The migration count is part of the key so a process that learns of
+    # more migrations (tests monkeypatching MIGRATIONS) re-checks.
+    return str(database_path.resolve()), stat.st_dev, stat.st_ino, len(MIGRATIONS)
+
+
 def initialize_database(database_path: Path) -> None:
-    """Create the store file and bring it to the latest migration."""
-    with closing(connect(database_path)) as connection:
-        migrate(connection)
+    """Create the store file and bring it to the latest migration, once.
+
+    Startup calls this explicitly. Store methods still call it first, so
+    a store used without the app (tests, scripts) works, but after the
+    first call for a given file it is a stat and a set lookup: every
+    streamed delta used to pay a connection plus a ``user_version``
+    read before its own insert (task 183). A replaced file (new inode)
+    initializes again; a schema upgraded under a running process is
+    not re-checked, which two maxd versions sharing one store already
+    cannot survive.
+
+    The journal mode is set on that first call too: WAL lets SSE
+    readers and the delta writer proceed together and measured fastest
+    per committed event in bench/store_hot_paths.py, at the default
+    synchronous=FULL, so a committed chat survives a power loss.
+    """
+    if _store_key(database_path) in _initialized:
+        return
+    with _initialize_lock:
+        if _store_key(database_path) in _initialized:
+            return
+        with closing(connect(database_path)) as connection:
+            migrate(connection)
+            connection.execute("PRAGMA journal_mode = WAL")
+        key = _store_key(database_path)
+        if key is not None:
+            _initialized.add(key)

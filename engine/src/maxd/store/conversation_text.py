@@ -43,9 +43,3 @@ def search_keys(text: str) -> tuple[str, str]:
     """Fold Unicode with both the default and Turkish mappings for I."""
     normalized = normalize("NFC", " ".join(text.split()))
     return normalized.casefold(), normalized.translate(_TURKISH_I).casefold()
-
-
-def search_matches(text: str, query: str, turkish_query: str) -> bool:
-    """Match literal text, without treating any character as a wildcard."""
-    folded, turkish = search_keys(text)
-    return query in folded or turkish_query in turkish

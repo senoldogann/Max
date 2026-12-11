@@ -198,10 +198,14 @@ def test_cli_does_not_create_or_migrate_a_database(tmp_path: Path) -> None:
 
 
 def test_cli_preserves_storage_error_type_message_and_path(tmp_path: Path) -> None:
-    store, _ = _store(tmp_path)
+    store, device_id = _store(tmp_path)
+    report = _report()
+    assert store.submit(report, device_id, datetime.now(UTC)) == "created"
+    # WAL readers are not blocked by an exclusive lock, so the storage
+    # error is provoked with a write; it waits out the busy timeout.
     with closing(connect(store.database_path)) as db, db:
         db.execute("BEGIN EXCLUSIVE")
-        result = _failed_cli(tmp_path, "list")
+        result = _failed_cli(tmp_path, "close", str(report.body.id), "--by", "fixed")
     assert result.returncode == 1
     assert str(store.database_path) in result.stderr
     assert "OperationalError: database is locked" in result.stderr

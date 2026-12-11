@@ -13,8 +13,12 @@ from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.responses import RunEventOut, StartedEvent, run_event_from_json
 from maxd.settings import Settings
 from maxd.store import RunStore
+from maxd.store.run_wake import RunChangeWaiter
 
-POLL_INTERVAL_SECONDS = 0.05
+# Writers wake readers in-process; this poll is only the fallback for a
+# change another process committed, so it no longer runs 20x a second
+# per subscriber on the event loop.
+POLL_INTERVAL_SECONDS = 1.0
 
 
 def _parse_last_event_id(request: Request) -> int:
@@ -58,22 +62,38 @@ async def _stream_run_events(
     sent_id = last_event_id
     needs_start = include_started and last_event_id == 0
     while not revoked.is_set():
-        status, started, events = run_store.stream_batch(run_id, sent_id)
-        if revoked.is_set() or status is None:
-            return
-        if needs_start and started:
-            yield None, StartedEvent(type="started")
-            needs_start = False
-        for event in events:
-            if revoked.is_set():
+        # Register before reading: a commit that lands while the batch
+        # is read still wakes the wait below instead of sleeping past it.
+        with RunChangeWaiter(database_path, run_id) as waiter:
+            status, started, events = await asyncio.to_thread(
+                run_store.stream_batch, run_id, sent_id
+            )
+            if revoked.is_set() or status is None:
                 return
-            yield event.id, run_event_from_json(event.data)
-            sent_id = event.id
-            if event.type in ("done", "error"):
+            if needs_start and started:
+                yield None, StartedEvent(type="started")
+                needs_start = False
+            for event in events:
+                if revoked.is_set():
+                    return
+                yield event.id, run_event_from_json(event.data)
+                sent_id = event.id
+                if event.type in ("done", "error"):
+                    return
+            if status in ("done", "error"):
                 return
-        if status in ("done", "error"):
-            return
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+            await _wait(waiter, revoked)
+
+
+async def _wait(waiter: RunChangeWaiter, revoked: asyncio.Event) -> None:
+    """Sleep until the run changes, the device is revoked, or the fallback."""
+    change = asyncio.ensure_future(waiter.wait(POLL_INTERVAL_SECONDS))
+    revocation = asyncio.ensure_future(revoked.wait())
+    try:
+        await asyncio.wait({change, revocation}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        change.cancel()
+        revocation.cancel()
 
 
 def register_run_events(protected: APIRouter, run_store: RunStore, settings: Settings) -> None:

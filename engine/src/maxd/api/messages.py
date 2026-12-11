@@ -6,6 +6,7 @@ terminal error to the user message that started it. The pairing is a pure
 function over stored rows; the adapter below reads the rows and calls it.
 """
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -31,39 +32,6 @@ class RunFailure:
     message: str
 
 
-def _in_window(when: str, start: str, end: str | None) -> bool:
-    """True when ``when`` falls in ``[start, end)``; ``None`` ends at infinity."""
-    if when < start:
-        return False
-    return end is None or when < end
-
-
-def _has_reply(messages: Sequence[Message], start: str, end: str | None) -> bool:
-    """True when an assistant message sits between the user message and the next one."""
-    return any(
-        message.role == ASSISTANT_ROLE and _in_window(message.created_at, start, end)
-        for message in messages
-    )
-
-
-def _next_user_time(messages: Sequence[Message], index: int) -> str | None:
-    """When the user next spoke after the message at ``index``, if ever."""
-    for message in messages[index + 1 :]:
-        if message.role == USER_ROLE:
-            return message.created_at
-    return None
-
-
-def _first_failure(
-    failures: Sequence[RunFailure], start: str, end: str | None
-) -> RunFailure | None:
-    """The earliest failed run started between the user message and the next one."""
-    candidates = [failure for failure in failures if _in_window(failure.started_at, start, end)]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda failure: failure.started_at)
-
-
 def failures_for_messages(
     messages: Sequence[Message], failures: Sequence[RunFailure]
 ) -> dict[str, MessageFailureOut]:
@@ -71,23 +39,34 @@ def failures_for_messages(
 
     A user message owns the time until the user next speaks, so a run that
     started in that window belongs to it. A done run stores an assistant
-    message there, and then the message keeps no failure.
+    message there, and then the message keeps no failure. Bisect over the
+    sorted assistant and failure times keeps a long chat linearithmic;
+    the nested scans this replaces were quadratic in its length.
     """
     ordered = sorted(messages, key=lambda message: (message.created_at, message.id))
+    assistant_times = sorted(
+        message.created_at for message in ordered if message.role == ASSISTANT_ROLE
+    )
+    ordered_failures = sorted(failures, key=lambda failure: failure.started_at)
+    failure_times = [failure.started_at for failure in ordered_failures]
     result: dict[str, MessageFailureOut] = {}
-    for index, message in enumerate(ordered):
+    end: str | None = None
+    for message in reversed(ordered):
         if message.role != USER_ROLE:
             continue
-        end = _next_user_time(ordered, index)
-        if _has_reply(ordered, message.created_at, end):
-            continue
-        failure = _first_failure(failures, message.created_at, end)
-        if failure is not None:
-            result[message.id] = MessageFailureOut(
-                code=failure.code,
-                message=failure.message,
-                error_detail=error_detail(failure.code, failure.message),
-            )
+        start = message.created_at
+        reply = bisect_left(assistant_times, start)
+        has_reply = reply < len(assistant_times) and (end is None or assistant_times[reply] < end)
+        if not has_reply:
+            first = bisect_left(failure_times, start)
+            if first < len(ordered_failures) and (end is None or failure_times[first] < end):
+                failure = ordered_failures[first]
+                result[message.id] = MessageFailureOut(
+                    code=failure.code,
+                    message=failure.message,
+                    error_detail=error_detail(failure.code, failure.message),
+                )
+        end = start
     return result
 
 
@@ -98,10 +77,10 @@ def conversation_failures(
     linked = {message.run_id: message.id for message in messages if message.role == USER_ROLE}
     legacy: list[RunFailure] = []
     failures: dict[str, MessageFailureOut] = {}
-    for run in run_store.list_runs(conversation_id):
-        if run.status != ERROR_STATUS:
-            continue
-        error = run_store.terminal_error(run.id)
+    error_runs = [run for run in run_store.list_runs(conversation_id) if run.status == ERROR_STATUS]
+    errors = run_store.terminal_errors([run.id for run in error_runs])
+    for run in error_runs:
+        error = errors.get(run.id)
         if error is None:
             continue
         message_id = linked.get(run.id)

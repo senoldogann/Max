@@ -9,7 +9,9 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.providers.base import Done, Error, event_to_dict
+from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
+from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
 
 logger = logging.getLogger(__name__)
@@ -50,10 +52,11 @@ def accept_chat_message(
         )
         if inserted.rowcount != 1:
             return None
+        folded, turkish = search_keys(text)
         db.execute(
-            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
-            " VALUES (?, ?, 'user', ?, ?, ?)",
-            (message_id or uuid4().hex, conversation_id, text, stamp, run_id),
+            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
+            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
+            (message_id or uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
         )
     return run_id
 
@@ -76,7 +79,11 @@ def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
                 (conversation_id,),
             ).fetchone(),
         )
-    return run_from_row(row) if row is not None else None
+    run = run_from_row(row) if row is not None else None
+    if run is not None:
+        # chat_started flipped: a watching SSE reader can send "started".
+        notify_run_changed(path, run.id)
+    return run
 
 
 def waiting_chats(path: Path) -> list[str]:
@@ -106,16 +113,17 @@ def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -
             logger.info("chat_completion_already_terminal", extra={"run_id": run.id})
             return False
         if reply:
+            folded, turkish = search_keys(reply)
             db.execute(
-                "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?)",
-                (uuid4().hex, run.conversation_id, reply, now, run.id),
+                "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
+                " search_text, search_text_tr) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?)",
+                (uuid4().hex, run.conversation_id, reply, now, run.id, folded, turkish),
             )
         db.execute(
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
             (run.id, data["type"], json.dumps(data), now),
         )
-
+    notify_run_changed(path, run.id)
     return True
 
 

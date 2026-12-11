@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ApprovalMode
+from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.goals import schedule_from_row
 from maxd.store.runs import Run
@@ -95,10 +96,11 @@ def _insert_message_and_run(
     schedule_id: str | None,
     stamp: str,
 ) -> Run:
+    folded, turkish = search_keys(message.text)
     db.execute(
-        "INSERT INTO messages (id, conversation_id, role, text, created_at)"
-        " VALUES (?, ?, 'user', ?, ?)",
-        (uuid4().hex, conversation_id, message.text, stamp),
+        "INSERT INTO messages (id, conversation_id, role, text, created_at,"
+        " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?)",
+        (uuid4().hex, conversation_id, message.text, stamp, folded, turkish),
     )
     run = Run(
         uuid4().hex,

@@ -18,7 +18,9 @@ from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
 from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
+from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
+from maxd.store.run_wake import notify_run_changed
 
 
 def _utc_now() -> str:
@@ -138,7 +140,7 @@ class RunStore:
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
                     " , approval_mode, provider, schedule_id"
-                    " FROM runs WHERE conversation_id = ? ORDER BY created_at ASC",
+                    " FROM runs WHERE conversation_id = ? ORDER BY created_at ASC, id ASC",
                     (conversation_id,),
                 ).fetchall(),
             )
@@ -161,6 +163,31 @@ class RunStore:
         event = event_from_dict(cast(JsonObject, json.loads(row[0])))
         return event if isinstance(event, Error) else None
 
+    def terminal_errors(self, run_ids: list[str]) -> dict[str, Error]:
+        """The last ``error`` event of each run, in one indexed read.
+
+        The messages route used to ask per failed run, and each ask
+        scanned ``run_events``; the (run_id, id) index serves this.
+        """
+        if not run_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in run_ids)
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[tuple[str, str]]",
+                connection.execute(
+                    "SELECT run_id, data FROM run_events"
+                    f" WHERE run_id IN ({placeholders}) AND type = 'error' ORDER BY id ASC",
+                    run_ids,
+                ).fetchall(),
+            )
+        errors: dict[str, Error] = {}
+        for run_id, data in rows:
+            event = event_from_dict(cast(JsonObject, json.loads(data)))
+            if isinstance(event, Error):
+                errors[run_id] = event
+        return errors
+
     def append_event(self, run_id: str, event: EventPayload) -> int:
         """Persist one event and return its monotonic event id."""
         self.initialize()
@@ -173,6 +200,7 @@ class RunStore:
             event_id = cursor.lastrowid
         if event_id is None:
             raise RuntimeError("run event insert returned no row id")
+        notify_run_changed(self.database_path, run_id)
         return event_id
 
     def list_events(self, run_id: str, after_id: int) -> list[RunEvent]:
@@ -263,6 +291,7 @@ class RunStore:
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
             )
+        notify_run_changed(self.database_path, run_id)
         return True
 
     def finish_existing_run(self, run: Run, event: Error | Done, reply: str) -> bool:
@@ -287,15 +316,17 @@ class RunStore:
             if changed.rowcount != 1:
                 return False
             if reply:
+                folded, turkish = search_keys(reply)
                 connection.execute(
-                    "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
-                    " VALUES (?, ?, 'assistant', ?, ?, ?)",
-                    (uuid.uuid4().hex, run.conversation_id, reply, now, run.id),
+                    "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
+                    " search_text, search_text_tr) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?)",
+                    (uuid.uuid4().hex, run.conversation_id, reply, now, run.id, folded, turkish),
                 )
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run.id, data["type"], json.dumps(data), now),
             )
+        notify_run_changed(self.database_path, run.id)
         return True
 
     def finish_run(self, run_id: str, status: str) -> None:
@@ -307,6 +338,7 @@ class RunStore:
                 " WHERE id = ? AND status IN ('queued', 'running')",
                 (status, _utc_now(), run_id),
             )
+        notify_run_changed(self.database_path, run_id)
 
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""
