@@ -12,7 +12,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eylem"
+            "value" : "İşlem"
           }
         }
       }
@@ -412,7 +412,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir sorun bildir"
+            "value" : "Sorun bildir"
           }
         }
       }
@@ -566,7 +566,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleştirme Anahtar Zinciri'nden okunamadı (hata %@)."
+            "value" : "Eşleştirme Anahtar Zinciri’nden okunamadı (hata %@)."
           }
         }
       }
@@ -576,7 +576,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleştirme Anahtar Zinciri'nden kaldırılamadı (hata %@)."
+            "value" : "Eşleştirme Anahtar Zinciri’nden kaldırılamadı (hata %@)."
           }
         }
       }
@@ -586,7 +586,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleştirme Anahtar Zinciri'ne kaydedilemedi (hata %@)."
+            "value" : "Eşleştirme Anahtar Zinciri’ne kaydedilemedi (hata %@)."
           }
         }
       }
@@ -618,7 +618,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zaman aşımı: planlı çalışma çok uzun sürdü."
+            "value" : "Zaman aşımı: zamanlanmış iş çok uzun sürdü."
           }
         }
       }
@@ -666,7 +666,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihazın kilidini açıp yeniden deneyin."
+            "value" : "Bu cihazın kilidini açıp tekrar dene."
           }
         }
       }
@@ -676,13 +676,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max on the Mac: maxd no longer speaks API version %lld."
+            "value" : "Update Max on your Mac. It doesn’t support this app’s version (%lld) yet."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac’teki Max’i güncelle: maxd artık API sürümü %lld’yi desteklemiyor."
+            "value" : "Mac’teki Max’i güncelle. Bu uygulamanın sürümünü (%lld) henüz desteklemiyor."
           }
         }
       }
@@ -692,13 +692,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update this app: maxd no longer speaks API version %lld."
+            "value" : "Update this app to keep using Max. Max on your Mac no longer supports this app’s version (%lld)."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu uygulamayı güncelle: maxd artık API sürümü %lld’yi desteklemiyor."
+            "value" : "Max’i kullanmaya devam etmek için bu uygulamayı güncelle. Mac’teki Max bu uygulamanın sürümünü (%lld) artık desteklemiyor."
           }
         }
       }
@@ -778,7 +778,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Model sağlayıcın çalışmayı sıfırladı. Tekrar dene."
+            "value" : "Model sağlayıcın işi sıfırladı. Tekrar dene."
           }
         }
       }
@@ -804,13 +804,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your note, the screen name, app and device details, recent diagnostic events and, if included, the screenshot are attached. Reports stay on your Mac, but the AI lead that reads them sends their contents to its model provider."
+            "value" : "Your note, the screen you were on, app and device details, recent diagnostics and the screenshot (if on) are attached. Reports are saved on your Mac; if an AI assistant reads one to fix the problem, its contents go to that assistant’s model provider."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notun, ekran adı, uygulama ve cihaz bilgileri, son tanılama olayları ve eklenirse ekran görüntüsü iliştirilir. Raporlar Mac’inde kalır, ancak onları okuyan yapay zekâ lideri içeriklerini model sağlayıcısına gönderir."
+            "value" : "Notun, bulunduğun ekran, uygulama ve cihaz bilgileri, son tanılama kayıtları ve (açıksa) ekran görüntüsü eklenir. Raporlar Mac’inde saklanır; sorunu çözmek için bir yapay zekâ asistanı okursa içeriği o asistanın model sağlayıcısına gider."
           }
         }
       }
@@ -1492,7 +1492,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, “%@” kontrolünü bu Mac'te kullansın mı?"
+            "value" : "Max, “%@” kontrolünü bu Mac’te kullansın mı?"
           }
         }
       }
@@ -1982,7 +1982,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Koyu"
+            "value" : "Karanlık"
           }
         }
       }
@@ -2306,7 +2306,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Başarısız oldu"
+            "value" : "Başarısız"
           }
         }
       }
@@ -2322,7 +2322,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tam Otomatik"
+            "value" : "Tam otomatik"
           }
         }
       }
@@ -2562,7 +2562,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in diğer uygulamaları okumasına ve kontrol etmesine izin verir."
+            "value" : "Max’in diğer uygulamaları okumasına ve kontrol etmesine izin verir."
           }
         }
       }
@@ -2578,7 +2578,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in bu uygulamayı komutlarla yönetmesine izin verir."
+            "value" : "Max’in bu uygulamayı komutlarla yönetmesine izin verir."
           }
         }
       }
@@ -2594,7 +2594,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in masaüstü işleri için ekranı görmesine izin verir."
+            "value" : "Max’in masaüstü işleri için ekranı görmesine izin verir."
           }
         }
       }
@@ -2604,7 +2604,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Açık"
+            "value" : "Aydınlık"
           }
         }
       }
@@ -2838,13 +2838,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max is not reachable. Showing saved history (%@)."
+            "value" : "Can’t reach Max. Showing the chat saved %@."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'e ulaşılamıyor. Kaydedilmiş geçmiş gösteriliyor (%@)."
+            "value" : "Max’e ulaşılamıyor. %@ kaydedilen sohbet gösteriliyor."
           }
         }
       }
@@ -2905,13 +2905,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Max is working (%lld run)"
+                  "value" : "Max is working (%lld task)"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Max is working (%lld runs)"
+                  "value" : "Max is working (%lld tasks)"
                 }
               }
             }
@@ -2923,13 +2923,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Max çalışıyor (%lld çalıştırma)"
+                  "value" : "Max çalışıyor (%lld iş)"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Max çalışıyor (%lld çalıştırma)"
+                  "value" : "Max çalışıyor (%lld iş)"
                 }
               }
             }
@@ -2948,7 +2948,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in Mac'te Ekran Kaydı iznine ihtiyacı var. Sistem Ayarları'nı, ardından Gizlilik ve Güvenlik'i, ardından Ekran ve Sistem Sesi Kaydı'nı açıp Max'e izin verin ve tekrar deneyin."
+            "value" : "Max’in Mac’te Ekran Kaydı iznine ihtiyacı var. Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı bölümünde Max’e izin ver, sonra tekrar dene."
           }
         }
       }
@@ -2964,7 +2964,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in mikrofona ihtiyacı var. Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünden aç."
+            "value" : "Max’in mikrofona ihtiyacı var. Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünden aç."
           }
         }
       }
@@ -3028,7 +3028,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mesaj Gönder"
+            "value" : "Mesaj"
           }
         }
       }
@@ -3102,13 +3102,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs desktop"
+            "value" : "Uses the Mac screen"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Masaüstü gerekli"
+            "value" : "Mac ekranını kullanır"
           }
         }
       }
@@ -3224,13 +3224,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing is tracked yet"
+            "value" : "You’re not tracking any goals yet."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Henüz hiçbir şey takip edilmiyor"
+            "value" : "Henüz takip ettiğin bir hedef yok."
           }
         }
       }
@@ -3246,7 +3246,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Henüz bir şey yok. Max'e bir şey sor."
+            "value" : "Henüz bir şey yok. Max’e bir şey sor."
           }
         }
       }
@@ -3278,7 +3278,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ %@'de bir kez"
+            "value" : "Bir kez: %@, saat %@"
           }
         }
       }
@@ -3400,7 +3400,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir kategori seç ve ne istediğini kısaca anlat. Seninle birlikte büyüyen bir plan yapacağım."
+            "value" : "Bir kategori seç ve ne istediğini kısaca anlat; sana göre gelişen bir plan hazırlayayım."
           }
         }
       }
@@ -3512,7 +3512,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tekrarlayan"
+            "value" : "Düzenli"
           }
         }
       }
@@ -3538,13 +3538,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Run at"
+            "value" : "When"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çalışma zamanı"
+            "value" : "Ne zaman"
           }
         }
       }
@@ -3560,7 +3560,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlama çalıştırılıyor"
+            "value" : "Zamanlanmış iş çalışıyor"
           }
         }
       }
@@ -3829,13 +3829,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Stop %lld run?"
+                  "value" : "Stop %lld task?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Stop %lld runs?"
+                  "value" : "Stop %lld tasks?"
                 }
               }
             }
@@ -3847,13 +3847,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld çalıştırmayı durdur?"
+                  "value" : "%lld iş durdurulsun mu?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld çalıştırmayı durdur?"
+                  "value" : "%lld iş durdurulsun mu?"
                 }
               }
             }
@@ -3946,7 +3946,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac ekranı uykuda. Masaüstünü görmek için Mac'i uyandırın."
+            "value" : "Mac ekranı uykuda. Masaüstünü görmek için Mac’i uyandır."
           }
         }
       }
@@ -3962,7 +3962,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac ekranı kilitli. Masaüstünü görmek için Mac'in kilidini açın."
+            "value" : "Mac ekranı kilitli. Masaüstünü görmek için Mac’in kilidini aç."
           }
         }
       }
@@ -4042,7 +4042,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu dosya 64 KB'tan büyük. Kaydetmeden önce kısalt."
+            "value" : "Bu dosya 64 KB’tan büyük. Kaydetmeden önce kısalt."
           }
         }
       }
@@ -4154,7 +4154,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu Mac'te Touch ID yok"
+            "value" : "Bu Mac’te Touch ID yok"
           }
         }
       }
@@ -4186,7 +4186,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Takip"
+            "value" : "Takip edilenler"
           }
         }
       }
@@ -4372,7 +4372,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Onayınızı bekliyor: %@"
+            "value" : "Onayını bekliyor: %@"
           }
         }
       }
@@ -4436,7 +4436,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in senin hakkında hatırladıkları. Max bunu boyut sınırı içinde tutar."
+            "value" : "Max’in senin hakkında hatırladıkları. Max bunu boyut sınırı içinde tutar."
           }
         }
       }
@@ -4468,7 +4468,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in kim olduğu ve seninle nasıl çalıştığı. Max bu dosyayı değiştirdiğinde sana söyler."
+            "value" : "Max’in kim olduğu ve seninle nasıl çalıştığı. Max bu dosyayı değiştirdiğinde sana söyler."
           }
         }
       }
@@ -4564,7 +4564,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için maxd istek URL'si oluşturulamadı"
+            "value" : "%@ için Max isteğinin adresi oluşturulamadı"
           }
         }
       }
@@ -4580,7 +4580,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd yanıtı çözülemedi: %@"
+            "value" : "Max’in yanıtı okunamadı: %@"
           }
         }
       }
@@ -4590,13 +4590,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "could not read the local device token at %@: %@"
+            "value" : "Max couldn’t read its device key at %@: %@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ konumundaki yerel cihaz jetonu okunamadı: %@"
+            "value" : "Max, %@ konumundaki cihaz anahtarını okuyamadı: %@"
           }
         }
       }
@@ -4654,13 +4654,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "local device token at %@ is empty"
+            "value" : "Max isn’t ready yet. Try again in a moment. (The device key at %@ is empty.)"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ konumundaki yerel cihaz jetonu boş"
+            "value" : "Max henüz hazır değil. Birazdan tekrar dene. (%@ konumundaki cihaz anahtarı boş.)"
           }
         }
       }
@@ -4676,7 +4676,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd canlı görünümü başarısız oldu: %@"
+            "value" : "Canlı görünüm açılamadı: %@"
           }
         }
       }
@@ -4692,7 +4692,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd cihaz jetonunu reddetti"
+            "value" : "Mac’teki Max bu cihazı kabul etmedi"
           }
         }
       }
@@ -4708,7 +4708,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd HTTP %lld döndürdü: %@"
+            "value" : "Max’ten %lld durum kodu geldi: %@"
           }
         }
       }
@@ -4724,7 +4724,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd HTTP olmayan bir yanıt döndürdü"
+            "value" : "Max’ten geçersiz bir yanıt geldi"
           }
         }
       }
@@ -4740,7 +4740,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd beklenmeyen bir canlı görünüm mesajı gönderdi: %@"
+            "value" : "Max beklenmeyen bir canlı görünüm mesajı gönderdi: %@"
           }
         }
       }
@@ -4766,13 +4766,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "no local device token at %@"
+            "value" : "Max isn’t ready yet. Try again in a moment. (No device key at %@.)"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ konumunda yerel cihaz jetonu yok"
+            "value" : "Max henüz hazır değil. Birazdan tekrar dene. (%@ konumunda cihaz anahtarı yok.)"
           }
         }
       }
@@ -4964,7 +4964,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ çalıştırmasının olay akışı erken bitti"
+            "value" : "İş %@ için olay akışı erken bitti"
           }
         }
       }
@@ -4980,7 +4980,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ çalıştırmasının olay akışı %@ olayından sonra erken bitti"
+            "value" : "İş %@ için olay akışı %@ olayından sonra erken bitti"
           }
         }
       }
@@ -5468,7 +5468,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'i bana göre ayarlayalım."
+            "value" : "Max’i bana göre ayarlayalım."
           }
         }
       }
@@ -5548,7 +5548,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çok fazla başarısız deneme. Daha sonra yeniden deneyin."
+            "value" : "Çok fazla başarısız deneme. Daha sonra tekrar dene."
           }
         }
       }
@@ -5564,7 +5564,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID veya Touch ID ayarlı değil. Biyometrik onay için ayarlayın."
+            "value" : "Face ID veya Touch ID ayarlı değil. Biyometrik onay için ayarla."
           }
         }
       }
@@ -5590,13 +5590,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device has no biometric approval key. Remove this device on your Mac and pair it again."
+            "value" : "This device can’t approve looser permissions yet. Remove it on your Mac, then pair it again."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihazda biyometrik onay anahtarı yok. Bu cihazı Mac'inizden kaldırıp yeniden eşleyin."
+            "value" : "Bu cihaz daha gevşek izinleri henüz onaylayamıyor. Mac’inden bu cihazı kaldır, sonra yeniden eşleştir."
           }
         }
       }
@@ -5612,7 +5612,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID veya Touch ID ayarınız değişti. Biyometrik onayı yeniden kurun."
+            "value" : "Face ID veya Touch ID ayarın değişti. Biyometrik onayı yeniden kur."
           }
         }
       }
@@ -5628,7 +5628,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihaz kaldırıldı. Devam etmek için yeniden eşleyin."
+            "value" : "Bu cihaz kaldırıldı. Devam etmek için yeniden eşleştir."
           }
         }
       }
@@ -5644,7 +5644,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu onay bilinmiyor, süresi doldu, zaten kullanıldı veya başka bir cihazdan geldi. Yeniden başlayın."
+            "value" : "Bu onay bilinmiyor, süresi doldu, zaten kullanıldı ya da başka bir cihazdan geldi. Baştan başla."
           }
         }
       }
@@ -5660,7 +5660,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İzinler az önce değişti. Güncel ayarları inceleyip yeniden deneyin."
+            "value" : "İzinler az önce değişti. Güncel ayarları gözden geçirip tekrar dene."
           }
         }
       }
@@ -5838,7 +5838,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sistem Ayarları → Genel → Oturum Açma Öğeleri bölümünde Max'e izin verin."
+            "value" : "Sistem Ayarları → Genel → Oturum Açma Öğeleri bölümünde Max’e izin ver."
           }
         }
       }
@@ -5870,7 +5870,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mesajlaşma kanalları"
+            "value" : "Kanallar"
           }
         }
       }
@@ -5902,7 +5902,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konektörler"
+            "value" : "Bağlantılar"
           }
         }
       }
@@ -5918,7 +5918,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Güvenli kimlik bilgileri depolama"
+            "value" : "Kimlik bilgileri"
           }
         }
       }
@@ -6228,7 +6228,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Onayınız bekleniyor"
+            "value" : "Onayın bekleniyor"
           }
         }
       }

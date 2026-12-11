@@ -214,7 +214,7 @@ final class DeviceProofFlowTests: XCTestCase {
         )
         XCTAssertEqual(
             touchIDUnavailableText(locale: Locale(identifier: "tr")),
-            "Bu Mac'te Touch ID yok"
+            "Bu Mac’te Touch ID yok"
         )
     }
 

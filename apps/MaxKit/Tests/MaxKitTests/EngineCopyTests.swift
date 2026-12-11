@@ -42,12 +42,12 @@ final class EngineCopyTests: XCTestCase {
             (.auth, "Connect your model provider and try again.", "Model sağlayıcını bağlayıp tekrar dene."),
             (.entitlement, "Your provider account cannot use this model.", "Sağlayıcı hesabın bu modeli kullanamıyor."),
             (.quota, "Your model provider’s usage limit was reached.", "Model sağlayıcının kullanım sınırına ulaşıldı."),
-            (.reset, "Your model provider reset the run. Try again.", "Model sağlayıcın çalışmayı sıfırladı. Tekrar dene."),
+            (.reset, "Your model provider reset the run. Try again.", "Model sağlayıcın işi sıfırladı. Tekrar dene."),
             (.transient, "The model provider could not finish. Try again.", "Model sağlayıcın işi bitiremedi. Tekrar dene."),
             (.malformed, "The model provider returned a reply Max could not use.", "Model sağlayıcının yanıtını Max kullanamadı."),
             (.unavailable, "Max could not start this run.", "Max bu işi başlatamadı."),
             (.interrupted, "Max stopped before this reply finished.", "Max bu yanıtı bitiremeden durdu."),
-            (.timedOut, "Timed out: the scheduled run took too long.", "Zaman aşımı: planlı çalışma çok uzun sürdü."),
+            (.timedOut, "Timed out: the scheduled run took too long.", "Zaman aşımı: zamanlanmış iş çok uzun sürdü."),
         ]
         for (code, english, turkish) in cases {
             let failure = MessageFailureOut(code: code, message: "wire diagnostic", errorDetail: nil)

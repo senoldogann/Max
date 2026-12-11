@@ -204,7 +204,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Burada başlattığın sohbetler görünür."
+            "value" : "Başlattığın sohbetler burada görünür."
           }
         }
       }
@@ -343,40 +343,64 @@
     },
     "Dismiss" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kapat"
+            "value" : "Gizle"
           }
         }
       }
     },
     "Dismiss: %@" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide: %@"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kapat: %@"
+            "value" : "Gizle: %@"
           }
         }
       }
     },
     "Do it" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yap"
+            "value" : "Kabul et"
           }
         }
       }
     },
     "Do it: %@" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept: %@"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yap: %@"
+            "value" : "Kabul et: %@"
           }
         }
       }
@@ -418,13 +442,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed (HTTP %lld)"
+            "value" : "Couldn’t send (error %lld)"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Başarısız (HTTP %lld)"
+            "value" : "Gönderilemedi (hata %lld)"
           }
         }
       }
@@ -489,10 +513,16 @@
     },
     "Grants are changed on the Mac, in System Settings → Privacy & Security." : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change these on your Mac in System Settings → Privacy & Security."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İzinler Mac’te, Sistem Ayarları → Gizlilik ve Güvenlik’ten değiştirilir."
+            "value" : "Bunları Mac’te Sistem Ayarları → Gizlilik ve Güvenlik bölümünden değiştirebilirsin."
           }
         }
       }
@@ -616,13 +646,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max asks before paying, sending, deleting or changing system settings in the open chat."
+            "value" : "Max asks before paying, sending, deleting or changing system settings in this chat."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max açık sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+            "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
           }
         }
       }
@@ -670,7 +700,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max bu iPhone'u artık kabul etmiyor. Yeniden bağlanmak için tekrar eşleştir."
+            "value" : "Mac’teki Max bu iPhone’u artık kabul etmiyor. Bağlanmak için yeniden eşleştir."
           }
         }
       }
@@ -794,7 +824,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tekrar eşleştir"
+            "value" : "Yeniden eşleştir"
           }
         }
       }
@@ -810,7 +840,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone'u Mac'teki Max ile eşleştir."
+            "value" : "Bu iPhone’u Mac’teki Max ile eşleştir."
           }
         }
       }
@@ -882,7 +912,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Raporlar şu anda bu iPhone'da kaydedilemiyor."
+            "value" : "Raporlar şu anda bu iPhone’da kaydedilemiyor."
           }
         }
       }
@@ -1088,7 +1118,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'in ekranı, canlı"
+            "value" : "Mac’in ekranı, canlı"
           }
         }
       }
@@ -1160,13 +1190,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld."
+            "value" : "Update Max on your Mac. This iPhone needs a newer version (Mac %lld, iPhone %lld)."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld kullanıyor; bu uygulama %lld kullanıyor."
+            "value" : "Mac’teki Max’i güncelle. Bu iPhone daha yeni bir sürüm gerektiriyor (Mac %lld, iPhone %lld)."
           }
         }
       }
@@ -1176,13 +1206,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update this app. This app speaks API version %lld; the engine speaks %lld."
+            "value" : "Update this app to keep using Max (iPhone %lld, Mac %lld)."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu uygulamayı güncelle. Bu uygulama API sürümü %lld kullanıyor; motor %lld kullanıyor."
+            "value" : "Max’i kullanmaya devam etmek için bu uygulamayı güncelle (iPhone %lld, Mac %lld)."
           }
         }
       }
@@ -1250,7 +1280,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in bildikleri"
+            "value" : "Max’in bildikleri"
           }
         }
       }
@@ -1282,7 +1312,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone'u Mac'te onayla."
+            "value" : "Bu iPhone’u Mac’te onayla."
           }
         }
       }
@@ -1362,7 +1392,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleştirme onaylanmadı. Mac'ten yeniden dene."
+            "value" : "Eşleştirme onaylanmadı. Mac’ten tekrar dene."
           }
         }
       }
@@ -1394,7 +1424,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki kodu tara"
+            "value" : "Mac’teki kodu tara"
           }
         }
       }
@@ -1426,7 +1456,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone için eşleştirmeyi kaldır"
+            "value" : "Bu iPhone’un eşleştirmesini kaldır"
           }
         }
       }
@@ -1442,7 +1472,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone için eşleştirme kaldırılsın mı?"
+            "value" : "Bu iPhone’un eşleştirmesi kaldırılsın mı?"
           }
         }
       }
@@ -1538,7 +1568,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, hedeflerine göre fikir önerir. Hemen almak için Yeni fikirler’e dokun."
+            "value" : "Max hedeflerine göre fikir önerir. Hemen görmek için Yeni fikirler’e dokun."
           }
         }
       }

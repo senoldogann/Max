@@ -139,12 +139,12 @@ final class DeviceProofTests: XCTestCase {
             (
                 .lockout,
                 "Too many failed attempts. Try again later.",
-                "Çok fazla başarısız deneme. Daha sonra yeniden deneyin."
+                "Çok fazla başarısız deneme. Daha sonra tekrar dene."
             ),
             (
                 .notEnrolled,
                 "No Face ID or Touch ID is set up. Set it up to use biometric approval.",
-                "Face ID veya Touch ID ayarlı değil. Biyometrik onay için ayarlayın."
+                "Face ID veya Touch ID ayarlı değil. Biyometrik onay için ayarla."
             ),
             (
                 .notAvailable,
@@ -153,33 +153,33 @@ final class DeviceProofTests: XCTestCase {
             ),
             (
                 .unenrolled,
-                "This device has no biometric approval key. Remove this device on your Mac and pair it again.",
-                "Bu cihazda biyometrik onay anahtarı yok. Bu cihazı Mac'inizden kaldırıp yeniden eşleyin."
+                "This device can’t approve looser permissions yet. Remove it on your Mac, then pair it again.",
+                "Bu cihaz daha gevşek izinleri henüz onaylayamıyor. Mac’inden bu cihazı kaldır, sonra yeniden eşleştir."
             ),
             (
                 .biometricChanged,
                 "Your Face ID or Touch ID changed. Set up biometric approval again.",
-                "Face ID veya Touch ID ayarınız değişti. Biyometrik onayı yeniden kurun."
+                "Face ID veya Touch ID ayarın değişti. Biyometrik onayı yeniden kur."
             ),
             (
                 .revoked,
                 "This device was removed. Pair it again to continue.",
-                "Bu cihaz kaldırıldı. Devam etmek için yeniden eşleyin."
+                "Bu cihaz kaldırıldı. Devam etmek için yeniden eşleştir."
             ),
             (
                 .challengeInvalid,
                 "This approval is unknown, expired, already used, or from another device. Start again.",
-                "Bu onay bilinmiyor, süresi doldu, zaten kullanıldı veya başka bir cihazdan geldi. Yeniden başlayın."
+                "Bu onay bilinmiyor, süresi doldu, zaten kullanıldı ya da başka bir cihazdan geldi. Baştan başla."
             ),
             (
                 .deviceLocked,
                 "Unlock this device and try again.",
-                "Bu cihazın kilidini açıp yeniden deneyin."
+                "Bu cihazın kilidini açıp tekrar dene."
             ),
             (
                 .staleRevision,
                 "Permissions changed just now. Review the current settings and try again.",
-                "İzinler az önce değişti. Güncel ayarları inceleyip yeniden deneyin."
+                "İzinler az önce değişti. Güncel ayarları gözden geçirip tekrar dene."
             ),
         ]
         for (failure, english, turkish) in cases {

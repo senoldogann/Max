@@ -193,7 +193,7 @@ final class PolicyTests: XCTestCase {
         let english = Locale(identifier: "en_US")
         let turkish = Locale(identifier: "tr")
         XCTAssertEqual(policyCategoryTitle(.desktopControl, locale: english), "Mac control")
-        XCTAssertEqual(policyCategoryTitle(.desktopControl, locale: turkish), "Mac'i kontrol etme")
+        XCTAssertEqual(policyCategoryTitle(.desktopControl, locale: turkish), "Mac’i kontrol etme")
         XCTAssertEqual(policyCategoryTitle(.unknown("future_area"), locale: turkish), "future_area")
         XCTAssertEqual(policyChoiceLabel(.inherit, locale: turkish), "Varsayılan")
         XCTAssertEqual(policyChoiceLabel(.ask, locale: english), "Ask")

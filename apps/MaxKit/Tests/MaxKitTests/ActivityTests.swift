@@ -184,7 +184,7 @@ final class ActivityTests: XCTestCase {
         let item = Self.waitingItem(summary: "Send: \"click\", host \"mail.example\"")
         XCTAssertEqual(
             activityDetailText(for: item, locale: Locale(identifier: "tr")),
-            "Onayınızı bekliyor: Send: \"click\", host \"mail.example\""
+            "Onayını bekliyor: Send: \"click\", host \"mail.example\""
         )
         XCTAssertEqual(
             activityDetailText(for: item, locale: Locale(identifier: "en_US")),

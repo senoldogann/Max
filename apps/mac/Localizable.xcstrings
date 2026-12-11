@@ -6,13 +6,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The last engine update failed. Select Try again when you are ready."
+            "value" : "The last update failed. Select Try again when you’re ready."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son motor güncellemesi başarısız oldu. Hazır olduğunda Tekrar dene’yi seç."
+            "value" : "Son güncelleme başarısız oldu. Hazır olduğunda Tekrar dene’yi seç."
           }
         }
       }
@@ -70,13 +70,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Installing the Max engine…"
+            "value" : "Getting Max ready…"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max motoru kuruluyor…"
+            "value" : "Max hazırlanıyor…"
           }
         }
       }
@@ -86,13 +86,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max could not install its engine. Check your internet connection and free disk space, then try again."
+            "value" : "Max couldn’t finish installing. Check your internet connection and free disk space, then try again."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max motorunu kuramadı. İnternet bağlantını ve boş disk alanını kontrol edip tekrar dene."
+            "value" : "Max kurulumu tamamlanamadı. İnternet bağlantını ve boş disk alanını kontrol edip tekrar dene."
           }
         }
       }
@@ -102,13 +102,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max could not restart the engine safely. Open the logs before trying again."
+            "value" : "Max couldn’t restart safely. Open the logs before trying again."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max motoru güvenli biçimde yeniden başlatamadı. Tekrar denemeden önce günlüklere bak."
+            "value" : "Max güvenli biçimde yeniden başlatılamadı. Tekrar denemeden önce günlüklere bak."
           }
         }
       }
@@ -118,13 +118,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max could not write its engine. Check access to Application Support, then try again."
+            "value" : "Max couldn’t write its files. Check access to Application Support, then try again."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max motorunu diske yazamadı. Application Support klasörünün izinlerini kontrol edip tekrar dene."
+            "value" : "Max dosyalarını diske yazamadı. Application Support klasörünün izinlerini kontrol edip tekrar dene."
           }
         }
       }
@@ -150,13 +150,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open engine logs"
+            "value" : "Open Max logs"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Motor günlüklerini aç"
+            "value" : "Max günlüklerini aç"
           }
         }
       }
@@ -166,13 +166,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starting the Max engine…"
+            "value" : "Starting Max…"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max motoru başlatılıyor…"
+            "value" : "Max başlatılıyor…"
           }
         }
       }
@@ -182,13 +182,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The new engine did not start. Open the logs before trying again."
+            "value" : "The new version of Max didn’t start. Open the logs before trying again."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yeni motor başlamadı. Tekrar denemeden önce günlüklere bak."
+            "value" : "Max’in yeni sürümü başlamadı. Tekrar denemeden önce günlüklere bak."
           }
         }
       }
@@ -198,13 +198,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The update did not start. Max restored the previous engine."
+            "value" : "The update didn’t start. Max went back to the previous version."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Güncelleme başlatılamadı. Max önceki motor sürümünü geri yükledi."
+            "value" : "Güncelleme başlamadı. Max önceki sürüme geri döndü."
           }
         }
       }
@@ -298,7 +298,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu Mac'teki Max'te yanıtlayın."
+            "value" : "Bu Mac’teki Max’te yanıtla."
           }
         }
       }
@@ -500,7 +500,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'e bağlanılamadı."
+            "value" : "Max’e bağlanılamadı."
           }
         }
       }
@@ -510,13 +510,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t connect to Max. Open Max and try again."
+            "value" : "Max isn’t responding. It restarts on its own; try again in a moment."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'e bağlanılamadı. Max'i açıp tekrar dene."
+            "value" : "Max yanıt vermiyor. Kendiliğinden yeniden başlar; birazdan tekrar dene."
           }
         }
       }
@@ -655,10 +655,16 @@
     },
     "Dismiss" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kapat"
+            "value" : "Gizle"
           }
         }
       }
@@ -668,13 +674,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Don't pair"
+            "value" : "Decline"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleştirme"
+            "value" : "Reddet"
           }
         }
       }
@@ -990,13 +996,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max asks before paying, sending, deleting or changing system settings in the open chat."
+            "value" : "Max asks before paying, sending, deleting or changing system settings in this chat."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max açık sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+            "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
           }
         }
       }
@@ -1016,13 +1022,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max does its work through maxd, so macOS asks for these grants once."
+            "value" : "Max needs a few permissions to work on your Mac. You grant each one only once."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max işini maxd üzerinden yapar, bu yüzden macOS bu izinleri bir kez sorar."
+            "value" : "Max’in Mac’inde çalışabilmesi için birkaç izne ihtiyacı var. Her birini yalnızca bir kez vermen yeterli."
           }
         }
       }
@@ -1058,7 +1064,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max artık “%@” için beklemiyor. Eşleştirilip eşleştirilmediğini Ayarlar'daki Cihazlar bölümünden kontrol edin."
+            "value" : "Max artık “%@” için beklemiyor. Eşleştirilip eşleştirilmediğini Ayarlar’daki Cihazlar bölümünden kontrol et."
           }
         }
       }
@@ -1126,13 +1132,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max's engine is not running on this Mac."
+            "value" : "Max isn’t running"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'in motoru bu Mac'te çalışmıyor."
+            "value" : "Max çalışmıyor"
           }
         }
       }
@@ -1262,17 +1268,23 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'i aç"
+            "value" : "Max’i aç"
           }
         }
       }
     },
     "Open Schedules" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Schedules"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlamaları aç"
+            "value" : "Zamanlamalar’a git"
           }
         }
       }
@@ -1288,7 +1300,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sistem Ayarları'nı aç"
+            "value" : "Sistem Ayarları’nı aç"
           }
         }
       }
@@ -1304,7 +1316,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için Sistem Ayarları'nı aç"
+            "value" : "%@ için Sistem Ayarları’nı aç"
           }
         }
       }
@@ -1314,7 +1326,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oturum Açma Öğeleri için Sistem Ayarları'nı aç"
+            "value" : "Oturum Açma Öğeleri için Sistem Ayarları’nı aç"
           }
         }
       }
@@ -1324,13 +1336,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open onboarding"
+            "value" : "Show welcome window"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kurulumu aç"
+            "value" : "Karşılama penceresini göster"
           }
         }
       }
@@ -1550,7 +1562,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için eşleştirmeyi kaldır"
+            "value" : "%@ cihazının eşleştirmesini kaldır"
           }
         }
       }
@@ -1566,7 +1578,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” için eşleştirme kaldırılsın mı?"
+            "value" : "“%@” cihazının eşleştirmesi kaldırılsın mı?"
           }
         }
       }
@@ -1583,10 +1595,16 @@
     },
     "Saved paused for review." : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to Schedules. It stays paused until you turn it on."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İncelemen için duraklatılmış olarak kaydedildi."
+            "value" : "Zamanlamalar’a eklendi. Sen açana kadar duraklatılmış kalır."
           }
         }
       }
@@ -1596,13 +1614,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scan this code with Max on your iPhone."
+            "value" : "Open Max on your iPhone and scan this code."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu kodu iPhone'unuzdaki Max ile tarayın."
+            "value" : "iPhone’unda Max’i aç ve bu kodu tara."
           }
         }
       }
@@ -1644,7 +1662,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Önce bu Mac'te Tailscale'i kurun."
+            "value" : "Önce bu Mac’e Tailscale’i kur."
           }
         }
       }
@@ -1696,17 +1714,23 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'i arka planda başlat"
+            "value" : "Max’i arka planda başlat"
           }
         }
       }
     },
     "Start in the background" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arka planda başlat"
+            "value" : "Başlat"
           }
         }
       }
@@ -1767,13 +1791,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Stopped %lld run."
+                  "value" : "Stopped %lld task."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Stopped %lld runs."
+                  "value" : "Stopped %lld tasks."
                 }
               }
             }
@@ -1785,13 +1809,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld çalıştırma durduruldu."
+                  "value" : "%lld iş durduruldu."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld çalıştırma durduruldu."
+                  "value" : "%lld iş durduruldu."
                 }
               }
             }
@@ -1804,13 +1828,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stops every run in flight, after one confirmation"
+            "value" : "Stops all running tasks after one confirmation"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çalışan her işlemi bir onaydan sonra durdurur"
+            "value" : "Süren tüm işleri tek onayla durdurur"
           }
         }
       }
@@ -1836,7 +1860,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sistem bu Mac’i izler; Açık ve Koyu, Max’i tek bir görünüme sabitler."
+            "value" : "Sistem, bu Mac’in görünümünü izler; Aydınlık ve Karanlık, Max’i tek bir görünümde tutar."
           }
         }
       }
@@ -1856,13 +1880,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The engine speaks API version %lld; this app speaks %lld."
+            "value" : "Versions don’t match: Max %lld, this app %lld."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
+            "value" : "Sürümler uyuşmuyor: Max %lld, bu uygulama %lld."
           }
         }
       }
@@ -1872,7 +1896,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar'dan yeniden eşleştirin."
+            "value" : "%@ cihazından gelen eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar’dan yeniden eşleştir."
           }
         }
       }
@@ -1888,7 +1912,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Karşılama penceresi Max'in ihtiyaç duyduğu izinleri ve dikte modelini listeler."
+            "value" : "Karşılama penceresi Max’in ihtiyaç duyduğu izinleri ve dikte modelini listeler."
           }
         }
       }
@@ -1898,13 +1922,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This app speaks API version %lld; the engine speaks %lld."
+            "value" : "Versions don’t match: this app %lld, Max %lld."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu uygulama API sürümü %lld konuşuyor; motor %lld konuşuyor."
+            "value" : "Sürümler uyuşmuyor: bu uygulama %lld, Max %lld."
           }
         }
       }
@@ -1930,7 +1954,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihaz, hesaplarınızla Max'i kullanabilecek."
+            "value" : "Bu cihaz, hesaplarınla Max’i kullanabilecek."
           }
         }
       }
@@ -1946,7 +1970,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihaz artık Max'i kullanamayacak."
+            "value" : "Bu cihaz artık Max’i kullanamayacak."
           }
         }
       }
@@ -2052,7 +2076,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max'i güncelle"
+            "value" : "Mac’teki Max’i güncelle"
           }
         }
       }
@@ -2062,13 +2086,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld."
+            "value" : "Update Max on your Mac (Max %lld, this app %lld)."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
+            "value" : "Mac’teki Max’i güncelle (Max %lld, bu uygulama %lld)."
           }
         }
       }
@@ -2094,13 +2118,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update this app. This app speaks API version %lld; the engine speaks %lld."
+            "value" : "Update this app to keep using Max (this app %lld, Max %lld)."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu uygulamayı güncelle. Bu uygulama API sürümü %lld konuşuyor; motor %lld konuşuyor."
+            "value" : "Max’i kullanmaya devam etmek için bu uygulamayı güncelle (bu uygulama %lld, Max %lld)."
           }
         }
       }
@@ -2136,7 +2160,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'e hoş geldin"
+            "value" : "Max’e hoş geldin"
           }
         }
       }
@@ -2146,7 +2170,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@” için yanıtınız Max'e ulaşmamış olabilir: %2$@"
+            "value" : "“%1$@” için yanıtın Max’e ulaşmamış olabilir: %2$@"
           }
         }
       }
@@ -2242,7 +2266,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, hedeflerine göre fikir önerir. Hemen almak için Yeni fikirler’e tıkla."
+            "value" : "Max hedeflerine göre fikir önerir. Hemen görmek için Yeni fikirler’e tıkla."
           }
         }
       }

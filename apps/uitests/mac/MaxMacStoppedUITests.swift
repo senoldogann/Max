@@ -24,8 +24,8 @@ final class MaxMacStoppedUITests: XCTestCase {
     /// the English key is in the comment so a catalog rename is easy
     /// to trace.
     private enum Label {
-        /// Stopped screen title, "Max's engine is not running on this Mac.".
-        static let notRunning = "Max'in motoru bu Mac'te çalışmıyor."
+        /// Stopped screen title, "Max isn’t running".
+        static let notRunning = "Max çalışmıyor"
         /// Retry button, "Try again".
         static let tryAgain = "Tekrar dene"
     }

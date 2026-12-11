@@ -110,7 +110,7 @@ final class ChatLiveBrowserTests: XCTestCase {
     func testStepTextIsKindPlusHost() {
         let transcript = browsingRun()
         XCTAssertEqual(liveBrowserStepText(for: transcript, locale: english), "Browsing example.com")
-        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: turkish), "example.com'da geziniyor")
+        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: turkish), "example.com sitesinde geziniyor")
     }
 
     func testStepTextWithoutANavigationHasNoHost() {
@@ -118,7 +118,7 @@ final class ChatLiveBrowserTests: XCTestCase {
         transcript = applying(
             .toolCall(id: "c1", name: "browser_look", argumentsJSON: nil), at: now, to: transcript)
         XCTAssertEqual(liveBrowserStepText(for: transcript, locale: english), "Browsing the web")
-        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: turkish), "Web'de geziniyor")
+        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: turkish), "Web’de geziniyor")
     }
 
     func testStepTextIsNilWithoutBrowserUse() {
@@ -135,16 +135,16 @@ final class ChatLiveBrowserTests: XCTestCase {
         )
         XCTAssertEqual(
             chatStatusLine(for: transcript, locale: turkish),
-            ChatStatusLine(text: "example.com'da geziniyor", needsApproval: false)
+            ChatStatusLine(text: "example.com sitesinde geziniyor", needsApproval: false)
         )
     }
 
     func testStatusLineNamesOtherKinds() {
         let expected: [(String, String, String)] = [
-            ("desktop_act", "Using your Mac", "Mac kullanılıyor"),
-            ("goal_list", "Looking at your goals", "Hedeflere bakılıyor"),
-            ("goal_update_progress", "Updating your goals", "Hedefler güncelleniyor"),
-            ("memory_write", "Updating its memory", "Hafıza güncelleniyor"),
+            ("desktop_act", "Using your Mac", "Mac’ini kullanıyor"),
+            ("goal_list", "Looking at your goals", "Hedeflerine bakıyor"),
+            ("goal_update_progress", "Updating your goals", "Hedeflerini güncelliyor"),
+            ("memory_write", "Updating its memory", "Hafızasını güncelliyor"),
         ]
         for (tool, englishText, turkishText) in expected {
             var transcript = startingRun(with: "Go", at: now, in: .idle(messages: []))
