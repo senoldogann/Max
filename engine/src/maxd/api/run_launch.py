@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import partial
 
 from maxd.agent.local_time import system_zone
-from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -252,7 +252,7 @@ class RunLauncher:
         prompt = partial(
             owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
         )
-        return RunPlan(prompt, self._access, keep_event)
+        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.

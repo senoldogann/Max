@@ -13,7 +13,7 @@ from typing import cast
 import httpx
 import pytest
 
-from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
+from maxd.agent.prompt import PROMPT_VERSION, SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
 from maxd.api.run_launch import RunLauncher
@@ -131,6 +131,8 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert await clock.slept() == 60.0
             run_ids = _runs(settings)
             assert len(run_ids) == 2
+            for run_id in run_ids:
+                await _wait_done(settings, run_id)
             assert provider.messages == [[ChatMessage(role="user", text="Summarize")]] * 2
             # The provider prompt carried the firing frame (task 228).
             assert all(
@@ -138,8 +140,6 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
                 for turns in provider.raw_messages
                 for turn in turns
             )
-            for run_id in run_ids:
-                await _wait_done(settings, run_id)
             store = RunStore(settings.database_path)
             runs = [store.get_run(run_id) for run_id in run_ids]
             assert all(
@@ -426,6 +426,8 @@ def test_rescheduled_one_off_fires_once_more_at_its_new_time(
             await clock.advance("2026-12-10T10:01:00Z")
             assert await clock.slept() == 60.0
             assert len(_runs(settings)) == 2
+            for run_id in _runs(settings):
+                await _wait_done(settings, run_id)
             assert provider.messages == [[ChatMessage(role="user", text="Tell me")]] * 2
             paused_again = await client.patch(url, json={"enabled": False})
             assert paused_again.status_code == 200, paused_again.text
@@ -486,6 +488,7 @@ def test_failed_schedule_is_logged_and_other_schedule_still_runs(
             await _wait_done(settings, run_id)
             run = RunStore(settings.database_path).get_run(run_id)
             assert run is not None and run.schedule_id == good_id and run.status == "done"
+            assert RunStore(settings.database_path).prompt_version(run_id) == PROMPT_VERSION
             assert any(
                 rec.message == f"schedule_{phase}_failed"
                 and getattr(rec, "schedule_id", None) == bad_id

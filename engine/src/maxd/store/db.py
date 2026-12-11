@@ -284,11 +284,17 @@ MIGRATIONS: tuple[str, ...] = (
     # Rich replies v1 (task 272): one JSON array of typed items per assistant
     # message, and the envelope version that array was written with.
     # Nullable and default-less, so every existing row stays a plain text
-    # message. Number 18 by the team decision (215 = 16, 228 = 17, 272 = 18),
-    # so this entry must stay last: tasks 215 and 228 land before this one.
+    # message. Number 18 by the team decision (215 = 16, 228 = 17, 272 = 18).
     """
     ALTER TABLE messages ADD COLUMN items_json TEXT;
     ALTER TABLE messages ADD COLUMN items_schema INTEGER;
+    """,
+    # Migration 19 (task 285), after task 272's migration 18: the system
+    # prompt version a chat or scheduled run was built with
+    # (maxd.agent.prompt.PROMPT_VERSION). Additive; older runs, and runs on
+    # their own prompt (memory tidy, ideas), keep NULL.
+    """
+    ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);
     """,
 )
 
