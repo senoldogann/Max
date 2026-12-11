@@ -134,7 +134,20 @@ final class MaxIOSIdeasUITests: XCTestCase {
         openIdea(Fixture.scheduleTitle, in: app)
         activateButton(Label.addSchedule, in: app)
         assertTextExists(Fixture.scheduleError, in: app)
-        textElement(Fixture.scheduleError, in: app).swipeDown(velocity: .fast)
+        // Close the medium sheet by tapping the dimmed screen above it, as
+        // the owner would, and wait until it is gone: until then a tap on
+        // the profile button only closes the sheet. (A swipe on the failure
+        // text matched the copy under the Ideas title, behind the dimming,
+        // and a synthesized swipe on the sheet's own text leaves it open.)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        let sheetGone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: app.buttons[Label.addSchedule].firstMatch
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [sheetGone], timeout: 10), .completed,
+            "the schedule idea's sheet stayed open after swiping it down"
+        )
         assertTextExists(Fixture.scheduleTitle, in: app)
         activateButton(Label.openProfile, in: app)
         activateButton(Label.schedules, in: app)
