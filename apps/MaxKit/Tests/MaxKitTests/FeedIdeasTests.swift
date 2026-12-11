@@ -198,7 +198,7 @@ final class FeedIdeasTests: XCTestCase {
 
     // MARK: - Idea row model
 
-    func testAnIdeaRowCarriesTheLightbulbGlyphAndTheWhy() throws {
+    func testAChatIdeaRowCarriesTheChatGlyphAndTheWhy() throws {
         let idea = Idea(
             id: "idea-1",
             title: "Sort the receipts folder",
@@ -214,7 +214,30 @@ final class FeedIdeasTests: XCTestCase {
                 id: "idea-1",
                 title: "Sort the receipts folder",
                 subtitle: "Your receipts folder is growing.",
-                icon: .ideas
+                icon: .chat,
+                tint: .textSecondary
+            )
+        )
+    }
+
+    func testAScheduleIdeaRowCarriesTheBlueScheduleGlyph() throws {
+        let idea = Idea(
+            id: "idea-2",
+            title: "Weekly review",
+            why: "A short look back every Monday.",
+            kind: .schedule,
+            prompt: "Review my week.",
+            cron: "0 9 * * 1",
+            createdAt: try isoDate("2026-12-10T06:00:00+00:00")
+        )
+        XCTAssertEqual(
+            ideaRowModel(idea),
+            IdeaRowModel(
+                id: "idea-2",
+                title: "Weekly review",
+                subtitle: "A short look back every Monday.",
+                icon: .clockThree,
+                tint: .statusBlue
             )
         )
     }

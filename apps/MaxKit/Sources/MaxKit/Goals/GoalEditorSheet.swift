@@ -49,6 +49,7 @@ private struct GoalEditorSheet: View {
     @State private var title: String
     @State private var category: String
     @State private var tracking: Bool
+    @State private var isSaving = false
 
     init(
         session: GoalsSession,
@@ -69,61 +70,128 @@ private struct GoalEditorSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 20) {
             MaxTheme.text(heading, style: .sheetTitle)
                 .frame(maxWidth: .infinity, alignment: .center)
-            VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(localized("Title"), style: .caption)
-                TextField(localized("Goal title"), text: $title)
+            TextField(localized("Goal title"), text: $title)
+                .textFieldStyle(.plain)
+                .font(MaxTheme.TextStyle.body.font)
+                .padding(.horizontal, 16)
+                .frame(minHeight: GoalEditorMetrics.rowHeight)
+                .background(MaxTheme.ColorToken.surfaceMuted.color, in: fieldShape)
+            optionsCard
+            if let failure = session.editorFailure {
+                failureLine(failure)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(localized("Category"), style: .caption)
+            buttons
+        }
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.top, 24)
+        .padding(.bottom, MaxTheme.Spacing.screenMargin)
+        .onAppear { session.clearEditorFailure() }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(MaxTheme.Radius.sheet)
+        .presentationBackground(MaxTheme.ColorToken.surface.color)
+        #else
+        .frame(minWidth: GoalEditorMetrics.macWidth)
+        #endif
+    }
+
+    private var fieldShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+    }
+
+    /// The category menu and the tracking switch, in one muted card.
+    private var optionsCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                MaxTheme.text(localized("Category"), style: .body)
+                Spacer(minLength: 8)
                 Picker(localized("Category"), selection: $category) {
                     ForEach(categoryOptions, id: \.self) { item in
-                        Label {
-                            Text(GoalCategory(rawValue: item)?.label ?? item)
-                        } icon: {
-                            (GoalCategory(rawValue: item)?.icon ?? .circleDot).image
-                                .renderingMode(.template)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 16, height: 16)
-                        }
-                        .tag(item)
+                        categoryLabel(item).tag(item)
                     }
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
+                .tint(MaxTheme.ColorToken.textSecondary.color)
             }
+            .padding(.horizontal, 16)
+            .frame(minHeight: GoalEditorMetrics.rowHeight)
+            RowDivider()
+                .padding(.leading, 16)
             Toggle(isOn: $tracking) {
-                    MaxTheme.text(localized("Track this goal"), style: .body)
-                }
-            if let failure = session.failure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
+                MaxTheme.text(localized("Track this goal"), style: .body)
             }
-            HStack(spacing: 12) {
-                Button { dismiss() } label: { Text("Cancel", bundle: .module) }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
-                Button {
-                    Task {
-                        let saved = await onSave(
-                            title.trimmingCharacters(in: .whitespacesAndNewlines),
-                            category,
-                            tracking
-                        )
-                        if saved { dismiss() }
-                    }
-                } label: {
-                    Text(saveTitle)
-                }
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: GoalEditorMetrics.rowHeight)
         }
-        .padding(MaxTheme.Spacing.screenMargin)
+        .background(MaxTheme.ColorToken.surfaceMuted.color, in: fieldShape)
+    }
+
+    private func categoryLabel(_ item: String) -> some View {
+        Label {
+            Text(GoalCategory(rawValue: item)?.label ?? item)
+        } icon: {
+            (GoalCategory(rawValue: item)?.icon ?? .circleDot).image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+        }
+    }
+
+    /// Why the last save failed: the alert glyph and the owner-facing sentence.
+    private func failureLine(_ failure: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            MaxIcon.alert.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .accessibilityHidden(true)
+            MaxTheme.verbatim(failure, style: .caption)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Cancel and save as two equal capsules; save shows a spinner while it runs.
+    private var buttons: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: {
+                Text("Cancel", bundle: .module)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(MaxSecondaryCapsuleStyle())
+            Button(action: save) {
+                ZStack {
+                    Text(saveTitle).opacity(isSaving ? 0 : 1)
+                    if isSaving {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(MaxPrimaryCapsuleStyle())
+            .disabled(trimmedTitle.isEmpty || isSaving)
+        }
+    }
+
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func save() {
+        isSaving = true
+        Task {
+            let saved = await onSave(trimmedTitle, category, tracking)
+            isSaving = false
+            if saved { dismiss() }
+        }
     }
 
     /// The design's categories, plus the goal's own when the agent used another one.
@@ -134,4 +202,10 @@ private struct GoalEditorSheet: View {
         }
         return options
     }
+}
+
+/// The measures of the goal sheet.
+private enum GoalEditorMetrics {
+    static let rowHeight: CGFloat = 52
+    static let macWidth: CGFloat = 380
 }

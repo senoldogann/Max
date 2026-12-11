@@ -99,7 +99,7 @@ must match `E2EHarness.defaultReplyText`; override it per run with
 Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 
 - `testChatSendAndScriptedReply` — types in the composer (Turkish label
-  "Mesaj"), taps "Gönder", and waits for the scripted reply bubble.
+  "Mesaj Gönder"), taps "Gönder", and waits for the scripted reply bubble.
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, the
   app's own appearance choice, and reaches the composer. It does not
   screenshot-verify the palette.
@@ -142,8 +142,8 @@ Mac stopped screen (`MaxMacStoppedUITests`, task 112, guarded by
 `MAX_E2E_STOPPED=1`):
 
 - `testStoppedScreenTryAgainRecoversWhenMaxdStarts` — with no maxd and
-  an empty data directory the launch stops on "Max çalışmıyor"
-  with "Tekrar dene"; pressing it while maxd is still down
+  an empty data directory the launch stops on "Max'in motoru bu Mac'te
+  çalışmıyor." with "Tekrar dene"; pressing it while maxd is still down
   keeps the stopped screen and the button re-enables; the test then
   POSTs `stopped-ready` to the script's signal listener, the script
   starts maxd on the same data directory, and pressing Try again in
@@ -258,8 +258,8 @@ report test) polls the test maxd's `maxd.sqlite3` until the
 shared chat phase and the unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
-the same two tests as Mac, with iOS differences — row buttons are labelled
-per idea ("Kabul et: …" / "Gizle: …"), dismiss persistence is checked by
+the same two tests as Mac, with iOS differences — a row opens the idea's
+sheet with "Gizle" and "Başlat" / "Zamanlama ekle", dismiss persistence is checked by
 leaving and returning to Fikirler (the screen reloads on appear), and
 the empty Schedules check goes through the profile sheet.
 

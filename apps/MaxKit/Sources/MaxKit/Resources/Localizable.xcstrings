@@ -3123,22 +3123,6 @@
         }
       }
     },
-    "Nothing is tracked yet" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You’re not tracking any goals yet."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Henüz takip ettiğin bir hedef yok."
-          }
-        }
-      }
-    },
     "Nothing yet. Ask Max something." : {
       "localizations" : {
         "en" : {
@@ -3995,22 +3979,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saat dilimi"
-          }
-        }
-      }
-    },
-    "Title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Title"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Başlık"
           }
         }
       }
@@ -6373,6 +6341,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notun, bulunduğun ekran, uygulama ve cihaz bilgileri, son tanılama kayıtları ve (açıksa) ekran görüntüsü eklenir. Raporlar Mac’inde saklanır; sorunu çözmek için bir yapay zekâ asistanı okursa içeriği o asistanın model sağlayıcısına gider."
+          }
+        }
+      }
+    },
+    "Completed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamamlananlar"
+          }
+        }
+      }
+    },
+    "You aren’t tracking any goals yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You aren’t tracking any goals yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz takip ettiğin bir hedef yok."
+          }
+        }
+      }
+    },
+    "Expanded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genişletildi"
+          }
+        }
+      }
+    },
+    "Collapsed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapsed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daraltıldı"
           }
         }
       }

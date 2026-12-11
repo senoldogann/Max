@@ -553,22 +553,6 @@
         }
       }
     },
-    "Delete this goal?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete this goal?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu hedef silinsin mi?"
-          }
-        }
-      }
-    },
     "Delete this schedule?" : {
       "localizations" : {
         "en" : {
