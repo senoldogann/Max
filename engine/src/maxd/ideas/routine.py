@@ -3,9 +3,9 @@
 The model proposes every other idea; this one ships with Max, so a new
 owner has one useful routine to accept before any goal or memory exists.
 It is an ordinary schedule idea: accepting it saves a disabled
-``ask_risky`` schedule like any other, and dismissing it, in either
-language, keeps it away. It is not offered while the owner already has a
-similar schedule.
+``ask_risky`` schedule like any other. Dismissing or accepting it, in
+either language, keeps it away for good, even after the owner deletes the
+schedule. It is not offered while the owner already has a similar schedule.
 """
 
 from maxd.ideas.models import ScheduleIdea

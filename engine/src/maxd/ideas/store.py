@@ -158,17 +158,25 @@ class IdeaStore:
             )
             return True
 
-    def take(self, idea_id: str) -> StoredIdea | None:
-        """Consume once before dispatch so repeated requests cannot run the idea twice."""
+    def take(self, idea_id: str, retired: tuple[IdeaSpec, ...]) -> StoredIdea | None:
+        """Consume once before dispatch so repeated requests cannot run the idea twice.
+
+        A taken idea that is one of ``retired`` (a built-in idea, in each wording
+        it ships in) is remembered like a dismissed one in the same write, so it
+        is never offered again, even after the owner deletes what it created.
+        """
         with self._lock:
             current = self._read()
             idea = _find(current.ideas, idea_id)
             if idea is not None:
                 ideas = _without(current.ideas, idea_id)
+                dismissed = (
+                    remember(current.dismissed, idea_key(idea.spec))
+                    if known_idea(retired, [idea], [])
+                    else current.dismissed
+                )
                 self._write(
-                    _State(
-                        last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed
-                    )
+                    _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=dismissed)
                 )
             return idea
 

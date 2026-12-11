@@ -1,21 +1,27 @@
 """The built-in morning summary starter (task 285): offered once, never duplicated."""
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from typing import cast
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from maxd.api import create_app
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.ideas.routine import MORNING_SUMMARY_CRON, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
-from maxd.store import RunStore
+from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 
@@ -78,15 +84,39 @@ def test_a_dismissed_starter_stays_away_in_any_language(tmp_path: Path) -> None:
     assert english.store.list_open() == []
 
 
-def test_an_accepted_starter_is_not_offered_again(tmp_path: Path) -> None:
+class _NoRuns:
+    """The accept route needs a provider; accepting a schedule starts no run."""
+
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        raise AssertionError("accepting a schedule idea must not start a run")
+        yield Done()
+
+
+def test_an_accepted_starter_is_never_offered_again_even_after_its_schedule_is_deleted(
+    tmp_path: Path,
+) -> None:
     settings = Settings(data_dir=tmp_path)
     generation = _generation(settings, "en-US")
     generation.daily(_NOW)
-    taken = generation.store.take(generation.store.list_open()[0].id)
-    assert taken is not None and taken.spec.kind == "schedule"
-    _ = _schedule(settings, taken.spec.prompt, taken.spec.cron)
+    (offered,) = generation.store.list_open()
 
-    generation.daily(_NOW + timedelta(days=1))
+    app = create_app(settings, _NoRuns())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        accepted = client.post(f"/v1/ideas/{offered.id}/accept")
+        assert accepted.status_code == 200 and accepted.json()["kind"] == "schedule"
+        schedule_id = cast(str, accepted.json()["schedule_id"])
+        assert client.delete(f"/v1/schedules/{schedule_id}").status_code == 204
+    assert ScheduleStore(settings.database_path).list(None) == []
+
+    for locale in ("en-US", "tr-TR"):
+        _generation(settings, locale).daily(_NOW + timedelta(days=1))
     assert generation.store.list_open() == []
 
 
