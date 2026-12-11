@@ -1,0 +1,121 @@
+import MaxKit
+import SwiftUI
+
+/// The root view's connection logic: the first probe, reconnecting after
+/// maxd came back or rejected the token, and the offline and unavailable
+/// moves. The decisions are the pure transitions in MaxKit; this is the
+/// thin adapter that runs them against the sessions.
+extension IOSRootView {
+
+    /// Probes the engine before the chat opens, so a phone that cannot reach
+    /// maxd shows its cached chat read-only like the Mac, instead of the
+    /// sessions' own failures on every tab. A rejected token or another
+    /// HTTP answer is unavailable with its reason and starts no session:
+    /// starting one would only be rejected again by its first poll.
+    func connectAndStart() async {
+        chatSession?.setForegroundActive(scenePhase == .active)
+        if case .connected(let client, _) = connection, let session = chatSession {
+            do {
+                _ = try await client.serverInfo()
+            } catch {
+                switch resolveConnectionAttempt(
+                    outcome: connectionAttemptOutcome(for: error)
+                ) {
+                case .openChat:
+                    break
+                case .openOffline:
+                    switchToOffline(session: session, reason: error.localizedDescription)
+                case .unavailableTokenRejected:
+                    becomeUnavailable(reason: IOSConnection.tokenRejectedReason)
+                    return
+                case .unavailableHTTPError, .unavailableOtherError:
+                    becomeUnavailable(reason: error.localizedDescription)
+                    return
+                }
+            }
+        }
+        await chatSession?.start()
+    }
+
+    /// Reconnects after the engine came back or the token was rejected. A
+    /// request that arrives while a reconnect is in flight, including one
+    /// from the session that reconnect just created before its start
+    /// finished, is queued by the gate and run next instead of starting
+    /// a second reconnect or being dropped.
+    func reconnect(trigger: ReconnectTrigger) async {
+        guard reconnectGate.request(trigger) else { return }
+        var next: ReconnectTrigger? = trigger
+        while let current = next {
+            let endedUnavailable = await performReconnect(trigger: current)
+            next = reconnectGate.finish(endedUnavailable: endedUnavailable)
+        }
+    }
+
+    /// One reconnect attempt: a fresh client from the token maxd last
+    /// wrote, fresh sessions, and the draft the chat it replaced was
+    /// holding. After a rejection, a candidate token that is the very
+    /// token maxd just rejected stops as unavailable with no new
+    /// session, instead of looping through reconnects maxd keeps
+    /// rejecting. Returns whether the attempt ended unavailable, so a
+    /// queued request cannot resurrect the sessions it dropped.
+    private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
+        let draft = chatSession?.draft
+        let dictated = chatSession?.draftIsDictated == true
+        chatSession?.stopWatching()
+        switch IOSConnection.connect() {
+        case .connected(let client, let token):
+            guard resolveReconnectCandidate(
+                trigger: trigger, candidateToken: token
+            ) == .start else {
+                becomeUnavailable(reason: IOSConnection.tokenRejectedReason)
+                return true
+            }
+            currentToken = token
+            chatSession = ChatSession(
+                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
+            )
+            sideChatList = SideChatList(client: client)
+            goalsSession = GoalsSession(client: client)
+            feedSession = FeedSession(client: client, limit: 50)
+            ideasSession = IdeasSession(client: client)
+            connection = .connected(client, token)
+        case .offline:
+            // connect() never returns offline; the chat keeps its session.
+            break
+        case .unpaired:
+            onUnpaired()
+            return true
+        case .unavailable(let reason):
+            becomeUnavailable(reason: reason)
+            return true
+        }
+        chatSession?.setForegroundActive(scenePhase == .active)
+        await chatSession?.start()
+        if let draft, !draft.isEmpty {
+            chatSession?.restoreDraft(draft, dictated: dictated)
+        }
+        return false
+    }
+
+    /// Moves a live chat that lost maxd to the offline state: the other tabs
+    /// show why they have nothing, and the chat keeps its session, so the
+    /// draft and the transcript survive the move.
+    func switchToOffline(session: ChatSession, reason: String) {
+        sideChatList = nil
+        goalsSession = nil
+        feedSession = nil
+        ideasSession = nil
+        connection = .offline(session, reason)
+    }
+
+    /// Drops every session and shows the reason there is no connection.
+    private func becomeUnavailable(reason: String) {
+        chatSession?.stopWatching()
+        chatSession = nil
+        sideChatList = nil
+        goalsSession = nil
+        feedSession = nil
+        ideasSession = nil
+        connection = .unavailable(reason)
+    }
+}

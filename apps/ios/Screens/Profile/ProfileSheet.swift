@@ -34,7 +34,7 @@ struct ProfileSheet: View {
         self.chatSession = chatSession
         self.onOpenConversation = onOpenConversation
         _segment = State(initialValue: initialSegment)
-        if case .connected(let client) = connection {
+        if case .connected(let client, _) = connection {
             _activitySession = State(initialValue: ActivitySession(client: client, limit: 50))
             _schedulesSession = State(initialValue: SchedulesSession(client: client))
             _approvalsSession = State(initialValue: ApprovalsSession(client: client))
@@ -169,13 +169,13 @@ struct ProfileSheet: View {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .liveView:
-            if case .connected(let client) = connection {
+            if case .connected(let client, _) = connection {
                 LiveViewSegment(client: client)
             } else {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
         case .soulAndMemory:
-            if case .connected(let client) = connection {
+            if case .connected(let client, _) = connection {
                 SoulAndMemorySegment(client: client)
             } else {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")

@@ -103,7 +103,7 @@ struct DevicesSettingsView: View {
     }
 
     private func load() async {
-        guard case .connected(let client) = connection else { return }
+        guard case .connected(let client, _) = connection else { return }
         do {
             devices = try await client.devices()
             failure = nil
@@ -117,7 +117,7 @@ struct DevicesSettingsView: View {
     /// Revokes this device on maxd and clears the Keychain. On failure the
     /// pairing stays, so the owner can try again.
     private func unpair() async {
-        guard case .connected(let client) = connection,
+        guard case .connected(let client, _) = connection,
             let device = currentPairedDevice
         else { return }
         do {
