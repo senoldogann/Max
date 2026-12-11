@@ -224,6 +224,13 @@ def test_the_claude_cli_searches_with_its_own_tool_not_a_browser_search_engine()
     assert "bing.com" not in how
 
 
+def test_the_base_prompt_writes_the_sources_heading_in_the_owners_language() -> None:
+    for provider in ("claude-subscription", "opencode-go", "scripted"):
+        how = base_system_prompt(provider)
+        assert "write the heading in the owner's language too" in how
+        assert '"Kaynaklar:" in Turkish, not "Sources:"' in how
+
+
 def test_providers_without_web_search_search_in_the_browser() -> None:
     for provider in ("opencode-go", "scripted"):
         how = base_system_prompt(provider)

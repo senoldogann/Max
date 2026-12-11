@@ -210,7 +210,13 @@ async def _stream_run(
     async with cleanup as stream:
         async for event in stream:
             if isinstance(event, Done):
-                reply = plan.finish_private_reply() if plan.finish_private_reply else "".join(text)
+                # A private reply's commit writes (the ideas store fsyncs);
+                # keep it off the event loop, under that store's lock.
+                reply = (
+                    await asyncio.to_thread(plan.finish_private_reply)
+                    if plan.finish_private_reply
+                    else "".join(text)
+                )
                 return _Outcome(event, reply, run.activity.items())
             if isinstance(event, Error):
                 if plan.finish_private_reply is not None:

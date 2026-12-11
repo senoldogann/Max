@@ -34,12 +34,15 @@ struct DrawerView: View {
     let onSearch: (String) -> Void
     let onOpenSideChat: (String) -> Void
     let onRenameSideChat: (String, String) -> Void
+    let onDeleteSideChat: (String) -> Void
     let onSettings: () -> Void
     let onNewChat: () -> Void
 
     /// The chat being renamed, and the title the alert's field holds.
     @State private var renamingID: String?
     @State private var renameDraft = ""
+    /// The chat the delete confirmation is asking about.
+    @State private var deletingChat: DrawerSideChat?
 
     init(
         tabs: [DrawerTab],
@@ -52,6 +55,7 @@ struct DrawerView: View {
         onSearch: @escaping (String) -> Void,
         onOpenSideChat: @escaping (String) -> Void,
         onRenameSideChat: @escaping (String, String) -> Void,
+        onDeleteSideChat: @escaping (String) -> Void,
         onSettings: @escaping () -> Void,
         onNewChat: @escaping () -> Void
     ) {
@@ -65,6 +69,7 @@ struct DrawerView: View {
         self.onSearch = onSearch
         self.onOpenSideChat = onOpenSideChat
         self.onRenameSideChat = onRenameSideChat
+        self.onDeleteSideChat = onDeleteSideChat
         self.onSettings = onSettings
         self.onNewChat = onNewChat
     }
@@ -120,6 +125,7 @@ struct DrawerView: View {
         } message: {
             MaxTheme.text("Use 1 to 120 characters.", style: .caption)
         }
+        .deleteChatConfirmation(chat: $deletingChat, onDelete: onDeleteSideChat)
     }
 
     // MARK: - Tabs
@@ -179,8 +185,8 @@ struct DrawerView: View {
     // MARK: - Side chats
 
     /// "SIDE CHATS": one row per conversation other than the open one, or the caption
-    /// when there are none or the Mac cannot be reached. A row opens the chat; a long
-    /// press renames it.
+    /// when there are none or the Mac cannot be reached. A row opens the chat; a swipe
+    /// or a long press deletes or renames it.
     private var sideChatsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             RowDivider()
@@ -190,7 +196,12 @@ struct DrawerView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(sideChats) { chat in
-                        sideChatRow(chat)
+                        DrawerSideChatRow(
+                            chat: chat,
+                            onOpen: { onOpenSideChat(chat.id) },
+                            onRename: { beginRename(chat) },
+                            onDelete: { deletingChat = chat }
+                        )
                     }
                 }
             }
@@ -223,40 +234,6 @@ struct DrawerView: View {
             MaxTheme.verbatim(text, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func sideChatRow(_ chat: DrawerSideChat) -> some View {
-        Button {
-            onOpenSideChat(chat.id)
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: MaxTheme.Spacing.drawerRowSpacing) {
-                rowIcon(.chat, size: 20, color: .textSecondary)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
-                VStack(alignment: .leading, spacing: 2) {
-                    MaxTheme.verbatim(chat.title, style: .body)
-                        .lineLimit(1)
-                    if let preview = chat.preview {
-                        MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.vertical, 8)
-            .frame(minHeight: DrawerMetrics.rowTouchHeight)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(chat.preview.map { "\(chat.title). \($0)" } ?? chat.title)
-        .accessibilityHint("Opens the chat")
-        .accessibilityAction(named: "Rename") {
-            beginRename(chat)
-        }
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                beginRename(chat)
-            }
-        )
     }
 
     private func beginRename(_ chat: DrawerSideChat) {

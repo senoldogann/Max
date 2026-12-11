@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from maxd.api import create_app
 from maxd.api.responses import ErrorEvent, run_event_from_json
+from maxd.api.run_limits import RunKind, timed_out_message
 from maxd.providers.base import Error
 from maxd.run_error_detail import error_detail
 from maxd.settings import Settings
@@ -94,6 +95,15 @@ def test_a_non_engine_diagnostic_is_not_interpreted_as_a_template() -> None:
     event = run_event_from_json({"type": "error", "code": "transient", "message": "diagnostic"})
     assert isinstance(event, ErrorEvent)
     assert event.error_detail is None and event.message == "diagnostic"
+
+
+def test_a_timed_out_run_carries_its_kind_as_a_copy_hint() -> None:
+    kinds: tuple[RunKind, ...] = ("chat", "scheduled", "tidy", "text_job")
+    for kind in kinds:
+        detail = error_detail("timed_out", timed_out_message(kind), None)
+        assert detail is not None and detail.kind == f"timed_out_{kind}"
+    # A provider's own timeout text is not an engine template.
+    assert error_detail("timed_out", "Timed out: the reply took too long.", None) is None
 
 
 def test_only_the_original_engine_messages_get_copy_hints(tmp_path: Path) -> None:
