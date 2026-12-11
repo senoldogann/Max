@@ -23,6 +23,19 @@ FINISHED_SUMMARY_LIMIT = 160
 PLAIN = PushOptions(None, None)
 
 
+async def drain(tasks: set[asyncio.Task[None]]) -> None:
+    """Wait until no task in the set is still running.
+
+    A finished task leaves the set only when its done callback runs, and
+    gathering tasks that are all finished returns without yielding to the
+    loop, so waiting on the whole set could spin forever. Only unfinished
+    tasks are awaited; a push started meanwhile is picked up by the next
+    pass.
+    """
+    while pending := [task for task in tasks if not task.done()]:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
 class PushNotifier:
     """Send one push per event to every paired device that has a token."""
 
@@ -78,9 +91,8 @@ class PushNotifier:
         )
 
     async def wait_idle(self) -> None:
-        """Wait for the pushes still in flight; tests use this."""
-        while self._tasks:
-            await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+        """Wait for the pushes still in flight; tests and close use this."""
+        await drain(self._tasks)
 
     async def close(self) -> None:
         """Finish the pushes in flight, then release the HTTP clients."""
