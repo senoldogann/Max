@@ -77,7 +77,7 @@ final class RunEventTests: XCTestCase {
         let event = try decode(#"{"type":"approval_requested","approval_id":"a1","category":"none","summary":"Change"}"#)
         XCTAssertEqual(
             event,
-            .approvalRequested(id: "a1", category: .unknown(raw: "none"), summary: "Change")
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .unknown(raw: "none"), summary: "Change"))
         )
     }
 
