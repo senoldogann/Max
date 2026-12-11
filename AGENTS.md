@@ -32,6 +32,10 @@ From `engine/`:
 - Test: `uv run pytest`
 - Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
 - Type check: `uv run basedpyright`
+- OpenAPI contract: `engine/openapi.json` is committed; after a wire change run
+  `uv run python scripts/generate_openapi.py` and commit the result. A breaking removal (path, field or
+  enum value) also needs a line in `engine/accepted-breaking-changes.md` (`- removed … — reason`);
+  regenerating alone does not accept it, and the tests fail otherwise.
 - Run: on the Mac, maxd runs under MaxAgent, the LaunchAgent Max.app registers
   (`dev.senoldogan.max.agent`); restart it with
   `launchctl kickstart -k gui/$UID/dev.senoldogan.max.agent`. MaxAgent starts exactly
