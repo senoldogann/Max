@@ -12,6 +12,10 @@ import SwiftUI
 public struct AvatarView: View {
     private let target: AvatarState
     private let size: CGFloat
+    /// The disc behind the mascot, from Appearance settings; nil is the
+    /// original full-bleed circle. The master frame and clips are opaque,
+    /// so with a disc the mascot insets and the color shows as a ring.
+    private let background: Color?
     private let onReactionFinished: (AvatarState) -> Void
 
     @State private var displayed: AvatarState
@@ -20,9 +24,15 @@ public struct AvatarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
-    public init(state: AvatarState, size: CGFloat, onReactionFinished: @escaping (AvatarState) -> Void) {
+    public init(
+        state: AvatarState,
+        size: CGFloat,
+        background: Color? = nil,
+        onReactionFinished: @escaping (AvatarState) -> Void
+    ) {
         target = state
         self.size = size
+        self.background = background
         self.onReactionFinished = onReactionFinished
         _displayed = State(initialValue: state)
     }
@@ -33,16 +43,12 @@ public struct AvatarView: View {
 
     public var body: some View {
         ZStack {
-            AvatarMaster.image
-                .resizable()
-                .scaledToFill()
-            if playsVideo {
-                AvatarClipView(state: displayed, onFinished: onReactionFinished)
-                    .id(displayed)
-                    .transition(.opacity)
+            if let background {
+                Circle().fill(background)
             }
+            mascot
+                .padding(background == nil ? 0 : size * 0.07)
         }
-        .animation(.easeInOut(duration: 0.2), value: displayed)
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay {
@@ -62,6 +68,22 @@ public struct AvatarView: View {
         .accessibilityElement()
         .accessibilityLabel(Text(verbatim: "Max"))
         .accessibilityValue(Text(verbatim: displayed.spokenLabel))
+    }
+
+    /// The master frame with the state's clip crossfaded over it.
+    private var mascot: some View {
+        ZStack {
+            AvatarMaster.image
+                .resizable()
+                .scaledToFill()
+            if playsVideo {
+                AvatarClipView(state: displayed, onFinished: onReactionFinished)
+                    .id(displayed)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: displayed)
+        .clipShape(Circle())
     }
 
     /// Moves the displayed state toward the target, waiting out the dwell when it applies.

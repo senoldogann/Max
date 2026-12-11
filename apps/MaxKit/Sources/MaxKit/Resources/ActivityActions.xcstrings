@@ -1,6 +1,38 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Browsing %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browsing %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@'da geziniyor"
+          }
+        }
+      }
+    },
+    "Browsing the web" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browsing the web"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web'de geziniyor"
+          }
+        }
+      }
+    },
     "Looked at your goals" : {
       "localizations" : {
         "en" : {
@@ -13,6 +45,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine baktı"
+          }
+        }
+      }
+    },
+    "Looking at your goals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking at your goals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedeflere bakılıyor"
           }
         }
       }
@@ -97,6 +145,38 @@
         }
       }
     },
+    "Updating its memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating its memory"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafıza güncelleniyor"
+          }
+        }
+      }
+    },
+    "Updating your goals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating your goals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedefler güncelleniyor"
+          }
+        }
+      }
+    },
     "Used your Mac" : {
       "localizations" : {
         "en" : {
@@ -109,6 +189,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'ini kullandı"
+          }
+        }
+      }
+    },
+    "Using your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Using your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac kullanılıyor"
           }
         }
       }

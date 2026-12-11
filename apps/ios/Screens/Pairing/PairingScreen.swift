@@ -9,8 +9,8 @@ import VisionKit
 /// waits for the Mac owner's approval.
 struct PairingScreen: View {
 
-    /// Called with the connected client once the owner approves.
-    let onPaired: (MaxClient) -> Void
+    /// Called with the connected client and its token once the owner approves.
+    let onPaired: (MaxClient, String) -> Void
 
     @State private var pastedLink = ""
     @State private var pendingLink: PairingLink?
@@ -167,7 +167,7 @@ struct PairingScreen: View {
             isWaitingForApproval = true
             defer { isWaitingForApproval = false }
             if await waitForApproval(client: client) {
-                onPaired(client)
+                onPaired(client, result.token)
             } else {
                 PairedDeviceStore.clear()
                 failure = String(

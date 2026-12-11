@@ -17,8 +17,12 @@ struct DevicesSettingsView: View {
     var body: some View {
         content
             .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
-            .navigationTitle("Devices")
-            .navigationBarTitleDisplayMode(.inline)
+            .settingsHeader(
+                title: String(localized: "Devices"),
+                buttonIcon: .back,
+                buttonLabel: String(localized: "Back"),
+                buttonEdge: .leading
+            )
             .task { await load() }
             .alert(
                 Text(verbatim: String(localized: "Unpair this iPhone?")),
@@ -34,11 +38,12 @@ struct DevicesSettingsView: View {
     @ViewBuilder
     private var content: some View {
         switch connection {
-        case .offline(_, let reason), .unavailable(let reason):
-            IOSUnavailableView(reason: reason)
+        case .offline(_, let reason), .unavailable(let reason, _):
+            IOSUnavailableView(reason: reason, button: nil)
         case .unpaired:
             IOSUnavailableView(
-                reason: String(localized: "Pair this iPhone with Max on your Mac.")
+                reason: String(localized: "Pair this iPhone with Max on your Mac."),
+                button: nil
             )
         case .connected:
             if let devices {
@@ -103,7 +108,7 @@ struct DevicesSettingsView: View {
     }
 
     private func load() async {
-        guard case .connected(let client) = connection else { return }
+        guard case .connected(let client, _) = connection else { return }
         do {
             devices = try await client.devices()
             failure = nil
@@ -117,7 +122,7 @@ struct DevicesSettingsView: View {
     /// Revokes this device on maxd and clears the Keychain. On failure the
     /// pairing stays, so the owner can try again.
     private func unpair() async {
-        guard case .connected(let client) = connection,
+        guard case .connected(let client, _) = connection,
             let device = currentPairedDevice
         else { return }
         do {

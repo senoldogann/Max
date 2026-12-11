@@ -6,17 +6,23 @@ import SwiftUI
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
 /// connection they show why.
 struct IOSRootView: View {
-    @State private var connection: IOSConnection
+    @State var connection: IOSConnection
     /// Hands the app back to pairing once this iPhone is no longer paired.
     let onUnpaired: () -> Void
-    @Environment(\.scenePhase) private var scenePhase
-    /// Guards `reconnect()` against a second run while one is in flight.
-    @State private var isConnecting = false
-    @State private var chatSession: ChatSession?
-    @State private var sideChatList: SideChatList?
-    @State private var goalsSession: GoalsSession?
-    @State private var feedSession: FeedSession?
-    @State private var ideasSession: IdeasSession?
+    @Environment(\.scenePhase) var scenePhase
+    /// Guards `reconnect(trigger:)` against a second run while one is in
+    /// flight, queueing the request instead of dropping it. The connection
+    /// state and sessions below are internal, not private, because the
+    /// connection logic lives in `IOSRootView+Connection.swift`.
+    @State var reconnectGate = ReconnectGate()
+    /// The device token the current session holds, so a reconnect after a
+    /// rejection can tell a fresh token from the rejected one.
+    @State var currentToken: String?
+    @State var chatSession: ChatSession?
+    @State var sideChatList: SideChatList?
+    @State var goalsSession: GoalsSession?
+    @State var feedSession: FeedSession?
+    @State var ideasSession: IdeasSession?
     @State private var selection: Destination = .chat
     /// The drawer's search text, kept here so it survives the drawer closing.
     @State private var drawerSearchText = ""
@@ -31,9 +37,10 @@ struct IOSRootView: View {
 
     init(connection: IOSConnection, onUnpaired: @escaping () -> Void) {
         _connection = State(initialValue: connection)
+        _currentToken = State(initialValue: connection.token)
         self.onUnpaired = onUnpaired
         switch connection {
-        case .connected(let client):
+        case .connected(let client, _):
             _chatSession = State(initialValue: ChatSession(
                 client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
             ))
@@ -61,73 +68,10 @@ struct IOSRootView: View {
         chatSession?.avatarState ?? .sleeping
     }
 
-    /// Probes the engine before the chat opens, so a phone that cannot reach
-    /// maxd shows its cached chat read-only like the Mac, instead of the
-    /// sessions' own failures on every tab.
-    private func connectAndStart() async {
-        chatSession?.setForegroundActive(scenePhase == .active)
-        if case .connected(let client) = connection, let session = chatSession {
-            do {
-                _ = try await client.serverInfo()
-            } catch {
-                if isConnectionError(error) {
-                    switchToOffline(session: session, reason: error.localizedDescription)
-                }
-            }
-        }
-        await chatSession?.start()
-    }
-
-    /// Reconnects after the engine came back or the token was rejected: a
-    /// fresh client from the token maxd last wrote, fresh sessions, and the
-    /// draft the chat it replaced was holding.
-    private func reconnect() async {
-        guard !isConnecting else { return }
-        isConnecting = true
-        defer { isConnecting = false }
-        let draft = chatSession?.draft
-        let dictated = chatSession?.draftIsDictated == true
-        chatSession?.stopWatching()
-        switch IOSConnection.connect() {
-        case .connected(let client):
-            chatSession = ChatSession(
-                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
-            )
-            sideChatList = SideChatList(client: client)
-            goalsSession = GoalsSession(client: client)
-            feedSession = FeedSession(client: client, limit: 50)
-            ideasSession = IdeasSession(client: client)
-            connection = .connected(client)
-        case .offline:
-            // connect() never returns offline; the chat keeps its session.
-            break
-        case .unpaired:
-            onUnpaired()
-            return
-        case .unavailable(let reason):
-            chatSession = nil
-            sideChatList = nil
-            goalsSession = nil
-            feedSession = nil
-            ideasSession = nil
-            connection = .unavailable(reason)
-        }
-        chatSession?.setForegroundActive(scenePhase == .active)
-        await chatSession?.start()
-        if let draft, !draft.isEmpty {
-            chatSession?.restoreDraft(draft, dictated: dictated)
-        }
-    }
-
-    /// Moves a live chat that lost maxd to the offline state: the other tabs
-    /// show why they have nothing, and the chat keeps its session, so the
-    /// draft and the transcript survive the move.
-    private func switchToOffline(session: ChatSession, reason: String) {
-        sideChatList = nil
-        goalsSession = nil
-        feedSession = nil
-        ideasSession = nil
-        connection = .offline(session, reason)
+    /// The chat run's status line for the chrome, from the open conversation.
+    private var statusLine: ChatStatusLine? {
+        guard let chatSession else { return nil }
+        return chatStatusLine(for: chatSession.transcript, locale: .current)
     }
 
     var body: some View {
@@ -221,6 +165,7 @@ struct IOSRootView: View {
             content(for: destination)
                 .mainScreenChrome(
                     avatarState: avatarState,
+                    statusLine: statusLine,
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
                     onMenu: openDrawer,
@@ -243,38 +188,68 @@ struct IOSRootView: View {
                                 reason: chatSession.lastConnectionError ?? ""
                             )
                         case .staleToken:
-                            Task { await reconnect() }
+                            Task { await reconnect(trigger: .tokenRejected(currentToken)) }
                         case .live:
                             break
                         }
                     }
                     .onChange(of: chatSession.isConnected) { _, connected in
                         if connected, case .offline = connection {
-                            Task { await reconnect() }
+                            Task { await reconnect(trigger: .engineBack) }
                         }
                     }
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .feed:
             if let feedSession {
                 FeedScreen(session: feedSession, onOpenConversation: openConversation)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .ideas:
             if let ideasSession {
                 IdeasScreen(session: ideasSession, onAccepted: openAcceptedIdea)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .goals:
             if let goalsSession {
                 MaxKit.GoalsScreen(session: goalsSession)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         }
+    }
+
+    /// Why there is no connection, with its way back: "Pair again" when
+    /// maxd rejected the token, "Try again" for any other failure.
+    private var unavailableView: some View {
+        IOSUnavailableView(
+            reason: connection.unavailableReason ?? "",
+            button: unavailableButton(for: connection.unavailableAction)
+        )
+    }
+
+    private func unavailableButton(for action: UnavailableAction?) -> IOSUnavailableButton? {
+        switch action {
+        case .pairAgain:
+            return IOSUnavailableButton(title: "Pair again", perform: { pairAgain() })
+        case .tryAgain:
+            return IOSUnavailableButton(
+                title: "Try again",
+                perform: { Task { await reconnect(trigger: .engineBack) } }
+            )
+        case nil:
+            return nil
+        }
+    }
+
+    /// Clears the dead pairing and hands the app back to the pairing
+    /// screen. No confirmation: the token is already rejected.
+    private func pairAgain() {
+        PairedDeviceStore.clear()
+        onUnpaired()
     }
 
     // MARK: - Drawer
@@ -330,7 +305,7 @@ struct IOSRootView: View {
     private func openNewChatFromDrawer() {
         selection = .chat
         closeDrawer()
-        Task { await chatSession?.startNewConversation() }
+        chatSession?.startNewConversation()
     }
 
     /// Opens one side chat in the Chat tab and closes the drawer.
@@ -388,5 +363,8 @@ struct IOSRootView: View {
 }
 
 #Preview {
-    IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."), onUnpaired: {})
+    IOSRootView(
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
+        onUnpaired: {}
+    )
 }

@@ -14,7 +14,8 @@ final class ScheduleTests: XCTestCase {
             id: "s1", goalID: goalID, prompt: "Check the inbox", kind: kind,
             cron: cron, runAt: runAt, timezone: timezone, needsDesktop: false,
             approvalMode: .fullAuto, provider: .claudeSubscription,
-            enabled: true, lastSlot: nil, createdAt: "2026-12-10T03:30:15Z"
+            enabled: true, lastSlot: nil, createdAt: "2026-12-10T03:30:15Z",
+            blocked: nil
         )
     }
 
@@ -127,12 +128,12 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(object, ["enabled": false])
     }
 
-    func testScheduleSpecEncodesEveryFieldSnakeCase() throws {
+    func testScheduleSpecOmitsProviderAndAsksRisky() throws {
         let spec = ScheduleSpec(
             goalID: nil, prompt: "Plan the week", kind: .once, cron: nil,
             runAt: "2026-12-31T12:00:00+02:00", timezone: "Europe/Helsinki",
-            needsDesktop: true, approvalMode: .fullAuto,
-            provider: .claudeSubscription, enabled: true
+            needsDesktop: true, approvalMode: .askRisky,
+            provider: nil, enabled: true
         )
         let data = try JSONEncoder().encode(spec)
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -141,11 +142,55 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(object?["run_at"] as? String, "2026-12-31T12:00:00+02:00")
         XCTAssertEqual(object?["timezone"] as? String, "Europe/Helsinki")
         XCTAssertEqual(object?["needs_desktop"] as? Bool, true)
-        XCTAssertEqual(object?["approval_mode"] as? String, "full_auto")
-        XCTAssertEqual(object?["provider"] as? String, "claude-subscription")
+        XCTAssertEqual(object?["approval_mode"] as? String, "ask_risky")
+        XCTAssertNil(object?["provider"])
         XCTAssertEqual(object?["enabled"] as? Bool, true)
         XCTAssertTrue(object?["goal_id"] is NSNull)
         XCTAssertTrue(object?["cron"] is NSNull)
+    }
+
+    func testScheduleDecodesBlockedAndOlderEngineWithoutIt() throws {
+        let base = #"{"id":"s1","goal_id":null,"prompt":"Plan","kind":"cron","#
+            + #""cron":"0 9 * * *","run_at":null,"timezone":"Europe/Helsinki","#
+            + #""needs_desktop":false,"approval_mode":"ask_risky","#
+            + #""provider":"claude-api","enabled":true,"last_slot":null,"#
+            + #""created_at":"2026-12-10T03:30:15Z""#
+        let older = try JSONDecoder().decode(Schedule.self, from: Data((base + "}").utf8))
+        XCTAssertNil(older.blocked)
+        let decoded = try JSONDecoder().decode(
+            Schedule.self,
+            from: Data(
+                (base
+                    + #","blocked":{"kind":"provider_mismatch","provider":"claude-api","#
+                    + #""configured_provider":"opencode-go"}}"#)
+                    .utf8
+            )
+        )
+        XCTAssertEqual(
+            decoded.blocked,
+            ScheduleBlocked(
+                kind: "provider_mismatch", provider: "claude-api",
+                configuredProvider: "opencode-go"
+            )
+        )
+        XCTAssertEqual(
+            scheduleBlockedLine(decoded.blocked, locale: Locale(identifier: "en_US")),
+            "Needs claude-api; Max runs opencode-go."
+        )
+        XCTAssertEqual(
+            scheduleBlockedLine(decoded.blocked, locale: Locale(identifier: "tr_TR")),
+            "claude-api gerekiyor; Max şu an opencode-go kullanıyor."
+        )
+        XCTAssertNil(scheduleBlockedLine(nil, locale: Locale(identifier: "en_US")))
+        XCTAssertNil(
+            scheduleBlockedLine(
+                ScheduleBlocked(
+                    kind: "something_new", provider: "claude-api",
+                    configuredProvider: "opencode-go"
+                ),
+                locale: Locale(identifier: "en_US")
+            )
+        )
     }
 
     func testRunAtStringCarriesTheOffset() throws {

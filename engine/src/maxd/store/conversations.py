@@ -63,6 +63,9 @@ class Message:
     role: str
     text: str
     created_at: str
+    run_id: str | None = None
+    run_status: str | None = None
+    run_started: bool = False
 
 
 type _ConversationRow = tuple[
@@ -74,15 +77,11 @@ def _row_to_conversation(row: _ConversationRow) -> Conversation:
     return Conversation(*row)
 
 
-def _row_to_message(row: tuple[str, str, str, str, str]) -> Message:
-    message_id, conversation_id, role, text, created_at = row
-    return Message(
-        id=message_id,
-        conversation_id=conversation_id,
-        role=role,
-        text=text,
-        created_at=created_at,
-    )
+type _MessageRow = tuple[str, str, str, str, str, str | None, str | None, int]
+
+
+def _row_to_message(row: _MessageRow) -> Message:
+    return Message(*row[:-1], bool(row[-1]))
 
 
 # Rank message ids, not text, so the sorts do not copy all message bodies.
@@ -158,35 +157,40 @@ def _stored_title(title: str | None, origin: ConversationOrigin) -> str | None:
     return title
 
 
-def _summaries(
+def _summary_rows(
     connection: sqlite3.Connection, query: str | None, conversation_id: str | None
-) -> list[ConversationSummary]:
+) -> list[_SummaryRow]:
     connection.create_function("search_matches", 3, search_matches, deterministic=True)
     folded, turkish = search_keys(query or "")
-    rows = cast(
+    return cast(
         "list[_SummaryRow]",
         connection.execute(
             _SUMMARIES, {"query": folded, "turkish_query": turkish, "id": conversation_id}
         ).fetchall(),
     )
-    summaries: list[ConversationSummary] = []
-    for key, title, created, mode, origin, title_kind, first, last_at, last, role, count in rows:
-        stored = _stored_title(title, origin)
-        summaries.append(
-            ConversationSummary(
-                id=key,
-                title=stored,
-                created_at=created,
-                approval_mode=mode,
-                origin=origin,
-                title_kind=title_kind,
-                display_title=display_title(stored, first),
-                last_message_at=last_at,
-                preview=message_preview(last),
-                preview_kind=engine_message_kind(title_kind, count or 0, role, last),
-            )
-        )
-    return summaries
+
+
+def _has_messages(row: _SummaryRow) -> bool:
+    """Whether the row's conversation has a message; the count is the last column."""
+    count = row[10]
+    return count is not None and count > 0
+
+
+def _summary(row: _SummaryRow) -> ConversationSummary:
+    key, title, created, mode, origin, title_kind, first, last_at, last, role, count = row
+    stored = _stored_title(title, origin)
+    return ConversationSummary(
+        id=key,
+        title=stored,
+        created_at=created,
+        approval_mode=mode,
+        origin=origin,
+        title_kind=title_kind,
+        display_title=display_title(stored, first),
+        last_message_at=last_at,
+        preview=message_preview(last),
+        preview_kind=engine_message_kind(title_kind, count or 0, role, last),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,10 +229,20 @@ class ConversationStore:
         return conversation
 
     def list_conversations(self, query: str | None) -> list[ConversationSummary]:
-        """List or search conversations by last activity, newest first."""
+        """List or search conversations by last activity, newest first.
+
+        Conversations with no messages are not listed: they are chats the
+        owner opened but never sent in, including ones an older client
+        created on opening.
+        """
         self.initialize()
         with closing(connect(self.database_path)) as connection:
-            return _summaries(connection, query, None)
+            # A chat the owner opened but never sent in has nothing to
+            # show, and the apps create one on the first send. A single
+            # conversation still reads back whole, so a rename or a message
+            # list never 404s on an empty chat.
+            rows = _summary_rows(connection, query, None)
+            return [_summary(row) for row in rows if _has_messages(row)]
 
     def update_conversation(
         self, conversation_id: str, title: str | None, approval_mode: ApprovalMode | None
@@ -245,7 +259,9 @@ class ConversationStore:
                 " approval_mode = coalesce(?, approval_mode) WHERE id = ?",
                 (title, title, approval_mode, conversation_id),
             ).rowcount
-            return _summaries(connection, None, conversation_id)[0] if changed else None
+            return (
+                _summary(_summary_rows(connection, None, conversation_id)[0]) if changed else None
+            )
 
     def get_conversation(self, conversation_id: str) -> Conversation | None:
         """Return one conversation, or ``None`` when it does not exist."""
@@ -290,15 +306,22 @@ class ConversationStore:
         return message
 
     def list_messages(self, conversation_id: str) -> list[Message]:
-        """List a conversation's messages in creation order."""
+        """Place each linked reply directly after its owner message."""
         self.initialize()
-        with closing(connect(self.database_path)) as connection:
+        with closing(connect(self.database_path)) as db:
             rows = cast(
-                "list[tuple[str, str, str, str, str]]",
-                connection.execute(
-                    "SELECT id, conversation_id, role, text, created_at"
-                    " FROM messages WHERE conversation_id = ?"
-                    " ORDER BY created_at ASC, id ASC",
+                "list[_MessageRow]",
+                db.execute(
+                    "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
+                    " r.status, coalesce(r.chat_started, 0) FROM messages m"
+                    " LEFT JOIN runs r ON r.id = m.run_id"
+                    " LEFT JOIN messages u ON u.run_id = m.run_id"
+                    " AND u.role = 'user' AND u.conversation_id = m.conversation_id"
+                    " WHERE m.conversation_id = ?"
+                    " ORDER BY u.id IS NOT NULL,"
+                    " CASE WHEN u.id IS NULL THEN m.created_at END,"
+                    " CASE WHEN u.id IS NULL THEN m.id END,"
+                    " u.rowid, m.role != 'user'",
                     (conversation_id,),
                 ).fetchall(),
             )

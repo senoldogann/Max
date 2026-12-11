@@ -94,7 +94,7 @@ public final class MemoryDocumentSession: Identifiable {
             case 413:
                 issue = String(localized: "This file is over 64 KB. Shorten it before saving.", bundle: .module)
             case 422 where file == .soul:
-                issue = String(localized: "SOUL.md can’t be empty.", bundle: .module)
+                issue = String(localized: "Soul can’t be empty.", bundle: .module)
             default:
                 issue = String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
             }

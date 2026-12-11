@@ -22,7 +22,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `textPrimary` | `#111111` | `#F5F5F5` | titles, body |
 | `textSecondary` | `#6B6B70` | `#9A9AA0` | subtitles, timestamps |
 | `textTertiary` | `#A1A1A6` | `#6B6B70` | placeholders, section headers |
-| `userBubble` | `#111111` | `#F5F5F5` | owner's chat bubble (inverted text) |
+| `userBubble` | `#111111` | `#F5F5F5` | owner's chat bubble in the default ink chat theme (inverted text) |
 | `separator` | `#E6E6E8` | `#2C2C2E` | list dividers |
 | `controlStroke` | `#C7C7CC` | `#48484A` | unchecked checkbox and other control outlines |
 | `link` | `#2F6FDE` | `#5A93F0` | inline links, PR/issue refs |
@@ -33,6 +33,35 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `cardText` | `#FFFFFF` | same | text and glyphs on the Soul and Memory image cards |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
+
+## Chat themes and appearance settings
+
+Settings → Appearance (the Görünüm tab on the Mac) is one shared screen: a live preview of the chat,
+the chat theme, the avatar's size and background, and the mode (System, Light, Dark). The choices are
+per-device preferences, stored as one `AppearanceSettings` value; the chat, the header, the composer
+and both app roots read the tokens it resolves to, so nothing hard-codes its own colors. The defaults
+are the original look: system mode, the ink theme, the 80 pt avatar, no disc behind it.
+
+A chat theme is a swatch with four light/dark pairs: the owner's bubble, the text on it, the accent
+(send button, links, selection) and the glyph on the accent. Bubble text, the accent on `background`
+and the accent glyph all clear 4.5:1 in both appearances (unit-tested); that is why each dark accent
+is a lighter shade than its dark bubble and carries a dark glyph.
+
+| Swatch | Bubble light / dark | On bubble | Accent light / dark | On accent light / dark |
+|---|---|---|---|---|
+| `ink` (default) | `#111111` / `#F5F5F5` | `background` | `textPrimary` | `background` |
+| `blue` | `#1D5FD6` / `#2F6FDE` | `#FFFFFF` | `#1D5FD6` / `#7FB0F5` | `#FFFFFF` / `#111111` |
+| `violet` | `#6D28D9` / `#7C3AED` | `#FFFFFF` | `#6D28D9` / `#B79CFA` | `#FFFFFF` / `#111111` |
+| `teal` | `#0F766E` / `#128277` | `#FFFFFF` | `#0F766E` / `#5EEAD4` | `#FFFFFF` / `#111111` |
+| `green` | `#15803D` / `#15803D` | `#FFFFFF` | `#15803D` / `#86EFAC` | `#FFFFFF` / `#111111` |
+| `rose` | `#BE123C` / `#E11D48` | `#FFFFFF` | `#BE123C` / `#FDA4AF` | `#FFFFFF` / `#111111` |
+| `amber` | `#B45309` / `#B45309` | `#FFFFFF` | `#B45309` / `#FCD34D` | `#FFFFFF` / `#111111` |
+
+The header avatar's size is small 56, medium 80 (default), large 96 or extra large 112 pt. Its
+background is System (the mascot fills the circle, as before) or one swatch: a disc in that swatch's
+bubble color with the mascot inset, so the color shows as a ring — the master frame and clips are
+opaque, so a disc directly behind them would be invisible. Links inside the owner's bubble take the
+bubble's text color; assistant links take the accent.
 
 ## Type scale
 
@@ -107,14 +136,24 @@ Line height: system default; chat bubbles use 1.3x.
   an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
   the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
   edge with the platform soft scroll-edge effect, so rows fade instead of cutting off under it. The two circles are
-  44 pt, and every touch target is at least 44 pt.
+  44 pt, and every touch target is at least 44 pt. Under the name pill, one short status line says
+  what Max is doing, in words from the closed action kinds ("youtube.com'da geziniyor", "Onay gerekiyor" in the
+  approval accent); when idle, nothing shows. On the Mac the line sits under the sidebar avatar instead, until the
+  Mac redesign places it for good.
 - **Chat:** assistant messages are left-aligned `surfaceMuted` bubbles without avatars; owner messages are
   right-aligned `userBubble` bubbles. Date separators are centered `caption`. Composer is a capsule with `plus` on
   the left, placeholder "Message", `mic` on the right, sitting above the tab bar in a bottom safe-area inset with no
   background of its own, so the transcript scrolls under it and softens at the bottom edge the same way it does
   under the top chrome. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
-  full-width capsule button.
+  full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
+  "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
+  the waiting turn. Mac and iPhone use the same timeline and send behavior.
+  While a run in this chat drives the browser, the transcript's last item is one live browser card: a globe header
+  with the "Browser" title and the current step, the live frame at the stream's aspect ratio, and an "Open browser"
+  capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
+  or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
+  The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that reaches 10 pt left of the icon and stops 12 pt
@@ -147,6 +186,9 @@ Line height: system default; chat bubbles use 1.3x.
   system navigation bar stays hidden on the root and on every pushed page; the same header (centered title, one
   44 pt circle: close on the root, back on a pushed page) is pinned above the scroll view, so the top inset never
   changes during a push or pop and the header never scrolls away.
+  Appearance is the shared screen above: phone-shaped live preview (avatar at 60% of header size, two
+  assistant and two owner bubbles, composer mock), a horizontal swatch row with a ring on the selected
+  swatch, avatar size and background, and System/Light/Dark checkmark rows.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left, title centered, edit + more
   capsule on the right; an italic `textSecondary` "About this file" note above the rendered Markdown.
 - **Dark sheets** (e.g. feed instructions editor) use `surface` dark tokens with two equal capsule buttons
@@ -156,8 +198,8 @@ Line height: system default; chat bubbles use 1.3x.
 
 Same color tokens and text styles; Mac conventions for size and controls. `NavigationSplitView` with the five tabs
 and the drawer's sections in the sidebar, the chat in the detail column, and the profile segments (Activity,
-Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with
-`Form(.grouped)`. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
+Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with two tabs: Appearance (the shared screen) and General
+(devices, permissions, onboarding, dictation) as `Form(.grouped)`. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
 item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint
 (idle, working with a run count, or not running), "Open Max", "Show live view", and a destructive
 "Stop everything" that asks before it stops every run. The question is inline in the panel, not a sheet:

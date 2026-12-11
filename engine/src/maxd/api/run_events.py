@@ -10,7 +10,7 @@ from fastapi.responses import EventSourceResponse
 from fastapi.sse import ServerSentEvent
 
 from maxd.api.auth import device_sessions, require_device_token
-from maxd.api.responses import RunEventOut, run_event_from_json
+from maxd.api.responses import RunEventOut, StartedEvent, run_event_from_json
 from maxd.settings import Settings
 from maxd.store import RunStore
 
@@ -42,8 +42,12 @@ def _parse_last_event_id(request: Request) -> int:
 
 
 async def _stream_run_events(
-    database_path: Path, run_id: str, last_event_id: int, revoked: asyncio.Event
-) -> AsyncIterator[tuple[int, RunEventOut]]:
+    database_path: Path,
+    run_id: str,
+    last_event_id: int,
+    revoked: asyncio.Event,
+    include_started: bool,
+) -> AsyncIterator[tuple[int | None, RunEventOut]]:
     """Yield persisted events after ``last_event_id``, then new ones live.
 
     The stream ends after the run's ``done`` or ``error`` event. Because
@@ -52,16 +56,22 @@ async def _stream_run_events(
     """
     run_store = RunStore(database_path)
     sent_id = last_event_id
+    needs_start = include_started and last_event_id == 0
     while not revoked.is_set():
-        for event in run_store.list_events(run_id, sent_id):
+        status, started, events = run_store.stream_batch(run_id, sent_id)
+        if revoked.is_set() or status is None:
+            return
+        if needs_start and started:
+            yield None, StartedEvent(type="started")
+            needs_start = False
+        for event in events:
             if revoked.is_set():
                 return
             yield event.id, run_event_from_json(event.data)
             sent_id = event.id
             if event.type in ("done", "error"):
                 return
-        run = run_store.get_run(run_id)
-        if run is not None and run.status in ("done", "error"):
+        if status in ("done", "error"):
             return
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
@@ -111,9 +121,12 @@ def register_run_events(protected: APIRouter, run_store: RunStore, settings: Set
         run_id: str,
         last_event_id: Annotated[int, Depends(_resolve_resume)],
         device_id: Annotated[int, Depends(require_device_token)],
+        include_started: bool = False,
     ) -> AsyncIterator[ServerSentEvent]:
         with device_sessions(request).watch(device_id) as revoked:
             async for event_id, event in _stream_run_events(
-                settings.database_path, run_id, last_event_id, revoked
+                settings.database_path, run_id, last_event_id, revoked, include_started
             ):
-                yield ServerSentEvent(data=event, event=event.type, id=str(event_id))
+                yield ServerSentEvent(
+                    data=event, event=event.type, id=str(event_id) if event_id is not None else None
+                )

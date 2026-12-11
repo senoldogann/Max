@@ -50,10 +50,10 @@ class RunEvent:
     created_at: str
 
 
-type _RunRow = tuple[str, str, str, str, str | None, ApprovalMode, str | None, str | None]
+type RunRow = tuple[str, str, str, str, str | None, ApprovalMode, str | None, str | None]
 
 
-def _row_to_run(row: _RunRow) -> Run:
+def run_from_row(row: RunRow) -> Run:
     (
         run_id,
         conversation_id,
@@ -120,21 +120,21 @@ class RunStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             row = cast(
-                "_RunRow | None",
+                "RunRow | None",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
                     " , approval_mode, provider, schedule_id FROM runs WHERE id = ?",
                     (run_id,),
                 ).fetchone(),
             )
-        return None if row is None else _row_to_run(row)
+        return None if row is None else run_from_row(row)
 
     def list_runs(self, conversation_id: str) -> list[Run]:
         """List a conversation's runs in creation order."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             rows = cast(
-                "list[_RunRow]",
+                "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
                     " , approval_mode, provider, schedule_id"
@@ -142,7 +142,7 @@ class RunStore:
                     (conversation_id,),
                 ).fetchall(),
             )
-        return [_row_to_run(row) for row in rows]
+        return [run_from_row(row) for row in rows]
 
     def terminal_error(self, run_id: str) -> Error | None:
         """The last ``error`` event of a run, or ``None`` when it has none."""
@@ -189,19 +189,41 @@ class RunStore:
             )
         return [_row_to_event(row) for row in rows]
 
+    def stream_batch(self, run_id: str, after_id: int) -> tuple[str | None, bool, list[RunEvent]]:
+        """Read the claim and events from one snapshot of an initialized store."""
+        with closing(connect(self.database_path)) as db, db:
+            db.execute("BEGIN")
+            row = cast(
+                "tuple[str, int] | None",
+                db.execute(
+                    "SELECT status, chat_started FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
+            if row is None:
+                return None, False, []
+            rows = cast(
+                "list[tuple[int, str, str, str, str]]",
+                db.execute(
+                    "SELECT id, run_id, type, data, created_at FROM run_events"
+                    " WHERE run_id = ? AND id > ? ORDER BY id ASC",
+                    (run_id, after_id),
+                ).fetchall(),
+            )
+        return row[0], bool(row[1]), [_row_to_event(item) for item in rows]
+
     def list_in_flight(self) -> list[Run]:
         """List the runs that have not reached a terminal status, oldest first."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             rows = cast(
-                "list[_RunRow]",
+                "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
                     " , approval_mode, provider, schedule_id"
                     " FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at ASC",
                 ).fetchall(),
             )
-        return [_row_to_run(row) for row in rows]
+        return [run_from_row(row) for row in rows]
 
     def interrupt_run(self, run_id: str, message: str) -> None:
         """End an in-flight run: one ``interrupted`` error event, then the error status.

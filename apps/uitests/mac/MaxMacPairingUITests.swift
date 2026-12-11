@@ -10,7 +10,7 @@ import XCTest
 /// iPhone is attached. The engine timeouts come from the runner
 /// (`MAX_PAIRING_CODE_SECONDS`, `MAX_PAIRING_CONFIRM_SECONDS`), short in
 /// the pairing phase so the expired-code flow does not wait five minutes.
-/// Settings switches Appearance through the picker and the app language
+/// Settings switches Appearance through its mode rows and the app language
 /// through launch arguments, and proves the chat still routes afterwards.
 ///
 /// Guarded by `MAX_E2E_PAIRING=1`: the pairing phase in run-ui-tests.sh
@@ -145,7 +145,7 @@ final class MaxMacPairingUITests: XCTestCase {
             let segment = appearanceSegment(choice, in: app)
             XCTAssertTrue(
                 segment.waitForExistence(timeout: 10),
-                "appearance segment '\(choice)' not found"
+                "appearance mode row '\(choice)' not found"
             )
             E2EHarness.activate(segment)
             waitForSelected(segment, timeout: 5)
@@ -198,14 +198,21 @@ final class MaxMacPairingUITests: XCTestCase {
         return try PairingAPI()
     }
 
-    /// Opens the Settings window with its standard shortcut and waits for
-    /// the Appearance section.
+    /// Opens the Settings window with its standard shortcut and selects
+    /// the Appearance tab. The window remembers the last tab, so an earlier
+    /// test that left it on General must not decide where this one starts.
     @MainActor
     private func openSettings(in app: XCUIApplication) {
         app.typeKey(",", modifierFlags: .command)
+        let appearanceTab = app.buttons["Görünüm"]
         XCTAssertTrue(
-            app.staticTexts["Görünüm"].waitForExistence(timeout: 10),
-            "Settings did not open"
+            appearanceTab.waitForExistence(timeout: 10),
+            "Settings has no Appearance tab"
+        )
+        E2EHarness.activate(appearanceTab)
+        XCTAssertTrue(
+            app.scrollViews["appearance-settings"].waitForExistence(timeout: 10),
+            "Settings did not show the Appearance tab"
         )
     }
 
@@ -215,9 +222,15 @@ final class MaxMacPairingUITests: XCTestCase {
         app.typeKey("w", modifierFlags: .command)
     }
 
-    /// Opens the pairing sheet from Settings → Devices.
+    /// Opens the pairing sheet from Settings → General → Devices.
     @MainActor
     private func openPairingSheet(in app: XCUIApplication) {
+        let generalTab = app.buttons["Genel"]
+        XCTAssertTrue(
+            generalTab.waitForExistence(timeout: 10),
+            "Settings has no General tab"
+        )
+        E2EHarness.activate(generalTab)
         let pairButton = app.buttons["iPhone eşle"]
         XCTAssertTrue(
             pairButton.waitForExistence(timeout: 15),
@@ -282,15 +295,13 @@ final class MaxMacPairingUITests: XCTestCase {
         }
     }
 
-    /// The Appearance segment for `choice`: a radio button in the
-    /// segmented picker, or the button itself.
+    /// The Mode row for `choice` on the Appearance tab. "Sistem" also
+    /// labels the avatar-background swatch above the mode rows, so the
+    /// last matching button is the mode row.
     @MainActor
     private func appearanceSegment(_ choice: String, in app: XCUIApplication) -> XCUIElement {
-        let radio = app.radioButtons[choice]
-        if radio.exists {
-            return radio
-        }
-        return app.buttons[choice]
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", choice))
+        return matches.element(boundBy: max(matches.count - 1, 0))
     }
 
     /// Launches the app as `E2EHarness.launch` does, but in `language`:

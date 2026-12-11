@@ -15,7 +15,8 @@ public struct ChatScreen: View {
     @State private var transcriptViewportHeight: CGFloat = 0
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
-
+    /// The full browser sheet, on the same shared model as the live card.
+    @State private var showingBrowserSheet = false
     public init(session: ChatSession) {
         self.session = session
     }
@@ -47,6 +48,18 @@ public struct ChatScreen: View {
             .disabled(session.isReadOnly)
             dictationStatus
             readOnlyStatus
+        }
+        // The card needs its shared model before it can render a frame: create
+        // it when the card first shows, and keep it with the session after.
+        .task(id: showsLiveBrowserCard(session.transcript)) {
+            if showsLiveBrowserCard(session.transcript) {
+                _ = await session.makeLiveBrowserModel()
+            }
+        }
+        .sheet(isPresented: $showingBrowserSheet) {
+            if let model = session.liveBrowserModel {
+                ChatBrowserSheet(model: model)
+            }
         }
     }
 
@@ -106,13 +119,16 @@ public struct ChatScreen: View {
                         timelineRow(row, separators: separators)
                             .id(row.id)
                     }
-                    if showsChatTypingIndicator(session.transcript) {
+                    if showsChatTypingIndicator(session.transcript)
+                        && !showsLiveBrowserCard(session.transcript)
+                    {
                         typingIndicator
                             .id(Self.typingIndicatorID)
                     }
                     if let failure = session.transcript.failure {
                         failureLine(failure)
                     }
+                    liveBrowserCard
                 }
                 .padding(MaxTheme.Spacing.screenMargin)
                 // A short chat sits at the bottom, next to the composer. This is layout, not
@@ -145,6 +161,12 @@ public struct ChatScreen: View {
                 guard shows else { return }
                 withAnimation { proxy.scrollTo(Self.typingIndicatorID, anchor: .bottom) }
             }
+            // The card is the last item; bring it into view when it shows.
+            // No animation: Reduce Motion keeps the transcript still.
+            .onChange(of: showsLiveBrowserCard(session.transcript)) { _, shows in
+                guard shows else { return }
+                proxy.scrollTo(Self.liveBrowserCardID, anchor: .bottom)
+            }
             .onChange(of: session.transcript.approvals.last?.id) { _, last in
                 guard let last else { return }
                 proxy.scrollTo(ChatTimelineRow.ID.approval(last), anchor: .bottom)
@@ -169,8 +191,22 @@ public struct ChatScreen: View {
                         poppedReplyIDs.insert(message.id)
                     }
                 }
+                if message.runState == .queued {
+                    MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityIdentifier("chat-message-queued")
+                }
                 if let failure = message.failure {
                     failureLine(failure)
+                }
+                if message.needsSendReview {
+                    Button {
+                        session.reviewPendingMessage(message.id)
+                    } label: {
+                        Text(localized("Review draft"))
+                    }
+                    .disabled(session.isReadOnly || !session.draft.isEmpty)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         case .approval(let approval):
@@ -187,6 +223,22 @@ public struct ChatScreen: View {
     }
 
     private static let typingIndicatorID = "typing-indicator"
+    private static let liveBrowserCardID = "live-browser-card"
+
+    /// The live card as the transcript's last item: the run's browser, while
+    /// it is still going. Nothing when the run never browsed, or has ended.
+    @ViewBuilder
+    private var liveBrowserCard: some View {
+        if showsLiveBrowserCard(session.transcript),
+            let model = session.liveBrowserModel,
+            let step = liveBrowserStepText(for: session.transcript, locale: locale)
+        {
+            LiveBrowserCard(model: model, stepText: step) {
+                showingBrowserSheet = true
+            }
+            .id(Self.liveBrowserCardID)
+        }
+    }
 
     private var typingIndicator: some View {
         TypingDots()

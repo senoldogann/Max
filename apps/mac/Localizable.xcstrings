@@ -99,6 +99,22 @@
         }
       }
     },
+    "Approvals from every chat and scheduled job." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals from every chat and scheduled job."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her sohbetten ve zamanlanmış işten gelen onaylar."
+          }
+        }
+      }
+    },
     "Ask before risky actions" : {
       "localizations" : {
         "tr" : {
@@ -667,12 +683,18 @@
         }
       }
     },
-    "Max asks before paying, sending, deleting or changing system settings in this chat." : {
+    "Max asks before paying, sending, deleting or changing system settings in the open chat." : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max asks before paying, sending, deleting or changing system settings in the open chat."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+            "value" : "Max açık sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
           }
         }
       }
@@ -1695,6 +1717,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@” için yanıtınız Max'e ulaşmamış olabilir: %2$@"
+          }
+        }
+      }
+    }
+,
+    "General" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genel"
           }
         }
       }

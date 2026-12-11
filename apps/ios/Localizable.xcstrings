@@ -95,6 +95,22 @@
         }
       }
     },
+    "Approvals from every chat and scheduled job." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals from every chat and scheduled job."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her sohbetten ve zamanlanmış işten gelen onaylar."
+          }
+        }
+      }
+    },
     "Ask before risky actions" : {
       "localizations" : {
         "tr" : {
@@ -569,12 +585,18 @@
         }
       }
     },
-    "Max asks before paying, sending, deleting or changing system settings in this chat." : {
+    "Max asks before paying, sending, deleting or changing system settings in the open chat." : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max asks before paying, sending, deleting or changing system settings in the open chat."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+            "value" : "Max açık sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
           }
         }
       }
@@ -607,6 +629,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max seni bekliyor"
+          }
+        }
+      }
+    },
+    "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max bu iPhone'u artık kabul etmiyor. Yeniden bağlanmak için tekrar eşleştir."
           }
         }
       }
@@ -715,6 +753,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti açar"
+          }
+        }
+      }
+    },
+    "Pair again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar eşleştir"
           }
         }
       }

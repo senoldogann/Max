@@ -10,6 +10,7 @@ extension ChatSession {
     /// is not active, so a backgrounded app sends no polls.
     public func setForegroundActive(_ active: Bool) {
         isForegroundActive = active
+        if active { flushPendingPosts() }
     }
 
     /// Starts the connection watch, once. While the app is in the foreground
@@ -20,6 +21,7 @@ extension ChatSession {
     /// so opening another chat never starts a second watch.
     public func startWatching() {
         guard watchTask == nil else { return }
+        acceptsPosts = true
         watchTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -36,6 +38,8 @@ extension ChatSession {
     public func stopWatching() {
         watchTask?.cancel()
         watchTask = nil
+        acceptsPosts = false
+        detachReply()
     }
 
     /// One watch poll: the authenticated version route, the lightest call
@@ -44,9 +48,11 @@ extension ChatSession {
     /// token is no longer accepted.
     private func pollOnce() async {
         do {
-            _ = try await client.serverInfo()
+            let info = try await client.serverInfo()
+            engineHasQueue = info.chatQueue == true
             consecutiveFailures = 0
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
+            flushPendingPosts()
         } catch {
             if let clientError = error as? MaxClientError,
                 case .http(let statusCode, _) = clientError,
@@ -88,6 +94,7 @@ extension ChatSession {
                 do {
                     let stored = try await client.messages(conversationID: id)
                     transcript = .idle(messages: try stored.map(chatMessage(from:)))
+                    restorePendingBubbles()
                     reloaded = true
                 } catch {
                     chatCacheLogger.warning(
@@ -105,6 +112,8 @@ extension ChatSession {
             if reloaded {
                 writeCache()
             }
+            followQueuedReplies()
+            flushPendingPosts()
         case .lost:
             connectionState = .lost
             isConnected = false

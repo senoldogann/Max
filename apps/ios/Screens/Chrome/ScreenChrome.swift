@@ -17,6 +17,8 @@ import MaxKit
 struct MainScreenChrome: ViewModifier {
 
     let avatarState: AvatarState
+    /// What Max is doing, under the name pill; nil when there is nothing to say.
+    let statusLine: ChatStatusLine?
     let contextIcon: MaxIcon
     let contextLabel: String
     let onMenu: () -> Void
@@ -48,7 +50,7 @@ struct MainScreenChrome: ViewModifier {
                     action: onContext
                 )
             }
-            TopBarIdentity(avatarState: avatarState)
+            TopBarIdentity(avatarState: avatarState, statusLine: statusLine)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -60,6 +62,7 @@ extension View {
     /// Puts the main chrome on a screen that sits in a `NavigationStack`.
     func mainScreenChrome(
         avatarState: AvatarState,
+        statusLine: ChatStatusLine? = nil,
         contextIcon: MaxIcon,
         contextLabel: String,
         onMenu: @escaping () -> Void,
@@ -68,6 +71,7 @@ extension View {
         modifier(
             MainScreenChrome(
                 avatarState: avatarState,
+                statusLine: statusLine,
                 contextIcon: contextIcon,
                 contextLabel: contextLabel,
                 onMenu: onMenu,
@@ -77,22 +81,52 @@ extension View {
     }
 }
 
-/// The 80 pt avatar and the name pill that overlaps its bottom edge by 12 pt.
+/// The header avatar (80 pt by default) and the name pill that overlaps its bottom edge by 12 pt.
 ///
 /// The stack is fixed to its ideal size, so the pill never shrinks and the name never cuts.
 struct TopBarIdentity: View {
 
     let avatarState: AvatarState
+    let statusLine: ChatStatusLine?
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
-        VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
-            // Reactions are dropped until the iOS app has a client that queues them.
-            AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
-            namePill
+        VStack(spacing: 0) {
+            VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
+                // Reactions are dropped until the iOS app has a client that queues them.
+                // The size and disc come from Appearance settings.
+                AvatarView(
+                    state: avatarState,
+                    size: appearance.tokens.avatarDiameter,
+                    background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
+                ) { _ in }
+                namePill
+            }
+            if let statusLine {
+                statusText(statusLine)
+                    .padding(.top, 6)
+            }
         }
         .fixedSize()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Max")
+        .accessibilityLabel(Text(identityLabel))
+    }
+
+    /// VoiceOver reads the name with the status line, so an approval the
+    /// owner cannot see is still announced.
+    private var identityLabel: String {
+        if let statusLine { return "Max, \(statusLine.text)" }
+        return "Max"
+    }
+
+    /// The status line under the name pill: what Max is doing, in the
+    /// approval accent while the run waits on the owner.
+    private func statusText(_ line: ChatStatusLine) -> some View {
+        MaxTheme.verbatim(
+            line.text, style: .caption,
+            color: line.needsApproval ? AvatarState.askRisky.accent : .textSecondary
+        )
+        .lineLimit(1)
     }
 
     private var namePill: some View {

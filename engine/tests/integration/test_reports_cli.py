@@ -149,7 +149,7 @@ def test_reports_migrate_from_v8_without_touching_existing_titles(tmp_path: Path
     initialize_database(path)
     initialize_database(path)
     with closing(connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (9,)
+        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
         assert db.execute("SELECT id FROM problem_reports").fetchall() == []
         assert db.execute("SELECT title, title_kind FROM conversations").fetchall() == [
             ("Generate ideas", "ideas")

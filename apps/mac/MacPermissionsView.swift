@@ -1,28 +1,41 @@
 import MaxKit
 import SwiftUI
 
+/// The Mac Settings scene: the shared Appearance screen on its own tab,
+/// and devices, permissions, onboarding and dictation under General.
 struct MacPermissionsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
-    @AppStorage("appearance") private var appearance: AppearanceChoice = .system
     @State private var rows: [PermissionRow] = []
     @State private var loading = false
     @State private var issue: String?
     @State private var client: MaxClient?
 
     var body: some View {
-        Form {
-            Section("Appearance") {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(AppearanceChoice.allCases, id: \.self) { choice in
-                        Text(choice.title).tag(choice)
+        TabView {
+            AppearanceSettingsScreen()
+                .tabItem {
+                    Label {
+                        Text("Appearance")
+                    } icon: {
+                        MaxIcon.brush.image
                     }
                 }
-                .pickerStyle(.segmented)
-                Text("System follows this Mac; Light and Dark pin Max to one appearance.")
-                    .foregroundStyle(.secondary)
-            }
+            generalTab
+                .tabItem {
+                    Label {
+                        Text("General")
+                    } icon: {
+                        MaxIcon.settings.image
+                    }
+                }
+        }
+        .frame(minWidth: 540, minHeight: 600)
+    }
+
+    private var generalTab: some View {
+        Form {
             Section("Devices") {
                 MacDevicesSection()
             }
@@ -62,7 +75,6 @@ struct MacPermissionsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 475, idealWidth: 540)
         .padding()
         .task { await refresh() }
     }

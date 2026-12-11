@@ -110,9 +110,10 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 
 Mac approvals (`MaxMacApprovalUITests`, task 102; fixture
 `fixtures/approvals.json`, every turn asks through the real approval
-gate, so turn order does not matter). Each test first creates a
-conversation through the API and PATCHes it to `approval_mode ask_risky`
-(a new conversation is `full_auto`); the app opens it as the newest chat:
+gate, so turn order does not matter). Each test starts a new chat and
+turns on "Riskli işlemlerden önce sor" through the Onaylar switch
+(`E2EHarness.turnOnAskFirst`); a new conversation is `full_auto`, and
+an empty one made through the API would never open (task 133):
 
 - `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
 - `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
@@ -257,10 +258,10 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
   it cannot run schedules), which the tests assert as the failure path;
   the success path is covered at the API level by the engine integration
   tests with a real provider configured.
-- A new conversation is `full_auto`, so an approval flow must first set
-  `approval_mode` to `ask_risky` with `PATCH /v1/conversations/{id}`;
-  otherwise a risky step never asks and the flow waits in vain. The
-  approval classes do this through the API before launching the app.
+- A new conversation is `full_auto`, so an approval flow must first turn
+  on the ask-first switch; otherwise a risky step never asks and the flow
+  waits in vain. The approval classes tap the switch in a new chat, which
+  creates the conversation and sets `ask_risky` before the send.
 - The offline flow covers the relaunch path: maxd dying under a running
   app shows no live banner today, so the phase kills maxd between the
   prime and read-only tests and relaunches onto the cached history.

@@ -61,6 +61,28 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
     }
 
+    /// The first approval gives the test a deterministic slow run without a sleep.
+    @MainActor
+    func testSendWhileReplyWaitsAndShowsBothRepliesInOrder() async throws {
+        let app = try await launchAskRiskyChat()
+        requireActingWindow()
+        send("First message", in: app)
+        awaitApprovalCard(in: app)
+        send("Second message", in: app)
+        let queued = app.descendants(matching: .any)["chat-message-queued"].firstMatch
+        XCTAssertTrue(queued.waitForExistence(timeout: 8))
+        XCTAssertTrue(E2EHarness.transcriptElement(containingLabel: "Second message", in: app).exists)
+        decide(Label.allow, in: app)
+        assertText(Self.allowedText, in: app, timeout: 8)
+        awaitApprovalCard(in: app)
+        XCTAssertTrue(queued.waitForNonExistence(timeout: 8))
+        decide(Label.deny, in: app)
+        assertText(Self.deniedText, in: app, timeout: 8)
+        let first = E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app)
+        let second = E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app)
+        XCTAssertLessThan(first.frame.midY, second.frame.midY)
+    }
+
     /// Deny: the card shows, Reddet ends the run with the denied text.
     @MainActor
     func testApprovalDenyEndsRun() async throws {
@@ -239,62 +261,19 @@ final class MaxMacApprovalUITests: XCTestCase {
         return try E2EHarness.requireDataDirectory()
     }
 
-    /// A fresh ask_risky conversation through the API, then the app on it:
-    /// a new conversation is full_auto, so the PATCH must land before the
-    /// send, and the app opens the newest chat, which is this one.
+    /// The app on a new chat with "Ask before risky actions" turned on
+    /// through its switch: a new conversation is full_auto, so the mode
+    /// must land before the send.
     @MainActor
     private func launchAskRiskyChat() async throws -> XCUIApplication {
         let dataDirectory = try requirePhase("MAX_E2E_APPROVALS")
-        let token = try String(
-            contentsOfFile: dataDirectory + "/local-device-token", encoding: .utf8
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
-        let created: CreatedConversation = try await api(
-            method: "POST", path: "v1/conversations", token: token,
-            body: CreateConversationBody()
-        )
-        let _: CreatedConversation = try await api(
-            method: "PATCH", path: "v1/conversations/\(created.id)", token: token,
-            body: ApprovalModeBody(approvalMode: "ask_risky")
-        )
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
+        E2EHarness.turnOnAskFirst(in: app)
         return app
-    }
-
-    /// The conversation the API answers with; only the id is read.
-    private struct CreatedConversation: Decodable {
-        let id: String
-    }
-
-    /// The empty body a conversation creation takes.
-    private struct CreateConversationBody: Encodable {}
-
-    /// The approval-mode patch body.
-    private struct ApprovalModeBody: Encodable {
-        let approvalMode: String
-
-        enum CodingKeys: String, CodingKey {
-            case approvalMode = "approval_mode"
-        }
-    }
-
-    /// One authenticated JSON call to the local maxd.
-    @MainActor
-    private func api<Body: Encodable, Response: Decodable>(
-        method: String, path: String, token: String, body: Body
-    ) async throws -> Response {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:8770/\(path)")!)
-        request.httpMethod = method
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(body)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        XCTAssertTrue((200..<300).contains(status), "\(method) \(path) answered \(status)")
-        return try JSONDecoder().decode(Response.self, from: data)
     }
 
     /// Types `text` into the composer and sends it.
@@ -327,10 +306,13 @@ final class MaxMacApprovalUITests: XCTestCase {
     }
 
     /// Clicks the card's `label` button once it can take the click; the
-    /// card may still be animating in when its buttons first exist.
+    /// card may still be animating in when its buttons first exist. The
+    /// Approvals inspector, left open by the ask-first switch, lists the same
+    /// approval with its own Allow and Deny buttons; the chat column comes
+    /// first in the accessibility tree, so the first match is the card's.
     @MainActor
     private func decide(_ label: String, in app: XCUIApplication) {
-        let button = app.buttons[label]
+        let button = app.buttons[label].firstMatch
         let hittable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"),
             object: button

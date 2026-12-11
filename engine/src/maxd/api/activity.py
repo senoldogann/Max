@@ -41,6 +41,11 @@ class ActivityItemOut(BaseModel):
     in the order it used them; the apps localize the kinds, so no raw tool
     id reaches the screen. It is empty for a waiting, failed or
     interrupted row. ``detail`` keeps the raw tool ids for older clients.
+
+    ``conversation_title`` is the side chat's own title and
+    ``is_main_chat`` says the run belongs to the owner's main chat, so a
+    row named by what was asked can still say which chat it came from.
+    Older clients ignore both keys.
     """
 
     id: str
@@ -58,6 +63,8 @@ class ActivityItemOut(BaseModel):
     error_detail: RunErrorDetail | None
     engine_title_kind: EngineTitleKind | None
     actions: list[ActivityActionKind]
+    conversation_title: str | None
+    is_main_chat: bool
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -86,6 +93,8 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 else None,
                 engine_title_kind=item.engine_title_kind,
                 actions=list(item.actions),
+                conversation_title=item.conversation_title,
+                is_main_chat=item.is_main_chat,
             )
             for item in store.list_items(limit)
         ]

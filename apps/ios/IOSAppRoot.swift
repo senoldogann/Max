@@ -13,7 +13,7 @@ struct IOSAppRoot: View {
 
     var body: some View {
         if case .unpaired = connection {
-            PairingScreen(onPaired: { client in connection = .connected(client) })
+            PairingScreen(onPaired: { client, token in connection = .connected(client, token) })
         } else {
             IOSRootView(connection: connection, onUnpaired: { connection = .unpaired })
         }

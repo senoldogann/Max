@@ -79,3 +79,33 @@ public func approvalDisplayDate(_ approval: Approval) -> Date? {
 public func conversationApprovalMode(_ conversation: ConversationOut) -> ApprovalMode? {
     conversation.approvalMode.flatMap(ApprovalMode.init(rawValue:))
 }
+
+/// The line under an approval's summary: which chat or scheduled job it
+/// belongs to. A scheduled run reads with its schedule's prompt, a chat
+/// with its title; one with neither reads with the localized fallback
+/// for its kind.
+public func approvalSourceText(for approval: Approval, locale: Locale) -> String {
+    let title = approval.conversationTitle.flatMap(oneLineText)
+        ?? fallbackApprovalSourceTitle(scheduled: approval.scheduleID != nil, locale: locale)
+    if approval.scheduleID != nil {
+        return String(
+            localized: LocalizedStringResource("Scheduled: \(title)", locale: locale, bundle: .module)
+        )
+    }
+    return String(
+        localized: LocalizedStringResource("Chat: \(title)", locale: locale, bundle: .module)
+    )
+}
+
+/// The title for an approval whose conversation sent none: a scheduled
+/// run reads as scheduled work, a chat as a new chat.
+private func fallbackApprovalSourceTitle(scheduled: Bool, locale: Locale) -> String {
+    if scheduled {
+        return String(
+            localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module)
+        )
+    }
+    return String(
+        localized: LocalizedStringResource("New chat", locale: locale, bundle: .module)
+    )
+}

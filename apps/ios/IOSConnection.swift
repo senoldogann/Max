@@ -12,12 +12,17 @@ import SwiftUI
 /// directory with `SIMCTL_CHILD_MAX_DATA_DIR`. That code is compiled only
 /// for the Simulator, so a device build has no path to the token file.
 enum IOSConnection {
-    case connected(MaxClient)
+    /// The client and the device token it holds, kept so a reconnect can
+    /// tell a fresh token from the one maxd just rejected.
+    case connected(MaxClient, String)
     /// No paired token: show the pairing screen.
     case unpaired
     /// maxd did not answer, but the chat can still open on its cached history.
     case offline(ChatSession, String)
-    case unavailable(String)
+    /// Unavailable with its reason and, when a connection attempt decided
+    /// it, that attempt's transition, so the screen can offer pairing
+    /// again for a rejected token without comparing localized strings.
+    case unavailable(String, ConnectionAttemptTransition?)
 
     /// The paired connection when a token is stored, else the Simulator's
     /// local connection, else unpaired. In the Simulator a missing token
@@ -31,7 +36,8 @@ enum IOSConnection {
                     deviceToken: credentials.token,
                     session: .shared,
                     diagnostics: .shared
-                )
+                ),
+                credentials.token
             )
         }
         #if targetEnvironment(simulator)
@@ -43,16 +49,32 @@ enum IOSConnection {
                     dataDirectory: LocalDeviceToken.defaultDataDirectory()
                 )
                 return .connected(
-                    MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
+                    MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared),
+                    token
                 )
             } catch LocalDeviceTokenError.missingFile {
                 return .unpaired
             } catch {
-                return .unavailable(error.localizedDescription)
+                return .unavailable(error.localizedDescription, nil)
             }
         #else
             return .unpaired
         #endif
+    }
+
+    /// The device token the client holds, or nil without a client.
+    var token: String? {
+        if case .connected(_, let token) = self {
+            return token
+        }
+        return nil
+    }
+
+    /// Why the app is unavailable after maxd rejected its token.
+    static var tokenRejectedReason: String {
+        String(
+            localized: "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect."
+        )
     }
 
     /// Why there is no connection, or nil when connected.
@@ -60,15 +82,33 @@ enum IOSConnection {
         switch self {
         case .connected, .unpaired:
             return nil
-        case .offline(_, let reason), .unavailable(let reason):
+        case .offline(_, let reason), .unavailable(let reason, _):
             return reason
         }
     }
+
+    /// The way back the unavailable screen offers, from the transition
+    /// that made the app unavailable; nil when no attempt decided it.
+    var unavailableAction: UnavailableAction? {
+        guard case .unavailable(_, let transition?) = self else {
+            return nil
+        }
+        return MaxKit.unavailableAction(transition: transition)
+    }
 }
 
-/// One centered line with the reason there is no connection, under a plug icon.
+/// A button under the unavailable message: its title and what it does.
+struct IOSUnavailableButton {
+    let title: LocalizedStringResource
+    let perform: () -> Void
+}
+
+/// One centered line with the reason there is no connection, under a plug
+/// icon, with the way back as a centered button when there is one: "Pair
+/// again" for a rejected token, "Try again" for another failure.
 struct IOSUnavailableView: View {
     let reason: String
+    let button: IOSUnavailableButton?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -81,10 +121,25 @@ struct IOSUnavailableView: View {
                 .accessibilityHidden(true)
             MaxTheme.verbatim(reason, style: .body, color: .textSecondary)
                 .multilineTextAlignment(.center)
+            if let button {
+                Button(action: button.perform) {
+                    MaxTheme.text(button.title, style: .body)
+                        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                        .padding(.vertical, 10)
+                        .background(
+                            MaxTheme.ColorToken.surfaceMuted.color, in: Capsule()
+                        )
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
-        .accessibilityElement(children: .combine)
+        // With a button, the children stay separate so VoiceOver reaches
+        // it as a button named by its title; without it, icon and reason
+        // read as one element.
+        .accessibilityElement(children: button == nil ? .combine : .contain)
     }
 }

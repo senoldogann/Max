@@ -237,6 +237,78 @@ public enum MaxTheme {
         guard let tracking = style.tracking else { return styled }
         return styled.tracking(tracking)
     }
+
+    /// One chat theme swatch from `docs/design.md`, "Chat themes": the owner's bubble,
+    /// the text on it, the accent (send button, links, selection) and the glyph on the
+    /// accent. `.ink` is the original look, so it is the default.
+    ///
+    /// Every pair is contrast-checked by the tests: bubble text, accent on the screen
+    /// background and the accent glyph all clear 4.5:1 in both appearances. That is why
+    /// the dark accent is a lighter shade than the dark bubble, with a dark glyph on it.
+    public enum ChatSwatch: String, CaseIterable, Codable, Sendable {
+        case ink
+        case blue
+        case violet
+        case teal
+        case green
+        case rose
+        case amber
+
+        /// The owner's chat bubble.
+        public var bubble: ColorPair {
+            switch self {
+            case .ink: return ColorToken.userBubble.pair
+            case .blue: return ColorPair(light: "#1D5FD6", dark: "#2F6FDE")
+            case .violet: return ColorPair(light: "#6D28D9", dark: "#7C3AED")
+            case .teal: return ColorPair(light: "#0F766E", dark: "#128277")
+            case .green: return ColorPair(light: "#15803D", dark: "#15803D")
+            case .rose: return ColorPair(light: "#BE123C", dark: "#E11D48")
+            case .amber: return ColorPair(light: "#B45309", dark: "#B45309")
+            }
+        }
+
+        /// Text on the owner's bubble.
+        public var onBubble: ColorPair {
+            switch self {
+            case .ink: return ColorToken.background.pair
+            default: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
+            }
+        }
+
+        /// The accent: send button, links and selection.
+        public var accent: ColorPair {
+            switch self {
+            case .ink: return ColorToken.textPrimary.pair
+            case .blue: return ColorPair(light: "#1D5FD6", dark: "#7FB0F5")
+            case .violet: return ColorPair(light: "#6D28D9", dark: "#B79CFA")
+            case .teal: return ColorPair(light: "#0F766E", dark: "#5EEAD4")
+            case .green: return ColorPair(light: "#15803D", dark: "#86EFAC")
+            case .rose: return ColorPair(light: "#BE123C", dark: "#FDA4AF")
+            case .amber: return ColorPair(light: "#B45309", dark: "#FCD34D")
+            }
+        }
+
+        /// The glyph drawn on the accent, such as the composer's send arrow.
+        public var onAccent: ColorPair {
+            switch self {
+            case .ink: return ColorToken.background.pair
+            default: return ColorPair(light: "#FFFFFF", dark: "#111111")
+            }
+        }
+
+        /// The swatch name shown in Appearance settings.
+        public var title: String {
+            switch self {
+            case .ink: return String(localized: "Ink", bundle: .module)
+            case .blue: return String(localized: "Blue", bundle: .module)
+            case .violet: return String(localized: "Violet", bundle: .module)
+            case .teal: return String(localized: "Teal", bundle: .module)
+            case .green: return String(localized: "Green", bundle: .module)
+            case .rose: return String(localized: "Rose", bundle: .module)
+            case .amber: return String(localized: "Amber", bundle: .module)
+            }
+        }
+    }
 }
 
 /// Parses the `#RRGGBB` values used by the design tokens. Pure, so it runs on either platform.
@@ -252,6 +324,27 @@ public enum MaxHex {
             green: Double((value >> 8) & 0xFF) / 255,
             blue: Double(value & 0xFF) / 255
         )
+    }
+}
+
+/// WCAG contrast between two `#RRGGBB` colors. Pure, so the tests can pin every
+/// chat swatch in `docs/design.md` at 4.5:1 or better.
+public enum MaxContrast {
+    /// The contrast ratio, from 1 (identical) to 21 (black on white).
+    public static func ratio(_ first: String, _ second: String) -> Double {
+        let a = relativeLuminance(first)
+        let b = relativeLuminance(second)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    private static func relativeLuminance(_ hex: String) -> Double {
+        let rgb = MaxHex.components(hex)
+        return 0.2126 * linearized(rgb.red) + 0.7152 * linearized(rgb.green)
+            + 0.0722 * linearized(rgb.blue)
+    }
+
+    private static func linearized(_ component: Double) -> Double {
+        component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
     }
 }
 

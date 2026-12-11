@@ -103,6 +103,8 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var createdAt: String
     public var failure: MessageFailureOut?
     public var textKind: EngineMessageKind?
+    public var runID: String?
+    public var runState: ChatRunState?
 
     public init(
         id: String,
@@ -128,12 +130,19 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case createdAt = "created_at"
         case failure
         case textKind = "text_kind"
+        case runID = "run_id"
+        case runState = "run_state"
     }
 }
 
 /// The run started by posting a message.
+public enum ChatRunState: String, Codable, Hashable, Sendable {
+    case queued, running, done, error
+}
+
 public struct CreatedRun: Codable, Equatable, Sendable {
     public var runID: String
+    public var runState: ChatRunState?
 
     public init(runID: String) {
         self.runID = runID
@@ -141,6 +150,7 @@ public struct CreatedRun: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case runID = "run_id"
+        case runState = "run_state"
     }
 }
 
@@ -148,6 +158,7 @@ public struct CreatedRun: Codable, Equatable, Sendable {
 public struct VersionOut: Codable, Equatable, Sendable {
     public var apiVersion: Int
     public var engineVersion: String
+    public var chatQueue: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -157,6 +168,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case apiVersion = "api_version"
         case engineVersion = "engine_version"
+        case chatQueue = "chat_queue"
     }
 }
 
@@ -224,6 +236,12 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var createdAt: String
     public var decidedAt: String?
     public var decidedByDevice: Int?
+    /// The run's conversation and its display title, and the schedule when
+    /// the run came from one, so the lists can say which chat or scheduled
+    /// job an approval belongs to. Nil from an older engine.
+    public var conversationID: String?
+    public var conversationTitle: String?
+    public var scheduleID: String?
 
     public init(
         id: String,
@@ -234,7 +252,10 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         status: ApprovalStatus,
         createdAt: String,
         decidedAt: String?,
-        decidedByDevice: Int?
+        decidedByDevice: Int?,
+        conversationID: String? = nil,
+        conversationTitle: String? = nil,
+        scheduleID: String? = nil
     ) {
         self.id = id
         self.runID = runID
@@ -245,6 +266,9 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.decidedAt = decidedAt
         self.decidedByDevice = decidedByDevice
+        self.conversationID = conversationID
+        self.conversationTitle = conversationTitle
+        self.scheduleID = scheduleID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -257,6 +281,9 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case decidedAt = "decided_at"
         case decidedByDevice = "decided_by_device"
+        case conversationID = "conversation_id"
+        case conversationTitle = "conversation_title"
+        case scheduleID = "schedule_id"
     }
 }
 
@@ -266,6 +293,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
 /// `approval_requested` and `approval_resolved`. Unknown event types and
 /// approval values throw instead of falling back.
 public enum RunEvent: Equatable, Sendable {
+    case started
     case textDelta(String)
     case toolCall(id: String, name: String, argumentsJSON: String?)
     case usage(inputTokens: Int?, outputTokens: Int?)
@@ -280,7 +308,7 @@ extension RunEvent {
     public var isTerminal: Bool {
         switch self {
         case .done, .error: return true
-        case .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
+        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
         }
     }
 }
@@ -315,6 +343,8 @@ extension RunEvent: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .type)
         switch type {
+        case "started":
+            self = .started
         case "text_delta":
             let text = try container.decode(String.self, forKey: .text)
             self = .textDelta(text)
