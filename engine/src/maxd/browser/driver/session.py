@@ -22,6 +22,9 @@ from playwright.async_api import (
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver.act import parse_snapshot_refs, run_steps, validate_steps
+from maxd.browser.driver.check import pass_human_check
+from maxd.browser.driver.check_logic import CheckOutcome, Reading
+from maxd.browser.driver.check_scan import find_checks
 from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
 from maxd.browser.driver.types import (
@@ -218,6 +221,27 @@ class ChromeSession:
             return await run_steps(
                 page, steps, self._issued_refs, self._config.action_timeout_ms, approved, live
             )
+
+    async def probe_checks(self) -> Reading:
+        """The human checks in front of the current page, for the gate to weigh."""
+        async with self._lock:
+            return await find_checks(self._require_page())
+
+    async def check(
+        self,
+        timeout_s: float,
+        authorized: tuple[str, str] | None = None,
+        live: Callable[[], bool] | None = None,
+    ) -> CheckOutcome:
+        """Find the human check in front of the page and press it like a person.
+
+        This does not take the session lock for the loop: a check can wait on
+        the page for the whole timeout, and the live view must keep reading
+        while it does. The caller serializes tool calls on
+        ``BrowserService.actions`` instead, and ``live`` is re-checked before
+        every press.
+        """
+        return await pass_human_check(self._require_page(), timeout_s, authorized, live)
 
     async def new_cdp_session(self) -> CDPSession:
         """A CDP session on the shared page, for screencast and other CDP-only

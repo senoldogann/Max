@@ -14,7 +14,13 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
-from maxd.browser.driver import BrowserDriverError, Step
+from maxd.browser.driver import (
+    BrowserDriverError,
+    CheckRefusedError,
+    Step,
+    front_check,
+    render_check,
+)
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
@@ -36,6 +42,10 @@ class _Find(_NoArguments):
 
 class _Act(_NoArguments):
     steps: list[Step] = Field(min_length=1, max_length=10)
+
+
+class _Check(_NoArguments):
+    timeout_s: float = Field(default=30.0, ge=1.0, le=120.0)
 
 
 def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
@@ -159,6 +169,15 @@ class BrowserTools:
                         _Act,
                     ),
                     self.act,
+                ),
+                (
+                    _spec(
+                        "browser_check",
+                        "Find the human check in front of the page, press it like a person, "
+                        "and say what happened.",
+                        _Check,
+                    ),
+                    self.check,
                 ),
             )
         )
@@ -311,3 +330,63 @@ class BrowserTools:
         except PlaywrightError as error:
             _log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
+
+    async def check(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        try:
+            timeout_s = _Check.model_validate(arguments).timeout_s
+        except ValidationError:
+            return ToolResult("Give browser_check a timeout in seconds.", True)
+        view = self._browser.view()
+        async with self._browser.actions:
+            previous_epoch = view.epoch
+            url = view.issued_url()
+        if url == "about:blank":
+            return ToolResult("Open or look at a page before using browser_check.", True)
+        try:
+            async with self._browser.actions:
+                if view.epoch != previous_epoch:
+                    return _changed()
+                session = await self._browser.session()
+                reading = await session.probe_checks()
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
+            )
+            return ToolResult("The browser could not read this page. Look again.", True)
+        except PlaywrightError as error:
+            _log_browser_failure("browser_check", error)
+            return ToolResult("The browser could not read this page. Look again.", True)
+        # The gate is consulted before any press, outside the actions lock so
+        # waiting on the owner does not hold the browser; the press itself is
+        # re-checked live inside the check.
+        front = front_check(reading.checks)
+        authorized: tuple[str, str] | None = None
+        live: Callable[[], bool] | None = None
+        if front is not None and front.role in ("checkbox", "hold", "widget") and not front.passed:
+            decision = await self._gate.check(
+                run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)
+            )
+            if denied := decision.refusal("Max did not allow this check."):
+                return ToolResult(denied, True)
+            authorized = (front.kind, front.role)
+            live = decision.live
+        try:
+            async with self._browser.actions:
+                if view.epoch != previous_epoch:
+                    return _changed()
+                outcome = await session.check(timeout_s, authorized, live)
+        except CheckRefusedError as error:
+            return ToolResult(str(error), True)
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
+            )
+            return ToolResult("The browser could not finish this check. Look again.", True)
+        except PlaywrightError as error:
+            _log_browser_failure("browser_check", error)
+            return ToolResult("The browser could not finish this check. Look again.", True)
+        return ToolResult(
+            render_check(outcome),
+            False,
+            (outcome.crop,) if outcome.crop is not None else (),
+        )

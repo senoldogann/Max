@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from typing import cast
 
 from mcp import types
@@ -49,9 +50,14 @@ class LocalMcp:
                     isError=True,
                 )
             result = await registry.call(run, name, cast(JsonObject, arguments))
-            return types.CallToolResult(
-                content=[types.TextContent(type="text", text=result.text)], isError=result.is_error
+            content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
+            content.extend(
+                types.ImageContent(
+                    type="image", data=base64.b64encode(image).decode(), mimeType="image/jpeg"
+                )
+                for image in result.images
             )
+            return types.CallToolResult(content=content, isError=result.is_error)
 
         self.sessions = StreamableHTTPSessionManager(
             app=server,
