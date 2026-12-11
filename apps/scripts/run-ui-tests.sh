@@ -230,9 +230,13 @@ fi
 # build steps use, so the phases below only run tests on that build, and
 # no phase compiles or links anything (task 115).
 if [ "$run_mac" -eq 1 ]; then
+  # No team here, so the app is signed ad hoc: without the keychain access
+  # group, which needs a provisioning profile (see project.yml). With it,
+  # macOS refuses to launch the app at all.
   xcodebuild build-for-testing \
     -project Max.xcodeproj -scheme MaxMac \
-    -destination 'platform=macOS'
+    -destination 'platform=macOS' \
+    MAX_MAC_ENTITLEMENTS=
 fi
 if [ "$run_ios" -eq 1 ]; then
   # The build needs no booted device; the wait for the boot is before the

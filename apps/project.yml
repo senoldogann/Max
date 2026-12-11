@@ -68,15 +68,16 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
-    # The data-protection Keychain holds the device proof key; macOS lets an
-    # app use it only with an access group, which needs a signed build.
-    entitlements:
-      path: mac/MaxMac.entitlements
-      properties:
-        keychain-access-groups:
-          - $(AppIdentifierPrefix)dev.senoldogan.max
     settings:
       base:
+        # The data-protection Keychain holds the device proof key; macOS lets
+        # an app use it only with an access group, which needs a provisioning
+        # profile. Ad hoc, macOS refuses to launch an app that claims one
+        # (RunningBoard error 5, launchd 162), so a build without
+        # MAX_DEVELOPMENT_TEAM, as the UI tests make, passes
+        # MAX_MAC_ENTITLEMENTS= to sign without it.
+        MAX_MAC_ENTITLEMENTS: mac/MaxMac.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(MAX_MAC_ENTITLEMENTS)
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
         PRODUCT_NAME: Max
         GENERATE_INFOPLIST_FILE: YES
