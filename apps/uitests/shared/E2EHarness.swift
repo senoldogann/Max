@@ -174,7 +174,10 @@ enum E2EHarness {
         XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
         activate(segment)
         let toggle = app.descendants(matching: .any)["ask-first-switch"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no ask-first switch")
+        XCTAssertTrue(
+            toggle.waitForExistence(timeout: 10),
+            "no ask-first switch. Accessibility tree:\n\(app.debugDescription)"
+        )
         let enabled = NSPredicate(format: "isEnabled == true")
         let ready = XCTNSPredicateExpectation(predicate: enabled, object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "switch stayed disabled")
