@@ -87,6 +87,7 @@ while [ "$attempt" -lt 100 ]; do
     token=$(cat "$token_file")
     if [ -n "$token" ] && curl -fsS \
       -H "Authorization: Bearer $token" \
+      -H "X-Max-API: 3" \
       http://127.0.0.1:8770/v1/conversations >/dev/null 2>&1; then
       echo "$data_dir"
       wait "$maxd_pid"
