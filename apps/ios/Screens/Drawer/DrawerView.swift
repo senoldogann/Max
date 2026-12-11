@@ -135,8 +135,10 @@ struct DrawerView: View {
         }
     }
 
-    /// One destination: a 40 pt row in a 44 pt touch target, with the current one in a
+    /// One destination: at least a 40 pt row in a 44 pt touch target, with the current one in a
     /// `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides.
+    /// Minimum heights, not fixed ones, so the row grows with Dynamic Type
+    /// instead of clipping a larger label.
     private func tabRow(_ tab: DrawerTab) -> some View {
         Button {
             onSelect(tab.id)
@@ -146,7 +148,7 @@ struct DrawerView: View {
                 MaxTheme.verbatim(tab.title, style: .body)
                 Spacer(minLength: 0)
             }
-            .frame(height: MaxTheme.Spacing.drawerRowHeight)
+            .frame(minHeight: MaxTheme.Spacing.drawerRowHeight)
             .background {
                 if tab.id == selectedID {
                     Capsule()
@@ -155,7 +157,7 @@ struct DrawerView: View {
                         .padding(.trailing, -DrawerMetrics.selectedHighlightTrailingOverhang)
                 }
             }
-            .frame(height: DrawerMetrics.rowTouchHeight)
+            .frame(minHeight: DrawerMetrics.rowTouchHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -316,7 +318,7 @@ struct DrawerView: View {
             .accessibilityLabel("Search chats")
         }
         .padding(.horizontal, 14)
-        .frame(height: drawerButtonSize)
+        .frame(minHeight: drawerButtonSize)
         .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
     }
 

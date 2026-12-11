@@ -51,6 +51,35 @@ final class LiveBrowserStateTests: XCTestCase {
         XCTAssertEqual(state.display, .live)
     }
 
+    func testReconnectingShowsReconnecting() {
+        var state = LiveBrowserStreamState()
+        state.apply(.reconnecting(attempt: 1))
+        XCTAssertEqual(state.display, .reconnecting)
+    }
+
+    func testReconnectingWinsOverAStaleFrame() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 2))
+        XCTAssertEqual(state.display, .reconnecting)
+    }
+
+    func testAFrameAfterReconnectingShowsLiveAgain() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.frame(Self.frame()))
+        XCTAssertEqual(state.display, .live)
+    }
+
+    func testAnIdleReportAfterReconnectingShowsIdle() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.browserIdle(true))
+        XCTAssertEqual(state.display, .idle)
+    }
+
     private static func frame() -> LiveFrame {
         LiveFrame(
             stream: .browser,

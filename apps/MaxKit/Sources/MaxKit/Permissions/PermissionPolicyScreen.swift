@@ -1,4 +1,9 @@
+import os
 import SwiftUI
+
+/// The Permissions screen's log: a grant-report failure is logged here
+/// with its error, never swallowed, while the policy rows still load.
+private let policyLogger = Logger(subsystem: "dev.senoldogan.max", category: "Policy")
 
 /// Which surface the Permissions screen is on. The policy rows are the
 /// same; the macOS grants below them differ: the Mac offers the System
@@ -139,12 +144,18 @@ public struct PermissionPolicyScreen: View {
             }
         }
         // The grant report is read on its own: a failure there never hides
-        // the policy rows, it only leaves the grants section out.
-        if let report = try? await client.permissions() {
+        // the policy rows, it only leaves the grants section out. The
+        // failure is logged with its error instead of swallowed.
+        do {
+            let report = try await client.permissions()
             permissions = report
             #if os(macOS)
             appNames = installedAppNames(bundleIDs: report.automation.map(\.bundleID))
             #endif
+        } catch {
+            policyLogger.warning(
+                "Could not read the grant report: \(String(describing: error), privacy: .public)"
+            )
         }
     }
 

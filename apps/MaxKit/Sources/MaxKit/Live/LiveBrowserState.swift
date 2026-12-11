@@ -9,6 +9,9 @@ public enum LiveBrowserDisplayState: Sendable, Equatable {
     case idle
     /// A page is showing.
     case live
+    /// The socket dropped and the client is retrying. It wins over a
+    /// stale frame: a frozen picture must not read as live.
+    case reconnecting
 }
 
 /// The browser stream's state, folded from `LiveStreamEvent`s. Pure: the
@@ -17,13 +20,16 @@ public enum LiveBrowserDisplayState: Sendable, Equatable {
 public struct LiveBrowserStreamState: Sendable, Equatable {
     public var isIdle = false
     public var hasFrame = false
+    public var isReconnecting = false
 
     public init() {}
 
-    /// The state to show, from the events seen so far. Idle wins over a
-    /// stale frame: the last page stays on screen only while a page is
-    /// showing, never as a white frame with a Live caption.
+    /// The state to show, from the events seen so far. Reconnecting wins
+    /// over a stale frame; idle wins over a stale frame: the last page
+    /// stays on screen only while a page is showing, never as a white
+    /// frame with a Live caption.
     public var display: LiveBrowserDisplayState {
+        if isReconnecting { return .reconnecting }
         if isIdle { return .idle }
         if hasFrame { return .live }
         return .waiting
@@ -35,8 +41,12 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
             // Frames only flow while a page is showing, so a frame ends idle.
             hasFrame = true
             isIdle = false
+            isReconnecting = false
         case .browserIdle(let idle):
             isIdle = idle
+            isReconnecting = false
+        case .reconnecting:
+            isReconnecting = true
         }
     }
 }
