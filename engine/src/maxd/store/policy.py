@@ -78,6 +78,14 @@ class PolicyProofError(RuntimeError):
     """A loosening proof failed; the reason stays in the log, never the client."""
 
 
+class PolicyChallengeLimitError(RuntimeError):
+    """The device already holds the maximum pending challenges."""
+
+
+#: A device holds at most this many unconsumed, unexpired challenges.
+MAX_PENDING_CHALLENGES_PER_DEVICE = 5
+
+
 @dataclass(frozen=True, slots=True)
 class PolicyChallenge:
     """A single-use loosening challenge, bound to the device that asked."""
@@ -183,7 +191,6 @@ def _verify_proof(
     new: Choice,
     revision: int,
     proof: "PolicyProof",
-    now: datetime,
 ) -> None:
     """Check the challenge and the signature, then consume the challenge."""
     try:
@@ -195,7 +202,6 @@ def _verify_proof(
             new,
             str(revision),
             "policy",
-            now,
         )
     except DeviceProofError as error:
         raise PolicyProofError(str(error)) from None
@@ -233,7 +239,13 @@ class PolicyStore:
             return _read(connection)
 
     def create_challenge(self, device_id: int, now: datetime) -> PolicyChallenge:
-        """Issue a single-use loosening challenge bound to one device."""
+        """Issue a single-use loosening challenge bound to one device.
+
+        Expired or consumed rows for the device are pruned first, so a
+        loop asking for challenges cannot grow the table; at most five
+        pending challenges are held per device, and the sixth ask fails
+        without writing anything.
+        """
         self.initialize()
         challenge = PolicyChallenge(
             new_challenge_id(),
@@ -241,6 +253,18 @@ class PolicyStore:
             now + timedelta(seconds=CHALLENGE_TTL_SECONDS),
         )
         with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "DELETE FROM policy_challenges WHERE device_id = ?"
+                " AND (consumed_at IS NOT NULL OR expires_at <= ?)",
+                (device_id, now.timestamp()),
+            )
+            pending = connection.execute(
+                "SELECT COUNT(*) FROM policy_challenges WHERE device_id = ?",
+                (device_id,),
+            ).fetchone()
+            if pending is not None and pending[0] >= MAX_PENDING_CHALLENGES_PER_DEVICE:
+                raise PolicyChallengeLimitError("too many pending challenges for this device")
             connection.execute(
                 "INSERT INTO policy_challenges (challenge_id, device_id, nonce, expires_at)"
                 " VALUES (?, ?, ?, ?)",
@@ -259,7 +283,6 @@ class PolicyStore:
         choice: Choice,
         expected_revision: int,
         proof: PolicyProof,
-        now: datetime,
     ) -> Policy:
         """Apply one category change on a verified device proof.
 
@@ -275,6 +298,6 @@ class PolicyStore:
                 raise StalePolicyRevisionError("the permission policy revision has moved")
             old = current.choice_for(category)
             if is_loosening(category, old, choice):
-                _verify_proof(connection, category, old, choice, expected_revision, proof, now)
+                _verify_proof(connection, category, old, choice, expected_revision, proof)
             _write(connection, category, choice, expected_revision)
             return _read(connection)

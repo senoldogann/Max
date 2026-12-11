@@ -1,7 +1,6 @@
 """Device-authenticated conversation routes."""
 
 import logging
-from datetime import UTC, datetime
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -81,7 +80,7 @@ def _apply_patch(
     )
     try:
         summary = conversations.update_conversation_with_proof(
-            conversation_id, body.title, body.approval_mode, proof, datetime.now(UTC)
+            conversation_id, body.title, body.approval_mode, proof
         )
     except DeviceProofError as error:
         # Every proof failure answers the same 403; the reason goes

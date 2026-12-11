@@ -26,6 +26,7 @@ from maxd.store.policy import (
     Choice,
     EffectiveResult,
     Policy,
+    PolicyChallengeLimitError,
     PolicyCorruptError,
     PolicyLooseningError,
     PolicyProof,
@@ -136,7 +137,6 @@ def _apply_patch(
     expected: int,
     proof: ProofBody | None,
     device_id: int,
-    now: datetime,
 ) -> Policy:
     """Apply one category change, verifying a device proof when it loosens."""
     try:
@@ -156,7 +156,6 @@ def _apply_patch(
                 choice,
                 expected,
                 PolicyProof(device_id, proof.challenge_id, proof.signature),
-                now,
             )
         except StalePolicyRevisionError:
             raise _problem(412, "stale_revision", "The permission policy has changed.") from None
@@ -195,7 +194,14 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
         device_id: Annotated[int, Depends(require_device_token)],
         response: Response,
     ) -> ChallengeOut:
-        challenge = store.create_challenge(device_id, datetime.now(UTC))
+        try:
+            challenge = store.create_challenge(device_id, datetime.now(UTC))
+        except PolicyChallengeLimitError:
+            raise _problem(
+                429,
+                "too_many_challenges",
+                "Too many pending challenges for this device.",
+            ) from None
         response.headers["Cache-Control"] = "no-store"
         return ChallengeOut(
             challenge_id=challenge.challenge_id,
@@ -227,6 +233,5 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
             _expected_revision(request),
             body.proof,
             device_id,
-            datetime.now(UTC),
         )
         return _out(policy, response)

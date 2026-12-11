@@ -275,7 +275,6 @@ class ScheduleStore:
                     new_mode,
                     "none",
                     "schedule_mode",
-                    now,
                 )
             return _apply_patch(db, schedule_id, patch, prior, now)
 

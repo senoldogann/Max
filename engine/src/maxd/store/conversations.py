@@ -255,9 +255,7 @@ class ConversationStore:
         caller can widen the mode without the device proof a later
         method carries.
         """
-        return self.update_conversation_with_proof(
-            conversation_id, title, approval_mode, None, datetime.now(UTC)
-        )
+        return self.update_conversation_with_proof(conversation_id, title, approval_mode, None)
 
     def update_conversation_with_proof(
         self,
@@ -265,7 +263,6 @@ class ConversationStore:
         title: str | None,
         approval_mode: ApprovalMode | None,
         proof: DeviceProof | None,
-        now: datetime,
     ) -> ConversationSummary | None:
         """Change the name and/or approval mode, proving a loosening.
 
@@ -303,7 +300,6 @@ class ConversationStore:
                     new_mode,
                     "none",
                     "conversation_mode",
-                    now,
                 )
             changed = connection.execute(
                 "UPDATE conversations SET title = coalesce(?, title),"

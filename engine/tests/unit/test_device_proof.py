@@ -6,20 +6,31 @@ for byte. muse2 (task 163) sends a fixed cross-side vector later; it
 belongs here as an extra case, not a replacement.
 """
 
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+
 import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from maxd.store import DeviceTokenStore, connect
 from maxd.store.device_proof import (
+    DeviceProof,
+    DeviceProofError,
     canonical_policy_bytes,
     canonical_proof_bytes,
     decode_base64url,
     decode_proof_public_key,
     encode_base64url,
     new_nonce,
+    verify_and_consume_proof,
     verify_proof_signature,
 )
+from maxd.store.policy import PolicyStore
+from maxd.store.tokens import PAIR_APPROVAL_SECONDS
 
 
 def _key_pair() -> tuple[ec.EllipticCurvePrivateKey, bytes]:
@@ -114,3 +125,106 @@ def test_a_nonce_is_32_random_bytes_without_padding() -> None:
     assert "=" not in nonce
     assert len(decode_base64url(nonce)) == 32
     assert new_nonce() != nonce
+
+
+def test_verification_rejects_a_non_p256_curve() -> None:
+    """A valid P-384 signature over the same bytes still fails: P-256 only."""
+    p384 = ec.generate_private_key(ec.SECP384R1())
+    der384 = p384.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    canonical = canonical_policy_bytes(7, "payment", "ask", "allow", 2, "n0nce")
+    signature = encode_base64url(p384.sign(canonical, ec.ECDSA(hashes.SHA256())))
+    assert not verify_proof_signature(der384, signature, canonical)
+
+
+def _active_device(
+    tmp_path: Path,
+) -> tuple[Path, DeviceTokenStore, int, ec.EllipticCurvePrivateKey, str]:
+    """An active paired device with a P-256 key enrolled, on a fresh store."""
+    path = tmp_path / "maxd.sqlite3"
+    tokens = DeviceTokenStore(path)
+    tokens.initialize()
+    device = tokens.lookup(tokens.create_device_token("Phone"))
+    assert device is not None
+    private, der = _key_pair()
+    key_text = encode_base64url(der)
+    assert tokens.set_proof_key(device.id, key_text)
+    return path, tokens, device.id, private, key_text
+
+
+def _signed_proof(
+    path: Path, device_id: int, private: ec.EllipticCurvePrivateKey
+) -> tuple[str, str]:
+    """A fresh challenge for the device and a signature over its bytes."""
+    challenge = PolicyStore(path).create_challenge(device_id, datetime.now(UTC))
+    canonical = canonical_proof_bytes(
+        device_id, "policy:payment", "ask", "allow", "2", "policy", challenge.nonce
+    )
+    signature = encode_base64url(private.sign(canonical, ec.ECDSA(hashes.SHA256())))
+    return challenge.challenge_id, signature
+
+
+def _verify(path: Path, device_id: int, challenge_id: str, signature: str) -> None:
+    with closing(connect(path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        verify_and_consume_proof(
+            connection,
+            DeviceProof(device_id, challenge_id, signature),
+            "policy:payment",
+            "ask",
+            "allow",
+            "2",
+            "policy",
+        )
+
+
+def test_active_device_proof_verifies_and_consumes(tmp_path: Path) -> None:
+    path, _, device_id, private, _ = _active_device(tmp_path)
+    challenge_id, signature = _signed_proof(path, device_id, private)
+    before = datetime.now(UTC)
+    _verify(path, device_id, challenge_id, signature)
+    after = datetime.now(UTC)
+    with sqlite3.connect(path) as connection:
+        consumed = connection.execute(
+            "SELECT consumed_at FROM policy_challenges WHERE challenge_id = ?",
+            (challenge_id,),
+        ).fetchone()
+    assert consumed is not None and consumed[0] is not None
+    assert before.timestamp() <= consumed[0] <= after.timestamp()
+
+
+def test_pending_device_cannot_use_its_key(tmp_path: Path) -> None:
+    """The key sits on the pending row until allow; it cannot sign yet."""
+    path = tmp_path / "maxd.sqlite3"
+    tokens = DeviceTokenStore(path)
+    tokens.initialize()
+    private, der = _key_pair()
+    device_id, _ = tokens.create_pending(
+        "Phone", None, datetime.now(UTC), PAIR_APPROVAL_SECONDS, encode_base64url(der)
+    )
+    challenge_id, signature = _signed_proof(path, device_id, private)
+    with pytest.raises(DeviceProofError):
+        _verify(path, device_id, challenge_id, signature)
+
+
+def test_revoked_device_cannot_use_its_key(tmp_path: Path) -> None:
+    """A revoked row keeps no usable key, even if the key column survived."""
+    path, _, device_id, private, _ = _active_device(tmp_path)
+    with sqlite3.connect(path) as connection, connection:
+        connection.execute(
+            "UPDATE devices SET revoked_at = ? WHERE id = ?",
+            (datetime.now(UTC).isoformat(), device_id),
+        )
+    challenge_id, signature = _signed_proof(path, device_id, private)
+    with pytest.raises(DeviceProofError):
+        _verify(path, device_id, challenge_id, signature)
+
+
+def test_stored_non_p256_key_is_unreadable(tmp_path: Path) -> None:
+    """A P-384 key stored past enrollment is refused before the signature."""
+    path, tokens, device_id, _, _ = _active_device(tmp_path)
+    p384 = ec.generate_private_key(ec.SECP384R1())
+    der384 = p384.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    assert tokens.set_proof_key(device_id, encode_base64url(der384))
+    challenge_id, signature = _signed_proof(path, device_id, p384)
+    with pytest.raises(DeviceProofError):
+        _verify(path, device_id, challenge_id, signature)

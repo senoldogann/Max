@@ -376,3 +376,78 @@ def test_extra_proof_fields_are_422(tmp_path: Path) -> None:
         )
         assert extra.status_code == 422
         assert _revision(client, headers) == 2
+
+
+def _challenge_rows(settings: Settings, device_id: int) -> list[tuple[float, float | None]]:
+    with sqlite3.connect(settings.database_path) as connection:
+        rows = connection.execute(
+            "SELECT expires_at, consumed_at FROM policy_challenges"
+            " WHERE device_id = ? ORDER BY rowid",
+            (device_id,),
+        ).fetchall()
+    return [(float(expires), consumed) for expires, consumed in rows]
+
+
+def test_challenge_loop_cannot_grow_the_table(tmp_path: Path) -> None:
+    """Five pending challenges per device; the sixth is 429 and writes nothing."""
+    client, settings, local_auth = _setup(tmp_path)
+    private, key_text = _key_pair()
+    with client:
+        device_id, headers = _pair(client, local_auth, "Phone", key_text)
+        _tighten_payment_to_ask(client, headers)
+        challenges = [_challenge(client, headers) for _ in range(5)]
+        sixth = client.post("/v1/policy/challenges", headers=headers)
+        assert sixth.status_code == 429, sixth.text
+        assert sixth.json()["detail"]["code"] == "too_many_challenges"
+        assert len(_challenge_rows(settings, device_id)) == 5
+        # The cap is per device: a second device still gets a challenge.
+        _, headers_b = _pair(client, local_auth, "Phone B", _key_pair()[1])
+        assert client.post("/v1/policy/challenges", headers=headers_b).status_code == 201
+        assert len(_challenge_rows(settings, device_id)) == 5
+        # Consuming one frees a slot, and the consumed row is pruned on issue.
+        first_id, first_nonce, _ = challenges[0]
+        signature = _sign(private, device_id, "payment", "ask", "allow", 2, first_nonce)
+        loosened = _patch_with_proof(client, headers, "payment", "allow", 2, first_id, signature)
+        assert loosened.status_code == 200
+        assert client.post("/v1/policy/challenges", headers=headers).status_code == 201
+        rows = _challenge_rows(settings, device_id)
+        assert len(rows) == 5
+        assert all(consumed is None for _, consumed in rows)
+        # An expired row is pruned on the next issue instead of counting.
+        with sqlite3.connect(settings.database_path) as connection, connection:
+            connection.execute(
+                "UPDATE policy_challenges SET expires_at = ? WHERE challenge_id = ?",
+                (
+                    (datetime.now(UTC) - timedelta(seconds=1)).timestamp(),
+                    challenges[1][0],
+                ),
+            )
+        assert client.post("/v1/policy/challenges", headers=headers).status_code == 201
+        rows = _challenge_rows(settings, device_id)
+        assert len(rows) == 5
+        assert all(expires > datetime.now(UTC).timestamp() for expires, _ in rows)
+
+
+def test_stored_non_p256_key_cannot_loosen(tmp_path: Path) -> None:
+    """A P-384 key stored past enrollment is refused, valid signature or not."""
+    client, settings, local_auth = _setup(tmp_path)
+    _, key_text = _key_pair()
+    p384 = ec.generate_private_key(ec.SECP384R1())
+    der384 = p384.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    with client:
+        device_id, headers = _pair(client, local_auth, "Phone", key_text)
+        _tighten_payment_to_ask(client, headers)
+        with sqlite3.connect(settings.database_path) as connection, connection:
+            connection.execute(
+                "UPDATE devices SET proof_public_key = ? WHERE id = ?",
+                (encode_base64url(der384), device_id),
+            )
+        challenge_id, nonce, _ = _challenge(client, headers)
+        canonical = canonical_policy_bytes(device_id, "payment", "ask", "allow", 2, nonce)
+        signature = encode_base64url(p384.sign(canonical, ec.ECDSA(hashes.SHA256())))
+        _refused(
+            _patch_with_proof(client, headers, "payment", "allow", 2, challenge_id, signature),
+            client,
+            headers,
+        )
+        assert _revision(client, headers) == 2

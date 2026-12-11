@@ -12,7 +12,7 @@ import re
 import secrets
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import cast
 
 from cryptography.exceptions import InvalidSignature
@@ -104,7 +104,7 @@ def verify_proof_signature(public_key_der: bytes, signature: str, canonical: byt
         key = load_der_public_key(public_key_der)
     except ValueError:
         return False
-    if not isinstance(key, ec.EllipticCurvePublicKey):
+    if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
         return False
     try:
         key.verify(raw_signature, canonical, ec.ECDSA(hashes.SHA256()))
@@ -136,6 +136,34 @@ class DeviceProof:
     signature: str
 
 
+def _enrolled_key(connection: sqlite3.Connection, device_id: int) -> bytes:
+    """The device's enrolled P-256 key, decoded strictly.
+
+    A revoked or still-pending device has no usable key: the pending
+    row keeps its key until allow, but it cannot sign until then.
+    """
+    key_row = cast(
+        "tuple[str | None, str | None, float | None] | None",
+        connection.execute(
+            "SELECT proof_public_key, revoked_at, pending_until FROM devices WHERE id = ?",
+            (device_id,),
+        ).fetchone(),
+    )
+    if key_row is None:
+        raise DeviceProofError("device has no enrolled proof key")
+    key, revoked_at, pending_until = key_row
+    if revoked_at is not None:
+        raise DeviceProofError("device is revoked")
+    if pending_until is not None:
+        raise DeviceProofError("device is still pending")
+    if key is None:
+        raise DeviceProofError("device has no enrolled proof key")
+    try:
+        return decode_proof_public_key(key)
+    except ValueError:
+        raise DeviceProofError("stored proof key is unreadable") from None
+
+
 def verify_and_consume_proof(
     connection: sqlite3.Connection,
     proof: DeviceProof,
@@ -144,14 +172,16 @@ def verify_and_consume_proof(
     new: str,
     revision: str,
     purpose: str,
-    now: datetime,
 ) -> None:
     """Check the challenge and the signature, then consume the challenge.
 
     Call inside a BEGIN IMMEDIATE transaction, with the target, diff,
     revision and purpose derived from the route and the stored state.
-    Any failure raises DeviceProofError and writes nothing.
+    Any failure raises DeviceProofError and writes nothing. The clock is
+    read here, inside the transaction, so the expiry check and
+    ``consumed_at`` share one fresh value instead of a caller-side time.
     """
+    now = datetime.now(UTC)
     row = cast(
         "tuple[int, str, float, float | None] | None",
         connection.execute(
@@ -169,19 +199,7 @@ def verify_and_consume_proof(
         raise DeviceProofError("challenge already consumed")
     if expires_at <= now.timestamp():
         raise DeviceProofError("challenge expired")
-    key_row = cast(
-        "tuple[str | None] | None",
-        connection.execute(
-            "SELECT proof_public_key FROM devices WHERE id = ?", (proof.device_id,)
-        ).fetchone(),
-    )
-    key = key_row[0] if key_row is not None else None
-    if key is None:
-        raise DeviceProofError("device has no enrolled proof key")
-    try:
-        der = decode_base64url(key)
-    except ValueError:
-        raise DeviceProofError("stored proof key is unreadable") from None
+    der = _enrolled_key(connection, proof.device_id)
     canonical = canonical_proof_bytes(proof.device_id, target, old, new, revision, purpose, nonce)
     if not verify_proof_signature(der, proof.signature, canonical):
         raise DeviceProofError("signature does not verify")

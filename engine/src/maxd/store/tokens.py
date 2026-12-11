@@ -74,7 +74,9 @@ class DeviceTokenStore:
         token, now = secrets.token_urlsafe(32), datetime.now(UTC).isoformat()
         with closing(connect(self.database_path)) as db, db:
             db.execute(
-                "UPDATE devices SET revoked_at=? WHERE kind='local' AND revoked_at IS NULL", (now,)
+                "UPDATE devices SET revoked_at=?, proof_public_key=NULL"
+                " WHERE kind='local' AND revoked_at IS NULL",
+                (now,),
             )
             db.execute(
                 "INSERT INTO devices (name, token_hash, created_at, kind)"
@@ -87,7 +89,7 @@ class DeviceTokenStore:
         """Keep the credential-file identity and retire any pre-pairing local rows."""
         with closing(connect(self.database_path)) as db, db:
             db.execute(
-                "UPDATE devices SET revoked_at=?"
+                "UPDATE devices SET revoked_at=?, proof_public_key=NULL"
                 " WHERE kind='local' AND revoked_at IS NULL AND id!=?",
                 (datetime.now(UTC).isoformat(), keep_device_id),
             )
