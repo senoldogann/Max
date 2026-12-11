@@ -60,4 +60,9 @@ extraPaths = ["src", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
-markers = ["mac: macOS-only tests", "live: calls a real model provider; skipped when it is not set up"]
+addopts = ["-m", "not perf"]
+markers = [
+    "mac: macOS-only tests",
+    "live: calls a real model provider; skipped when it is not set up",
+    "perf: speed budget with a real-time bound; deselected unless run with -m perf on a quiet machine",
+]
