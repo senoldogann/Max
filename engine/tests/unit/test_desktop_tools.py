@@ -117,7 +117,8 @@ def test_refresh_during_approval_never_retargets_or_presses() -> None:
                 gate.proceed.set()
                 result = await pending
             assert result.is_error and "changed while waiting" in result.text
-            assert not driver.applied
+            # No input; only the batch's focus restore, which finds nothing to do.
+            assert driver.applied == ["restore_focus"]
         finally:
             gate.proceed.set()
             await service.close()
@@ -139,6 +140,30 @@ def test_a_focus_step_restores_under_the_lock_and_says_so() -> None:
             assert not result.is_error
             assert "test.other came to the front for this step" in result.text
             assert "test.editor is in front again" in result.text
+            assert driver.restore_lock_held is True
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_click_from_max_window_puts_max_back_and_says_so() -> None:
+    # Max was in front, so the click brought its target forward (task 208);
+    # the batch's restore puts Max back and the model hears about it.
+    async def scenario() -> None:
+        driver = Driver()
+        driver.restore_to = "dev.senoldogan.max"
+        service = DesktopService(driver)
+        driver.service = service
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            result = await tools.call(
+                _RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]}
+            )
+            assert not result.is_error
+            assert result.text.startswith("Focus: dev.senoldogan.max is in front again.")
+            assert driver.applied == ["click", "restore_focus"]
             assert driver.restore_lock_held is True
         finally:
             await service.close()
@@ -214,7 +239,8 @@ def test_desktop_live_identity_change_without_a_new_view(change: str) -> None:
                 result = await pending
             assert result.is_error and "changed while waiting" in result.text
             assert "Steps completed: 0" in result.text
-            assert not driver.applied
+            # No input; only the batch's focus restore, which finds nothing to do.
+            assert driver.applied == ["restore_focus"]
         finally:
             gate.proceed.set()
             await service.close()

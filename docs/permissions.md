@@ -49,10 +49,12 @@ in-flight tidy write whose commit was not yet authorized; it does not delete mem
 or the backups. Memory Ask is honored through the same broker before a rewrite,
 including a nightly rewrite; if nobody answers, no rewrite occurs. The owner's own
 Memory/Soul editor is not an assistant tool. Existing password/security prompt bans
-and OS grants remain. Hard-deny `desktop_act` against the effective foreground Max
-and MaxAgent bundle IDs, on the initial check and immediately before each native
+and OS grants remain. Hard-deny `desktop_act` whose target is Max or MaxAgent, by
+bundle ID and by process ID, on the initial check and immediately before each native
 input. Use the actual signed app bundle IDs from the build, not a window title. No
-policy choice or approval overrides this restriction.
+policy choice or approval overrides this restriction. Max merely being in front is not
+a reason to refuse: the target app is brought forward for the input and Max is put
+back in front after the batch.
 
 ## Editing permissions
 

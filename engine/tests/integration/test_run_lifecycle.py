@@ -146,7 +146,8 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             assert result.is_error
             assert "This run has ended" in result.text
             assert "Steps completed: 1" in result.text
-            assert driver.applied == ["click"]
+            # Focus goes back even though the run stopped mid-batch.
+            assert driver.applied == ["click", "restore_focus"]
             # A fresh check for the stopped run is refused outright.
             decision = await gate.check(
                 run, "desktop_act", ToolTarget("", "click", "AXButton", "Save")
