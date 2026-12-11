@@ -254,9 +254,9 @@ def approval_presentation(
             return _desktop(category, target, look=False)
         case "memory_write" | "memory_append":
             return _memory(category, target)
-        case "goal_list":
+        case "goal_list" | "schedule_list":
             return _goal(category, target, update=False)
-        case "goal_update_progress":
+        case "goal_create" | "goal_update_progress" | "schedule_create":
             return _goal(category, target, update=True)
         case _:
             return _generic(category, target)
