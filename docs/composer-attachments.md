@@ -2,7 +2,7 @@
 
 Status: design note for Task #130. No code ships with it. Two independent reviews approved it with
 changes; this version applies them and the owner's decisions of 2026-12-11 (strip location data, 5 files,
-20 MB). The implementation task follows this note, so one open question is left at the end.
+20 MB). The implementation task follows this note; its one camera question is decided at the end.
 
 ## What
 
@@ -265,7 +265,8 @@ UI, end to end:
 - Mac: drag a PDF onto the composer and send it;
 - VoiceOver on both: labels, values, the remove button, the failure announcement.
 
-## Open question
+## Decided
 
-1. **Camera on the Mac.** Not offered here; Continuity Camera comes through the open panel. Is that
-   enough, or does the Mac need its own camera entry?
+1. **No camera entry on the Mac.** Continuity Camera comes through the open panel, and that is enough
+   for v1: the Mac keeps one attach button, so there is a single way to reach the camera. A Mac camera
+   entry is revisited only if the owner asks for one.
