@@ -1,76 +1,62 @@
 import Foundation
 
-/// A catalog row that has no policy ID yet: it shows its title and "Coming
-/// soon", grey and not tappable. Files, Messages and Connectors in
-/// `docs/permissions.md`.
-public enum UpcomingPermissionArea: String, CaseIterable, Sendable {
-    case files
-    case messages
-    case connectors
+/// One word or sentence from the permission-policy catalog, in `locale`.
+private func policyWord(_ key: String.LocalizationValue, locale: Locale) -> String {
+    String(
+        localized: LocalizedStringResource(
+            key, table: permissionPolicyTable, locale: locale, bundle: .module
+        )
+    )
 }
 
-/// One row title, e.g. "Web browsing", in the app's language. An ID this
-/// build does not know shows its raw string, since there is no title for it.
+/// One row title, e.g. "Web browsing", in the app's language. The titles
+/// are nouns that cannot read as a command next to a choice ("Silme" would
+/// also read as "Don't delete"). An ID this build does not know shows its
+/// raw string, since there is no title for it.
 public func policyCategoryTitle(_ id: PolicyCategoryID, locale: Locale) -> String {
-    func word(_ key: String.LocalizationValue) -> String {
-        String(
-            localized: LocalizedStringResource(
-                key, table: permissionPolicyTable, locale: locale, bundle: .module
-            )
-        )
-    }
     switch id {
-    case .webBrowsing: return word("Web browsing")
-    case .desktopControl: return word("Mac control")
-    case .memory: return word("Memory")
-    case .payment: return word("Payment")
-    case .send: return word("Send")
-    case .delete: return word("Delete")
-    case .systemSettings: return word("System settings")
+    case .webBrowsing: return policyWord("Web browsing", locale: locale)
+    case .desktopControl: return policyWord("Mac control", locale: locale)
+    case .memory: return policyWord("Memory", locale: locale)
+    case .payment: return policyWord("Payments", locale: locale)
+    case .send: return policyWord("Sending", locale: locale)
+    case .delete: return policyWord("Deleting", locale: locale)
+    case .systemSettings: return policyWord("System settings", locale: locale)
     case .unknown(let raw): return raw
+    }
+}
+
+/// What one row covers, in one line under its title, so the owner knows
+/// what a choice applies to. Nil for an ID this build does not know.
+public func policyCategoryDetail(_ id: PolicyCategoryID, locale: Locale) -> String? {
+    switch id {
+    case .webBrowsing:
+        return policyWord("Opening and reading websites", locale: locale)
+    case .desktopControl:
+        return policyWord("Clicking and typing in your Mac’s apps", locale: locale)
+    case .memory:
+        return policyWord("Saving what Max learns about you", locale: locale)
+    case .payment:
+        return policyWord("Completing a purchase or entering card details", locale: locale)
+    case .send:
+        return policyWord("Sending messages, emails or posts", locale: locale)
+    case .delete:
+        return policyWord("Deleting files, emails or records", locale: locale)
+    case .systemSettings:
+        return policyWord("Changing System Settings or Max’s Soul", locale: locale)
+    case .unknown:
+        return nil
     }
 }
 
 /// One choice label: Default, Allow, Ask or Block. A stored value this build
 /// does not know reads as Block, so the label never suggests a looser rule.
 public func policyChoiceLabel(_ choice: PolicyChoice, locale: Locale) -> String {
-    func word(_ key: String.LocalizationValue) -> String {
-        String(
-            localized: LocalizedStringResource(
-                key, table: permissionPolicyTable, locale: locale, bundle: .module
-            )
-        )
-    }
     switch choice {
-    case .inherit: return word("Default")
-    case .allow: return word("Allow")
-    case .ask: return word("Ask")
-    case .block: return word("Block")
-    case .invalid: return word("Block")
-    }
-}
-
-/// "Coming soon" / "Yakında", for a row with no policy ID yet.
-public func policyComingSoonLabel(locale: Locale) -> String {
-    String(
-        localized: LocalizedStringResource(
-            "Coming soon", table: permissionPolicyTable, locale: locale, bundle: .module
-        )
-    )
-}
-
-/// The title of one upcoming area: Files, Messages or Connectors.
-public func upcomingPermissionTitle(_ area: UpcomingPermissionArea, locale: Locale) -> String {
-    func word(_ key: String.LocalizationValue) -> String {
-        String(
-            localized: LocalizedStringResource(
-                key, table: permissionPolicyTable, locale: locale, bundle: .module
-            )
-        )
-    }
-    switch area {
-    case .files: return word("Files")
-    case .messages: return word("Messages")
-    case .connectors: return word("Connectors")
+    case .inherit: return policyWord("Default", locale: locale)
+    case .allow: return policyWord("Allow", locale: locale)
+    case .ask: return policyWord("Ask", locale: locale)
+    case .block: return policyWord("Block", locale: locale)
+    case .invalid: return policyWord("Block", locale: locale)
     }
 }

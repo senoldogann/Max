@@ -7,7 +7,8 @@ import SwiftUI
 /// While the window is open it polls `GET /v1/runs/active` every 3 s. The task
 /// starts when the view appears and is cancelled when the window closes, so a
 /// closed menu sends no traffic; that is why this polls instead of running a
-/// timer for the life of the app.
+/// timer for the life of the app. Closing it also forgets the status, so the
+/// glyph in the bar goes back to neutral instead of showing a stale state.
 struct MaxMenuBar: View {
     @Bindable var session: MenuBarSession
     @Bindable var agent: AgentRegistration
@@ -22,29 +23,28 @@ struct MaxMenuBar: View {
     @State private var isConfirmingStop = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             statusLine
-            agentLine
+            if agent.status != .enabled {
+                agentWarning
+            }
             EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
-            if let errorText = session.errorText {
-                MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             Divider()
-            Button {
-                openMainWindow()
-            } label: {
-                Label("Open Max", systemImage: "macwindow")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Button {
+                    openMainWindow()
+                } label: {
+                    menuRowLabel("Open Max", icon: .appWindow)
+                }
+                Button {
+                    inspectorPanel = .live
+                    showInspector = true
+                    openMainWindow()
+                } label: {
+                    menuRowLabel("Show live view", icon: .panelRight)
+                }
             }
-            Button {
-                inspectorPanel = .live
-                showInspector = true
-                openMainWindow()
-            } label: {
-                Label("Show live view", systemImage: "sidebar.trailing")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .buttonStyle(MenuRowButtonStyle())
             Divider()
             stopControl
             if let resultText = session.resultText {
@@ -52,9 +52,10 @@ struct MaxMenuBar: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(MaxTheme.Spacing.screenMargin)
-        .frame(width: 260, alignment: .leading)
+        .padding(12)
+        .frame(width: 280, alignment: .leading)
         .task { await poll() }
+        .onDisappear { session.forgetStatus() }
     }
 
     /// "Stop everything" asks inside the panel: the first click opens the
@@ -65,7 +66,7 @@ struct MaxMenuBar: View {
             VStack(alignment: .leading, spacing: 6) {
                 MaxTheme.verbatim(
                     stopEverythingQuestion(count: session.status.runCount),
-                    style: .caption
+                    style: .caption, color: .textPrimary
                 )
                 HStack(spacing: 8) {
                     Button("Cancel") {
@@ -90,38 +91,52 @@ struct MaxMenuBar: View {
             // `role: .destructive` does not tint a bordered button on the Mac.
             .tint(destructiveButtonTint.color)
             .disabled(!session.status.hasRuns || session.isStopping)
-            .help("Stops every run in flight, after one confirmation")
+            .help("Stops every task in flight, after one confirmation")
         }
     }
 
+    /// The status in words, with only the glyph in the status color.
     private var statusLine: some View {
         HStack(spacing: 8) {
-            session.status.icon.image
-                .frame(width: 16, height: 16)
+            session.status.icon.view(size: 16)
                 .foregroundStyle(session.status.tint.color)
-            MaxTheme.verbatim(session.status.title, style: .rowTitle, color: session.status.tint)
+            MaxTheme.verbatim(session.status.title, style: .rowTitle)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.status.title)
     }
 
-    /// The background agent's status, under the run status.
-    private var agentLine: some View {
+    /// Shown only while Max does not run in the background, with the one
+    /// way to fix it: approve it in Login Items, or register it again.
+    private var agentWarning: some View {
         HStack(spacing: 8) {
-            MaxIcon.circlePlay.image
-                .frame(width: 16, height: 16)
-                .foregroundStyle(agent.status.colorToken.color)
-            MaxTheme.text("Background agent", style: .caption)
-            Spacer(minLength: 0)
-            MaxTheme.verbatim(
-                agent.status.label, style: .caption, color: agent.status.colorToken
-            )
+            MaxIcon.circlePlay.view(size: 16)
+                .foregroundStyle(agent.status.glyphToken.color)
+                .accessibilityHidden(true)
+            MaxTheme.text("Not running in the background", style: .caption, color: .textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Fix") {
+                if agent.status.needsApproval {
+                    agent.openLoginItemsSettings()
+                } else {
+                    agent.register()
+                    engineInstall.startIfNeeded(agent: agent)
+                }
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Start Max in the background")
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(String(localized: "Background agent")): \(agent.status.label)"
-        )
+    }
+
+    private func menuRowLabel(_ title: LocalizedStringResource, icon: MaxIcon) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            icon.view(size: 16)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Polls while the window is open, then stops when the view goes away.
@@ -137,5 +152,32 @@ struct MaxMenuBar: View {
     private func openMainWindow() {
         openWindow(id: "main")
         NSApp.activate()
+    }
+}
+
+/// A menu-like row in the menu bar panel: no bezel, a quiet fill under the
+/// pointer, a 24 pt minimum height.
+struct MenuRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        MenuRow(configuration: configuration)
+    }
+
+    private struct MenuRow: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 24)
+                .background(
+                    MaxTheme.ColorToken.surfaceMuted.color
+                        .opacity(isHovered || configuration.isPressed ? 1 : 0),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+        }
     }
 }

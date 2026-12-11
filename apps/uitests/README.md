@@ -190,8 +190,7 @@ Mac permissions (`MaxMacPermissionUITests`, task 161, guarded by
 `shared/PolicyAPI.swift`):
 
 - `testTightenSendToBlock` — Settings → Permissions lists the seven policy
-  rows in catalog order (`policy-row-…`) and the three coming-soon rows
-  (`policy-coming-soon-…`); Send's menu opens from Default
+  rows in catalog order (`policy-row-…`); Send's menu opens from Default
   (`policy-choice-menu-send-inherit`), Block is picked
   (`policy-choice-block`), the row shows Block, `GET /v1/policy` on the
   test maxd answers `send = block` at revision 2, and the reopened menu

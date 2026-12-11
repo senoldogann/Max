@@ -12,7 +12,9 @@ public enum AgentStatus: String, Equatable, Sendable {
     case requiresApproval
     /// Not registered: Max does not start in the background.
     case notRegistered
-    /// macOS cannot find the agent in the app bundle.
+    /// macOS has no record of the agent. That is how macOS reports an agent
+    /// that was never registered, so it reads the same as `notRegistered`;
+    /// a plist that is really missing makes `register()` throw instead.
     case notFound
 
     /// The short status under the onboarding step's title, in the current locale.
@@ -22,10 +24,8 @@ public enum AgentStatus: String, Equatable, Sendable {
             return String(localized: "Running in the background", bundle: .module)
         case .requiresApproval:
             return String(localized: "Waiting for your approval", bundle: .module)
-        case .notRegistered:
+        case .notRegistered, .notFound:
             return String(localized: "Not started", bundle: .module)
-        case .notFound:
-            return String(localized: "Not found in this copy of Max", bundle: .module)
         }
     }
 
@@ -42,14 +42,9 @@ public enum AgentStatus: String, Equatable, Sendable {
                 localized: "Allow Max in System Settings → General → Login Items.",
                 bundle: .module
             )
-        case .notRegistered:
+        case .notRegistered, .notFound:
             return String(
                 localized: "Max only works while the app is open.",
-                bundle: .module
-            )
-        case .notFound:
-            return String(
-                localized: "This copy of Max has no background agent to register.",
                 bundle: .module
             )
         }

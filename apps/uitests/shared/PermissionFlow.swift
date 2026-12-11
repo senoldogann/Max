@@ -1,15 +1,15 @@
 import XCTest
 
 /// The permission steps both surfaces share (task 161): the seven policy
-/// rows in catalog order, the three coming-soon rows, one tightening from
-/// Default to Block, the engine's own answer, and the disabled loosening
-/// choices with their footnote.
+/// rows in catalog order, one tightening from Default to Block, the
+/// engine's own answer, and the disabled loosening choices with their
+/// footnote.
 ///
 /// Every lookup is an accessibility identifier, never a label, so the same
 /// steps run in Turkish and in English. The identifiers come from
 /// `PermissionPolicyScreen` (`policy-row-…`, `policy-choice-menu-…`,
-/// `policy-choice-…`, `policy-coming-soon-…`, `policy-loosening-footnote`)
-/// and from the iOS Settings list (`settings-row-permissions`).
+/// `policy-choice-…`, `policy-loosening-footnote`) and from the iOS
+/// Settings list (`settings-row-permissions`).
 @MainActor
 enum PermissionFlow {
 
@@ -18,9 +18,6 @@ enum PermissionFlow {
         "web_browsing", "desktop_control", "memory", "payment", "send", "delete",
         "system_settings",
     ]
-
-    /// The rows that have no policy ID yet.
-    static let comingSoon = ["files", "messages", "connectors"]
 
     /// The screen is up: its identifier exists and the first row is there.
     static func awaitScreen(in app: XCUIApplication) {
@@ -51,22 +48,6 @@ enum PermissionFlow {
                 )
             }
             previous = element
-        }
-    }
-
-    /// The three grey coming-soon rows exist, under the seven.
-    static func assertComingSoon(in app: XCUIApplication) {
-        let lastPolicy = row("system_settings", in: app)
-        for area in comingSoon {
-            let element = app.descendants(matching: .any)["policy-coming-soon-\(area)"].firstMatch
-            XCTAssertTrue(
-                element.waitForExistence(timeout: 10),
-                "no coming-soon row '\(area)'. Accessibility tree:\n\(app.debugDescription)"
-            )
-            XCTAssertGreaterThan(
-                element.frame.midY, lastPolicy.frame.midY,
-                "coming-soon row '\(area)' is not under the policy rows"
-            )
         }
     }
 

@@ -46,6 +46,17 @@ final class MaxIconTests: XCTestCase {
     }
     #endif
 
+    #if os(macOS)
+    /// The menu bar glyph is an `NSImage` from the same bundle, sized to fit the bar.
+    func testEveryIconLoadsAsASizedTemplateImageOnTheMac() {
+        for icon in MaxIcon.allCases {
+            let image = icon.templateImage(size: 16)
+            XCTAssertEqual(image.size, NSSize(width: 16, height: 16), icon.assetName)
+            XCTAssertTrue(image.isTemplate, icon.assetName)
+        }
+    }
+    #endif
+
     /// Path of `Sources/MaxKit/Resources/Media.xcassets`, from this test file.
     private static var assetCatalogURL: URL {
         URL(fileURLWithPath: #filePath)

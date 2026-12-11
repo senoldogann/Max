@@ -46,10 +46,8 @@ final class AgentStatusTests: XCTestCase {
             AgentStatus.notRegistered.label,
             String(localized: "Not started", bundle: .module)
         )
-        XCTAssertEqual(
-            AgentStatus.notFound.label,
-            String(localized: "Not found in this copy of Max", bundle: .module)
-        )
+        // A never-registered agent reports notFound, so it reads as not started.
+        XCTAssertEqual(AgentStatus.notFound.label, AgentStatus.notRegistered.label)
         XCTAssertEqual(
             AgentStatus.enabled.detail,
             String(
@@ -68,13 +66,7 @@ final class AgentStatusTests: XCTestCase {
             AgentStatus.notRegistered.detail,
             String(localized: "Max only works while the app is open.", bundle: .module)
         )
-        XCTAssertEqual(
-            AgentStatus.notFound.detail,
-            String(
-                localized: "This copy of Max has no background agent to register.",
-                bundle: .module
-            )
-        )
+        XCTAssertEqual(AgentStatus.notFound.detail, AgentStatus.notRegistered.detail)
     }
 
     /// The English copy, pinned in en_US so a catalog edit cannot drift it.
@@ -82,9 +74,6 @@ final class AgentStatusTests: XCTestCase {
         XCTAssertEqual(english("Running in the background"), "Running in the background")
         XCTAssertEqual(english("Waiting for your approval"), "Waiting for your approval")
         XCTAssertEqual(english("Not started"), "Not started")
-        XCTAssertEqual(
-            english("Not found in this copy of Max"), "Not found in this copy of Max"
-        )
     }
 
     private func english(_ key: String.LocalizationValue) -> String {

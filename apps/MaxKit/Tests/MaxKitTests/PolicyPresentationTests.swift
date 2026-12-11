@@ -56,7 +56,7 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertTrue(policyChoiceIsEnabled(.block, for: invalid, availability: .unenrolled))
         XCTAssertFalse(policyChoiceIsEnabled(.allow, for: invalid, availability: .unenrolled))
         XCTAssertEqual(
-            policyInvalidMessage(locale: turkish), "Okunamadı. Onarmak için Engelle’yi seç."
+            policyInvalidMessage(locale: turkish), "Okunamadı. Onarmak için Engelle'yi seç."
         )
     }
 
@@ -73,28 +73,20 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertFalse(policyHasDisabledLoosening(tight, availability: .canSign))
         XCTAssertEqual(
             policyLooseningFootnote(availability: .unenrolled, locale: turkish),
-            "Bu cihaz daha gevşek izinleri henüz onaylayamıyor. "
-                + "Mac’inden bu cihazı kaldır, sonra yeniden eşleştir."
+            "Bu cihazda biyometrik onay anahtarı yok. "
+                + "Bu cihazı Mac'inizden kaldırıp yeniden eşleyin."
         )
         XCTAssertNil(policyLooseningFootnote(availability: .canSign, locale: turkish))
     }
 
-    /// The hint reads the engine's `effective` values and only shows when
-    /// the two modes differ on a Default row.
-    func testDefaultHintReadsTheEffectiveValues() {
-        let payment = category(.payment, .inherit, askRisky: .ask, fullAuto: .allow)
-        XCTAssertEqual(
-            policyDefaultHint(for: payment, locale: english),
-            "Asks when “Ask before risky actions” is on, allows when it’s off"
-        )
-        XCTAssertEqual(
-            policyDefaultHint(for: payment, locale: turkish),
-            "“Riskli işlemlerden önce sor” açıkken sorar, kapalıyken izin verir"
-        )
-        let web = category(.webBrowsing, .inherit, askRisky: .allow, fullAuto: .allow)
-        XCTAssertNil(policyDefaultHint(for: web, locale: english))
-        let explicit = category(.payment, .ask, askRisky: .ask, fullAuto: .allow)
-        XCTAssertNil(policyDefaultHint(for: explicit, locale: english))
+    /// The one Default footnote names both chat modes the way the chat does.
+    func testDefaultFootnoteNamesBothModes() {
+        let inEnglish = policyDefaultFootnote(locale: english)
+        XCTAssertTrue(inEnglish.contains("“Ask before risky actions”"), inEnglish)
+        XCTAssertTrue(inEnglish.contains("“Full Auto”"), inEnglish)
+        let inTurkish = policyDefaultFootnote(locale: turkish)
+        XCTAssertTrue(inTurkish.contains("“Riskli işlemlerden önce sor”"), inTurkish)
+        XCTAssertTrue(inTurkish.contains("“Tam Otomatik”"), inTurkish)
     }
 
     func testStaleRevisionMessageReadsInBothLanguages() {
@@ -104,7 +96,7 @@ final class PolicyPresentationTests: XCTestCase {
         )
         XCTAssertEqual(
             policyStaleRevisionMessage(locale: turkish),
-            "İzinler başka bir cihazda değişti. Güncel ayarlar gösteriliyor."
+            "İzinler başka bir cihazda değişti. Güncel hali gösteriliyor."
         )
     }
 
@@ -130,7 +122,7 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertFalse(policyShowsAccessibilityWarning(policy: policy, permissions: nil))
         XCTAssertEqual(
             policyAccessibilityOffMessage(locale: turkish),
-            "Mac’inde Erişilebilirlik kapalı"
+            "Mac'inde Erişilebilirlik kapalı"
         )
 
         let asking = PermissionPolicy(revision: 2, categories: [
@@ -148,11 +140,11 @@ final class PolicyPresentationTests: XCTestCase {
             automation: [Permissions.Automation(bundleID: "com.example.App", status: .denied)]
         )
         XCTAssertEqual(
-            policyGrantRows(permissions, showsAutomation: false).map(\.id),
+            policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),
             ["accessibility", "screen-recording"]
         )
         XCTAssertEqual(
-            policyGrantRows(permissions, showsAutomation: true).map(\.id),
+            policyGrantRows(permissions, surface: .mac, appNames: [:]).map(\.id),
             ["accessibility", "screen-recording", "automation:com.example.App"]
         )
     }

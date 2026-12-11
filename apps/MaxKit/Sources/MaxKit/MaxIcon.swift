@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// The Lucide icons shipped with MaxKit, outlines plus two filled card glyphs.
 ///
@@ -26,8 +29,15 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case squarePlus = "square-plus"
     case settings = "settings"
     case close = "x"
-    /// The Mac toolbar's inspector toggle.
+    /// A pop-up choice: the current value with this glyph after it.
+    case chevronsUpDown = "chevrons-up-down"
+    /// The app's main window, in the menu bar panel.
+    case appWindow = "app-window"
+    /// The trailing inspector of the main window: the Mac toolbar's toggle
+    /// and the menu bar panel's row.
     case panelRight = "panel-right"
+    /// The Setup checklist in the Mac Settings sidebar.
+    case listChecks = "list-checks"
 
     // Chat
     /// The send state of the composer, in place of the microphone.
@@ -118,4 +128,29 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     public var image: Image {
         Image(assetName, bundle: .module)
     }
+
+    /// The icon scaled to a square of `size` points. The asset's intrinsic
+    /// size is 24 pt, so a plain `image` in a smaller frame overflows it;
+    /// this one is resizable and fits the frame.
+    public func view(size: CGFloat) -> some View {
+        image
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+    }
+
+    #if os(macOS)
+    /// The icon as a template `NSImage` of `size` points, for places that
+    /// take an image rather than a view, such as the menu bar status item.
+    /// A missing asset is a build defect the asset tests rule out.
+    public func templateImage(size: CGFloat) -> NSImage {
+        guard let source = Bundle.module.image(forResource: assetName),
+            let image = source.copy() as? NSImage
+        else { preconditionFailure("MaxIcon asset \(assetName) is missing from MaxKit") }
+        image.size = NSSize(width: size, height: size)
+        image.isTemplate = true
+        return image
+    }
+    #endif
 }

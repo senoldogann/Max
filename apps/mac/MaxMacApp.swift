@@ -62,21 +62,25 @@ struct MaxMacApp: App {
         }
         .defaultSize(width: 1100, height: 720)
 
+        // The welcome window, Settings and the menu bar keep the system
+        // accent: the chat theme's accent is for the chat, and with the ink
+        // theme in dark mode it would put white labels on near-white.
         Window("Welcome to Max", id: "onboarding") {
             MacOnboardingView(session: onboardingSession, agent: agentRegistration, engineInstall: engineInstall)
                 .appearanceSettings(appearance)
-                .tint(Color(pair: appearance.tokens.accent))
                 .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
-        .defaultSize(width: 560, height: 480)
+        .defaultSize(width: 600, height: 620)
         .windowResizability(.contentMinSize)
 
         Settings {
-            MacSettingsView()
-                .appearanceSettings(appearance)
-                .tint(Color(pair: appearance.tokens.accent))
-                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+            MacSettingsView(
+                onboarding: onboardingSession, agent: agentRegistration, engineInstall: engineInstall
+            )
+            .appearanceSettings(appearance)
+            .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
+        .defaultSize(width: 860, height: 640)
 
         MenuBarExtra {
             MaxMenuBar(
@@ -87,10 +91,9 @@ struct MaxMacApp: App {
                 inspectorPanel: $inspectorPanel
             )
             .appearanceSettings(appearance)
-            .tint(Color(pair: appearance.tokens.accent))
             .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         } label: {
-            menuSession.status.icon.image
+            Image(nsImage: menuSession.status.icon.templateImage(size: 16))
                 .accessibilityLabel(menuSession.status.title)
         }
         .menuBarExtraStyle(.window)

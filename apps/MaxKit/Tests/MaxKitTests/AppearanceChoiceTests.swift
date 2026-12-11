@@ -22,15 +22,11 @@ final class AppearanceChoiceTests: XCTestCase {
         XCTAssertNil(AppearanceChoice(rawValue: "sepia"))
     }
 
-    /// Each choice's label and leading icon.
-    func testTitlesAndIcons() {
+    /// Each choice's label.
+    func testTitles() {
         XCTAssertEqual(
             AppearanceChoice.allCases.map(\.title),
             [String(localized: "System", bundle: .module), String(localized: "Light", bundle: .module), String(localized: "Dark", bundle: .module)]
-        )
-        XCTAssertEqual(
-            AppearanceChoice.allCases.map(\.icon),
-            [.monitor, .sun, .moon]
         )
     }
 

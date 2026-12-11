@@ -10,7 +10,7 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(permissions.screenRecording, .denied)
         XCTAssertTrue(permissions.automation.isEmpty)
 
-        let rows = permissionRows(permissions)
+        let rows = permissionRows(permissions, appNames: [:])
         XCTAssertEqual(
             rows.map(\.title),
             [String(localized: "Accessibility", bundle: .module), String(localized: "Screen Recording", bundle: .module)]
@@ -30,7 +30,7 @@ final class PermissionsTests: XCTestCase {
          "automation":[{"bundle_id":"com.example.Fixture","status":"not_asked"}]}
         """
         let permissions = try JSONDecoder().decode(Permissions.self, from: Data(wire.utf8))
-        let automation = try XCTUnwrap(permissionRows(permissions).last)
+        let automation = try XCTUnwrap(permissionRows(permissions, appNames: [:]).last)
         XCTAssertEqual(
             automation.title,
             String(localized: "Automation: \("com.example.Fixture")", bundle: .module)
@@ -40,21 +40,47 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(automation.pane.settingsURL?.query, "Privacy_Automation")
     }
 
+    /// An app the Mac knows reads by its name; one that is not installed
+    /// keeps its bundle ID, the only name there is for it.
+    func testAutomationRowsUseTheAppNameWhenKnown() throws {
+        let permissions = Permissions(
+            accessibility: .granted, screenRecording: .granted,
+            automation: [
+                .init(bundleID: "com.apple.Safari", status: .granted),
+                .init(bundleID: "com.example.Gone", status: .denied),
+            ]
+        )
+        let rows = permissionRows(permissions, appNames: ["com.apple.Safari": "Safari"])
+        XCTAssertEqual(
+            rows.suffix(2).map(\.title),
+            [
+                String(localized: "Automation: \("Safari")", bundle: .module),
+                String(localized: "Automation: \("com.example.Gone")", bundle: .module),
+            ]
+        )
+        XCTAssertEqual(rows.suffix(2).map(\.id), ["automation:com.apple.Safari", "automation:com.example.Gone"])
+    }
+
+    /// The color sits in the dot; the words are the same everywhere.
     func testStatusPresentationForEachGrantState() {
         let granted = permissionStatusPresentation(for: .granted)
         XCTAssertEqual(granted.text, String(localized: "Granted", bundle: .module))
-        XCTAssertEqual(granted.colorToken, .statusGreen)
-        XCTAssertTrue(granted.showsDot)
+        XCTAssertEqual(granted.dot, .statusGreen)
 
         let denied = permissionStatusPresentation(for: .denied)
         XCTAssertEqual(denied.text, String(localized: "Not granted", bundle: .module))
-        XCTAssertEqual(denied.colorToken, .textSecondary)
-        XCTAssertFalse(denied.showsDot)
+        XCTAssertEqual(denied.dot, .destructive)
 
         let notAsked = permissionStatusPresentation(for: .notAsked)
-        XCTAssertEqual(notAsked.text, String(localized: "Unknown", bundle: .module))
-        XCTAssertEqual(notAsked.colorToken, .textTertiary)
-        XCTAssertFalse(notAsked.showsDot)
+        XCTAssertEqual(notAsked.text, String(localized: "Not asked", bundle: .module))
+        XCTAssertNil(notAsked.dot)
+    }
+
+    func testEveryGrantSaysWhatItLetsMaxDo() {
+        XCTAssertEqual(
+            permissionDetail(for: .screenRecording),
+            String(localized: "Lets Max see the screen for desktop work.", bundle: .module)
+        )
     }
 
     /// The permission rows' English copy, resolved from the catalog in
@@ -70,7 +96,6 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(englishString("Granted"), "Granted")
         XCTAssertEqual(englishString("Not granted"), "Not granted")
         XCTAssertEqual(englishString("Not asked"), "Not asked")
-        XCTAssertEqual(englishString("Unknown"), "Unknown")
     }
 }
 

@@ -349,16 +349,6 @@
         }
       }
     },
-    "Background agent" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arka plan aracısı"
-          }
-        }
-      }
-    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -405,38 +395,6 @@
         }
       }
     },
-    "Checking permissions" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking permissions"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İzinler denetleniyor"
-          }
-        }
-      }
-    },
-    "Checking the grants" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking the grants"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İzinler denetleniyor"
-          }
-        }
-      }
-    },
     "Checking the grants…" : {
       "localizations" : {
         "en" : {
@@ -453,70 +411,12 @@
         }
       }
     },
-    "Coming soon" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coming soon"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yakında"
-          }
-        }
-      }
-    },
-    "Could not register the background agent. %@" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arka plan aracısı kaydedilemedi. %@"
-          }
-        }
-      }
-    },
     "Couldn’t connect to Max." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’e bağlanılamadı."
-          }
-        }
-      }
-    },
-    "Couldn’t connect to Max. Open Max and try again." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max isn’t responding. It restarts on its own; try again in a moment."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max yanıt vermiyor. Kendiliğinden yeniden başlar; birazdan tekrar dene."
-          }
-        }
-      }
-    },
-    "Couldn’t read these permissions. You can check them in System Settings → Privacy & Security." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t read these permissions. You can check them in System Settings → Privacy & Security."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu izinler okunamadı. Sistem Ayarları → Gizlilik ve Güvenlik bölümünden kontrol edebilirsin."
           }
         }
       }
@@ -669,38 +569,6 @@
         }
       }
     },
-    "Enabled when every step is done" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enabled when every step is done"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Her adım tamamlanınca etkinleşir"
-          }
-        }
-      }
-    },
-    "English" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "English"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "English"
-          }
-        }
-      }
-    },
     "Feed" : {
       "localizations" : {
         "en" : {
@@ -713,22 +581,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış"
-          }
-        }
-      }
-    },
-    "Finish setting up Max" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finish setting up Max"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max kurulumunu bitir"
           }
         }
       }
@@ -833,22 +685,6 @@
         }
       }
     },
-    "Later" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Later"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sonra"
-          }
-        }
-      }
-    },
     "Library" : {
       "localizations" : {
         "en" : {
@@ -887,22 +723,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Onaylar yükleniyor"
-          }
-        }
-      }
-    },
-    "Loading devices" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading devices"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cihazlar yükleniyor"
           }
         }
       }
@@ -953,22 +773,6 @@
         }
       }
     },
-    "Max does its work through maxd, so macOS asks for these grants once." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max needs a few permissions to work on your Mac. You grant each one only once."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max’in Mac’inde çalışabilmesi için birkaç izne ihtiyacı var. Her birini yalnızca bir kez vermen yeterli."
-          }
-        }
-      }
-    },
     "Max is not running" : {
       "localizations" : {
         "en" : {
@@ -1001,22 +805,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max artık “%@” için beklemiyor. Eşleştirilip eşleştirilmediğini Ayarlar’daki Cihazlar bölümünden kontrol et."
-          }
-        }
-      }
-    },
-    "Max reads these settings without changing them." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max reads these settings without changing them."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max bu ayarları değiştirmeden okur."
           }
         }
       }
@@ -1235,44 +1023,12 @@
         }
       }
     },
-    "Open onboarding" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show welcome window"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Karşılama penceresini göster"
-          }
-        }
-      }
-    },
     "Opens the chat" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti açar"
-          }
-        }
-      }
-    },
-    "Opens the welcome window" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens the welcome window"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Karşılama penceresini açar"
           }
         }
       }
@@ -1373,16 +1129,6 @@
         }
       }
     },
-    "Register the background agent" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arka plan aracısını kaydet"
-          }
-        }
-      }
-    },
     "Rename" : {
       "localizations" : {
         "tr" : {
@@ -1439,22 +1185,6 @@
         }
       }
     },
-    "Revoke %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revoke %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ cihazının eşleştirmesini kaldır"
-          }
-        }
-      }
-    },
     "Revoke “%@”?" : {
       "localizations" : {
         "en" : {
@@ -1481,22 +1211,6 @@
         }
       }
     },
-    "Scan this code with Max on your iPhone." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Max on your iPhone and scan this code."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iPhone’unda Max’i aç ve bu kodu tara."
-          }
-        }
-      }
-    },
     "Schedules" : {
       "localizations" : {
         "en" : {
@@ -1519,22 +1233,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbetlerde ara"
-          }
-        }
-      }
-    },
-    "Set up Tailscale on this Mac first." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Set up Tailscale on this Mac first."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Önce bu Mac’e Tailscale’i kur."
           }
         }
       }
@@ -1591,22 +1289,6 @@
         }
       }
     },
-    "Start in the background" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Başlat"
-          }
-        }
-      }
-    },
     "Starting Max…" : {
       "localizations" : {
         "en" : {
@@ -1655,88 +1337,6 @@
         }
       }
     },
-    "Stopped %lld runs." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Stopped %lld task."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Stopped %lld tasks."
-                }
-              }
-            }
-          }
-        },
-        "tr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld iş durduruldu."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld iş durduruldu."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Stops every run in flight, after one confirmation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stops all running tasks after one confirmation"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Süren tüm işleri tek onayla durdurur"
-          }
-        }
-      }
-    },
-    "Stops the welcome window from opening at launch" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stops the welcome window from opening at launch"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Karşılama penceresinin açılışta açılmasını engeller"
-          }
-        }
-      }
-    },
-    "System follows this Mac; Light and Dark pin Max to one appearance." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sistem, bu Mac’in görünümünü izler; Aydınlık ve Karanlık, Max’i tek bir görünümde tutar."
-          }
-        }
-      }
-    },
     "Tailscale reports this login: %@" : {
       "localizations" : {
         "tr" : {
@@ -1753,32 +1353,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ cihazından gelen eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar’dan yeniden eşleştir."
-          }
-        }
-      }
-    },
-    "The welcome window lists the grants Max needs and the dictation model." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The welcome window lists the grants Max needs and the dictation model."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Karşılama penceresi Max’in ihtiyaç duyduğu izinleri ve dikte modelini listeler."
-          }
-        }
-      }
-    },
-    "This device" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu cihaz"
           }
         }
       }
@@ -1811,22 +1385,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu cihaz artık Max’i kullanamayacak."
-          }
-        }
-      }
-    },
-    "This section lands after the chat." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This section lands after the chat."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu bölüm sohbetten sonra gelir."
           }
         }
       }
@@ -1885,22 +1443,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzinleri tekrar okumayı dene"
-          }
-        }
-      }
-    },
-    "Turkish" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turkish"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Türkçe"
           }
         }
       }
@@ -2299,6 +1841,478 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’ten yeni fikirler iste"
+          }
+        }
+      }
+    },
+    "Background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka planda çalışma"
+          }
+        }
+      }
+    },
+    "macOS permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS permissions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS izinleri"
+          }
+        }
+      }
+    },
+    "Start" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlat"
+          }
+        }
+      }
+    },
+    "Getting Max ready…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting Max ready…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max hazırlanıyor…"
+          }
+        }
+      }
+    },
+    "Max shows these once it is running." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max shows these once it is running."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çalışmaya başlayınca bunları gösterir."
+          }
+        }
+      }
+    },
+    "Optional" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İsteğe bağlı"
+          }
+        }
+      }
+    },
+    "Not now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not now"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi değil"
+          }
+        }
+      }
+    },
+    "Closes the welcome window until Max opens again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closes the welcome window until Max opens again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karşılama penceresini Max yeniden açılana kadar kapatır"
+          }
+        }
+      }
+    },
+    "Turns on once Accessibility and Screen Recording are allowed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns on once Accessibility and Screen Recording are allowed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erişilebilirlik ve Ekran Kaydı izni verilince etkinleşir"
+          }
+        }
+      }
+    },
+    "Max needs a few permissions to work on your Mac. You grant each one only once." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs a few permissions to work on your Mac. You grant each one only once."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in Mac’inde çalışabilmesi için birkaç izne ihtiyacı var. Her birini yalnızca bir kez vermen yeterli."
+          }
+        }
+      }
+    },
+    "Check your internet connection, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your internet connection, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İnternet bağlantını kontrol et, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Max couldn’t start in the background. Try again, or allow Max in System Settings → General → Login Items." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t start in the background. Try again, or allow Max in System Settings → General → Login Items."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max arka planda başlatılamadı. Tekrar dene ya da Sistem Ayarları → Genel → Oturum Açma Öğeleri’nde Max’e izin ver."
+          }
+        }
+      }
+    },
+    "Not running in the background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not running in the background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka planda çalışmıyor"
+          }
+        }
+      }
+    },
+    "Fix" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fix"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzelt"
+          }
+        }
+      }
+    },
+    "Stops every task in flight, after one confirmation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops every task in flight, after one confirmation"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışan her işi bir onaydan sonra durdurur"
+          }
+        }
+      }
+    },
+    "Max isn’t running" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max isn’t running"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çalışmıyor"
+          }
+        }
+      }
+    },
+    "Show welcome window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show welcome window"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karşılama penceresini göster"
+          }
+        }
+      }
+    },
+    "Devices that can use Max" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices that can use Max"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’i kullanabilen cihazlar"
+          }
+        }
+      }
+    },
+    "Paired iPhones use Max from anywhere through Tailscale." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired iPhones use Max from anywhere through Tailscale."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirilen iPhone’lar Max’i Tailscale üzerinden her yerden kullanır."
+          }
+        }
+      }
+    },
+    "Pair an iPhone…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair an iPhone…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone eşleştir…"
+          }
+        }
+      }
+    },
+    "Loading devices…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading devices…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlar yükleniyor…"
+          }
+        }
+      }
+    },
+    "Options for %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options for %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için seçenekler"
+          }
+        }
+      }
+    },
+    "Revoke…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirmeyi kaldır…"
+          }
+        }
+      }
+    },
+    "Last seen %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last seen %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son görülme: %@"
+          }
+        }
+      }
+    },
+    "Open Max on your iPhone and scan this code." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Max on your iPhone and scan this code."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone’unda Max’i aç ve bu kodu tara."
+          }
+        }
+      }
+    },
+    "Pairing needs Tailscale on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing needs Tailscale on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme için bu Mac’te Tailscale gerekli."
+          }
+        }
+      }
+    },
+    "Get Tailscale" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Tailscale"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale’i indir"
+          }
+        }
+      }
+    },
+    "Stopped %lld tasks." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Stopped %lld task."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Stopped %lld tasks."
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld iş durduruldu."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld iş durduruldu."
+                }
+              }
+            }
           }
         }
       }

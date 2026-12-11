@@ -1,0 +1,107 @@
+import SwiftUI
+
+/// The pieces of one Permissions row both layouts share: the title and
+/// its lines, the choice menu's items, a grant's status and its icon.
+extension PermissionPolicyScreen {
+
+    /// The title and the lines under it: what the row covers, then any
+    /// warning.
+    func policyRowText(_ category: PolicyCategory) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            MaxTheme.verbatim(policyCategoryTitle(category.id, locale: locale), style: .body)
+            ForEach(subtitles(for: category), id: \.self) { line in
+                MaxTheme.verbatim(line, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The choices one row's menu offers, with a check on the current one.
+    func choiceMenuItems(_ category: PolicyCategory, revision: Int) -> some View {
+        ForEach(policyChoiceOptions(for: category), id: \.self) { choice in
+            Button {
+                Task { await change(category, to: choice, revision: revision) }
+            } label: {
+                HStack(spacing: 8) {
+                    MaxTheme.verbatim(policyChoiceLabel(choice, locale: locale), style: .body)
+                    if choice == category.choice {
+                        MaxIcon.check.view(size: 16)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .disabled(!policyChoiceIsEnabled(choice, for: category, availability: availability))
+            .accessibilityIdentifier("policy-choice-\(choice.rawValue)")
+        }
+    }
+
+    /// The accessibility and the identifier every choice menu carries: the
+    /// current choice is part of the identifier, so a test reads the row's
+    /// state without matching a localized label.
+    func choiceMenuAccessibility<Content: View>(
+        _ menu: Content, category: PolicyCategory
+    ) -> some View {
+        menu
+            .disabled(changing != nil)
+            .accessibilityLabel(policyCategoryTitle(category.id, locale: locale))
+            .accessibilityValue(policyChoiceLabel(category.choice, locale: locale))
+            .accessibilityIdentifier(
+                "policy-choice-menu-\(category.id.rawValue)-\(category.choice.rawValue)"
+            )
+    }
+
+    /// A grant's title and what it lets Max do.
+    func grantText(_ row: PermissionRow) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            MaxTheme.verbatim(row.title, style: .body)
+            MaxTheme.verbatim(permissionDetail(for: row.pane), style: .caption)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// A grant's status: the dot that carries its color, then its words.
+    func grantStatus(_ row: PermissionRow) -> some View {
+        PermissionStatusLabel(presentation: permissionStatusPresentation(for: row.status))
+    }
+
+    func grantIcon(_ pane: PermissionPane) -> MaxIcon {
+        switch pane {
+        case .accessibility: return .hand
+        case .screenRecording: return .monitor
+        case .automation: return .zap
+        }
+    }
+
+    /// The footer under the policy rows: what Default means, the last
+    /// change's notice, and why loosening is off on this device.
+    var policyFooter: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MaxTheme.verbatim(policyDefaultFootnote(locale: locale), style: .caption)
+                .fixedSize(horizontal: false, vertical: true)
+            if let notice {
+                MaxTheme.verbatim(notice, style: .caption, color: .textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let looseningFootnote {
+                MaxTheme.verbatim(looseningFootnote, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("policy-loosening-footnote")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A failed first load: the shared failure state with its retry.
+    func failureLayout(_ failure: String) -> some View {
+        ScrollView {
+            MaxStateView(
+                icon: .alert, title: localized("Couldn’t load permissions"), failure: failure,
+                action: MaxStateAction(
+                    title: localized("Try again"), isRunning: isLoading,
+                    perform: { Task { await load() } }
+                )
+            )
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        }
+    }
+}

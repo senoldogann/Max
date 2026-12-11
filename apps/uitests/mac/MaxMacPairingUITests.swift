@@ -42,7 +42,7 @@ final class MaxMacPairingUITests: XCTestCase {
         openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
-            app.staticTexts["Önce bu Mac’e Tailscale’i kur."].waitForExistence(timeout: 10),
+            app.staticTexts["Önce bu Mac'te Tailscale'i kurun."].waitForExistence(timeout: 10),
             "pairing sheet did not show the Tailscale setup text"
         )
         E2EHarness.activate(app.buttons["Bitti"])
@@ -61,7 +61,7 @@ final class MaxMacPairingUITests: XCTestCase {
         openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
-            app.staticTexts["Önce bu Mac’e Tailscale’i kur."].waitForExistence(timeout: 10),
+            app.staticTexts["Önce bu Mac'te Tailscale'i kurun."].waitForExistence(timeout: 10),
             "pairing sheet did not show the Tailscale setup text"
         )
 
@@ -139,7 +139,7 @@ final class MaxMacPairingUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
         for (choice, message) in [
-            ("Aydınlık", "E2E açık"), ("Karanlık", "E2E koyu"), ("Sistem", "E2E sistem"),
+            ("Açık", "E2E açık"), ("Koyu", "E2E koyu"), ("Sistem", "E2E sistem"),
         ] {
             openSettings(in: app)
             let segment = appearanceSegment(choice, in: app)
@@ -207,7 +207,7 @@ final class MaxMacPairingUITests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         selectSettingsSection("appearance", in: app)
         XCTAssertTrue(
-            app.scrollViews["appearance-settings"].waitForExistence(timeout: 10),
+            app.descendants(matching: .any)["appearance-settings"].waitForExistence(timeout: 10),
             "Settings did not show the Appearance section"
         )
     }
@@ -233,10 +233,10 @@ final class MaxMacPairingUITests: XCTestCase {
     @MainActor
     private func openPairingSheet(in app: XCUIApplication) {
         selectSettingsSection("devices", in: app)
-        let pairButton = app.buttons["iPhone eşleştir"]
+        let pairButton = app.buttons["iPhone eşleştir…"]
         XCTAssertTrue(
             pairButton.waitForExistence(timeout: 15),
-            "Settings → Devices did not show 'iPhone eşleştir'"
+            "Settings → Devices did not show 'iPhone eşleştir…'"
         )
         E2EHarness.activate(pairButton)
     }
@@ -250,23 +250,29 @@ final class MaxMacPairingUITests: XCTestCase {
             app.staticTexts[title].waitForExistence(timeout: 20),
             "pairing panel did not ask about '\(deviceName)'"
         )
-        let button = app.buttons[allow ? "Eşleştir" : "Reddet"]
+        let button = app.buttons[allow ? "Eşleştir" : "Eşleştirme"]
         XCTAssertTrue(
             button.waitForExistence(timeout: 5),
-            "pairing panel has no '\(allow ? "Eşleştir" : "Reddet")' button"
+            "pairing panel has no '\(allow ? "Eşleştir" : "Eşleştirme")' button"
         )
         waitForEnabled(button, timeout: 10)
         E2EHarness.activate(button)
         waitForDisappearance(of: app.staticTexts[title], timeout: 15)
     }
 
-    /// Revokes `name` from the Devices list and confirms the dialog.
+    /// Revokes `name` from its row's options menu and confirms the dialog.
     @MainActor
     private func revokeDevice(named name: String, in app: XCUIApplication) {
-        let revoke = app.buttons["\(name) cihazının eşleştirmesini kaldır"]
+        let options = app.menuButtons["\(name) için seçenekler"]
         XCTAssertTrue(
-            revoke.waitForExistence(timeout: 10),
-            "Devices list has no revoke button for '\(name)'"
+            options.waitForExistence(timeout: 10),
+            "Devices list has no options menu for '\(name)'"
+        )
+        E2EHarness.activate(options)
+        let revoke = app.menuItems["Eşleştirmeyi kaldır…"]
+        XCTAssertTrue(
+            revoke.waitForExistence(timeout: 5),
+            "the options menu for '\(name)' has no 'Eşleştirmeyi kaldır…' item"
         )
         E2EHarness.activate(revoke)
         let dialogTitle = "“\(name)” için eşleştirme kaldırılsın mı?"

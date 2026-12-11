@@ -1,22 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%1$@ in Ask Risky, %2$@ in Full Auto" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ when “Ask before risky actions” is on, %2$@ when it’s off"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“Riskli işlemlerden önce sor” açıkken %1$@, kapalıyken %2$@"
-          }
-        }
-      }
-    },
     "Accessibility is off on your Mac" : {
       "localizations" : {
         "en" : {
@@ -49,22 +33,6 @@
         }
       }
     },
-    "Allows" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allows"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "izin verir"
-          }
-        }
-      }
-    },
     "Ask" : {
       "localizations" : {
         "en" : {
@@ -77,22 +45,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sor"
-          }
-        }
-      }
-    },
-    "Asks" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Asks"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sorar"
           }
         }
       }
@@ -113,22 +65,6 @@
         }
       }
     },
-    "Blocks" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Blocks"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "engeller"
-          }
-        }
-      }
-    },
     "Change %1$@ from %2$@ to %3$@" : {
       "localizations" : {
         "en" : {
@@ -145,38 +81,6 @@
         }
       }
     },
-    "Coming soon" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coming soon"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yakında"
-          }
-        }
-      }
-    },
-    "Connectors" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connectors"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bağlantılar"
-          }
-        }
-      }
-    },
     "Default" : {
       "localizations" : {
         "en" : {
@@ -189,54 +93,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Varsayılan"
-          }
-        }
-      }
-    },
-    "Delete" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosya ve veri silme"
-          }
-        }
-      }
-    },
-    "Files" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Files"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosyalar"
-          }
-        }
-      }
-    },
-    "Fix on your Mac" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fix on your Mac"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac’inde düzelt"
           }
         }
       }
@@ -321,22 +177,6 @@
         }
       }
     },
-    "Messages" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Messages"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mesajlar"
-          }
-        }
-      }
-    },
     "Open System Settings" : {
       "localizations" : {
         "en" : {
@@ -369,22 +209,6 @@
         }
       }
     },
-    "Payment" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Payment"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ödeme yapma"
-          }
-        }
-      }
-    },
     "Permissions changed on another device. Showing the latest." : {
       "localizations" : {
         "en" : {
@@ -397,22 +221,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzinler başka bir cihazda değişti. Güncel ayarlar gösteriliyor."
-          }
-        }
-      }
-    },
-    "Send" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mesaj ve e-posta gönderme"
           }
         }
       }
@@ -449,22 +257,6 @@
         }
       }
     },
-    "Try again" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try again"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tekrar dene"
-          }
-        }
-      }
-    },
     "Unreadable. Choose Block to repair." : {
       "localizations" : {
         "en" : {
@@ -497,54 +289,6 @@
         }
       }
     },
-    "allows" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "allows"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "izin verir"
-          }
-        }
-      }
-    },
-    "asks" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "asks"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sorar"
-          }
-        }
-      }
-    },
-    "blocks" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "blocks"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "engeller"
-          }
-        }
-      }
-    },
     "maxd refused the permission change (%@): %@" : {
       "localizations" : {
         "en" : {
@@ -557,6 +301,198 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max bu değişikliği kabul etmedi (%@): %@"
+          }
+        }
+      }
+    },
+    "Payments" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payments"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ödemeler"
+          }
+        }
+      }
+    },
+    "Sending" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderim"
+          }
+        }
+      }
+    },
+    "Deleting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleting"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silme işlemleri"
+          }
+        }
+      }
+    },
+    "Opening and reading websites" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening and reading websites"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web sitelerini açma ve okuma"
+          }
+        }
+      }
+    },
+    "Clicking and typing in your Mac’s apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clicking and typing in your Mac’s apps"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’indeki uygulamalarda tıklama ve yazma"
+          }
+        }
+      }
+    },
+    "Saving what Max learns about you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving what Max learns about you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in senin hakkında öğrendiklerini kaydetme"
+          }
+        }
+      }
+    },
+    "Completing a purchase or entering card details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completing a purchase or entering card details"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Satın alma ya da kart bilgisi girme"
+          }
+        }
+      }
+    },
+    "Sending messages, emails or posts" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending messages, emails or posts"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesaj, e-posta ya da gönderi gönderme"
+          }
+        }
+      }
+    },
+    "Deleting files, emails or records" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleting files, emails or records"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya, e-posta ya da kayıt silme"
+          }
+        }
+      }
+    },
+    "Changing System Settings or Max’s Soul" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing System Settings or Max’s Soul"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları’nı ya da Max’in Ruh’unu değiştirme"
+          }
+        }
+      }
+    },
+    "What Max may do" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What Max may do"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in yapabilecekleri"
+          }
+        }
+      }
+    },
+    "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting and changing system settings, and allows the rest. In “Full Auto”, it allows everything set to Default." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting and changing system settings, and allows the rest. In “Full Auto”, it allows everything set to Default."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan, her sohbetin moduna uyar. “Riskli işlemlerden önce sor” modunda Max ödeme, gönderim, silme ve sistem ayarı değişikliklerinden önce sorar, gerisine izin verir. “Tam Otomatik” modunda Varsayılan olan her şeye izin verir."
           }
         }
       }

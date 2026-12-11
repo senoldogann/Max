@@ -63,7 +63,7 @@ final class MenuBarStatusTests: XCTestCase {
     func testConnectedWithOneRunIsWorkingAndSaysRun() {
         let status = menuBarStatus(hasPolled: true, isConnected: true, activeRuns: [run("run-1")])
         XCTAssertEqual(status, .working(count: 1))
-        XCTAssertEqual(status.title, String(localized: "Max is working (\(1) runs)", bundle: .module))
+        XCTAssertEqual(status.title, String(localized: "Max is working · \(1) tasks", bundle: .module))
         XCTAssertEqual(status.icon, .zap)
         XCTAssertEqual(status.tint, .statusBlue)
         XCTAssertEqual(status.runCount, 1)
@@ -77,7 +77,7 @@ final class MenuBarStatusTests: XCTestCase {
             activeRuns: [run("run-1"), run("run-2", scheduleID: "schedule-1")]
         )
         XCTAssertEqual(status, .working(count: 2))
-        XCTAssertEqual(status.title, String(localized: "Max is working (\(2) runs)", bundle: .module))
+        XCTAssertEqual(status.title, String(localized: "Max is working · \(2) tasks", bundle: .module))
         XCTAssertEqual(status.runCount, 2)
     }
 
@@ -92,8 +92,8 @@ final class MenuBarStatusTests: XCTestCase {
     }
 
     func testTheStopQuestionNamesTheRunCount() {
-        XCTAssertEqual(stopEverythingQuestion(count: 1), String(localized: "Stop \(1) runs?", bundle: .module))
-        XCTAssertEqual(stopEverythingQuestion(count: 3), String(localized: "Stop \(3) runs?", bundle: .module))
+        XCTAssertEqual(stopEverythingQuestion(count: 1), String(localized: "Stop \(1) tasks?", bundle: .module))
+        XCTAssertEqual(stopEverythingQuestion(count: 3), String(localized: "Stop \(3) tasks?", bundle: .module))
     }
 
     /// The status titles' English copy, resolved from the catalog in
@@ -101,11 +101,11 @@ final class MenuBarStatusTests: XCTestCase {
     /// machine's locale, so this test pins the keys' English values.
     func testStatusTitlesAreEnglishInEnglishLocale() {
         XCTAssertEqual(englishString("Max is idle"), "Max is idle")
-        XCTAssertEqual(englishString("Max is working (\(1) runs)"), "Max is working (1 task)")
-        XCTAssertEqual(englishString("Max is working (\(2) runs)"), "Max is working (2 tasks)")
+        XCTAssertEqual(englishString("Max is working · \(1) tasks"), "Max is working · 1 task")
+        XCTAssertEqual(englishString("Max is working · \(2) tasks"), "Max is working · 2 tasks")
         XCTAssertEqual(englishString("Max is not running"), "Max is not running")
-        XCTAssertEqual(englishString("Stop \(1) runs?"), "Stop 1 task?")
-        XCTAssertEqual(englishString("Stop \(3) runs?"), "Stop 3 tasks?")
+        XCTAssertEqual(englishString("Stop \(1) tasks?"), "Stop 1 task?")
+        XCTAssertEqual(englishString("Stop \(3) tasks?"), "Stop 3 tasks?")
     }
 
     /// After a stop the poll comes back empty, so the status falls back to idle.

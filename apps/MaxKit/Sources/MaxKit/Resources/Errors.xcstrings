@@ -176,6 +176,22 @@
           }
         }
       }
+    },
+    "Max isn’t running right now. It starts again on its own; try again in a moment." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max isn’t running right now. It starts again on its own; try again in a moment."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max şu an çalışmıyor. Kendiliğinden yeniden başlar; biraz sonra tekrar dene."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
