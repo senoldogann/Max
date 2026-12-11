@@ -100,18 +100,49 @@ class DesktopTools:
             text=step.text,
         )
 
+    def _focus_note(self, app: str, restored: str | None) -> str:
+        if restored is None:
+            return f"Focus: {app} is in front now."
+        return f"Focus: {app} came to the front for this step; {restored} is in front again."
+
+    def _restore_failed(self, app: str, error: Exception) -> str:
+        """Say that the restore failed in the step text; never fail the call."""
+        _LOG.warning(
+            "desktop_restore_focus_failed",
+            extra={"app": app, "error": type(error).__name__},
+            exc_info=error,
+        )
+        return (
+            f"Focus: {app} came to the front for this step; "
+            "the app you had in front could not be brought back."
+        )
+
     async def _restore_focus(self, app: str | None) -> str | None:
         """Return the owner's app to the front after a focus step, and say so.
 
+        Takes the desktop actions lock, and reports a failed restore in the
+        step text: a restore never replaces the tool's own result or error.
         Only when the focus step really ran: a step the gate refused never
         moved focus, so nothing is put back.
         """
         if app is None:
             return None
-        restored = await self._desktop.restore_focus()
-        if restored is None:
-            return f"Focus: {app} is in front now."
-        return f"Focus: {app} came to the front for this step; {restored} is in front again."
+        try:
+            async with self._desktop.actions:
+                restored = await self._desktop.restore_focus()
+        except Exception as error:
+            return self._restore_failed(app, error)
+        return self._focus_note(app, restored)
+
+    async def _restore_focus_under_lock(self, app: str | None) -> str | None:
+        """The same restore for a caller that already holds the actions lock."""
+        if app is None:
+            return None
+        try:
+            restored = await self._desktop.restore_focus()
+        except Exception as error:
+            return self._restore_failed(app, error)
+        return self._focus_note(app, restored)
 
     async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         completed = 0
@@ -139,7 +170,7 @@ class DesktopTools:
                     completed += 1
                     if step.action == "focus":
                         focused = target.app
-                note = await self._restore_focus(focused)
+                note = await self._restore_focus_under_lock(focused)
                 view = await self._desktop.look(targets[-1].app)
                 return ToolResult(f"{note}\n{view}" if note else view, False)
         except ValidationError:

@@ -29,7 +29,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 
 CLICKS = 50
 RUN = "bench-act"
@@ -161,7 +161,7 @@ async def watching(browser: BrowserService, data_dir: Path, live: bool) -> Async
 async def bench_view(url: str, channel: str | None, headless: bool, live: bool) -> list[int]:
     with tempfile.TemporaryDirectory() as profile:
         config = BrowserConfig(profile_dir=Path(profile), channel=channel, headless=headless)
-        service = BrowserService(config)
+        service = BrowserService(config, None, HANDOFF_KEEP_SECONDS)
         tools = BrowserTools(service, _AllowEveryAction())
         try:
             full = await tools.navigate(_CONTEXT, {"url": url})

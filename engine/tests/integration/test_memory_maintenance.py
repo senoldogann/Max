@@ -19,7 +19,7 @@ from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
@@ -64,7 +64,7 @@ class _Setup:
         settings = Settings(data_dir=tmp_path)
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.memory = MemoryTools(files, FullAutoGate())
-        browser = BrowserService(BrowserConfig.from_settings(settings))
+        browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
         self.mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
         policy = PolicyStore(settings.database_path)
         consolidation = MemoryConsolidation(tmp_path, files, policy, COOLDOWN)
@@ -255,7 +255,7 @@ def test_growth_during_tidy_warns_without_undoing_owner_edit(
 def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
-    browser = BrowserService(BrowserConfig.from_settings(settings))
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
     tokens = RunTokens()
     consolidation = MemoryConsolidation(
         tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN

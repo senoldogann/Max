@@ -7,6 +7,10 @@ and newest-only mailboxes prevent a slow socket from backing up capture. A
 watchdog follows a page that appears, restarts capture after a browser
 restart and shows the idle state while no run has a page. The screencast
 never holds the browser actions lock.
+
+Task 196 split the module: watcher mailboxes and pacing live in
+``browser_stream``, the raw CDP calls in ``browser_cdp``. The names earlier
+code imports from here are re-exported unchanged.
 """
 
 import asyncio
@@ -16,237 +20,48 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from typing import cast
 
 from playwright.async_api import CDPSession
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver import BrowserDriverError, ChromeSession
+from maxd.live.browser_cdp import NoPage, cdp_send, current_page_url, stop_step
+from maxd.live.browser_stream import (
+    BROWSER_UNAVAILABLE,
+    JPEG_QUALITY,
+    MAX_FPS,
+    MAX_PREVIEW_HEIGHT,
+    MAX_PREVIEW_WIDTH,
+    BrowserIdle,
+    LiveSubscription,
+    LiveSubscriptionClosed,
+    as_number,
+    frame_interval,
+    is_blank_page,
+    jpeg_size,
+    next_send_time,
+)
 from maxd.live.frames import FrameType, LiveFrame, StreamKind, encode_frame
+
+__all__ = [
+    "BROWSER_UNAVAILABLE",
+    "MAX_FPS",
+    "BrowserIdle",
+    "BrowserLiveHub",
+    "LiveSubscription",
+    "LiveSubscriptionClosed",
+    "frame_interval",
+    "is_blank_page",
+    "next_send_time",
+]
 
 logger = logging.getLogger(__name__)
 
-
-async def _cdp_send(cdp: CDPSession, method: str, params: dict[str, object]) -> None:
-    """Send one CDP command; Playwright types the params dict as unknown."""
-    send = cast(
-        Callable[[str, dict[str, object]], Awaitable[object]],
-        getattr(cdp, "send"),  # noqa: B009 - typed access above
-    )
-    await send(method, params)
-
-
-def _page_already_closed(error: PlaywrightError) -> bool:
-    """Whether the error just means the page/context/browser is already gone.
-
-    A run's tab closing under the screencast (task 138) makes the stop and
-    detach calls fail this way; that is expected, not a warning.
-    """
-    text = str(error).lower()
-    return "has been closed" in text or "session closed" in text or "target closed" in text
-
-
-async def _stop_step(event: str, work: Awaitable[None]) -> None:
-    """Run one capture-teardown step, bounded and quiet about closed pages."""
-    try:
-        async with asyncio.timeout(STOP_TIMEOUT_SECONDS):
-            await work
-    except TimeoutError:
-        logger.warning(event, extra={"error": "timed out"})
-    except PlaywrightError as error:
-        level = logging.DEBUG if _page_already_closed(error) else logging.WARNING
-        logger.log(level, event, extra={"error": str(error)})
-
-
-async def _cdp_call(cdp: CDPSession, method: str, params: dict[str, object]) -> object:
-    """Send one CDP command and return its result."""
-    call = cast(
-        Callable[[str, dict[str, object]], Awaitable[object]],
-        getattr(cdp, "send"),  # noqa: B009 - typed access above
-    )
-    return await call(method, params)
-
-
-async def _current_page_url(cdp: CDPSession) -> str | None:
-    """The URL of the page the screencast shows, or ``None`` when unreadable."""
-    try:
-        result = await _cdp_call(cdp, "Page.getNavigationHistory", {})
-    except PlaywrightError as error:
-        logger.warning("live_browser_url_probe_failed", extra={"error": str(error)})
-        return None
-    if not isinstance(result, dict):
-        return None
-    history = cast(dict[str, object], result)
-    raw_entries = history.get("entries")
-    index = history.get("currentIndex")
-    if not isinstance(raw_entries, list) or not isinstance(index, int):
-        return None
-    entries = cast(list[object], raw_entries)
-    if not 0 <= index < len(entries):
-        return None
-    raw_entry = entries[index]
-    entry = cast(dict[str, object], raw_entry) if isinstance(raw_entry, dict) else None
-    if entry is None:
-        return None
-    url = entry.get("url")
-    return url if isinstance(url, str) else None
-
-
-JPEG_QUALITY = 70
-# Bound the live preview, not the browser viewport or browser_check's cropped image.
-# At 1280x800, 42 fps exceeds the bandwidth target even at lower JPEG quality.
-MAX_PREVIEW_WIDTH = 1024
-MAX_PREVIEW_HEIGHT = 640
-MAX_FPS = 42
-# Payload budget with room for WebSocket overhead. One busy frame delays the next.
-TARGET_BYTES_PER_SECOND = 245_000
 # How often the watchdog probes the CDP session while capture runs, so a
 # browser that closed or restarted under the screencast is noticed even
 # though no frame (and therefore no ack) arrives to fail.
 PROBE_INTERVAL_SECONDS = 1.0
-# Each teardown step gets this long before capture stop gives up on it, so
-# a page that no longer answers cannot stall unsubscribe or shutdown.
-STOP_TIMEOUT_SECONDS = 0.5
-BROWSER_UNAVAILABLE = "browser unavailable"
-
-
-class _NoPage(Exception):
-    """The watched run has no page to screencast; the watchers show idle."""
-
-
-class LiveSubscriptionClosed(Exception):
-    """A subscription ended; ``error`` is what the watcher should be told."""
-
-    def __init__(self, error: str | None) -> None:
-        super().__init__(error or "live view closed")
-        self.error = error
-
-
-@dataclass(frozen=True, slots=True)
-class BrowserIdle:
-    """The browser has no page, or only a blank one: nothing to show.
-
-    Sent when the page goes blank and when it stops being blank, so a
-    watcher can tell idle from a stalled stream without a timer.
-    """
-
-    idle: bool
-
-
-def is_blank_page(url: str) -> bool:
-    """Whether ``url`` is a blank page.
-
-    A fresh shared browser sits on ``about:blank`` until a run navigates
-    somewhere; that is the only URL that counts as blank. An unreadable
-    URL is not passed here: the hub keeps the last known state instead
-    of guessing, so a failed probe never flips idle on or off.
-    """
-    return url in ("", "about:blank")
-
-
-class LiveSubscription:
-    """One watcher's newest-frame mailbox."""
-
-    def __init__(self) -> None:
-        self._queue: asyncio.Queue[bytes | BrowserIdle | None] = asyncio.Queue(maxsize=1)
-        self._closed = False
-        self._error: str | None = None
-
-    def offer(self, frame: bytes) -> None:
-        """Keep ``frame``, dropping any older frame not yet sent.
-
-        A queued idle state is never dropped for a frame: the state
-        change is what the watcher is waiting on, and frames keep coming.
-        """
-        if self._closed:
-            return
-        if self._queue.full():
-            queued = self._queue.get_nowait()
-            if isinstance(queued, BrowserIdle):
-                self._queue.put_nowait(queued)
-                return
-        with contextlib.suppress(asyncio.QueueFull):
-            self._queue.put_nowait(frame)
-
-    def offer_idle(self, idle: bool) -> None:
-        """Keep the newest idle state, dropping any older queued item."""
-        if self._closed:
-            return
-        if self._queue.full():
-            with contextlib.suppress(asyncio.QueueEmpty):
-                self._queue.get_nowait()
-        with contextlib.suppress(asyncio.QueueFull):
-            self._queue.put_nowait(BrowserIdle(idle))
-
-    def close(self, error: str | None) -> None:
-        """End the subscription; a waiting ``get`` raises with ``error``."""
-        if self._closed:
-            return
-        self._closed = True
-        self._error = error
-        if self._queue.full():
-            with contextlib.suppress(asyncio.QueueEmpty):
-                self._queue.get_nowait()
-        with contextlib.suppress(asyncio.QueueFull):
-            self._queue.put_nowait(None)
-
-    async def get(self) -> bytes | BrowserIdle:
-        """Wait for the newest frame or idle state not yet delivered."""
-        item = await self._queue.get()
-        if item is None:
-            raise LiveSubscriptionClosed(self._error)
-        return item
-
-
-def _jpeg_size(payload: bytes) -> tuple[int, int] | None:
-    """Width and height from the JPEG start-of-frame segment, if present."""
-    if len(payload) < 4 or payload[0] != 0xFF or payload[1] != 0xD8:
-        return None
-    offset = 2
-    while offset + 4 <= len(payload):
-        if payload[offset] != 0xFF:
-            return None
-        marker = payload[offset + 1]
-        if marker in (0x01, 0xD8) or 0xD0 <= marker <= 0xD9:
-            offset += 2
-            continue
-        length = int.from_bytes(payload[offset + 2 : offset + 4], "big")
-        if length < 2 or offset + 2 + length > len(payload):
-            return None
-        if marker in (0xC0, 0xC1, 0xC2) and length >= 7:
-            height = int.from_bytes(payload[offset + 5 : offset + 7], "big")
-            width = int.from_bytes(payload[offset + 7 : offset + 9], "big")
-            if width > 0 and height > 0:
-                return width, height
-            return None
-        offset += 2 + length
-    return None
-
-
-def frame_interval(frame_bytes: int) -> float:
-    return max(1 / MAX_FPS, frame_bytes / TARGET_BYTES_PER_SECOND)
-
-
-def next_send_time(next_due: float, now: float, interval: float) -> float | None:
-    """When the frame after this one may go out, or ``None`` to drop this one.
-
-    The due time advances one ``interval`` per sent frame, so a 60 fps source
-    with jitter still yields a steady ``1 / interval`` rate instead of
-    dropping to 20 fps; after a pause longer than one interval the schedule
-    restarts from ``now`` rather than bursting to catch up.
-    """
-    if now < next_due:
-        return None
-    if now - next_due >= interval:
-        return now + interval
-    return next_due + interval
-
-
-def _number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
 
 
 class BrowserLiveHub:
@@ -291,12 +106,12 @@ class BrowserLiveHub:
         return len(self._watchers)
 
     async def subscribe(
-        self, max_width: int, max_height: int, run_id: str | None = None
+        self, max_width: int, max_height: int, run_id: str | None
     ) -> LiveSubscription:
         """Start watching at up to ``max_width`` x ``max_height`` pixels.
 
-        ``run_id`` picks the run's page; without it the newest run with a
-        page is followed. A watcher that names another run moves capture to
+        ``run_id`` picks the run's page; ``None`` follows the newest run
+        with a page. A watcher that names another run moves capture to
         that run's page. The first watcher starts capture, a larger request
         restarts it at the larger size, and no page means the idle state.
         """
@@ -383,7 +198,7 @@ class BrowserLiveHub:
             await self._stop_capture()
         try:
             await self._start_capture(width, height)
-        except _NoPage:
+        except NoPage:
             self._no_page = True
             if subscription is not None:
                 subscription.offer_idle(True)
@@ -407,7 +222,7 @@ class BrowserLiveHub:
         try:
             cdp = await session.new_cdp_session(self._watched_run)
         except BrowserDriverError as error:
-            raise _NoPage from error
+            raise NoPage from error
         self._cdp = cdp
         cdp.on("Page.screencastFrame", self._on_screencast_frame)
         try:
@@ -434,7 +249,7 @@ class BrowserLiveHub:
             await self._start_capture(width, height)
             return
         try:
-            await _cdp_send(cdp, "Page.stopScreencast", {})
+            await cdp_send(cdp, "Page.stopScreencast", {})
             await self._send_start(cdp, width, height)
         except BaseException:
             await self._stop_capture()
@@ -443,7 +258,7 @@ class BrowserLiveHub:
         self._max_height = height
 
     async def _send_start(self, cdp: CDPSession, width: int, height: int) -> None:
-        await _cdp_send(
+        await cdp_send(
             cdp,
             "Page.startScreencast",
             {
@@ -468,8 +283,8 @@ class BrowserLiveHub:
             watchdog.cancel()
         if cdp is None:
             return
-        await _stop_step("live_browser_stop_failed", _cdp_send(cdp, "Page.stopScreencast", {}))
-        await _stop_step("live_browser_detach_failed", cdp.detach())
+        await stop_step("live_browser_stop_failed", cdp_send(cdp, "Page.stopScreencast", {}))
+        await stop_step("live_browser_detach_failed", cdp.detach())
 
     async def _capture_is_live(self) -> bool:
         """Whether the CDP session capture runs on still answers."""
@@ -477,7 +292,7 @@ class BrowserLiveHub:
         if cdp is None:
             return False
         try:
-            await _cdp_send(cdp, "Page.getLayoutMetrics", {})
+            await cdp_send(cdp, "Page.getLayoutMetrics", {})
         except PlaywrightError as error:
             logger.warning("live_browser_stale_session", extra={"error": str(error)})
             return False
@@ -509,7 +324,7 @@ class BrowserLiveHub:
         cdp = self._cdp
         if cdp is None:
             return
-        url = await _current_page_url(cdp)
+        url = await current_page_url(cdp)
         if url is None:
             return
         blank = is_blank_page(url)
@@ -543,7 +358,7 @@ class BrowserLiveHub:
 
     async def _ack(self, cdp: CDPSession, session_id: int) -> None:
         try:
-            await _cdp_send(cdp, "Page.screencastFrameAck", {"sessionId": session_id})
+            await cdp_send(cdp, "Page.screencastFrameAck", {"sessionId": session_id})
         except PlaywrightError as error:
             # Expected once capture stops and the CDP session detaches.
             logger.warning(
@@ -561,14 +376,14 @@ class BrowserLiveHub:
             return None
         metadata = params.get("metadata")
         fields = cast(dict[str, object], metadata) if isinstance(metadata, dict) else {}
-        size = _jpeg_size(payload)
+        size = jpeg_size(payload)
         if size is None:
-            device_width = _number(fields.get("deviceWidth"))
-            device_height = _number(fields.get("deviceHeight"))
+            device_width = as_number(fields.get("deviceWidth"))
+            device_height = as_number(fields.get("deviceHeight"))
             if device_width is None or device_height is None:
                 return None
             size = (max(int(device_width), 1), max(int(device_height), 1))
-        timestamp = _number(fields.get("timestamp"))
+        timestamp = as_number(fields.get("timestamp"))
         capture_ms = int(timestamp * 1000) if timestamp is not None else int(time.time() * 1000)
         self._sequence += 1
         return LiveFrame(

@@ -20,7 +20,7 @@ from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
 from maxd.api.app import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -86,7 +86,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
 
 def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
-    browser = BrowserService(BrowserConfig(tmp_path / "profile"))
+    browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
     tokens = RunTokens()
     mcp = LocalMcp(browser, ToolRegistry(()), tokens)
     app = create_app_with_mcp(settings, _NullProvider(), mcp)

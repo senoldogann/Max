@@ -232,7 +232,9 @@ class MacDriver:
         """Put the app the owner had in front back in front; its bundle or None.
 
         Only when the app this step activated is still in front: an owner
-        who moved on by hand keeps the app they chose.
+        who moved on by hand keeps the app they chose. A restore that cannot
+        activate the owner's app raises, so the caller never reports a focus
+        that did not happen.
         """
         remembered, self._restore_to = self._restore_to, None
         if remembered is None:
@@ -245,8 +247,10 @@ class MacDriver:
         ):
             return None
         bundle = owner.bundleIdentifier()
-        if not bundle or not owner.activateWithOptions_(0):
+        if not bundle:
             return None
+        if not owner.activateWithOptions_(0):
+            raise DesktopError("The Mac app the owner had in front could not be brought back.")
         return bundle
 
     def _target_app(

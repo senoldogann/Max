@@ -10,7 +10,7 @@ from playwright.async_api import Error as PlaywrightError
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, ChromeSession
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_logging import JsonFormatter
 from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
@@ -90,7 +90,7 @@ class _BrokenBrowser(BrowserService):
 def test_browser_failure_logs_action_and_trace_without_typed_values(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    browser = _BrokenBrowser(BrowserConfig(tmp_path))
+    browser = _BrokenBrowser(BrowserConfig(tmp_path), None, HANDOFF_KEEP_SECONDS)
     result = asyncio.run(
         BrowserTools(browser, FullAutoGate())
         .registry()

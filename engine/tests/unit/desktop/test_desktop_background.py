@@ -16,9 +16,10 @@ from maxd.desktop.view import AxNode
 
 
 class _App:
-    def __init__(self, bundle: str, pid: int = 7) -> None:
+    def __init__(self, bundle: str, pid: int = 7, activates: bool = True) -> None:
         self.bundle = bundle
         self.pid = pid
+        self.activates = activates
         self.activated = 0
 
     def bundleIdentifier(self) -> str:
@@ -32,7 +33,7 @@ class _App:
 
     def activateWithOptions_(self, options: int) -> bool:
         self.activated += 1
-        return True
+        return self.activates
 
 
 class _Workspace:
@@ -130,6 +131,21 @@ def test_a_focus_step_puts_the_owners_app_back(monkeypatch: pytest.MonkeyPatch) 
     assert editor.activated == 1
     # A restored focus is remembered once, not on every later batch.
     assert driver.restore_focus() is None
+
+
+def test_a_restore_that_cannot_activate_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    editor, other = _App("test.editor", pid=7, activates=False), _App("test.other", pid=9)
+    frontmost = _Frontmost(editor)
+    driver = MacDriver()
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+    )
+
+    driver.focus("test.other")
+    frontmost.front = other
+    with pytest.raises(DesktopError, match="could not be brought back"):
+        driver.restore_focus()
+    assert editor.activated == 1
 
 
 def test_focus_stays_where_the_owner_put_it(monkeypatch: pytest.MonkeyPatch) -> None:

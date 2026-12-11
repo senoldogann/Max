@@ -53,7 +53,7 @@ def _generation(settings: Settings, provider: _Provider, zone: str) -> IdeaGener
         IdeaStore(settings.data_dir / "ideas.json"),
         files,
         GoalStore(settings.database_path),
-        RunLauncher(settings, provider, _ready, None, broker, RUN_LIMITS, SystemClock().now),
+        RunLauncher(settings, provider, _ready, None, broker, RUN_LIMITS, SystemClock().now, None),
         SystemClock(),
         partial(str, zone),
         partial(str, "tr-TR"),

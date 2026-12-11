@@ -27,7 +27,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.providers.base import ChatMessage, Done, Provider, StreamEvent, TextDelta, ToolCall
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
@@ -57,7 +57,9 @@ class _RecordingGate:
 
 
 def _make_mcp(tmp_path: Path, gate: Gate) -> LocalMcp:
-    browser = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+    browser = BrowserService(
+        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
+    )
     return LocalMcp(browser, BrowserTools(browser, gate).registry(), RunTokens())
 
 
@@ -300,7 +302,11 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             ),
         )
     )
-    mcp = LocalMcp(BrowserService(BrowserConfig(tmp_path / "profile")), registry, RunTokens())
+    mcp = LocalMcp(
+        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        registry,
+        RunTokens(),
+    )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
@@ -353,7 +359,11 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
             ),
         )
     )
-    mcp = LocalMcp(BrowserService(BrowserConfig(tmp_path / "profile")), registry, RunTokens())
+    mcp = LocalMcp(
+        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        registry,
+        RunTokens(),
+    )
     provider = ClaudeSubscriptionProvider(executable, tmp_path)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
