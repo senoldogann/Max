@@ -147,7 +147,14 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
     finishes: list[str] = []
     attempts: list[str] = []
 
-    def broken_finish(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
+    def broken_finish(
+        path: Path,
+        run: Run,
+        event: Error | Done,
+        reply: str,
+        items_json: str | None = None,
+        items_schema: int | None = None,
+    ) -> bool:
         finishes.append(run.id)
         if len(finishes) == 1:
             raise sqlite3.OperationalError("disk I/O error")

@@ -281,6 +281,15 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE schedules ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0
         CHECK (consecutive_failures >= 0);
     """,
+    # Rich replies v1 (task 272): one JSON array of typed items per assistant
+    # message, and the envelope version that array was written with.
+    # Nullable and default-less, so every existing row stays a plain text
+    # message. Number 18 by the team decision (215 = 16, 228 = 17, 272 = 18),
+    # so this entry must stay last: tasks 215 and 228 land before this one.
+    """
+    ALTER TABLE messages ADD COLUMN items_json TEXT;
+    ALTER TABLE messages ADD COLUMN items_schema INTEGER;
+    """,
 )
 
 #: The migration that added the folded search columns migrate() backfills.
