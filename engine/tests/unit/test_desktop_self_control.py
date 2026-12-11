@@ -26,22 +26,33 @@ class _App:
 
 
 class _Workspace:
+    def runningApplications(self) -> list[_App]:
+        return [_App("test.editor")]
+
+
+class _WorkspaceClass:
+    def sharedWorkspace(self) -> _Workspace:
+        return _Workspace()
+
+
+class _Frontmost:
+    """The live front app, as FrontmostApp.frontmost_app reports it."""
+
     def __init__(self, front: str) -> None:
         self.front = _App(front)
 
-    def frontmostApplication(self) -> _App:
+    def frontmost_app(self) -> _App:
         return self.front
-
-    def runningApplications(self) -> list[_App]:
-        return [self.front, _App("test.editor")]
 
 
 def test_self_control_is_denied_right_before_native_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    workspace = _Workspace("dev.senoldogan.max")
+    frontmost = _Frontmost("dev.senoldogan.max")
     driver = MacDriver()
-    monkeypatch.setattr(driver, "_interfaces", lambda: (None, None, None, workspace))
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass(), frontmost)
+    )
     with pytest.raises(DesktopError, match="cannot control itself"):
         driver.focus("test.editor")
     with pytest.raises(DesktopError, match="cannot control itself"):
@@ -53,7 +64,7 @@ def test_self_control_is_denied_right_before_native_input(
 
     # Approved while another app was frontmost, Max came forward before
     # the native input: perform re-checks and never clicks.
-    workspace.front = _App("test.editor")
+    frontmost.front = _App("test.editor")
     node = AxNode("AXButton", 42, title="Send")
     monkeypatch.setattr(driver, "_pid", 7)
     monkeypatch.setattr(driver, "_elements", {42: (object(), node)})
@@ -73,7 +84,7 @@ def test_self_control_is_denied_right_before_native_input(
     monkeypatch.setattr("maxd.desktop.mac.app_element", app_element)
     monkeypatch.setattr("maxd.desktop.mac.click", click)
     prepared = driver.prepare(snapshot, 42, Step(action="click", ref="a1"))
-    workspace.front = _App("dev.senoldogan.max.agent")
+    frontmost.front = _App("dev.senoldogan.max.agent")
     with pytest.raises(DesktopError, match="cannot control itself"):
         prepared.act()
     assert clicked == []

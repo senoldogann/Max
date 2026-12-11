@@ -2,7 +2,7 @@
 
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from importlib import import_module
 from typing import Protocol, cast
 
@@ -46,7 +46,6 @@ class RunningApp(Protocol):
 
 
 class Workspace(Protocol):
-    def frontmostApplication(self) -> RunningApp | None: ...
     def runningApplications(self) -> Sequence[RunningApp]: ...
 
 
@@ -54,28 +53,96 @@ class WorkspaceClass(Protocol):
     def sharedWorkspace(self) -> Workspace: ...
 
 
+class WindowList(Protocol):
+    """The Quartz window-list calls the frontmost adapter needs."""
+
+    kCGWindowListOptionOnScreenOnly: int
+    kCGWindowListExcludeDesktopElements: int
+    kCGWindowLayer: str
+    kCGWindowOwnerPID: str
+
+    def CGWindowListCopyWindowInfo(
+        self, option: int, relative_to_window: int
+    ) -> Sequence[Mapping[str, object]] | None: ...
+
+
+class RunningAppClass(Protocol):
+    def runningApplicationWithProcessIdentifier_(self, pid: int) -> RunningApp | None: ...
+
+
+def frontmost_pid(
+    windows: Sequence[Mapping[str, object]], layer_key: str, pid_key: str
+) -> int | None:
+    """Owner pid of the first on-screen layer-0 window, front to back."""
+    for window in windows:
+        if window.get(layer_key) == 0:
+            pid = window.get(pid_key)
+            # PyObjC hands numbers back as int subclasses (OC_PythonLong).
+            if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+                return None
+            return int(pid)
+    return None
+
+
+class FrontmostApp:
+    """Read the frontmost app live from the window server (task 164).
+
+    NSWorkspace.frontmostApplication() stays frozen at its first answer
+    in a long-running process whose main thread never runs a Cocoa run
+    loop, which is exactly maxd. CGWindowListCopyWindowInfo is live on
+    the desktop worker thread, so the first on-screen layer-0 window's
+    owner is the front app.
+    """
+
+    def __init__(self, windows: WindowList, apps: RunningAppClass) -> None:
+        self._windows = windows
+        self._apps = apps
+
+    def frontmost_app(self) -> RunningApp | None:
+        windows = self._windows.CGWindowListCopyWindowInfo(
+            self._windows.kCGWindowListOptionOnScreenOnly
+            | self._windows.kCGWindowListExcludeDesktopElements,
+            0,
+        )
+        if not windows:
+            return None
+        pid = frontmost_pid(windows, self._windows.kCGWindowLayer, self._windows.kCGWindowOwnerPID)
+        if pid is None:
+            return None
+        return self._apps.runningApplicationWithProcessIdentifier_(pid)
+
+
 class MacDriver:
     def __init__(self) -> None:
-        self._native: tuple[AX, Events, DisplayAPI, Workspace] | None = None
+        self._native: tuple[AX, Events, DisplayAPI, WorkspaceClass, FrontmostApp] | None = None
         self._timeout_ready = False
         self._pid = 0
         self._elements: dict[int, tuple[object, AxNode]] = {}
         self._keys: dict[object, int] = {}
         self._next_key = 1
 
-    def _interfaces(self) -> tuple[AX, Events, DisplayAPI, Workspace]:
+    def _interfaces(self) -> tuple[AX, Events, DisplayAPI, WorkspaceClass, FrontmostApp]:
         if self._native is None:
             if sys.platform != "darwin":
                 raise DesktopError("Desktop tools are available on the Mac.")
             try:
                 services = cast(AX, import_module("ApplicationServices"))
                 quartz = import_module("Quartz")
-                workspace_class = cast(WorkspaceClass, import_module("AppKit").NSWorkspace)
-                workspace = workspace_class.sharedWorkspace()
+                appkit = import_module("AppKit")
+                workspace_class = cast(WorkspaceClass, appkit.NSWorkspace)
+                frontmost = FrontmostApp(
+                    cast(WindowList, quartz), cast(RunningAppClass, appkit.NSRunningApplication)
+                )
             except ImportError:
                 raise DesktopError("Mac accessibility support is not installed.") from None
-            self._native = services, cast(Events, quartz), cast(DisplayAPI, quartz), workspace
-        ax, _, display, _ = self._native
+            self._native = (
+                services,
+                cast(Events, quartz),
+                cast(DisplayAPI, quartz),
+                workspace_class,
+                frontmost,
+            )
+        ax, _, display, _, _ = self._native
         require_ready(display, ax)
         if not self._timeout_ready:
             # The root element timeout is not inherited by its child AX handles.
@@ -83,12 +150,15 @@ class MacDriver:
             self._timeout_ready = True
         return self._native
 
-    def _find(self, workspace: Workspace, selector: str | None) -> RunningApp:
+    def _find(
+        self, workspace: WorkspaceClass, frontmost: FrontmostApp, selector: str | None
+    ) -> RunningApp:
         if selector is None:
-            if app := workspace.frontmostApplication():
+            if app := frontmost.frontmost_app():
                 return app
             raise DesktopError("There is no front Mac app.")
-        apps = workspace.runningApplications()
+        # Re-read per call: a cached NSWorkspace list misses later launches.
+        apps = workspace.sharedWorkspace().runningApplications()
         matches = [app for app in apps if app.bundleIdentifier() == selector]
         if not matches:
             matches = [
@@ -105,12 +175,12 @@ class MacDriver:
         return bundle
 
     def identify(self, app: str | None) -> str:
-        _, _, _, workspace = self._interfaces()
-        return self._bundle(self._find(workspace, app))
+        _, _, _, workspace, frontmost = self._interfaces()
+        return self._bundle(self._find(workspace, frontmost, app))
 
     def read(self, app: str | None) -> Snapshot:
-        ax, _, _, workspace = self._interfaces()
-        running = self._find(workspace, app)
+        ax, _, _, workspace, frontmost = self._interfaces()
+        running = self._find(workspace, frontmost, app)
         pid, bundle = running.processIdentifier(), self._bundle(running)
         if app is not None and bundle != app:
             raise DesktopError("This Mac app is no longer available. Look again.")
@@ -126,18 +196,26 @@ class MacDriver:
         self._next_key = walk.next_key
         return Snapshot(bundle, pid, node, walk.truncated)
 
-    def _require_not_max(self, workspace: Workspace) -> None:
-        """Hard-deny native input while Max itself is frontmost."""
-        front = workspace.frontmostApplication()
-        if front is not None and front.bundleIdentifier() in MAX_BUNDLE_IDS:
+    def _require_not_max(self, frontmost: FrontmostApp) -> RunningApp:
+        """Hard-deny native input while Max itself is frontmost.
+
+        Fails closed when no app is frontmost: without a live front app
+        the guard cannot prove Max is not the target, so it refuses.
+        Returns the live front app so callers reuse the same reading.
+        """
+        front = frontmost.frontmost_app()
+        if front is None:
+            raise DesktopError("There is no front Mac app.")
+        if front.bundleIdentifier() in MAX_BUNDLE_IDS:
             raise DesktopError(SELF_CONTROL_DENIED)
+        return front
 
     def focus(self, app: str) -> None:
-        _, _, _, workspace = self._interfaces()
+        _, _, _, workspace, frontmost = self._interfaces()
         if app in MAX_BUNDLE_IDS:
             raise DesktopError(SELF_CONTROL_DENIED)
-        self._require_not_max(workspace)
-        running = self._find(workspace, app)
+        self._require_not_max(frontmost)
+        running = self._find(workspace, frontmost, app)
         if app != self._bundle(running):
             raise DesktopError("Focus a running Mac app by its bundle ID.")
         if not running.activateWithOptions_(0):
@@ -176,14 +254,12 @@ class MacDriver:
         return node
 
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
-        ax, events, _, workspace = self._interfaces()
-        self._require_not_max(workspace)
-        current = workspace.frontmostApplication()
-        if (
-            current is None
-            or (current.processIdentifier(), self._bundle(current)) != (snapshot.pid, snapshot.app)
-            or self._pid != snapshot.pid
-        ):
+        ax, events, _, _, frontmost = self._interfaces()
+        current = self._require_not_max(frontmost)
+        if (current.processIdentifier(), self._bundle(current)) != (
+            snapshot.pid,
+            snapshot.app,
+        ) or self._pid != snapshot.pid:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         found = self._elements.get(key)
         if found is None:
@@ -194,7 +270,7 @@ class MacDriver:
 
         def perform() -> None:
             # Right before native input, whatever was approved earlier.
-            self._require_not_max(workspace)
+            self._require_not_max(frontmost)
             if step.action == "click":
                 click(ax, events, snapshot.pid, element, node)
             elif step.action == "scroll" and step.delta is not None:
