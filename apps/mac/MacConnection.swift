@@ -47,29 +47,6 @@ enum MacConnection {
         }
     }
 
-    /// A client whose engine speaks this app's API version, for a settings
-    /// section that needs only a few calls: no chat, no live view. Nil when
-    /// the token cannot be read, maxd does not answer, or the versions differ.
-    @MainActor
-    static func compatibleClient() async -> MaxClient? {
-        do {
-            let client = try localClient()
-            let server = try await client.serverInfo()
-            if let side = updateSide(compatibility(server: server, client: .current)) {
-                connectionLogger.warning(
-                    "No settings client: update needed on \(String(describing: side), privacy: .public)"
-                )
-                return nil
-            }
-            return client
-        } catch {
-            connectionLogger.warning(
-                "No settings client: \(ownerFacingErrorText(for: error), privacy: .public)"
-            )
-            return nil
-        }
-    }
-
     /// Starts the chat and routes on its version check. A connection failure
     /// keeps the chat on its cached history; any other failure, or another
     /// API version, leaves the app unavailable and stops the chat.
