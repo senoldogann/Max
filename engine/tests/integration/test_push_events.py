@@ -20,7 +20,7 @@ from maxd.api.run_launch import SCHEDULED_RUN_LIMIT_SECONDS, RunLauncher, RunToo
 from maxd.approvals.broker import ApprovalBroker
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.notify.notifier import PushNotifier
+from maxd.notify.notifier import PushNotifier, drain
 from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
@@ -165,6 +165,12 @@ async def _wait_sends(sender: _RecordingSender, count: int) -> None:
             await asyncio.sleep(0.01)
 
 
+async def _settle(fixture: _PushFixture) -> None:
+    """Wait for the run tasks, which push after the run is stored, then their pushes."""
+    await drain(fixture.launcher.tasks)
+    await fixture.notifier.wait_idle()
+
+
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
     async with asyncio.timeout(5):
@@ -257,7 +263,7 @@ def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         run_id = _queue(fixture)
         await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert len(fixture.sender.sent) == 1
         [_, environment, _, payload] = fixture.sender.sent[0]
@@ -275,7 +281,7 @@ def test_a_finished_run_without_a_schedule_pushes_the_localized_title(tmp_path: 
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         record = Run("run-1", "conv-1", "done", _NOW.isoformat(), None, schedule_id="gone")
         await fixture.notifier.run_ended(record, Done(), "", True)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         assert len(fixture.sender.sent) == 1
         [_, _, _, payload] = fixture.sender.sent[0]
         assert _alert(payload) == {"title-loc-key": "Scheduled work", "body-loc-key": "Finished."}
@@ -290,7 +296,7 @@ def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: P
         fixture = _build(Settings(data_dir=tmp_path), error, "sent", tokens=1)
         run_id = _queue(fixture)
         await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         [_, _, _, payload] = fixture.sender.sent[0]
         assert _alert(payload)["title-loc-key"] == "Max is blocked"
@@ -300,7 +306,7 @@ def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: P
         # A second run in the same window adds no second push.
         second = _queue(fixture)
         await _wait_finished(fixture.settings, second)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         assert len(fixture.sender.sent) == 1
 
     asyncio.run(scenario())
@@ -310,20 +316,20 @@ def test_a_finished_run_ends_the_window_so_the_next_block_pushes_again(tmp_path:
     async def scenario() -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         record = await _wait_finished(fixture.settings, _queue(fixture))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         before = len(fixture.sender.sent)
         # The provider words every used-up window the same way.
         blocked = Error("quota", "Usage limit reached.")
 
         await fixture.notifier.run_ended(record, blocked, "", True)
         await fixture.notifier.run_ended(record, blocked, "", True)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         assert len(fixture.sender.sent) == before + 1
 
         # A run finishes: the window is over, and the next block pushes again.
         await fixture.notifier.run_ended(record, Done(), "ok", True)
         await fixture.notifier.run_ended(record, blocked, "", True)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         blocked_pushes = [
             sent
             for sent in fixture.sender.sent[before:]
@@ -339,12 +345,12 @@ def test_an_internal_run_never_pushes(tmp_path: Path) -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         run_id = _queue(fixture)
         record = await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         before = len(fixture.sender.sent)
 
         blocked = Error("quota", "The five-hour limit is used up.")
         await fixture.notifier.run_ended(record, blocked, "", False)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         assert len(fixture.sender.sent) == before
 
     asyncio.run(scenario())
@@ -355,7 +361,7 @@ def test_a_sender_that_fails_never_fails_the_run(tmp_path: Path) -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), None, tokens=1)
         run_id = _queue(fixture)
         finished = await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert finished.status == "done"
         assert len(fixture.sender.sent) == 1
@@ -368,7 +374,7 @@ def test_an_unregistered_device_forgets_its_token(tmp_path: Path) -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), "unregistered", tokens=1)
         run_id = _queue(fixture)
         await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert fixture.devices.push_targets() == []
 
@@ -380,7 +386,7 @@ def test_no_device_token_means_no_sends_and_no_errors(tmp_path: Path) -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=0)
         run_id = _queue(fixture)
         finished = await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert finished.status == "done"
         assert fixture.sender.sent == []
@@ -395,7 +401,7 @@ def test_an_interactive_run_does_not_push_its_finish(tmp_path: Path) -> None:
         fixture.launcher.interactive(conversation.id, "hello", None)
         run_id = _last_run_id(fixture.settings)
         await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert fixture.sender.sent == []
 
