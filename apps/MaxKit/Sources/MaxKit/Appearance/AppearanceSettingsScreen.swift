@@ -27,6 +27,8 @@ public struct AppearanceSettingsScreen: View {
         }
         .scrollIndicators(.hidden)
         .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+        // UI tests find the screen by this, independent of the language.
+        .accessibilityIdentifier("appearance-settings")
     }
 
     // MARK: - Chat theme

@@ -204,7 +204,7 @@ final class MaxMacPairingUITests: XCTestCase {
     private func openSettings(in app: XCUIApplication) {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(
-            app.staticTexts["Sohbet teması"].waitForExistence(timeout: 10),
+            app.scrollViews["appearance-settings"].waitForExistence(timeout: 10),
             "Settings did not open on the Appearance tab"
         )
     }
