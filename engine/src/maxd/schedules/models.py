@@ -21,6 +21,7 @@ from pydantic import (
 from pydantic.config import JsonDict
 from pydantic_core import PydanticCustomError
 
+from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
 type GoalStatus = Literal["tracking", "active", "done"]
@@ -141,6 +142,13 @@ class ScheduleSpec(_Model):
             return None
         if not valid_cron(value):
             raise ValueError("Use a valid five-field cron expression.")
+        if not cron_respects_min_gap(value):
+            # The type is the wire code the apps localize; the message
+            # is the English a developer reads in the 422.
+            raise PydanticCustomError(
+                "cron_too_frequent",
+                "Schedule at least 15 minutes between runs.",
+            )
         return " ".join(value.split())
 
     @field_validator("timezone")
@@ -264,6 +272,9 @@ class ScheduleOut(ScheduleSpec):
     id: str
     last_slot: AwareDatetime | None
     created_at: AwareDatetime
+    #: Failures in a row since the last success or switch-on. At
+    #: ``MAX_CONSECUTIVE_SCHEDULE_FAILURES`` the schedule turns off.
+    consecutive_failures: int = Field(default=0, ge=0)
     #: Why this schedule cannot run on the configured provider, computed at
     #: read time by the API; never stored. Null when it can run.
     blocked: ScheduleBlocked | None = None

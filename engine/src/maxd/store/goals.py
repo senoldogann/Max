@@ -18,6 +18,7 @@ from maxd.schedules.models import (
     ScheduleSpec,
     schedule_create_proof_target,
 )
+from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES, MAX_ENABLED_SCHEDULES
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
 
@@ -32,6 +33,10 @@ class GoalInUseError(Exception):
 
 class UnknownGoalError(Exception):
     """A schedule referenced a goal that does not exist."""
+
+
+class TooManyEnabledSchedulesError(Exception):
+    """The owner already has the maximum schedules switched on."""
 
 
 def _goal(row: sqlite3.Row | None) -> GoalOut | None:
@@ -146,6 +151,17 @@ class GoalStore:
                 raise GoalInUseError from None
 
 
+def _require_enabled_room(db: sqlite3.Connection) -> None:
+    """Refuse one more enabled schedule past the cap.
+
+    The caller holds ``BEGIN IMMEDIATE``, so the count and the write
+    it guards cannot race another create or switch-on.
+    """
+    row = db.execute("SELECT COUNT(*) FROM schedules WHERE enabled = 1").fetchone()
+    if row is not None and int(row[0]) >= MAX_ENABLED_SCHEDULES:
+        raise TooManyEnabledSchedulesError
+
+
 def _apply_patch(
     db: sqlite3.Connection,
     schedule_id: str,
@@ -168,16 +184,25 @@ def _apply_patch(
     # last_slot in the same UPDATE. Other patches keep it, so pausing
     # or editing a spent one-off never resurrects it.
     clear_slot = rescheduled and spec.kind == "once"
+    # Switching a schedule on is the one patch the enabled cap and the
+    # failure counter both care about: it needs a free slot among the
+    # enabled schedules, and it starts the counter again from zero.
+    switching_on = spec.enabled and not prior.enabled
+    if switching_on:
+        _require_enabled_room(db)
     args = spec.model_dump(mode="json") | {
         "id": schedule_id,
         "clear_slot": clear_slot,
+        "reset_failures": switching_on,
     }
     try:
         row = db.execute(
             """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
                cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
                approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
-               last_slot=CASE WHEN :clear_slot THEN NULL ELSE last_slot END
+               last_slot=CASE WHEN :clear_slot THEN NULL ELSE last_slot END,
+               consecutive_failures=CASE WHEN :reset_failures THEN 0
+                   ELSE consecutive_failures END
                WHERE id=:id RETURNING *""",
             args,
         ).fetchone()
@@ -189,7 +214,12 @@ def _apply_patch(
 
 
 def _insert_schedule(db: sqlite3.Connection, spec: ScheduleSpec) -> ScheduleOut:
-    """Insert one validated schedule; the proof never reaches the row."""
+    """Insert one validated schedule; the proof never reaches the row.
+
+    The caller holds ``BEGIN IMMEDIATE``, so the enabled cap cannot race.
+    """
+    if spec.enabled:
+        _require_enabled_room(db)
     args = spec.model_dump(mode="json", exclude={"proof"}) | {
         "id": uuid4().hex,
         "created_at": _now(),
@@ -240,6 +270,7 @@ class ScheduleStore:
         """
         spec.require_future_run_at(now)
         with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
             return _insert_schedule(db, spec)
 
     def create_with_proof(
@@ -327,3 +358,30 @@ class ScheduleStore:
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:
             return db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount == 1
+
+    def record_success(self, schedule_id: str) -> None:
+        """A scheduled run finished: its failure streak is over."""
+        with _connection(self.database_path) as db:
+            db.execute(
+                "UPDATE schedules SET consecutive_failures = 0 WHERE id = ?",
+                (schedule_id,),
+            )
+
+    def record_failure(self, schedule_id: str) -> int | None:
+        """Count one more failure in a row; return the new streak.
+
+        At the limit the schedule switches itself off in the same
+        update, so it cannot fire again before anyone reads the
+        final push. None when the schedule is gone.
+        """
+        with _connection(self.database_path) as db:
+            row = db.execute(
+                """UPDATE schedules
+                   SET consecutive_failures = consecutive_failures + 1,
+                       enabled = CASE
+                           WHEN consecutive_failures + 1 >= ? THEN 0 ELSE enabled END
+                   WHERE id = ?
+                   RETURNING consecutive_failures""",
+                (MAX_CONSECUTIVE_SCHEDULE_FAILURES, schedule_id),
+            ).fetchone()
+            return int(row[0]) if row is not None else None

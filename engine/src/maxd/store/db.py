@@ -272,6 +272,15 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE approvals ADD COLUMN decided_credential_kind TEXT
         CHECK (decided_credential_kind IN ('bearer', 'device_proof'));
     """,
+    # Migration 17, after task 215's device-proof migration 16.
+    # Schedule failure rule (task 228): failures in a row per schedule,
+    # reset by a success or by switching the schedule on; at ten the
+    # schedule switches itself off. Additive only; existing schedules
+    # start at zero.
+    """
+    ALTER TABLE schedules ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0
+        CHECK (consecutive_failures >= 0);
+    """,
 )
 
 #: The migration that added the folded search columns migrate() backfills.

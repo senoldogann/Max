@@ -1,4 +1,4 @@
-"""Pushes for approvals, finished scheduled runs and blocked runs.
+"""Pushes for approvals, finished, blocked and failed scheduled runs.
 
 A recording sender stands in for APNs, so nothing here needs a key or a
 network. The stores, the broker and the launcher are the real ones.
@@ -7,7 +7,7 @@ network. The stores, the broker and the launcher are the real ones.
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -17,6 +17,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.registry import ToolRegistry, ToolResult, ToolSpec
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
+from maxd.api.run_limits import RunLimits
 from maxd.approvals.broker import ApprovalBroker
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -24,10 +25,10 @@ from maxd.notify.notifier import PushNotifier, drain
 from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
-from maxd.schedules.models import ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
+from maxd.schedules.models import SchedulePatch, ScheduleSpec
 from maxd.settings import PushEnvironment, Settings
 from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, connect
+from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
@@ -151,7 +152,7 @@ def _build(
         RunToolAccess(_MCP, RunTokens(), True, PolicyStore(settings.database_path)),
         broker,
         RUN_LIMITS,
-        SystemClock().now,
+        lambda: _DUE,
         None,
     )
     return _PushFixture(settings, devices, schedules, sender, notifier, broker, launcher, device_id)
@@ -226,7 +227,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
             RunToolAccess(_MCP, run_tokens, True, PolicyStore(settings.database_path)),
             broker,
             RUN_LIMITS,
-            SystemClock().now,
+            lambda: _DUE,
             None,
         )
         schedule = schedules.create(
@@ -413,3 +414,169 @@ def test_an_interactive_run_does_not_push_its_finish(tmp_path: Path) -> None:
         assert fixture.sender.sent == []
 
     asyncio.run(scenario())
+
+
+async def _launch_slot(fixture: _PushFixture, schedule_id: str, slot: datetime) -> Run:
+    """Fire one slot of an existing schedule and wait for its run to end."""
+    schedule = fixture.schedules.get(schedule_id)
+    assert schedule is not None
+    fixture.launcher.scheduled(DueSlot(schedule, slot))
+    run = await _wait_finished(fixture.settings, _last_run_id(fixture.settings))
+    await _settle(fixture)
+    return run
+
+
+def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it_off(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        error = Error("transient", "provider failed")
+        fixture = _build(Settings(data_dir=tmp_path), error, "sent", tokens=1)
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=_PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
+            _NOW,
+        )
+
+        for day in range(10):
+            await _launch_slot(fixture, schedule.id, _DUE + timedelta(days=day))
+            stored = fixture.schedules.get(schedule.id)
+            assert stored is not None
+            assert stored.consecutive_failures == day + 1
+            assert stored.enabled is (day < 9)
+
+        # Two pushes in ten failures: the first, and the final one.
+        assert [payload["kind"] for _, _, _, payload in fixture.sender.sent] == [
+            "run_failed",
+            "schedule_disabled",
+        ]
+        first, final = fixture.sender.sent
+        assert _alert(first[3]) == {
+            "title": _PROMPT,
+            "body-loc-key": "This scheduled run failed.",
+        }
+        assert first[3]["schedule_id"] == schedule.id
+        assert _alert(final[3])["body-loc-key"] == (
+            "It failed 10 times in a row, so Max turned this schedule off."
+        )
+
+        # Switching it back on starts the streak again from zero.
+        switched = fixture.schedules.patch(schedule.id, SchedulePatch(enabled=True), _NOW)
+        assert switched is not None
+        assert switched.enabled
+        assert switched.consecutive_failures == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_success_resets_the_streak_and_a_blocked_run_never_feeds_it(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=_PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
+            _NOW,
+        )
+        assert fixture.schedules.record_failure(schedule.id) == 1
+        assert fixture.schedules.record_failure(schedule.id) == 2
+
+        await _launch_slot(fixture, schedule.id, _DUE)
+        stored = fixture.schedules.get(schedule.id)
+        assert stored is not None
+        assert stored.consecutive_failures == 0
+
+        blocked = _build(
+            Settings(data_dir=tmp_path),
+            Error("quota", "The five-hour limit is used up."),
+            "sent",
+            tokens=1,
+        )
+        await _launch_slot(blocked, schedule.id, _DUE + timedelta(days=1))
+        stored = blocked.schedules.get(schedule.id)
+        assert stored is not None
+        assert stored.consecutive_failures == 0
+        assert stored.enabled
+
+    asyncio.run(scenario())
+
+
+class _HangingProvider:
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        yield TextDelta("working")
+        await asyncio.Event().wait()
+        yield Done()
+
+
+def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        launcher = RunLauncher(
+            fixture.settings,
+            _HangingProvider(),
+            _desktop_ready,
+            RunToolAccess(
+                "http://127.0.0.1:1/mcp",
+                RunTokens(),
+                True,
+                PolicyStore(fixture.settings.database_path),
+            ),
+            fixture.broker,
+            RunLimits(
+                chat_seconds=60,
+                scheduled_seconds=0.05,
+                tidy_seconds=60,
+                text_job_seconds=60,
+                scheduled_concurrency=2,
+            ),
+            lambda: _DUE,
+            None,
+        )
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=_PROMPT, kind="once", run_at=_DUE, approval_mode="full_auto"),
+            _NOW,
+        )
+        launcher.scheduled(DueSlot(schedule, _DUE))
+        run = await _wait_finished(fixture.settings, _last_run_id(fixture.settings))
+        await drain(launcher.tasks)
+        await fixture.notifier.wait_idle()
+
+        assert run.status == "error"
+        stored = fixture.schedules.get(schedule.id)
+        assert stored is not None
+        assert stored.consecutive_failures == 1
+        [_, _, _, payload] = fixture.sender.sent[0]
+        assert payload["kind"] == "run_failed"
+        assert _alert(payload)["body-loc-key"] == "This scheduled run failed."
+        await launcher.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_one_off_more_than_seven_days_late_is_skipped_with_an_activity_row(
+    tmp_path: Path,
+) -> None:
+    fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+    run_at = _DUE - timedelta(days=8)
+    schedule = fixture.schedules.create(
+        ScheduleSpec(prompt=_PROMPT, kind="once", run_at=run_at, approval_mode="full_auto"),
+        run_at - timedelta(days=1),
+    )
+
+    fixture.launcher.scheduled(DueSlot(schedule, run_at))
+
+    # No run launched, no push; the skip itself is the Activity row,
+    # and offering the slot again records nothing twice.
+    assert fixture.sender.sent == []
+    stored = fixture.schedules.get(schedule.id)
+    assert stored is not None
+    assert stored.last_slot == run_at
+    assert stored.consecutive_failures == 0
+    fixture.launcher.scheduled(DueSlot(stored, run_at))
+    rows = ActivityStore(fixture.settings.database_path).list_items(10)
+    assert len(rows) == 1
+    assert rows[0].title == _PROMPT
+    assert rows[0].state == "failed"
+    assert rows[0].error_code == "too_late"
+    assert rows[0].detail == "Skipped: this scheduled run was more than 7 days late."
