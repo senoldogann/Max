@@ -19,14 +19,92 @@ from maxd.approvals.types import (
     ApprovalStatus,
 )
 from maxd.providers.base import event_to_dict
+from maxd.store.conversation_text import display_title
+from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
 from maxd.store.db import connect
 
 _COLUMNS = "id, run_id, tool, category, summary, status, created_at, decided_at, decided_by_device"
 type _Row = tuple[str, str, str, ApprovalCategory, str, ApprovalStatus, str, str | None, int | None]
 
+#: One row of the list query, in select order: the approval columns, then
+#: the run's conversation and schedule and the conversation's title and
+#: first user message for its display title.
+_ListRow = tuple[
+    str,
+    str,
+    str,
+    ApprovalCategory,
+    str,
+    ApprovalStatus,
+    str,
+    str | None,
+    int | None,
+    str,
+    str | None,
+    str | None,
+    str | None,
+]
+
+_LIST = f"""
+SELECT a.{", a.".join(_COLUMNS.split(", "))},
+       r.conversation_id, r.schedule_id, c.title,
+       (SELECT text FROM messages WHERE conversation_id = r.conversation_id
+        AND role = 'user' ORDER BY created_at ASC, id ASC LIMIT 1)
+FROM approvals a
+JOIN runs r ON r.id = a.run_id
+JOIN conversations c ON c.id = r.conversation_id
+WHERE a.status = ?
+ORDER BY a.created_at DESC, a.id DESC LIMIT ?
+"""
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _source_title(
+    title: str | None, schedule_id: str | None, first_user_text: str | None
+) -> str | None:
+    """The display title of an approval's conversation.
+
+    A scheduled run's conversation shows the schedule's prompt. The
+    legacy ``Scheduled work`` a scheduled conversation used to carry
+    reads as no title, as in the conversation list.
+    """
+    stored = None if schedule_id is not None and title == LEGACY_SCHEDULED_TITLE else title
+    return display_title(stored, first_user_text)
+
+
+def _row_to_listed_approval(row: _ListRow) -> Approval:
+    (
+        approval_id,
+        run_id,
+        tool,
+        category,
+        summary,
+        status,
+        created_at,
+        decided_at,
+        decided_by_device,
+        conversation_id,
+        schedule_id,
+        title,
+        first_user_text,
+    ) = row
+    return Approval(
+        approval_id,
+        run_id,
+        tool,
+        category,
+        summary,
+        status,
+        created_at,
+        decided_at,
+        decided_by_device,
+        conversation_id=conversation_id,
+        conversation_title=_source_title(title, schedule_id, first_user_text),
+        schedule_id=schedule_id,
+    )
 
 
 def _append(
@@ -103,17 +181,17 @@ class ApprovalStore:
         )
 
     def list(self, status: ApprovalStatus, limit: int) -> list[Approval]:
-        """The newest approvals with this status first, so a limit drops the oldest."""
+        """The newest approvals with this status first, so a limit drops the oldest.
+
+        Each row carries its run's conversation and schedule, so the apps
+        can say which chat or scheduled job it belongs to.
+        """
         with closing(connect(self.database_path)) as db:
             rows = cast(
-                list[_Row],
-                db.execute(
-                    f"SELECT {_COLUMNS} FROM approvals WHERE status=?"
-                    " ORDER BY created_at DESC, id DESC LIMIT ?",
-                    (status, limit),
-                ).fetchall(),
+                list[_ListRow],
+                db.execute(_LIST, (status, limit)).fetchall(),
             )
-        return [Approval(*row) for row in rows]
+        return [_row_to_listed_approval(row) for row in rows]
 
     def decide(self, approval_id: str, allow: bool, device_id: int) -> Approval | None:
         status: ApprovalResolution = "allowed" if allow else "denied"

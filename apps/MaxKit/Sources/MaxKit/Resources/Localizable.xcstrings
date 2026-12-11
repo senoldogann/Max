@@ -321,68 +321,12 @@
         }
       }
     },
-    "%@ of %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ of %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ / %@"
-          }
-        }
-      }
-    },
     "%@ will be deleted." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ silinecek."
-          }
-        }
-      }
-    },
-    "%lld bytes" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld byte"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bytes"
-                }
-              }
-            }
-          }
-        },
-        "tr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bayt"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bayt"
-                }
-              }
-            }
           }
         }
       }
@@ -719,6 +663,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbet önbelleği sürümü %lld desteklenmiyor."
+          }
+        }
+      }
+    },
+    "Chat: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet: %@"
           }
         }
       }
@@ -1659,22 +1619,6 @@
         }
       }
     },
-    "Markdown text" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Markdown text"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Markdown metni"
-          }
-        }
-      }
-    },
     "Max changed this file while you were editing." : {
       "localizations" : {
         "en" : {
@@ -2519,22 +2463,6 @@
         }
       }
     },
-    "SOUL.md can’t be empty." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SOUL.md can’t be empty."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SOUL.md boş olamaz."
-          }
-        }
-      }
-    },
     "Saturdays" : {
       "localizations" : {
         "en" : {
@@ -2611,6 +2539,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zamanlanmış işler şimdilik sormadan çalışır."
+          }
+        }
+      }
+    },
+    "Scheduled: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış iş: %@"
           }
         }
       }
@@ -2755,6 +2699,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh"
+          }
+        }
+      }
+    },
+    "Soul can’t be empty." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul can’t be empty."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh boş olamaz."
           }
         }
       }

@@ -126,11 +126,11 @@ struct MacRootView: View {
     }
 
     /// Starts a new chat in the Chat destination and refreshes the list, so
-    /// the chat it replaced shows up there.
+    /// the chat it replaced shows up there once it has a message.
     private func startNewChat() {
         selection = .chat
+        connection.session?.startNewConversation()
         Task {
-            await connection.session?.startNewConversation()
             await reloadSideChats()
         }
     }

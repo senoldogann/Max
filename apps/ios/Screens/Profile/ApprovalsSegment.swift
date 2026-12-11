@@ -13,6 +13,11 @@ struct ApprovalsSegment: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 askFirstCard
+                // The switch above is for the open chat only; the lists
+                // below hold approvals from every chat and scheduled job.
+                MaxTheme.text(
+                    "Approvals from every chat and scheduled job.", style: .caption
+                )
                 if let errorText = session.errorText {
                     errorLine(errorText)
                 }
@@ -45,7 +50,7 @@ struct ApprovalsSegment: View {
                     MaxTheme.text("Ask before risky actions", style: .body)
                 }
                 .tint(MaxTheme.ColorToken.statusGreen.color)
-                .disabled(chatSession.approvalMode == nil)
+                .disabled(!chatSession.canSetApprovalMode)
                 .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             }
@@ -54,7 +59,7 @@ struct ApprovalsSegment: View {
                 in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
             )
             MaxTheme.text(
-                "Max asks before paying, sending, deleting or changing system settings in this chat.",
+                "Max asks before paying, sending, deleting or changing system settings in the open chat.",
                 style: .caption
             )
             if let error = chatSession.approvalModeError {
@@ -94,6 +99,9 @@ struct ApprovalsSegment: View {
                 VStack(alignment: .leading, spacing: 4) {
                     MaxTheme.verbatim(approval.summary, style: .body)
                         .textSelection(.enabled)
+                    MaxTheme.verbatim(
+                        approvalSourceText(for: approval, locale: .current), style: .caption
+                    )
                     MaxTheme.verbatim(metaLine(approval), style: .caption)
                 }
             }
@@ -152,6 +160,9 @@ struct ApprovalsSegment: View {
             ChatCardIcon(icon: presentation.icon)
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.verbatim(approval.summary, style: .body)
+                MaxTheme.verbatim(
+                    approvalSourceText(for: approval, locale: .current), style: .caption
+                )
                 HStack(spacing: 6) {
                     MaxTheme.verbatim(
                         presentation.statusText, style: .caption, color: presentation.statusColor

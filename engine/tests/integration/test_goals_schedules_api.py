@@ -164,6 +164,10 @@ def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:
         db.executescript(";\n".join(MIGRATIONS[:2]))
         db.execute("PRAGMA user_version = 2")
         db.execute("INSERT INTO conversations VALUES ('older', 'Old chat', '2026-12-01')")
+        db.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+            " VALUES ('m1', 'older', 'user', 'Old chat', '2026-12-01')"
+        )
     for _ in range(2):
         with _client(tmp_path) as client:
             assert client.get("/v1/goals").json() == []

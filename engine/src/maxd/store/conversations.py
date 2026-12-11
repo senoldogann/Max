@@ -157,35 +157,40 @@ def _stored_title(title: str | None, origin: ConversationOrigin) -> str | None:
     return title
 
 
-def _summaries(
+def _summary_rows(
     connection: sqlite3.Connection, query: str | None, conversation_id: str | None
-) -> list[ConversationSummary]:
+) -> list[_SummaryRow]:
     connection.create_function("search_matches", 3, search_matches, deterministic=True)
     folded, turkish = search_keys(query or "")
-    rows = cast(
+    return cast(
         "list[_SummaryRow]",
         connection.execute(
             _SUMMARIES, {"query": folded, "turkish_query": turkish, "id": conversation_id}
         ).fetchall(),
     )
-    summaries: list[ConversationSummary] = []
-    for key, title, created, mode, origin, title_kind, first, last_at, last, role, count in rows:
-        stored = _stored_title(title, origin)
-        summaries.append(
-            ConversationSummary(
-                id=key,
-                title=stored,
-                created_at=created,
-                approval_mode=mode,
-                origin=origin,
-                title_kind=title_kind,
-                display_title=display_title(stored, first),
-                last_message_at=last_at,
-                preview=message_preview(last),
-                preview_kind=engine_message_kind(title_kind, count or 0, role, last),
-            )
-        )
-    return summaries
+
+
+def _has_messages(row: _SummaryRow) -> bool:
+    """Whether the row's conversation has a message; the count is the last column."""
+    count = row[10]
+    return count is not None and count > 0
+
+
+def _summary(row: _SummaryRow) -> ConversationSummary:
+    key, title, created, mode, origin, title_kind, first, last_at, last, role, count = row
+    stored = _stored_title(title, origin)
+    return ConversationSummary(
+        id=key,
+        title=stored,
+        created_at=created,
+        approval_mode=mode,
+        origin=origin,
+        title_kind=title_kind,
+        display_title=display_title(stored, first),
+        last_message_at=last_at,
+        preview=message_preview(last),
+        preview_kind=engine_message_kind(title_kind, count or 0, role, last),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,10 +229,20 @@ class ConversationStore:
         return conversation
 
     def list_conversations(self, query: str | None) -> list[ConversationSummary]:
-        """List or search conversations by last activity, newest first."""
+        """List or search conversations by last activity, newest first.
+
+        Conversations with no messages are not listed: they are chats the
+        owner opened but never sent in, including ones an older client
+        created on opening.
+        """
         self.initialize()
         with closing(connect(self.database_path)) as connection:
-            return _summaries(connection, query, None)
+            # A chat the owner opened but never sent in has nothing to
+            # show, and the apps create one on the first send. A single
+            # conversation still reads back whole, so a rename or a message
+            # list never 404s on an empty chat.
+            rows = _summary_rows(connection, query, None)
+            return [_summary(row) for row in rows if _has_messages(row)]
 
     def update_conversation(
         self, conversation_id: str, title: str | None, approval_mode: ApprovalMode | None
@@ -244,7 +259,9 @@ class ConversationStore:
                 " approval_mode = coalesce(?, approval_mode) WHERE id = ?",
                 (title, title, approval_mode, conversation_id),
             ).rowcount
-            return _summaries(connection, None, conversation_id)[0] if changed else None
+            return (
+                _summary(_summary_rows(connection, None, conversation_id)[0]) if changed else None
+            )
 
     def get_conversation(self, conversation_id: str) -> Conversation | None:
         """Return one conversation, or ``None`` when it does not exist."""
