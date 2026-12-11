@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.engine_message_copy import EngineMessageKind, engine_message_kind
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys, search_matches
 from maxd.store.db import connect, initialize_database
@@ -27,6 +28,8 @@ def _new_id() -> str:
 #: ``schedule_id``. The apps open the newest ``chat`` conversation on a cold
 #: connect, so a scheduled run never becomes the main chat.
 ConversationOrigin = Literal["chat", "scheduled"]
+EngineTitleKind = Literal["ideas", "memory_tidy"]
+ConversationTitleKind = Literal["literal", "ideas", "memory_tidy"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +41,7 @@ class Conversation:
     created_at: str
     approval_mode: ApprovalMode
     origin: ConversationOrigin
+    title_kind: ConversationTitleKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +51,7 @@ class ConversationSummary(Conversation):
     display_title: str | None
     last_message_at: str | None
     preview: str | None
+    preview_kind: EngineMessageKind | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,23 +63,25 @@ class Message:
     role: str
     text: str
     created_at: str
+    run_id: str | None = None
+    run_status: str | None = None
+    run_started: bool = False
 
 
-def _row_to_conversation(
-    row: tuple[str, str | None, str, ApprovalMode, ConversationOrigin],
-) -> Conversation:
+type _ConversationRow = tuple[
+    str, str | None, str, ApprovalMode, ConversationOrigin, ConversationTitleKind
+]
+
+
+def _row_to_conversation(row: _ConversationRow) -> Conversation:
     return Conversation(*row)
 
 
-def _row_to_message(row: tuple[str, str, str, str, str]) -> Message:
-    message_id, conversation_id, role, text, created_at = row
-    return Message(
-        id=message_id,
-        conversation_id=conversation_id,
-        role=role,
-        text=text,
-        created_at=created_at,
-    )
+type _MessageRow = tuple[str, str, str, str, str, str | None, str | None, int]
+
+
+def _row_to_message(row: _MessageRow) -> Message:
+    return Message(*row[:-1], bool(row[-1]))
 
 
 # Rank message ids, not text, so the sorts do not copy all message bodies.
@@ -84,6 +91,7 @@ WITH ranked AS (
            row_number() OVER (
                PARTITION BY conversation_id ORDER BY created_at DESC, id DESC
            ) AS latest,
+           count(*) OVER (PARTITION BY conversation_id) AS message_count,
            row_number() OVER (
                PARTITION BY conversation_id ORDER BY role != 'user', created_at, id
            ) AS first_user
@@ -98,7 +106,7 @@ scheduled AS (
 )
 SELECT c.id, c.title, c.created_at, c.approval_mode,
        CASE WHEN s.conversation_id IS NOT NULL THEN 'scheduled' ELSE 'chat' END,
-       first.text, last.created_at, last.text
+       c.title_kind, first.text, last.created_at, last.text, newest.role, newest.message_count
 FROM conversations c
 LEFT JOIN scheduled s ON s.conversation_id = c.id
 LEFT JOIN ranked oldest ON oldest.conversation_id = c.id
@@ -117,7 +125,17 @@ ORDER BY coalesce(last.created_at, c.created_at) DESC, c.id DESC
 
 #: One row of the summaries query, in select order.
 _SummaryRow = tuple[
-    str, str | None, str, ApprovalMode, ConversationOrigin, str | None, str | None, str | None
+    str,
+    str | None,
+    str,
+    ApprovalMode,
+    ConversationOrigin,
+    ConversationTitleKind,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    int | None,
 ]
 
 
@@ -139,33 +157,40 @@ def _stored_title(title: str | None, origin: ConversationOrigin) -> str | None:
     return title
 
 
-def _summaries(
+def _summary_rows(
     connection: sqlite3.Connection, query: str | None, conversation_id: str | None
-) -> list[ConversationSummary]:
+) -> list[_SummaryRow]:
     connection.create_function("search_matches", 3, search_matches, deterministic=True)
     folded, turkish = search_keys(query or "")
-    rows = cast(
+    return cast(
         "list[_SummaryRow]",
         connection.execute(
             _SUMMARIES, {"query": folded, "turkish_query": turkish, "id": conversation_id}
         ).fetchall(),
     )
-    summaries: list[ConversationSummary] = []
-    for key, title, created, mode, origin, first_text, last_at, last_text in rows:
-        stored = _stored_title(title, origin)
-        summaries.append(
-            ConversationSummary(
-                id=key,
-                title=stored,
-                created_at=created,
-                approval_mode=mode,
-                origin=origin,
-                display_title=display_title(stored, first_text),
-                last_message_at=last_at,
-                preview=message_preview(last_text),
-            )
-        )
-    return summaries
+
+
+def _has_messages(row: _SummaryRow) -> bool:
+    """Whether the row's conversation has a message; the count is the last column."""
+    count = row[10]
+    return count is not None and count > 0
+
+
+def _summary(row: _SummaryRow) -> ConversationSummary:
+    key, title, created, mode, origin, title_kind, first, last_at, last, role, count = row
+    stored = _stored_title(title, origin)
+    return ConversationSummary(
+        id=key,
+        title=stored,
+        created_at=created,
+        approval_mode=mode,
+        origin=origin,
+        title_kind=title_kind,
+        display_title=display_title(stored, first),
+        last_message_at=last_at,
+        preview=message_preview(last),
+        preview_kind=engine_message_kind(title_kind, count or 0, role, last),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +204,14 @@ class ConversationStore:
         initialize_database(self.database_path)
 
     def create_conversation(self, title: str | None) -> Conversation:
-        """Create a conversation and return it."""
+        """Create a conversation with owner text, not an engine label."""
+        return self._create_conversation(title, "literal")
+
+    def create_engine_conversation(self, title: str, kind: EngineTitleKind) -> Conversation:
+        """Store an engine label's provenance alongside the legacy English text."""
+        return self._create_conversation(title, kind)
+
+    def _create_conversation(self, title: str | None, kind: ConversationTitleKind) -> Conversation:
         self.initialize()
         conversation = Conversation(
             id=_new_id(),
@@ -187,19 +219,30 @@ class ConversationStore:
             created_at=_utc_now(),
             approval_mode="full_auto",
             origin="chat",
+            title_kind=kind,
         )
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
-                "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
-                (conversation.id, conversation.title, conversation.created_at),
+                "INSERT INTO conversations (id, title, created_at, title_kind) VALUES (?, ?, ?, ?)",
+                (conversation.id, conversation.title, conversation.created_at, kind),
             )
         return conversation
 
     def list_conversations(self, query: str | None) -> list[ConversationSummary]:
-        """List or search conversations by last activity, newest first."""
+        """List or search conversations by last activity, newest first.
+
+        Conversations with no messages are not listed: they are chats the
+        owner opened but never sent in, including ones an older client
+        created on opening.
+        """
         self.initialize()
         with closing(connect(self.database_path)) as connection:
-            return _summaries(connection, query, None)
+            # A chat the owner opened but never sent in has nothing to
+            # show, and the apps create one on the first send. A single
+            # conversation still reads back whole, so a rename or a message
+            # list never 404s on an empty chat.
+            rows = _summary_rows(connection, query, None)
+            return [_summary(row) for row in rows if _has_messages(row)]
 
     def update_conversation(
         self, conversation_id: str, title: str | None, approval_mode: ApprovalMode | None
@@ -212,23 +255,26 @@ class ConversationStore:
         with closing(connect(self.database_path)) as connection, connection:
             changed = connection.execute(
                 "UPDATE conversations SET title = coalesce(?, title),"
+                " title_kind = CASE WHEN ? IS NULL THEN title_kind ELSE 'literal' END,"
                 " approval_mode = coalesce(?, approval_mode) WHERE id = ?",
-                (title, approval_mode, conversation_id),
+                (title, title, approval_mode, conversation_id),
             ).rowcount
-            return _summaries(connection, None, conversation_id)[0] if changed else None
+            return (
+                _summary(_summary_rows(connection, None, conversation_id)[0]) if changed else None
+            )
 
     def get_conversation(self, conversation_id: str) -> Conversation | None:
         """Return one conversation, or ``None`` when it does not exist."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             row = cast(
-                "tuple[str, str | None, str, ApprovalMode, ConversationOrigin] | None",
+                "_ConversationRow | None",
                 connection.execute(
                     "SELECT id, title, created_at, approval_mode,"
                     " CASE WHEN EXISTS (SELECT 1 FROM runs r"
                     " WHERE r.conversation_id = conversations.id"
                     " AND r.schedule_id IS NOT NULL)"
-                    " THEN 'scheduled' ELSE 'chat' END"
+                    " THEN 'scheduled' ELSE 'chat' END, title_kind"
                     " FROM conversations WHERE id = ?",
                     (conversation_id,),
                 ).fetchone(),
@@ -260,15 +306,22 @@ class ConversationStore:
         return message
 
     def list_messages(self, conversation_id: str) -> list[Message]:
-        """List a conversation's messages in creation order."""
+        """Place each linked reply directly after its owner message."""
         self.initialize()
-        with closing(connect(self.database_path)) as connection:
+        with closing(connect(self.database_path)) as db:
             rows = cast(
-                "list[tuple[str, str, str, str, str]]",
-                connection.execute(
-                    "SELECT id, conversation_id, role, text, created_at"
-                    " FROM messages WHERE conversation_id = ?"
-                    " ORDER BY created_at ASC, id ASC",
+                "list[_MessageRow]",
+                db.execute(
+                    "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
+                    " r.status, coalesce(r.chat_started, 0) FROM messages m"
+                    " LEFT JOIN runs r ON r.id = m.run_id"
+                    " LEFT JOIN messages u ON u.run_id = m.run_id"
+                    " AND u.role = 'user' AND u.conversation_id = m.conversation_id"
+                    " WHERE m.conversation_id = ?"
+                    " ORDER BY u.id IS NOT NULL,"
+                    " CASE WHEN u.id IS NULL THEN m.created_at END,"
+                    " CASE WHEN u.id IS NULL THEN m.id END,"
+                    " u.rowid, m.role != 'user'",
                     (conversation_id,),
                 ).fetchall(),
             )

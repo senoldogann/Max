@@ -52,6 +52,8 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
     public var status: FeedStatus
     public var finishedAt: Date
     public var conversationID: String
+    public var errorCode: RunErrorCode? = nil
+    public var errorDetail: RunErrorDetail? = nil
 
     public init(
         id: String,
@@ -82,6 +84,8 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
         case status
         case finishedAt = "finished_at"
         case conversationID = "conversation_id"
+        case errorCode = "error_code"
+        case errorDetail = "error_detail"
     }
 }
 
@@ -113,6 +117,8 @@ extension FeedItem: Decodable {
             finishedAt: finishedAt,
             conversationID: try container.decode(String.self, forKey: .conversationID)
         )
+        errorCode = try container.decodeIfPresent(RunErrorCode.self, forKey: .errorCode)
+        errorDetail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
     }
 }
 
@@ -170,12 +176,22 @@ public func feedTitleText(for item: FeedItem, locale: Locale) -> String {
     }
 }
 
+/// Finished replies are owner content; failed runs use the same copy as Chat and Activity.
+public func feedSummaryText(for item: FeedItem, locale: Locale) -> String {
+    guard item.status != .done else { return item.summary }
+    let code = item.errorCode ?? (item.status == .interrupted ? .interrupted : .unavailable)
+    return runErrorText(
+        for: MessageFailureOut(code: code, message: item.summary, errorDetail: item.errorDetail),
+        locale: locale
+    )
+}
+
 /// Maps one feed item to its row. Pure: the caller passes the clock.
 public func feedRowModel(_ item: FeedItem, now: Date, calendar: Calendar, locale: Locale) -> FeedRowModel {
     FeedRowModel(
         id: item.id,
         title: feedTitleText(for: item, locale: locale),
-        subtitle: item.summary,
+        subtitle: feedSummaryText(for: item, locale: locale),
         meta: relativeTimeText(item.finishedAt, now: now, calendar: calendar, locale: locale),
         icon: .clock,
         tint: feedStatusTint(item.status),

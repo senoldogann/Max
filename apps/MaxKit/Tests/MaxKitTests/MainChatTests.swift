@@ -47,12 +47,12 @@ final class MainChatTests: XCTestCase {
     }
 
     func testAnUnknownOriginThrows() {
-        let json = #"{"id": "c1", "title": null, "created_at": "2026-12-10T09:00:00Z", "origin": "idea"}"#
+        let json = #"{"id": "c1", "title": null, "created_at": "2026-12-10T09:00:00Z", "origin": "idea", "title_kind": "literal"}"#
         XCTAssertThrowsError(try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8)))
     }
 
     func testAMissingOriginThrows() {
-        let json = #"{"id": "c1", "title": null, "created_at": "2026-12-10T09:00:00Z"}"#
+        let json = #"{"id": "c1", "title": null, "created_at": "2026-12-10T09:00:00Z", "title_kind": "literal"}"#
         XCTAssertThrowsError(try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8)))
     }
 
@@ -70,7 +70,8 @@ final class MainChatTests: XCTestCase {
             lastMessageAt: lastMessageAt,
             preview: nil,
             approvalMode: nil,
-            origin: origin
+            origin: origin,
+            titleKind: .literal
         )
     }
 }

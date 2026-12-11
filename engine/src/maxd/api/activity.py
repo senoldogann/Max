@@ -5,8 +5,16 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from maxd.activity import ActivityIcon, ActivityKind, ActivityState, ActivityTitleKind
+from maxd.activity import (
+    ActivityActionKind,
+    ActivityIcon,
+    ActivityKind,
+    ActivityState,
+    ActivityTitleKind,
+)
+from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.store.activity import ActivityStore
+from maxd.store.conversations import EngineTitleKind
 
 
 class ActivityItemOut(BaseModel):
@@ -28,6 +36,16 @@ class ActivityItemOut(BaseModel):
     ``memory_tidy`` for the memory tidy run). The apps format the
     fallbacks from their catalog; ``title`` keeps the English text for
     older clients.
+
+    ``actions`` says what Max did, one kind per kind of tool the run used,
+    in the order it used them; the apps localize the kinds, so no raw tool
+    id reaches the screen. It is empty for a waiting, failed or
+    interrupted row. ``detail`` keeps the raw tool ids for older clients.
+
+    ``conversation_title`` is the side chat's own title and
+    ``is_main_chat`` says the run belongs to the owner's main chat, so a
+    row named by what was asked can still say which chat it came from.
+    Older clients ignore both keys.
     """
 
     id: str
@@ -41,6 +59,12 @@ class ActivityItemOut(BaseModel):
     approval_id: str | None
     state: ActivityState
     approval_summary: str | None
+    error_code: str | None
+    error_detail: RunErrorDetail | None
+    engine_title_kind: EngineTitleKind | None
+    actions: list[ActivityActionKind]
+    conversation_title: str | None
+    is_main_chat: bool
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -63,6 +87,14 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 approval_id=item.approval_id,
                 state=item.state,
                 approval_summary=item.approval_summary,
+                error_code=item.error_code,
+                error_detail=error_detail(item.error_code, item.detail)
+                if item.error_code
+                else None,
+                engine_title_kind=item.engine_title_kind,
+                actions=list(item.actions),
+                conversation_title=item.conversation_title,
+                is_main_chat=item.is_main_chat,
             )
             for item in store.list_items(limit)
         ]

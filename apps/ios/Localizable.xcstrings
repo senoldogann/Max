@@ -95,6 +95,22 @@
         }
       }
     },
+    "Approvals from every chat and scheduled job." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals from every chat and scheduled job."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her sohbetten ve zamanlanmış işten gelen onaylar."
+          }
+        }
+      }
+    },
     "Ask before risky actions" : {
       "localizations" : {
         "tr" : {
@@ -111,6 +127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otomasyon"
+          }
+        }
+      }
+    },
+    "Back" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri"
           }
         }
       }
@@ -247,22 +273,6 @@
         }
       }
     },
-    "Create space" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create space"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alan oluştur"
-          }
-        }
-      }
-    },
     "Delete this goal?" : {
       "localizations" : {
         "en" : {
@@ -317,6 +327,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Masaüstü"
+          }
+        }
+      }
+    },
+    "Device name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz adı"
           }
         }
       }
@@ -393,6 +413,22 @@
         }
       }
     },
+    "Failed (HTTP %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed (HTTP %lld)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başarısız (HTTP %lld)"
+          }
+        }
+      }
+    },
     "Feed" : {
       "localizations" : {
         "en" : {
@@ -405,22 +441,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış"
-          }
-        }
-      }
-    },
-    "Files" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Files"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosyalar"
           }
         }
       }
@@ -499,22 +519,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fikirler"
-          }
-        }
-      }
-    },
-    "Library" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Library"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kütüphane"
           }
         }
       }
@@ -607,12 +611,18 @@
         }
       }
     },
-    "Max asks before paying, sending, deleting or changing system settings in this chat." : {
+    "Max asks before paying, sending, deleting or changing system settings in the open chat." : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max asks before paying, sending, deleting or changing system settings in the open chat."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+            "value" : "Max açık sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
           }
         }
       }
@@ -649,28 +659,28 @@
         }
       }
     },
+    "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max bu iPhone'u artık kabul etmiyor. Yeniden bağlanmak için tekrar eşleştir."
+          }
+        }
+      }
+    },
     "Max suggests work here from your goals." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max hedeflerine göre burada iş önerir."
-          }
-        }
-      }
-    },
-    "Media" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Medya"
           }
         }
       }
@@ -773,18 +783,18 @@
         }
       }
     },
-    "Options for %@" : {
+    "Pair again" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Options for %@"
+            "value" : "Pair again"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için seçenekler"
+            "value" : "Tekrar eşleştir"
           }
         }
       }
@@ -831,6 +841,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti yeniden adlandır"
+          }
+        }
+      }
+    },
+    "Rename device" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazı yeniden adlandır"
+          }
+        }
+      }
+    },
+    "Report a problem" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report a problem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorun bildir"
+          }
+        }
+      }
+    },
+    "Reports cannot be saved on this iPhone right now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reports cannot be saved on this iPhone right now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raporlar şu anda bu iPhone'da kaydedilemiyor."
           }
         }
       }
@@ -929,18 +981,18 @@
         }
       }
     },
-    "Share the profile" : {
+    "Shake to report a problem" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Share the profile"
+            "value" : "Shake to report a problem"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Profili paylaş"
+            "value" : "Sallayarak sorun bildir"
           }
         }
       }
@@ -993,22 +1045,6 @@
         }
       }
     },
-    "Spaces keep the tabs for one task together." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spaces keep the tabs for one task together."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alanlar, bir görevin sekmelerini bir arada tutar."
-          }
-        }
-      }
-    },
     "Start a new chat" : {
       "localizations" : {
         "en" : {
@@ -1057,18 +1093,12 @@
         }
       }
     },
-    "This screen is not built yet." : {
+    "This device" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This screen is not built yet."
-          }
-        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu ekran henüz hazır değil."
+            "value" : "Bu cihaz"
           }
         }
       }
@@ -1109,6 +1139,54 @@
         }
       }
     },
+    "Unreadable report file" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable report file"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamayan rapor dosyası"
+          }
+        }
+      }
+    },
+    "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld kullanıyor; bu uygulama %lld kullanıyor."
+          }
+        }
+      }
+    },
+    "Update this app. This app speaks API version %lld; the engine speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update this app. This app speaks API version %lld; the engine speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamayı güncelle. Bu uygulama API sürümü %lld kullanıyor; motor %lld kullanıyor."
+          }
+        }
+      }
+    },
     "Use 1 to 120 characters." : {
       "localizations" : {
         "tr" : {
@@ -1125,6 +1203,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting to send" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to send"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderilmeyi bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting to send: %lld · Failed: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to send: %lld · Failed: %lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderilmeyi bekleyen: %lld · Başarısız: %lld"
           }
         }
       }
@@ -1157,6 +1267,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max kimdir"
+          }
+        }
+      }
+    },
+    "Approve this iPhone on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve this iPhone on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone'u Mac'te onayla."
+          }
+        }
+      }
+    },
+    "Connect" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlan"
+          }
+        }
+      }
+    },
+    "Connect to %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to %@?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adresine bağlanılsın mı?"
+          }
+        }
+      }
+    },
+    "Devices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlar"
+          }
+        }
+      }
+    },
+    "Loading devices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading devices"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlar yükleniyor"
+          }
+        }
+      }
+    },
+    "Pairing was not approved. Try again from your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing was not approved. Try again from your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme onaylanmadı. Mac'ten yeniden dene."
+          }
+        }
+      }
+    },
+    "Paste the pairing link" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste the pairing link"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme bağlantısını yapıştır"
+          }
+        }
+      }
+    },
+    "Scan the code on your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the code on your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki kodu tara"
+          }
+        }
+      }
+    },
+    "That pairing link is not valid." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That pairing link is not valid."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu eşleştirme bağlantısı geçerli değil."
+          }
+        }
+      }
+    },
+    "Unpair this iPhone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpair this iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone için eşleştirmeyi kaldır"
+          }
+        }
+      }
+    },
+    "Unpair this iPhone?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpair this iPhone?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone için eşleştirme kaldırılsın mı?"
           }
         }
       }

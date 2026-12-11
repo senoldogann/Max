@@ -15,6 +15,8 @@ struct MacDevicesSection: View {
     @State private var issue: String?
     @State private var showingPairing = false
     @State private var revoking: Device?
+    @State private var renaming: Device?
+    @State private var renameText = ""
 
     var body: some View {
         Group {
@@ -67,6 +69,28 @@ struct MacDevicesSection: View {
         } message: { _ in
             Text("This device will no longer be able to use Max.")
         }
+        .alert(
+            Text(verbatim: String(localized: "Rename device")),
+            isPresented: renamePresented
+        ) {
+            TextField(String(localized: "Device name"), text: $renameText)
+            Button(String(localized: "Save")) {
+                if let device = renaming {
+                    Task { await session?.rename(id: device.id, name: renameText) }
+                }
+            }
+            .disabled(deviceRenameName(renameText) == nil)
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        }
+    }
+
+    private var renamePresented: Binding<Bool> {
+        Binding(
+            get: { renaming != nil },
+            set: { isPresented in
+                if !isPresented { renaming = nil }
+            }
+        )
     }
 
     @ViewBuilder
@@ -92,9 +116,9 @@ struct MacDevicesSection: View {
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(device.name, style: .body)
+                MaxTheme.verbatim(row.nameText, style: .body)
                 MaxTheme.verbatim(
-                    "\(row.kindText) · \(row.lastSeenText)",
+                    row.subtitleText(thisDeviceText: String(localized: "This device")),
                     style: .caption,
                     color: .textSecondary
                 )
@@ -113,6 +137,12 @@ struct MacDevicesSection: View {
                         )
                     )
                 )
+            }
+        }
+        .contextMenu {
+            Button(String(localized: "Rename")) {
+                renameText = device.name
+                renaming = device
             }
         }
     }

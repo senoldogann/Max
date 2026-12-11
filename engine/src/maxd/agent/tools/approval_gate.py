@@ -1,4 +1,15 @@
-"""Approvals, applied only to the run's fixed mode, chat or scheduled."""
+"""Approvals, decided by the permission policy in every approval mode.
+
+The gate reads the policy fresh on every check (docs/permissions.md):
+the applicable categories are the tool's own category plus the resolved
+risk category, and Block beats Ask, which beats Allow, across them. An
+explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
+saved mode deciding. An unreadable policy fails closed for categorized
+tools, and ``live`` re-reads the policy so a mid-run Block refuses the
+next step of a multi-step act.
+"""
+
+from collections.abc import Callable
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
@@ -6,50 +17,167 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalCategory, ApprovalRequest
+from maxd.approvals.types import ApprovalRequest
+from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.schedules.models import ApprovalMode
+from maxd.store.policy import (
+    CATEGORIES,
+    CategoryId,
+    EffectiveResult,
+    PolicyCorruptError,
+    PolicyStore,
+    effective_result,
+)
 
-_CATEGORIES: dict[RiskCategory, ApprovalCategory] = {
+_RISK: dict[RiskCategory, CategoryId] = {
     RiskCategory.PAYMENT: "payment",
     RiskCategory.SEND: "send",
     RiskCategory.DELETE: "delete",
     RiskCategory.SYSTEM_SETTINGS: "system_settings",
 }
 
+_ENDED = "This run has ended. The action was not taken."
+
+
+def _tool_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    """The tool's own category; goal tools have none, risk only."""
+    if tool == "memory_write" and target.name == "soul":
+        # A SOUL.md write changes standing behavior: system settings.
+        return "system_settings"
+    if tool.startswith("browser_"):
+        return "web_browsing"
+    if tool.startswith("desktop_"):
+        return "desktop_control"
+    if tool.startswith("memory_"):
+        return "memory"
+    return None
+
+
+def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
+    """Applicable categories in catalog order, and the most specific one.
+
+    The most specific is the resolved risk category when there is one,
+    else the tool category; it drives the card's summary and the single
+    ``category`` older readers see.
+    """
+    own = _tool_category(tool, target)
+    if tool == "memory_write" and target.name == "soul":
+        risk: CategoryId | None = "system_settings"
+    else:
+        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+    found = {category for category in (own, risk) if category is not None}
+    return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def _blocked_reason(category: CategoryId) -> str:
+    return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
+
 
 class ApprovalGate:
-    def __init__(self, broker: ApprovalBroker, tokens: RunTokens) -> None:
+    def __init__(self, broker: ApprovalBroker, tokens: RunTokens, policy: PolicyStore) -> None:
         self.broker = broker
         self.tokens = tokens
+        self.policy = policy
+
+    def _blocking(
+        self, categories: tuple[CategoryId, ...], mode: ApprovalMode
+    ) -> CategoryId | None:
+        """The first applicable Block in catalog order, reading fresh.
+
+        An unreadable policy blocks categorized tools, reported against
+        their first applicable category.
+        """
+        if not categories:
+            return None
+        try:
+            policy = self.policy.read()
+        except PolicyCorruptError:
+            return categories[0]
+        for category in categories:
+            if effective_result(category, policy.choice_for(category), mode) == "block":
+                return category
+        return None
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        if run.approval_mode == "full_auto":
-            return GateDecision(True)
+        categories, primary = _applicable(tool, target)
+        mode = run.approval_mode
+
+        def live() -> bool:
+            # Every allowed decision carries ``live`` so each step of a
+            # multi-step act re-checks after a Stop and after a policy
+            # change to Block, not only approved risky steps.
+            if not self.tokens.is_live(run) or not self.broker.store.is_running(run.run_id):
+                return False
+            return self._blocking(categories, mode) is None
+
         if not self.tokens.is_live(run):
-            return GateDecision(False, "This run has ended. The action was not taken.")
-        category = (
-            RiskCategory.SYSTEM_SETTINGS
-            if tool == "memory_write" and target.name == "soul"
-            else classify(classifier_target(tool, target)).category
-        )
-        if category == RiskCategory.NONE:
-            return GateDecision(True)
+            return GateDecision(False, _ENDED)
+        if tool == "desktop_act" and target.app_bundle_id in MAX_BUNDLE_IDS:
+            # Hard deny: no policy choice or approval overrides it.
+            return GateDecision(False, SELF_CONTROL_DENIED)
+        if primary is None:
+            return GateDecision(True, live=live)
+        try:
+            policy = self.policy.read()
+        except PolicyCorruptError:
+            return GateDecision(
+                False,
+                "The permission policy is unreadable, so this is blocked "
+                f"({categories[0]}). Do not retry this or an equivalent action.",
+            )
+        results: dict[CategoryId, EffectiveResult] = {
+            category: effective_result(category, policy.choice_for(category), mode)
+            for category in categories
+        }
+        blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
+        if blocking is not None:
+            return GateDecision(False, _blocked_reason(blocking))
+        if "ask" not in results.values():
+            if not live():
+                return GateDecision(False, _ENDED)
+            return GateDecision(True, live=live)
+        return await self._ask(run, tool, target, categories, primary, live)
+
+    async def _ask(
+        self,
+        run: RunContext,
+        tool: str,
+        target: ToolTarget,
+        categories: tuple[CategoryId, ...],
+        primary: CategoryId,
+        live: Callable[[], bool],
+    ) -> GateDecision:
         details = target_details(target)
-        kind = _CATEGORIES[category]
-        summary = approval_summary(kind, details)
+        summary = approval_summary(primary, details)
+        presentation = approval_presentation(tool, primary, target)
+        details["presentation"] = presentation_json(presentation)
         status = await self.broker.request(
-            ApprovalRequest(run.run_id, tool, kind, summary, details)
+            ApprovalRequest(
+                run.run_id,
+                tool,
+                primary,
+                summary,
+                details,
+                categories=categories,
+                title_key=presentation.title_key,
+                title_args=presentation.title_args,
+                icon=presentation.icon,
+                details=presentation.details,
+            )
         )
+        # A Block that landed while waiting (expiring this card) refuses
+        # as a Block, not as an owner decision, and never dispatches.
+        blocking = self._blocking(categories, run.approval_mode)
+        if blocking is not None:
+            return GateDecision(False, _blocked_reason(blocking))
         if status != "allowed":
             return GateDecision(
                 False,
                 f"The owner did not approve this: {summary}. "
                 "Do not retry this or an equivalent action.",
             )
-
-        def live() -> bool:
-            return self.tokens.is_live(run) and self.broker.store.is_running(run.run_id)
-
         if not live():
-            return GateDecision(False, "This run has ended. The action was not taken.")
+            return GateDecision(False, _ENDED)
         return GateDecision(True, live=live)

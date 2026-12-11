@@ -35,7 +35,7 @@ final class MenuBarSession {
             let token = try LocalDeviceToken.read(
                 dataDirectory: LocalDeviceToken.defaultDataDirectory()
             )
-            client = MaxClient(baseURL: baseURL, deviceToken: token, session: .shared)
+            client = MaxClient(baseURL: baseURL, deviceToken: token, session: .shared, diagnostics: .shared)
             errorText = nil
         } catch {
             isConnected = false

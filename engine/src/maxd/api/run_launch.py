@@ -1,187 +1,62 @@
-"""Shared message and provider execution for chat and scheduled work."""
+"""Launch chat, scheduled and private runs and manage their lifetimes."""
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import aclosing, contextmanager, nullcontext
-from dataclasses import dataclass
+from collections.abc import Callable
 from functools import partial
-from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import Literal
 
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
-from maxd.agent.run_context import RunContext
-from maxd.agent.run_tokens import RunTokens
-from maxd.api.text_job import PrivateReply, TextJob, TextJobInvalid
+from maxd.api.run_execute import (
+    FinalizeRun,
+    RunPlan,
+    StartFailure,
+    execute_run,
+    finish_existing_run,
+    keep_event,
+    owner_system_prompt,
+    tidy_system_prompt,
+)
+from maxd.api.run_execute import (
+    RunToolAccess as RunToolAccess,
+)
+from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
-from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
-from maxd.providers.base import (
-    ChatMessage,
-    Done,
-    Error,
-    McpConnection,
-    Provider,
-    StreamEvent,
-    TextDelta,
-)
+from maxd.memory.consolidation import PROMPT, TITLE, tidy_event, tidy_history
+from maxd.providers.base import ChatMessage, Error, Provider
+from maxd.run_error_detail import INTERRUPTED_MESSAGE
+from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
+from maxd.store.chat_queue import (
+    accept_chat_message,
+    claim_next_chat_message,
+    finish_chat_message,
+    waiting_chats,
+)
 from maxd.store.run_queue import MessageRun, enqueue
 
-if TYPE_CHECKING:
-    from maxd.notify.notifier import PushNotifier
-
 logger = logging.getLogger(__name__)
-
-#: The message that ends a run the owner stopped.
-STOPPED_MESSAGE = "Stopped by the owner."
-
-#: What stopping one run found: stopped, unknown id, or already finished.
 StopOutcome = Literal["stopped", "unknown", "finished"]
 
-
-@dataclass(frozen=True, slots=True)
-class RunToolAccess:
-    url: str
-    tokens: RunTokens
-
-    @contextmanager
-    def lease(self, run: RunContext) -> Generator[McpConnection]:
-        token = self.tokens.mint(run)
-        try:
-            yield McpConnection(self.url, token)
-        finally:
-            self.tokens.revoke(token)
+#: A scheduled run that has not finished within this limit is stopped like
+#: a user Stop. Wall clock from the run's start, approval waits included.
+#: Chat runs have no watchdog.
+SCHEDULED_RUN_LIMIT_MINUTES = 30
+SCHEDULED_RUN_LIMIT_SECONDS = SCHEDULED_RUN_LIMIT_MINUTES * 60
 
 
-@dataclass(frozen=True, slots=True)
-class RunPlan:
-    """What one run sends its provider, which tools it may reach, and which events it keeps."""
-
-    history: list[ChatMessage]
-    system_prompt: Callable[[], str]
-    access: RunToolAccess | None
-    keep: Callable[[StreamEvent], StreamEvent | None]
-    finish_private_reply: Callable[[], str] | None = None
+def timed_out_message(minutes: int) -> str:
+    return f"Timed out: the scheduled run did not finish within {minutes} minutes."
 
 
-def owner_system_prompt(data_dir: Path) -> str:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs."""
-    contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-    return build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
+class EngineClosing(Exception):
+    """No more new chat work is accepted during shutdown."""
 
 
-def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """A chat or scheduled run records every provider event as it came."""
-    return event
-
-
-def tidy_system_prompt() -> str:
-    return SYSTEM_PROMPT
-
-
-@dataclass(frozen=True, slots=True)
-class _Outcome:
-    event: Done | Error
-    reply: str = ""
-
-
-async def _stream_run(
-    settings: Settings,
-    provider: Provider,
-    run: RunContext,
-    plan: RunPlan,
-    mcp: McpConnection | None,
-) -> _Outcome:
-    store = RunStore(settings.database_path)
-    text: list[str] = []
-    events = provider.stream(plan.history, plan.system_prompt(), mcp)
-    cleanup = (
-        aclosing(cast(AsyncGenerator[StreamEvent], events))
-        if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
-        else nullcontext(events)
-    )
-    async with cleanup as stream:
-        async for event in stream:
-            if isinstance(event, Done):
-                reply = plan.finish_private_reply() if plan.finish_private_reply else "".join(text)
-                return _Outcome(event, reply)
-            if isinstance(event, Error):
-                if plan.finish_private_reply is not None:
-                    event = Error(event.code, "The provider could not complete this job.")
-                return _Outcome(event, "")
-            kept = plan.keep(event)
-            if kept is None:
-                continue
-            store.append_event(run.run_id, kept)
-            if isinstance(kept, TextDelta):
-                text.append(kept.text)
-    return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
-
-
-@dataclass(frozen=True, slots=True)
-class StartFailure:
-    """Why a run could not start; ``desktop`` marks the desktop-readiness cause."""
-
-    message: str
-    desktop: bool
-
-
-async def _execute_run(
-    settings: Settings,
-    provider: Provider | None,
-    broker: ApprovalBroker,
-    record: Run,
-    plan: RunPlan,
-    failure: StartFailure | None,
-    notify: "PushNotifier | None",
-    owner_visible: bool,
-) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id)
-    store = RunStore(settings.database_path)
-    if provider is None or failure is not None:
-        reason = failure.message if failure is not None else "no provider is configured"
-        outcome = _Outcome(Error("unavailable", reason), "")
-    else:
-        try:
-            lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
-            with lease as connection:
-                outcome = await _stream_run(settings, provider, run, plan, connection)
-        except TextJobInvalid as error:
-            logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
-            outcome = _Outcome(Error("malformed", str(error)), "")
-        except Exception as error:
-            # Provider failures may include prompt data or credentials in their text.
-            kind = type(error).__name__
-            safe = RuntimeError(f"Provider failure: {kind}")
-            logger.error(
-                "run_failed",
-                extra={"run_id": run.run_id, "error": kind},
-                exc_info=(RuntimeError, safe, error.__traceback__),
-            )
-            outcome = _Outcome(Error("transient", "provider failed"), "")
-        finally:
-            broker.end_run(run.run_id)
-    # Never publish a terminal event while its tool token is still authorized.
-    if outcome.reply:
-        ConversationStore(settings.database_path).add_message(
-            record.conversation_id, "assistant", outcome.reply
-        )
-    store.append_event(run.run_id, outcome.event)
-    store.finish_run(run.run_id, "done" if isinstance(outcome.event, Done) else "error")
-    if notify is not None:
-        event = outcome.event
-        try:
-            if isinstance(event, Error) and failure is not None and failure.desktop:
-                await notify.desktop_blocked(record, event.message, owner_visible)
-            else:
-                await notify.run_ended(record, event, outcome.reply, owner_visible)
-        except Exception as error:
-            # Nothing about a push may touch the run's own outcome.
-            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
+class QueuedStartFailed(Exception):
+    """A claim failed to spawn and the run was recorded as interrupted."""
 
 
 class RunLauncher:
@@ -192,6 +67,7 @@ class RunLauncher:
         desktop_ready: Callable[[], None],
         access: RunToolAccess | None,
         broker: ApprovalBroker,
+        scheduled_limit_seconds: float,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -200,23 +76,43 @@ class RunLauncher:
         self._desktop_ready = desktop_ready
         self._access = access
         self._broker = broker
+        self._scheduled_limit_seconds = scheduled_limit_seconds
+        self._watchdogs: dict[str, asyncio.Task[None]] = {}
+        self._timing_out: set[str] = set()
+        self._closing = False
+        self._stopping_all = 0
+        self._blocked_logged: set[tuple[str, str]] = set()
 
-    def _task_done(self, task: asyncio.Task[None]) -> None:
-        """Drop a finished run task from both indexes."""
+    def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         self.tasks.discard(task)
-        for run_id, owned in list(self._run_tasks.items()):
-            if owned is task:
-                del self._run_tasks[run_id]
-                return
+        if self._run_tasks.get(run.id) is task:
+            del self._run_tasks[run.id]
+        # A watchdog that already fired is ending this run itself; cancelling
+        # it here would stop it before it writes the terminal event.
+        watchdog = self._watchdogs.get(run.id)
+        if watchdog is not None and run.id not in self._timing_out:
+            watchdog.cancel()
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("run_task_failed", extra={"run_id": run.id})
+            RunStore(self.settings.database_path).try_interrupt_run(run.id, INTERRUPTED_MESSAGE)
+        if not task.cancelled():
+            self._advance(run.conversation_id)
 
     async def stop(self, run_id: str) -> StopOutcome:
-        """Stop one in-flight run: cancel its task, then end it once.
+        """Stop one in-flight run at the owner's request."""
+        return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
+
+    async def _end(self, run_id: str, event: Error) -> StopOutcome:
+        """Cancel one in-flight run's task, then end it once with ``event``.
 
         The run task is the only writer of natural terminal events, so
         once the cancelled task is dead its status is final: a run that
         finished while the stop was handled reports ``finished`` instead
         of growing a second terminal event. Cancelling the task also ends
-        the provider stream, which kills the provider child process.
+        the provider stream, which kills the provider child process, and
+        the tool token is revoked as the run unwinds. A user Stop and the
+        scheduled watchdog share this path; only the terminal event
+        differs.
         """
         run_store = RunStore(self.settings.database_path)
         run = run_store.get_run(run_id)
@@ -228,9 +124,29 @@ class RunLauncher:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        if run_store.try_interrupt_run(run_id, STOPPED_MESSAGE):
+        if run_store.try_end_run(run_id, event):
+            self._advance(run.conversation_id)
             return "stopped"
         return "finished"
+
+    def _watch(self, run_id: str) -> None:
+        """Arm the scheduled-run watchdog for one run."""
+        watchdog = asyncio.create_task(self._watchdog(run_id))
+        self._watchdogs[run_id] = watchdog
+        watchdog.add_done_callback(partial(self._watchdog_done, run_id))
+
+    def _watchdog_done(self, run_id: str, watchdog: asyncio.Task[None]) -> None:
+        if self._watchdogs.get(run_id) is watchdog:
+            del self._watchdogs[run_id]
+        self._timing_out.discard(run_id)
+        if not watchdog.cancelled() and watchdog.exception() is not None:
+            logger.error("run_watchdog_failed", extra={"run_id": run_id})
+
+    async def _watchdog(self, run_id: str) -> None:
+        await asyncio.sleep(self._scheduled_limit_seconds)
+        self._timing_out.add(run_id)
+        event = Error(code="timed_out", message=timed_out_message(SCHEDULED_RUN_LIMIT_MINUTES))
+        await self._end(run_id, event)
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run and return the stopped ids, oldest first.
@@ -239,10 +155,41 @@ class RunLauncher:
         still fires at its next slot.
         """
         stopped: list[str] = []
-        for run in RunStore(self.settings.database_path).list_in_flight():
-            if await self.stop(run.id) == "stopped":
-                stopped.append(run.id)
+        self._stopping_all += 1
+        try:
+            for run in RunStore(self.settings.database_path).list_in_flight():
+                if await self.stop(run.id) == "stopped":
+                    stopped.append(run.id)
+        finally:
+            self._stopping_all -= 1
+            self.resume_queue()
         return stopped
+
+    def _spawn(
+        self,
+        run: Run,
+        plan: RunPlan,
+        failure: StartFailure | None,
+        owner_visible: bool,
+        finalize: FinalizeRun,
+    ) -> asyncio.Task[None]:
+        task = asyncio.create_task(
+            execute_run(
+                self.settings,
+                self.provider,
+                self._broker,
+                run,
+                plan,
+                failure,
+                self._broker.notify,
+                owner_visible,
+                finalize,
+            )
+        )
+        self.tasks.add(task)
+        self._run_tasks[run.id] = task
+        task.add_done_callback(partial(self._task_done, run))
+        return task
 
     def _start(
         self,
@@ -254,28 +201,29 @@ class RunLauncher:
         run = enqueue(self.settings.database_path, message)
         if run is None:
             return None
-        history = [
-            ChatMessage(role=item.role, text=item.text)
-            for item in ConversationStore(self.settings.database_path).list_messages(
-                run.conversation_id
+        try:
+            history = [
+                ChatMessage(role=item.role, text=item.text)
+                for item in ConversationStore(self.settings.database_path).list_messages(
+                    run.conversation_id
+                )
+            ]
+            return run.id, self._spawn(
+                run, plan(history), failure, owner_visible, finish_existing_run
             )
-        ]
-        task = asyncio.create_task(
-            _execute_run(
-                self.settings,
-                self.provider,
-                self._broker,
-                run,
-                plan(history),
-                failure,
-                self._broker.notify,
-                owner_visible,
+        except Exception as error:
+            # The run row is already committed as ``running``; without this
+            # it would sit in flight until a restart recovered it. End it
+            # with a reason the apps show, then let the caller see the
+            # failure exactly as before.
+            logger.error(
+                "run_start_failed",
+                extra={"run_id": run.id, "error_type": type(error).__name__},
             )
-        )
-        self.tasks.add(task)
-        self._run_tasks[run.id] = task
-        task.add_done_callback(self._task_done)
-        return run.id, task
+            RunStore(self.settings.database_path).try_interrupt_run(
+                run.id, "maxd could not start this run"
+            )
+            raise
 
     def _chat_plan(self, history: list[ChatMessage]) -> RunPlan:
         return RunPlan(
@@ -293,7 +241,9 @@ class RunLauncher:
         A fresh conversation keeps earlier assistant turns from becoming instructions; the
         run sees only the snapshot and records no memory text in its events or reply.
         """
-        conversation = ConversationStore(self.settings.database_path).create_conversation(TITLE)
+        conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
+            TITLE, "memory_tidy"
+        )
         message = MessageRun(conversation.id, PROMPT, self.settings.provider, "full_auto", None)
         started = self._start(
             message,
@@ -311,7 +261,9 @@ class RunLauncher:
         """Track a tool-free run with private input and validated output."""
         if self.provider is None:
             return None
-        chat = ConversationStore(self.settings.database_path).create_conversation(job.title)
+        chat = ConversationStore(self.settings.database_path).create_engine_conversation(
+            job.title, job.title_kind
+        )
         message = MessageRun(chat.id, job.title, self.settings.provider, "ask_risky", None)
         reply = PrivateReply(job)
         started = self._start(
@@ -324,19 +276,71 @@ class RunLauncher:
         )
         return started[0] if started is not None else None
 
-    def interactive(self, conversation_id: str, text: str) -> str | None:
-        return self._launch(
-            MessageRun(conversation_id, text, self.settings.provider, "full_auto", None), None
+    def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
+        if self._closing:
+            raise EngineClosing
+        run_id = accept_chat_message(
+            self.settings.database_path, conversation_id, text, self.settings.provider, message_id
         )
+        if run_id is not None:
+            self._advance(conversation_id)
+        return run_id
+
+    def _advance(self, conversation_id: str) -> None:
+        if self._closing or self._stopping_all:
+            return
+        path = self.settings.database_path
+        while (run := claim_next_chat_message(path, conversation_id)) is not None:
+            try:
+                self._start_claimed(run)
+            except QueuedStartFailed as error:
+                # The POST may already be durable. Report the incident in logs
+                # and the run's terminal event, not as a failed admission.
+                logger.error(
+                    "chat_run_start_failed",
+                    extra={"run_id": run.id, "error_type": type(error.__cause__).__name__},
+                )
+                continue
+            return
+
+    def _start_claimed(self, run: Run) -> None:
+        try:
+            self._start_queued_chat(run)
+        except Exception as error:
+            RunStore(self.settings.database_path).try_interrupt_run(
+                run.id, "maxd could not start this reply"
+            )
+            raise QueuedStartFailed from error
+
+    def _start_queued_chat(self, run: Run) -> None:
+        history: list[ChatMessage] = []
+        for message in ConversationStore(self.settings.database_path).list_messages(
+            run.conversation_id
+        ):
+            # A waiting message stopped before its turn is history for the
+            # owner, not a prompt the provider should execute in a later turn.
+            if message.run_id is not None and not message.run_started:
+                continue
+            history.append(ChatMessage(message.role, message.text))
+            if message.run_id == run.id and message.role == "user":
+                break
+        failure = (
+            None
+            if run.provider == self.settings.provider
+            else StartFailure(
+                f"Chat requires {run.provider}; Max is configured for {self.settings.provider}.",
+                False,
+            )
+        )
+        self._spawn(run, self._chat_plan(history), failure, True, finish_chat_message)
+
+    def resume_queue(self) -> None:
+        if not self._closing and not self._stopping_all:
+            for chat in waiting_chats(self.settings.database_path):
+                self._advance(chat)
 
     def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
         schedule = due.schedule
-        if schedule.provider != self.settings.provider:
-            return StartFailure(
-                f"Schedule requires {schedule.provider}; "
-                f"Max is configured for {self.settings.provider}.",
-                False,
-            )
         if schedule.needs_desktop:
             try:
                 self._desktop_ready()
@@ -345,12 +349,41 @@ class RunLauncher:
         return None
 
     def scheduled(self, due: DueSlot) -> None:
+        """Fire one due slot, unless its provider is not the configured one.
+
+        A blocked schedule is skipped: no run is created and its slot is
+        not consumed, so when the provider matches again the skipped slot
+        runs at the next tick and a one-off schedule runs late rather than
+        never. The reason reaches the owner as the schedule's
+        ``blocked``; here it is logged once per schedule and
+        provider per process, not once per tick.
+        """
         schedule = due.schedule
+        if schedule.provider != self.settings.provider:
+            key = (schedule.id, schedule.provider)
+            if key not in self._blocked_logged:
+                self._blocked_logged.add(key)
+                logger.warning(
+                    "schedule_blocked",
+                    extra={
+                        "schedule_id": schedule.id,
+                        "provider": schedule.provider,
+                        "configured_provider": self.settings.provider,
+                    },
+                )
+            return
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        self._launch(message, self._scheduled_failure(due))
+        run_id = self._launch(message, self._scheduled_failure(due))
+        if run_id is None:
+            # Edited or deleted between the scheduler's snapshot and the
+            # claim; the slot is not consumed and the next tick retries.
+            logger.info("schedule_claim_skipped", extra={"schedule_id": schedule.id})
+            return
+        self._watch(run_id)
 
     async def close(self) -> None:
-        active = tuple(self.tasks)
+        self._closing = True
+        active = (*self.tasks, *self._watchdogs.values())
         for task in active:
             task.cancel()
         await asyncio.gather(*active, return_exceptions=True)

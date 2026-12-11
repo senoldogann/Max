@@ -13,6 +13,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import cast
 
 from playwright.async_api import CDPSession
@@ -31,6 +32,40 @@ async def _cdp_send(cdp: CDPSession, method: str, params: dict[str, object]) -> 
         getattr(cdp, "send"),  # noqa: B009 - typed access above
     )
     await send(method, params)
+
+
+async def _cdp_call(cdp: CDPSession, method: str, params: dict[str, object]) -> object:
+    """Send one CDP command and return its result."""
+    call = cast(
+        Callable[[str, dict[str, object]], Awaitable[object]],
+        getattr(cdp, "send"),  # noqa: B009 - typed access above
+    )
+    return await call(method, params)
+
+
+async def _current_page_url(cdp: CDPSession) -> str | None:
+    """The URL of the page the screencast shows, or ``None`` when unreadable."""
+    try:
+        result = await _cdp_call(cdp, "Page.getNavigationHistory", {})
+    except PlaywrightError as error:
+        logger.warning("live_browser_url_probe_failed", extra={"error": str(error)})
+        return None
+    if not isinstance(result, dict):
+        return None
+    history = cast(dict[str, object], result)
+    raw_entries = history.get("entries")
+    index = history.get("currentIndex")
+    if not isinstance(raw_entries, list) or not isinstance(index, int):
+        return None
+    entries = cast(list[object], raw_entries)
+    if not 0 <= index < len(entries):
+        return None
+    raw_entry = entries[index]
+    entry = cast(dict[str, object], raw_entry) if isinstance(raw_entry, dict) else None
+    if entry is None:
+        return None
+    url = entry.get("url")
+    return url if isinstance(url, str) else None
 
 
 JPEG_QUALITY = 70
@@ -56,23 +91,61 @@ class LiveSubscriptionClosed(Exception):
         self.error = error
 
 
+@dataclass(frozen=True, slots=True)
+class BrowserIdle:
+    """The browser has no page, or only a blank one: nothing to show.
+
+    Sent when the page goes blank and when it stops being blank, so a
+    watcher can tell idle from a stalled stream without a timer.
+    """
+
+    idle: bool
+
+
+def is_blank_page(url: str) -> bool:
+    """Whether ``url`` is a blank page.
+
+    A fresh shared browser sits on ``about:blank`` until a run navigates
+    somewhere; that is the only URL that counts as blank. An unreadable
+    URL is not passed here: the hub keeps the last known state instead
+    of guessing, so a failed probe never flips idle on or off.
+    """
+    return url in ("", "about:blank")
+
+
 class LiveSubscription:
     """One watcher's newest-frame mailbox."""
 
     def __init__(self) -> None:
-        self._queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=1)
+        self._queue: asyncio.Queue[bytes | BrowserIdle | None] = asyncio.Queue(maxsize=1)
         self._closed = False
         self._error: str | None = None
 
     def offer(self, frame: bytes) -> None:
-        """Keep ``frame``, dropping any older frame not yet sent."""
+        """Keep ``frame``, dropping any older frame not yet sent.
+
+        A queued idle state is never dropped for a frame: the state
+        change is what the watcher is waiting on, and frames keep coming.
+        """
+        if self._closed:
+            return
+        if self._queue.full():
+            queued = self._queue.get_nowait()
+            if isinstance(queued, BrowserIdle):
+                self._queue.put_nowait(queued)
+                return
+        with contextlib.suppress(asyncio.QueueFull):
+            self._queue.put_nowait(frame)
+
+    def offer_idle(self, idle: bool) -> None:
+        """Keep the newest idle state, dropping any older queued item."""
         if self._closed:
             return
         if self._queue.full():
             with contextlib.suppress(asyncio.QueueEmpty):
                 self._queue.get_nowait()
         with contextlib.suppress(asyncio.QueueFull):
-            self._queue.put_nowait(frame)
+            self._queue.put_nowait(BrowserIdle(idle))
 
     def close(self, error: str | None) -> None:
         """End the subscription; a waiting ``get`` raises with ``error``."""
@@ -86,12 +159,12 @@ class LiveSubscription:
         with contextlib.suppress(asyncio.QueueFull):
             self._queue.put_nowait(None)
 
-    async def get(self) -> bytes:
-        """Wait for the newest frame not yet delivered to this watcher."""
-        frame = await self._queue.get()
-        if frame is None:
+    async def get(self) -> bytes | BrowserIdle:
+        """Wait for the newest frame or idle state not yet delivered."""
+        item = await self._queue.get()
+        if item is None:
             raise LiveSubscriptionClosed(self._error)
-        return frame
+        return item
 
 
 def _jpeg_size(payload: bytes) -> tuple[int, int] | None:
@@ -163,6 +236,10 @@ class BrowserLiveHub:
         self._ack_tasks: set[asyncio.Task[None]] = set()
         self._closed = False
         self._watchdog: asyncio.Task[None] | None = None
+        # Whether the page the screencast shows is blank; None until the
+        # first URL probe answers. Frames are held while blank, and the
+        # watchers hear about every change.
+        self._blank: bool | None = None
 
     @property
     def is_capturing(self) -> bool:
@@ -203,6 +280,10 @@ class BrowserLiveHub:
                     await self._restart_capture(
                         max(width, self._max_width), max(height, self._max_height)
                     )
+                if self._blank:
+                    # Joining a blank browser: say so at once, instead of
+                    # leaving the watcher on a white frame with no state.
+                    subscription.offer_idle(True)
             except BaseException:
                 self._watchers.discard(subscription)
                 if not self._capturing:
@@ -241,7 +322,6 @@ class BrowserLiveHub:
         session = self._session
         if not isinstance(session, ChromeSession):
             session = await session()
-        await session.start()
         cdp = await session.new_cdp_session()
         self._cdp = cdp
         cdp.on("Page.screencastFrame", self._on_screencast_frame)
@@ -255,6 +335,7 @@ class BrowserLiveHub:
         self._capturing = True
         self._max_width = width
         self._max_height = height
+        await self._refresh_blank()
         if self._watchdog is None or self._watchdog.done():
             self._watchdog = asyncio.create_task(self._watch_capture())
 
@@ -288,6 +369,7 @@ class BrowserLiveHub:
     async def _stop_capture(self) -> None:
         cdp, self._cdp = self._cdp, None
         self._capturing = False
+        self._blank = None
         self._max_width = 0
         self._max_height = 0
         watchdog = self._watchdog
@@ -325,6 +407,7 @@ class BrowserLiveHub:
                 if not self._capturing or not self._watchers:
                     return
                 if await self._capture_is_live():
+                    await self._refresh_blank()
                     continue
                 wanted = (self._max_width, self._max_height)
                 await self._stop_capture()
@@ -336,6 +419,29 @@ class BrowserLiveHub:
                     await self._stop_capture()
                     return
 
+    async def _refresh_blank(self) -> None:
+        """Re-read the page URL and tell the watchers when blankness changes.
+
+        An unreadable URL keeps the last known state: a failed probe must
+        never flip idle on or off by itself. A watcher only hears about a
+        change into or out of idle; joining a blank browser is told at
+        subscribe time instead.
+        """
+        cdp = self._cdp
+        if cdp is None:
+            return
+        url = await _current_page_url(cdp)
+        if url is None:
+            return
+        blank = is_blank_page(url)
+        if blank == self._blank:
+            return
+        was_blank = self._blank
+        self._blank = blank
+        if blank or was_blank:
+            for watcher in list(self._watchers):
+                watcher.offer_idle(blank)
+
     def _on_screencast_frame(self, params: dict[str, object]) -> None:
         cdp = self._cdp
         session_id = params.get("sessionId")
@@ -344,7 +450,7 @@ class BrowserLiveHub:
             self._ack_tasks.add(task)
             task.add_done_callback(self._ack_tasks.discard)
         now = time.monotonic()
-        if not self._capturing or now < self._next_due:
+        if not self._capturing or self._blank or now < self._next_due:
             return
         frame = self._frame_from_event(params)
         if frame is None:

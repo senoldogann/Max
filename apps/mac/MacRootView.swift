@@ -3,14 +3,16 @@ import SwiftUI
 
 /// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
 struct MacRootView: View {
-    @State private var selection: Destination? = .chat
+    /// Internal, not private, because the detail columns live in
+    /// `MacRootView+Columns.swift`; the sessions below are too.
+    @State var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
     @State private var isConnecting = false
     @State private var reconnectWhenIdle = false
-    @State private var activitySession: ActivitySession?
-    @State private var feedSession: FeedSession?
-    @State private var ideasSession: IdeasSession?
-    @State private var schedulesSession: SchedulesSession?
+    @State var activitySession: ActivitySession?
+    @State var feedSession: FeedSession?
+    @State var ideasSession: IdeasSession?
+    @State var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
     /// Scroll the approvals panel to this request, if any.
     @State private var highlightedApprovalID: String?
@@ -22,6 +24,7 @@ struct MacRootView: View {
     @State private var isRetrying = false
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
         NavigationSplitView {
@@ -50,11 +53,24 @@ struct MacRootView: View {
                 }
             }
             .safeAreaInset(edge: .top) {
-                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { state in
-                    connection.session?.reactionFinished(state)
+                VStack(spacing: 6) {
+                    AvatarView(state: avatarState, size: appearance.tokens.avatarDiameter,
+                               background: appearance.tokens.avatarBackground.map { Color(pair: $0) }) { state in
+                        connection.session?.reactionFinished(state)
+                    }
+                    if let statusLine {
+                        MaxTheme.verbatim(
+                            statusLine.text, style: .caption,
+                            color: statusLine.needsApproval ? AvatarState.askRisky.accent : .textSecondary
+                        )
+                        .lineLimit(1)
+                    }
                 }
                 .padding(.vertical, 12)
             }
+            // Side chats scroll under the avatar; the soft edge fades them instead of
+            // cutting them off.
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .navigationSplitViewColumnWidth(min: 220, ideal: 240)
         } detail: {
             detail
@@ -86,6 +102,7 @@ struct MacRootView: View {
                 openApprovalsPanel(approvalID: nil)
             }
         }
+        .modifier(MacScreenDiagnostics(selection: selection))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)
@@ -111,7 +128,7 @@ struct MacRootView: View {
 
     /// Opens one side chat in the Chat destination, then reloads so the list
     /// drops it and takes back the chat it replaced.
-    private func openSideChat(_ id: String) {
+    func openSideChat(_ id: String) {
         selection = .chat
         Task {
             await connection.session?.open(conversationID: id)
@@ -120,11 +137,11 @@ struct MacRootView: View {
     }
 
     /// Starts a new chat in the Chat destination and refreshes the list, so
-    /// the chat it replaced shows up there.
+    /// the chat it replaced shows up there once it has a message.
     private func startNewChat() {
         selection = .chat
+        connection.session?.startNewConversation()
         Task {
-            await connection.session?.startNewConversation()
             await reloadSideChats()
         }
     }
@@ -137,7 +154,19 @@ struct MacRootView: View {
     private var avatarState: AvatarState {
         connection.session?.avatarState ?? .sleeping
     }
-    /// Connects only once at a time and keeps the latest draft through a reconnect.
+
+    /// The chat run's status line, under the sidebar avatar for now: the Mac
+    /// redesign will place it for good once the owner approves it.
+    private var statusLine: ChatStatusLine? {
+        guard let session = connection.session else { return nil }
+        return chatStatusLine(for: session.transcript, locale: .current)
+    }
+
+    /// Opens maxd, checks its API version, and starts the chat only when they agree.
+    ///
+    /// A second call while one is in flight is a no-op. The draft the chat
+    /// being replaced was holding survives the reconnect: it is read after
+    /// the new connect, so text typed while maxd was coming back is kept too.
     private func connect() async {
         guard !isConnecting else { return }
         isConnecting = true
@@ -206,6 +235,10 @@ struct MacRootView: View {
                         switchToOffline(session: session)
                     case .staleToken:
                         Task { await connect() }
+                    case .updateNeeded:
+                        // Re-probing lands on the needs-update screen the
+                        // version gate shows, naming the side to update.
+                        Task { await connect() }
                     case .live:
                         break
                     }
@@ -271,11 +304,8 @@ struct MacRootView: View {
         case (_, .unavailable(let reason)), (_, .offline(_, let reason)):
             MacNotRunningScreen(reason: reason, isRetrying: isRetrying, onTryAgain: retry)
         default:
-            ContentUnavailableView(
-                "Coming soon",
-                systemImage: "hammer",
-                description: Text("This section lands after the chat.")
-            )
+            // No destination is selected; every listed destination is built.
+            Color.clear
         }
     }
 
@@ -296,6 +326,7 @@ struct MacRootView: View {
             }
             .onChange(of: session.connectionState) { _, state in
                 if state == .staleToken { Task { await connect() } }
+                if case .updateNeeded = state { Task { await connect() } }
             }
     }
 
@@ -322,7 +353,7 @@ struct MacRootView: View {
     }
 
     /// An activity row waiting on an approval: the Approvals panel, opened on it.
-    private func openApprovalFromActivity(_ id: String) {
+    func openApprovalFromActivity(_ id: String) {
         openApprovalsPanel(approvalID: id)
     }
 
@@ -335,57 +366,6 @@ struct MacRootView: View {
         }
     }
 
-    /// The schedules screen, or a short wait while its session is made.
-    ///
-    /// The design lists Schedules among the inspector segments; it is a
-    /// sidebar destination for now, because its rows and create sheet need
-    /// more width than the chat inspector gives.
-    @ViewBuilder
-    private var schedulesColumn: some View {
-        if let schedulesSession {
-            SchedulesScreen(session: schedulesSession)
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    /// The activity screen, or a short wait while its session is made.
-    @ViewBuilder
-    private var activityColumn: some View {
-        if let activitySession {
-            ActivityScreen(session: activitySession, onOpenApproval: openApprovalFromActivity)
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    /// The feed screen, or a short wait while its session is made.
-    @ViewBuilder
-    private var feedColumn: some View {
-        if let feedSession {
-            MacFeedScreen(session: feedSession, onOpenConversation: openSideChat)
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    /// The ideas screen, or a short wait while its session is made.
-    @ViewBuilder
-    private var ideasColumn: some View {
-        if let ideasSession {
-            MacIdeasScreen(
-                session: ideasSession,
-                onOpenConversation: openSideChat,
-                onOpenSchedules: { selection = .schedules }
-            )
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
 }
 
 #Preview {

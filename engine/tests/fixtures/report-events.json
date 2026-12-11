@@ -1,0 +1,43 @@
+[
+  {
+    "at": "2026-12-10T20:00:00.000Z",
+    "error_code": null,
+    "kind": "http",
+    "method": "GET",
+    "ms": 12.5,
+    "request_id": "123e4567-e89b-42d3-a456-426614174000",
+    "route": "v1/conversations/{id}/messages",
+    "status": 500
+  },
+  {
+    "at": "2026-12-10T20:00:01.000Z",
+    "detail": "url_-1005",
+    "event": "disconnect",
+    "kind": "stream"
+  },
+  {
+    "at": "2026-12-10T20:00:02.000Z",
+    "from": "live",
+    "kind": "connection",
+    "reason": "unreachable",
+    "to": "lost"
+  },
+  {
+    "at": "2026-12-10T20:00:03.000Z",
+    "coding_path": "items[2].title_kind",
+    "kind": "decode",
+    "type": "String"
+  },
+  {
+    "at": "2026-12-10T20:00:04.000Z",
+    "kind": "screen",
+    "screen": "chat"
+  },
+  {
+    "at": "2026-12-10T20:00:05.000Z",
+    "count": 7,
+    "kind": "poll",
+    "route": "v1/version",
+    "status": 200
+  }
+]

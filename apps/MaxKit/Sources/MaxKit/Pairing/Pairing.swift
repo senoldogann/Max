@@ -178,20 +178,44 @@ public func pairingCodeIsExpired(_ code: PairingCode, now: Date) -> Bool {
     return expiresAt <= now
 }
 
-/// How one device row draws itself: the kind words, the last-seen words,
-/// the glyph, and whether Revoke may be offered for it.
+/// How one device row draws itself: the device's own name, the kind words,
+/// the last-seen words, whether this is the device in hand, the glyph, and
+/// whether Revoke may be offered for it.
 public struct DeviceRowPresentation: Equatable, Sendable {
+    public var nameText: String
     public var kindText: String
     public var lastSeenText: String
+    public var isCurrent: Bool
     public var icon: MaxIcon
     public var canRevoke: Bool
 
-    public init(kindText: String, lastSeenText: String, icon: MaxIcon, canRevoke: Bool) {
+    public init(
+        nameText: String, kindText: String, lastSeenText: String, isCurrent: Bool,
+        icon: MaxIcon, canRevoke: Bool
+    ) {
+        self.nameText = nameText
         self.kindText = kindText
         self.lastSeenText = lastSeenText
+        self.isCurrent = isCurrent
         self.icon = icon
         self.canRevoke = canRevoke
     }
+
+    /// The line under the name: "This device · Paired device · 5 min ago",
+    /// with the this-device mark only on the device in hand. The words are
+    /// passed in already localized, so this stays a pure join.
+    public func subtitleText(thisDeviceText: String) -> String {
+        let parts = isCurrent ? [thisDeviceText, kindText, lastSeenText] : [kindText, lastSeenText]
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// The name a rename may store, or nil when it may not: trimmed, 1 to 60
+/// characters, matching what maxd accepts on `PATCH /v1/devices/{id}`.
+public func deviceRenameName(_ value: String) -> String? {
+    let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard (1...60).contains(name.count) else { return nil }
+    return name
 }
 
 /// The presentation of one device row. The local device reads "This Mac"
@@ -210,21 +234,25 @@ public func deviceRowPresentation(
     switch device.kind {
     case .local:
         return DeviceRowPresentation(
+            nameText: device.name,
             kindText: String(
                 localized: LocalizedStringResource("This Mac", locale: locale, bundle: .module)
             ),
             lastSeenText: lastSeenText,
+            isCurrent: device.current,
             icon: .laptop,
             canRevoke: false
         )
     case .paired:
         return DeviceRowPresentation(
+            nameText: device.name,
             kindText: String(
                 localized: LocalizedStringResource(
                     "Paired device", locale: locale, bundle: .module
                 )
             ),
             lastSeenText: lastSeenText,
+            isCurrent: device.current,
             icon: .smartphone,
             canRevoke: true
         )

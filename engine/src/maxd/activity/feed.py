@@ -24,8 +24,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from maxd.activity.actions import ActivityActionKind, action_kinds
 from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
+from maxd.store.conversations import EngineTitleKind
 from maxd.store.runs import Run, RunEvent
 
 ActivityKind = Literal["chat", "scheduled", "interrupted", "failed"]
@@ -74,11 +76,22 @@ class ActivityItem:
     carries ``None``. ``detail`` keeps the English sentence for older
     clients.
 
-    ``title_kind`` says what ``title`` is: the run's prompt, or one of the
-    engine's own fallbacks (``scheduled`` and ``chat`` when no prompt is
+    ``title_kind`` says what ``title`` is: the run's prompt, or one of
+    the engine's own fallbacks (``scheduled`` and ``chat`` when no prompt is
     left, ``restarted`` when a restart cut the run short, ``memory_tidy``
     for the memory tidy run). The apps format the fallbacks from their
     catalog and show a ``prompt`` title as it arrived.
+
+    ``actions`` says what Max did, one kind per kind of tool the run used,
+    in the order it used them. It is empty for a row that is not a finished
+    run (waiting, failed, interrupted): those rows already say what
+    happened. The apps localize the kinds; ``detail`` keeps the raw tool ids
+    for older clients.
+
+    ``conversation_title`` is the side chat's own title, for the row's
+    second line and as the title when the run's message has no text;
+    ``is_main_chat`` says the run belongs to the owner's main chat, so the
+    apps can name that instead. Older clients ignore both.
     """
 
     id: str
@@ -92,6 +105,11 @@ class ActivityItem:
     approval_id: str | None
     state: ActivityState
     approval_summary: str | None
+    error_code: str | None
+    engine_title_kind: EngineTitleKind | None
+    actions: tuple[ActivityActionKind, ...]
+    conversation_title: str | None
+    is_main_chat: bool
 
 
 def _cut(text: str, limit: int) -> str:
@@ -108,7 +126,8 @@ def _title(raw: str | None, scheduled: bool) -> tuple[ActivityTitleKind, str]:
     if raw == PROMPT:
         # The memory tidy run's prompt is an instruction, not a title the owner wrote.
         return "memory_tidy", TITLE
-    text = _cut(raw or "", TITLE_LIMIT)
+    first_line = next((line for line in (raw or "").splitlines() if line.strip()), "")
+    text = _cut(first_line, TITLE_LIMIT)
     if text:
         return "prompt", text
     if scheduled:
@@ -171,14 +190,16 @@ def _kind(run: Run, error_code: str | None) -> ActivityKind | None:
 
 
 def _prompt(
-    run: Run, first_user_messages: Mapping[str, str], schedule_prompts: Mapping[str, str]
+    run: Run, run_prompts: Mapping[str, str], schedule_prompts: Mapping[str, str]
 ) -> str | None:
-    """The schedule's prompt for a scheduled run, else the chat's first message."""
+    """The schedule's prompt for a scheduled run, else the message that
+    started this run, so two runs in one chat are named by what was asked
+    each time, not by the chat's first message."""
     if run.schedule_id is not None:
         prompt = schedule_prompts.get(run.schedule_id)
         if prompt is not None:
             return prompt
-    return first_user_messages.get(run.conversation_id)
+    return run_prompts.get(run.id)
 
 
 def _waiting_approval(events: Iterable[RunEvent]) -> tuple[str, str] | None:
@@ -202,7 +223,24 @@ def _waiting_approval(events: Iterable[RunEvent]) -> tuple[str, str] | None:
     return approval_id, summary
 
 
-def _waiting_item(run: Run, prompt: str | None, approval_id: str, summary: str) -> ActivityItem:
+def _approval_outcome(events: Iterable[RunEvent]) -> str | None:
+    """The last approval resolution a run recorded, if any."""
+    outcome: str | None = None
+    for event in events:
+        if event.type == "approval_resolved":
+            status = event.data.get("status")
+            outcome = status if isinstance(status, str) else None
+    return outcome
+
+
+def _waiting_item(
+    run: Run,
+    prompt: str | None,
+    approval_id: str,
+    summary: str,
+    conversation_title: str | None,
+    is_main_chat: bool,
+) -> ActivityItem:
     """The row for a scheduled run that is waiting for the owner's decision."""
     title_kind, title = _title(prompt, True)
     return ActivityItem(
@@ -217,45 +255,82 @@ def _waiting_item(run: Run, prompt: str | None, approval_id: str, summary: str) 
         approval_id=approval_id,
         state="waiting",
         approval_summary=summary,
+        error_code=None,
+        engine_title_kind=None,
+        actions=(),
+        conversation_title=conversation_title,
+        is_main_chat=is_main_chat,
     )
+
+
+def _outcome(
+    kind: ActivityKind,
+    prompt: str | None,
+    scheduled: bool,
+    error_message: str | None,
+    events: list[RunEvent],
+) -> tuple[ActivityTitleKind, str, str, ActivityState, tuple[ActivityActionKind, ...]]:
+    """A finished row's title, detail, state and actions, by kind."""
+    if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
+        # Startup recovery cut this run short: say so, and show what the
+        # owner had asked for. The row links through conversation_id,
+        # the same way every other row links.
+        return "restarted", RESTARTED_TITLE, prompt_excerpt(prompt), "interrupted", ()
+    title_kind, title = _title(prompt, scheduled)
+    if kind in ("failed", "interrupted"):
+        state: ActivityState = "interrupted" if kind == "interrupted" else "failed"
+        return title_kind, title, error_message or "", state, ()
+    names = _tool_names(events)
+    detail = ", ".join(names)
+    actions = action_kinds(names)
+    if title_kind == "memory_tidy":
+        detail, actions = _tidy_detail(events, detail, actions)
+    return title_kind, title, detail, "finished", actions
+
+
+def _tidy_detail(
+    events: list[RunEvent], detail: str, actions: tuple[ActivityActionKind, ...]
+) -> tuple[str, tuple[ActivityActionKind, ...]]:
+    """A tidy whose Memory approval was denied or expired unanswered
+    ends skipped, not failed: the run is done and this line says why
+    MEMORY.md was left alone."""
+    outcome = _approval_outcome(events)
+    if outcome == "expired":
+        return "Skipped: memory approval expired without an answer", ()
+    if outcome == "denied":
+        return "Skipped: memory approval was denied", ()
+    return detail, actions
 
 
 def _item(
     run: Run,
     events: list[RunEvent],
-    first_user_messages: Mapping[str, str],
+    run_prompts: Mapping[str, str],
     schedule_prompts: Mapping[str, str],
+    conversation_titles: Mapping[str, str | None],
+    main_chat_id: str | None,
 ) -> ActivityItem | None:
+    conversation_title = conversation_titles.get(run.conversation_id)
+    is_main_chat = run.conversation_id == main_chat_id
     waiting = _waiting_approval(events)
     if waiting is not None and run.schedule_id is not None:
         approval_id, summary = waiting
         return _waiting_item(
-            run, _prompt(run, first_user_messages, schedule_prompts), approval_id, summary
+            run,
+            _prompt(run, run_prompts, schedule_prompts),
+            approval_id,
+            summary,
+            conversation_title,
+            is_main_chat,
         )
     error_code, error_message = _error(events)
     kind = _kind(run, error_code)
     if kind is None:
         return None
-    prompt = _prompt(run, first_user_messages, schedule_prompts)
-    if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
-        # Startup recovery cut this run short: say so, and show what the
-        # owner had asked for. The row links through conversation_id,
-        # the same way every other row links.
-        title_kind: ActivityTitleKind = "restarted"
-        title = RESTARTED_TITLE
-        detail = prompt_excerpt(prompt)
-    elif kind in ("failed", "interrupted"):
-        title_kind, title = _title(prompt, run.schedule_id is not None)
-        detail = error_message or ""
-    else:
-        title_kind, title = _title(prompt, run.schedule_id is not None)
-        detail = ", ".join(_tool_names(events))
-    if kind == "interrupted":
-        state: ActivityState = "interrupted"
-    elif kind == "failed":
-        state = "failed"
-    else:
-        state = "finished"
+    prompt = _prompt(run, run_prompts, schedule_prompts)
+    title_kind, title, detail, state, actions = _outcome(
+        kind, prompt, run.schedule_id is not None, error_message, events
+    )
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,
@@ -268,21 +343,31 @@ def _item(
         approval_id=None,
         state=state,
         approval_summary=None,
+        error_code=error_code if title_kind != "restarted" else None,
+        engine_title_kind=None,
+        actions=actions,
+        conversation_title=conversation_title,
+        is_main_chat=is_main_chat,
     )
 
 
 def activity_items(
     runs: Iterable[Run],
     events: Iterable[RunEvent],
-    first_user_messages: Mapping[str, str],
+    run_prompts: Mapping[str, str],
     schedule_prompts: Mapping[str, str],
+    conversation_titles: Mapping[str, str | None],
+    main_chat_id: str | None,
 ) -> list[ActivityItem]:
     """One item per finished run, and per scheduled run waiting on an approval.
 
-    ``first_user_messages`` maps a conversation id to its first user message
-    (the chat title); ``schedule_prompts`` maps a schedule id to its prompt
-    (the scheduled title, falling back to the run's first user message when
-    the schedule is gone). Other runs still in flight produce no item.
+    ``run_prompts`` maps a run id to the owner's message that started it
+    (the row title); ``schedule_prompts`` maps a schedule id to its prompt
+    (the scheduled title, falling back to the run's message when the
+    schedule is gone). ``conversation_titles`` maps a conversation id to
+    its own title and ``main_chat_id`` names the owner's main chat, so a
+    row can say which chat it came from. Other runs still in flight
+    produce no item.
     """
     events_by_run: dict[str, list[RunEvent]] = {}
     for event in sorted(events, key=lambda event: event.id):
@@ -291,7 +376,14 @@ def activity_items(
         item
         for run in runs
         if (
-            item := _item(run, events_by_run.get(run.id, []), first_user_messages, schedule_prompts)
+            item := _item(
+                run,
+                events_by_run.get(run.id, []),
+                run_prompts,
+                schedule_prompts,
+                conversation_titles,
+                main_chat_id,
+            )
         )
         is not None
     ]

@@ -45,15 +45,25 @@ public final class ChatSession {
     public internal(set) var lastConnectionError: String?
 
     let client: MaxClient
-    private let speaker: any ReplySpeaking
+    let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
-    private var speechBuffer = ""
+    var speechBuffer = ""
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
-    private let cacheStore: ChatCacheStore?
+    let cacheStore: ChatCacheStore?
     var conversationID: String?
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?
+    var replyTask: Task<Void, Never>?
+    var replyGeneration = UUID()
+    var postTask: Task<Void, Never>?
+    var posts: [PendingChatSend] = []
+    var pendingStore: PendingChatStore?
+    var loadedPendingPosts = false
+    var acceptsPosts = true
+    var retryPost: PendingChatSend?
+    var spokenRuns: [String: String] = [:]
+    var engineHasQueue: Bool?
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
@@ -90,12 +100,25 @@ public final class ChatSession {
         return resolveAvatarState(snapshot)
     }
 
-    func makeChatLiveView() async -> LiveViewModel? {
-        await client.makeChatLiveView()
+    /// The shared browser stream for the chat's live card and sheet, created
+    /// when the card first shows. One model for both views: the card and the
+    /// sheet refcount its stream, so closing one never stops the other while
+    /// it is still on screen.
+    public private(set) var liveBrowserModel: LiveViewModel?
+
+    /// The shared browser stream model, creating it on first use. Nil when the
+    /// client has no live URL. The model lives with the session, so a new
+    /// session after a reconnect never reuses a model bound to the old token.
+    public func makeLiveBrowserModel() async -> LiveViewModel? {
+        if let liveBrowserModel { return liveBrowserModel }
+        guard let model = await client.makeChatLiveView() else { return nil }
+        liveBrowserModel = model
+        return model
     }
 
-    /// Connects and opens the owner's most recent chat, or a new one. A
-    /// scheduled run's conversation never opens here; it opens from Feed.
+    /// Connects and opens the owner's most recent chat, or an empty one with
+    /// no conversation behind it. A scheduled run's conversation never opens
+    /// here; it opens from Feed.
     ///
     /// When maxd is unreachable and a cache exists, the cached transcript shows
     /// read-only instead, with the connection error still shown. With no cache,
@@ -103,15 +126,22 @@ public final class ChatSession {
     /// maxd answering with an error, not a lost engine, so the chat is not
     /// marked read-only for it.
     public func start() async {
+        await loadPendingPosts()
         let connection: ChatConnection
         var openedApprovalMode: ApprovalMode?
         do {
-            _ = try await client.health()
-            let conversation = try await mainChatToOpen()
-            let stored = try await client.messages(conversationID: conversation.id)
-            conversationID = conversation.id
-            openedApprovalMode = conversationApprovalMode(conversation)
-            connection = .connected(try stored.map(chatMessage(from:)))
+            let info = try await client.serverInfo()
+            engineHasQueue = info.chatQueue == true
+            if let conversation = try await mainChatToOpen() {
+                let stored = try await client.messages(conversationID: conversation.id)
+                conversationID = conversation.id
+                openedApprovalMode = conversationApprovalMode(conversation)
+                connection = .connected(try stored.map(chatMessage(from:)))
+            } else {
+                conversationID = nil
+                openedApprovalMode = nil
+                connection = .connected([])
+            }
         } catch {
             if isConnectionError(error) {
                 connection = .unreachable(error.localizedDescription)
@@ -124,9 +154,12 @@ public final class ChatSession {
         case .unreachable: .lost
         case .failed: .live
         }
-        switch resolveChatStart(connection: connection, cache: loadCache()) {
+        let cache = loadCache()
+        switch resolveChatStart(connection: connection, cache: cache) {
         case .live(let messages):
+            detachReply()
             transcript = .idle(messages: messages)
+            restorePendingBubbles()
             approvalMode = openedApprovalMode
             approvalModeError = nil
             isConnected = true
@@ -135,7 +168,9 @@ public final class ChatSession {
             lastConnectionError = nil
             writeCache()
         case .readOnly(let messages, let savedAt, let error):
+            if case .cache(let history) = cache { conversationID = history.conversationID }
             transcript = failingRun(with: error, in: .idle(messages: messages))
+            restorePendingBubbles()
             approvalMode = nil
             isConnected = false
             isReadOnly = true
@@ -150,10 +185,16 @@ public final class ChatSession {
             lastConnectionError = error
         }
         startWatching()
+        followQueuedReplies()
+        flushPendingPosts()
     }
 
     /// The conversation the transcript shows, or nil before the first start.
     public var openConversationID: String? { conversationID }
+
+    /// Whether the ask-first switch can change the mode: in a known
+    /// conversation, or in a new chat that gets its conversation on the tap.
+    public var canSetApprovalMode: Bool { approvalMode != nil || conversationID == nil }
 
     /// Opens one conversation in place of the current one: loads its messages, replaces
     /// the transcript and caches it. A load that fails keeps the current chat open and
@@ -166,11 +207,13 @@ public final class ChatSession {
             // conversation list; a list that fails leaves the mode unknown
             // instead of keeping the owner out of the chat they asked for.
             let listed = try? await client.conversations(query: nil)
+            detachReply()
             stopSpeaking()
             conversationID = id
             approvalMode = listed?.first(where: { $0.id == id }).flatMap(conversationApprovalMode)
             approvalModeError = nil
             transcript = .idle(messages: try stored.map(chatMessage(from:)))
+            restorePendingBubbles()
             connectionState = .live
             isConnected = true
             isReadOnly = false
@@ -184,30 +227,28 @@ public final class ChatSession {
             transcript = failingRun(with: error.localizedDescription, in: transcript)
         }
         startWatching()
+        followQueuedReplies()
+        flushPendingPosts()
     }
 
-    /// Starts a conversation through the API and shows an empty transcript for it.
-    public func startNewConversation() async {
-        do {
-            let conversation = try await client.createConversation(title: nil)
-            stopSpeaking()
-            conversationID = conversation.id
-            approvalMode = conversationApprovalMode(conversation)
-            approvalModeError = nil
-            transcript = .idle(messages: [])
-            connectionState = .live
-            isConnected = true
-            isReadOnly = false
-            cacheSavedAt = nil
-            lastConnectionError = nil
-            writeCache()
-        } catch {
-            if isConnectionError(error) {
-                await applyConnectionSignal(.unreachable, error: error, saveCache: true)
-            }
-            transcript = failingRun(with: error.localizedDescription, in: transcript)
-        }
+    /// Opens an empty chat with no conversation behind it. The conversation
+    /// is created on the first send, so a chat the owner never sends in
+    /// never reaches maxd or the drawer.
+    public func startNewConversation() {
+        detachReply()
+        stopSpeaking()
+        conversationID = nil
+        approvalMode = nil
+        approvalModeError = nil
+        transcript = .idle(messages: [])
+        connectionState = .live
+        isConnected = true
+        isReadOnly = false
+        cacheSavedAt = nil
+        lastConnectionError = nil
         startWatching()
+        followQueuedReplies()
+        flushPendingPosts()
     }
 
     /// The cache on disk, as the start resolution reads it: none, a cache, or why
@@ -226,10 +267,12 @@ public final class ChatSession {
     /// written does not break the chat: the next start simply has no cache.
     func writeCache() {
         guard let cacheStore, let conversationID else { return }
+        let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
+        let messages = transcript.messages.filter { !unaccepted.contains($0.id) }
         let cache = ChatCache(
             version: ChatCache.currentVersion,
             conversationID: conversationID,
-            messages: transcript.messages.map { messageOut(from: $0, conversationID: conversationID) },
+            messages: messages.map { messageOut(from: $0, conversationID: conversationID) },
             savedAt: .now
         )
         do {
@@ -258,66 +301,6 @@ public final class ChatSession {
         lastDictatedDraft = dictated ? text : ""
     }
 
-    /// Sends the draft and streams the reply into the transcript.
-    ///
-    /// A spoken send is one whose message came from dictation: its reply is
-    /// read aloud sentence by sentence in `language`, the dictation locale
-    /// the caller read. A typed send stays silent.
-    ///
-    /// Read-only while maxd is unreachable: the composer is disabled, and a send
-    /// from anywhere else is refused rather than failing onto cached history.
-    /// A send that fails because maxd is gone puts the text back in the
-    /// composer and marks the chat lost: the message stays on screen as
-    /// sent, and the owner sends it again once maxd is back, when the
-    /// reload drops the copy that never arrived.
-    public func send(spoken: Bool, language: String) async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !transcript.isRunning, !isReadOnly, let conversationID else { return }
-        let wasDictated = draftIsDictated
-        draft = ""
-        draftIsDictated = false
-        lastDictatedDraft = ""
-        speechBuffer = ""
-        if spoken {
-            speaker.stop()
-        }
-        transcript = startingRun(with: text, at: .now, in: transcript)
-        var sent = false
-        do {
-            let run = try await client.sendMessage(conversationID: conversationID, text: text)
-            sent = true
-            for try await event in client.events(runID: run.runID) {
-                // The owner switched chats: the run goes on in maxd, and its reply
-                // loads with that chat's history when they come back.
-                guard self.conversationID == conversationID else { return }
-                transcript = applying(event, at: .now, to: transcript)
-                if spoken {
-                    speak(event, language: language)
-                }
-            }
-        } catch {
-            guard self.conversationID == conversationID else { return }
-            if spoken {
-                speaker.stop()
-                speechBuffer = ""
-            }
-            if isConnectionError(error) {
-                transcript = endingRun(transcript)
-                if !sent {
-                    draft = text
-                    draftIsDictated = wasDictated
-                    lastDictatedDraft = wasDictated ? text : ""
-                }
-                // A message that never reached maxd is not history: skip
-                // the cache write, so a relaunch shows what maxd holds.
-                await applyConnectionSignal(.unreachable, error: error, saveCache: sent)
-                return
-            }
-            transcript = failingRun(with: error.localizedDescription, in: transcript)
-        }
-        writeCache()
-    }
-
     /// Stops reading the reply aloud and drops what was queued.
     public func stopSpeaking() {
         speaker.stop()
@@ -326,7 +309,7 @@ public final class ChatSession {
 
     /// Feeds one run event to the speaker: complete sentences as they stream,
     /// the held-back tail when the run ends, silence when it fails.
-    private func speak(_ event: RunEvent, language: String) {
+    func speak(_ event: RunEvent, language: String) {
         switch event {
         case .textDelta(let text):
             speechBuffer += text
@@ -339,7 +322,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .usage, .approvalResolved:
+        case .started, .usage, .approvalResolved:
             break
         }
     }
@@ -357,13 +340,23 @@ public final class ChatSession {
         transcript.pendingReactions = transcript.pendingReactions.filter { $0.state != state }
     }
 
-    /// The owner's chat with the newest activity, or a new one when there is
-    /// none yet (only scheduled conversations, or none at all).
-    private func mainChatToOpen() async throws -> ConversationOut {
-        if let main = mainChatConversation(from: try await client.conversations(query: nil)) {
-            return main
-        }
-        return try await client.createConversation(title: nil)
+    /// The open conversation's id, creating it on the first send so a chat
+    /// the owner never sends in never reaches maxd.
+    func ensureConversationID() async throws -> String {
+        if let conversationID { return conversationID }
+        let conversation = try await client.createConversation(title: nil)
+        self.conversationID = conversation.id
+        approvalMode = conversationApprovalMode(conversation)
+        return conversation.id
+    }
+
+    /// The owner's chat with the newest activity, or nil when there is none
+    /// yet (only scheduled conversations, or none at all). Nil opens an
+    /// empty chat with no conversation behind it: the conversation is
+    /// created on the first send, so opening a new chat never leaves an
+    /// empty one behind.
+    private func mainChatToOpen() async throws -> ConversationOut? {
+        mainChatConversation(from: try await client.conversations(query: nil))
     }
 }
 

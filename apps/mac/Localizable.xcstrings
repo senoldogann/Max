@@ -323,6 +323,22 @@
         }
       }
     },
+    "Approvals from every chat and scheduled job." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals from every chat and scheduled job."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her sohbetten ve zamanlanmış işten gelen onaylar."
+          }
+        }
+      }
+    },
     "Ask before risky actions" : {
       "localizations" : {
         "tr" : {
@@ -532,7 +548,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleme kodu oluşturuluyor"
+            "value" : "Eşleştirme kodu oluşturuluyor"
           }
         }
       }
@@ -575,6 +591,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reddet"
+          }
+        }
+      }
+    },
+    "Device name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz adı"
           }
         }
       }
@@ -648,7 +674,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleme"
+            "value" : "Eşleştirme"
           }
         }
       }
@@ -771,6 +797,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Biten zamanlanmış işler burada görünür."
+          }
+        }
+      }
+    },
+    "General" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genel"
           }
         }
       }
@@ -943,6 +985,22 @@
         }
       }
     },
+    "Max asks before paying, sending, deleting or changing system settings in the open chat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max asks before paying, sending, deleting or changing system settings in the open chat."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max açık sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+          }
+        }
+      }
+    },
     "Max asks before paying, sending, deleting or changing system settings in this chat." : {
       "localizations" : {
         "tr" : {
@@ -985,22 +1043,6 @@
         }
       }
     },
-    "Max's engine is not running on this Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max's engine is not running on this Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max'in motoru bu Mac'te çalışmıyor."
-          }
-        }
-      }
-    },
     "Max is waiting for you" : {
       "localizations" : {
         "tr" : {
@@ -1016,7 +1058,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max artık “%@” için beklemiyor. Eşlenip eşlenmediğini Ayarlar'daki Cihazlar bölümünden kontrol edin."
+            "value" : "Max artık “%@” için beklemiyor. Eşleştirilip eşleştirilmediğini Ayarlar'daki Cihazlar bölümünden kontrol edin."
           }
         }
       }
@@ -1048,7 +1090,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, eşleme için kullanılamayacak bir adres döndürdü."
+            "value" : "Max, eşleştirme için kullanılamayacak bir adres döndürdü."
           }
         }
       }
@@ -1075,6 +1117,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max konuşmanı bu cihazda metne çevirir."
+          }
+        }
+      }
+    },
+    "Max's engine is not running on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max's engine is not running on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'in motoru bu Mac'te çalışmıyor."
           }
         }
       }
@@ -1314,7 +1372,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşle"
+            "value" : "Eşleştir"
           }
         }
       }
@@ -1330,7 +1388,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone eşle"
+            "value" : "iPhone eşleştir"
           }
         }
       }
@@ -1346,7 +1404,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” eşlensin mi?"
+            "value" : "“%@” eşleştirilsin mi?"
           }
         }
       }
@@ -1362,7 +1420,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleme QR kodu"
+            "value" : "Eşleştirme QR kodu"
           }
         }
       }
@@ -1445,6 +1503,16 @@
         }
       }
     },
+    "Rename device" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazı yeniden adlandır"
+          }
+        }
+      }
+    },
     "Rename…" : {
       "localizations" : {
         "tr" : {
@@ -1466,7 +1534,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erişimi kaldır"
+            "value" : "Eşleştirmeyi kaldır"
           }
         }
       }
@@ -1482,7 +1550,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ erişimini kaldır"
+            "value" : "%@ için eşleştirmeyi kaldır"
           }
         }
       }
@@ -1498,7 +1566,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” cihazının erişimi kaldırılsın mı?"
+            "value" : "“%@” için eşleştirme kaldırılsın mı?"
           }
         }
       }
@@ -1577,6 +1645,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Önce bu Mac'te Tailscale'i kurun."
+          }
+        }
+      }
+    },
+    "Setup" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulum"
           }
         }
       }
@@ -1773,12 +1851,28 @@
         }
       }
     },
+    "The engine speaks API version %lld; this app speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The engine speaks API version %lld; this app speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
+          }
+        }
+      }
+    },
     "The pairing request from %@ ended before it was answered. Pair again from Settings." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar'dan yeniden eşleyin."
+            "value" : "%@ için eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar'dan yeniden eşleştirin."
           }
         }
       }
@@ -1795,6 +1889,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Karşılama penceresi Max'in ihtiyaç duyduğu izinleri ve dikte modelini listeler."
+          }
+        }
+      }
+    },
+    "This app speaks API version %lld; the engine speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app speaks API version %lld; the engine speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulama API sürümü %lld konuşuyor; motor %lld konuşuyor."
+          }
+        }
+      }
+    },
+    "This device" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz"
           }
         }
       }

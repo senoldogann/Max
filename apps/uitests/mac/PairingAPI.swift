@@ -123,6 +123,8 @@ struct PairingAPI {
         request.httpMethod = method
         if authenticated {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            // Protected device routes refuse a request without the API version (426).
+            request.setValue("3", forHTTPHeaderField: "X-Max-API")
         }
         for (field, value) in headers {
             request.setValue(value, forHTTPHeaderField: field)

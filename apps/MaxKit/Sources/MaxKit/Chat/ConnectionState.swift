@@ -15,6 +15,11 @@ public enum ChatConnectionState: Equatable, Sendable {
     /// needed: the app reconnects with the token maxd last wrote instead
     /// of polling with one maxd no longer accepts.
     case staleToken
+    /// maxd now speaks another API version, or refused this build's
+    /// version with 426 mid-session: the same update-needed state the
+    /// version gate shows at connect, naming the side to update. The
+    /// roots leave the chat for that state; nothing retries into it.
+    case updateNeeded(UpdateSide)
 }
 
 /// What one probe of maxd found.
@@ -28,6 +33,9 @@ public enum ConnectionSignal: Equatable, Sendable {
     case unreachable
     /// maxd answered 401: it is up, but this token is no longer accepted.
     case unauthorized
+    /// maxd's API version no longer matches this build's, or it answered
+    /// 426: the side that must update.
+    case updateNeeded(UpdateSide)
 }
 
 /// The connection state after one signal, as a pure function of the state
@@ -48,11 +56,200 @@ public func resolveConnectionTransition(
         return .live
     case (_, .unauthorized):
         return .staleToken
-    case (.live, .unreachable):
+    case (_, .updateNeeded(let side)):
+        return .updateNeeded(side)
+    case (.live, .unreachable), (.lost, .unreachable),
+        (.staleToken, .unreachable), (.updateNeeded, .unreachable):
         return .lost
-    case (.lost, .unreachable):
-        return .lost
-    case (.staleToken, .unreachable):
-        return .lost
+    }
+}
+
+/// What one attempt to connect to maxd found, before the app decides what
+/// to show. The version check is not part of this yet: when it lands, an
+/// incompatible API joins as one more case here and one more transition
+/// below, and the roots keep routing every outcome through the same
+/// function instead of growing a second decision.
+public enum ConnectionAttemptOutcome: Equatable, Sendable {
+    /// maxd answered an authenticated call.
+    case connected
+    /// The request never reached maxd.
+    case connectionError
+    /// maxd answered 401: it is up, but this token is no longer accepted.
+    case tokenRejected
+    /// maxd answered 426: it no longer speaks this build's API version,
+    /// so this app must update.
+    case updateNeeded
+    /// maxd answered another HTTP error.
+    case httpError(statusCode: Int)
+    /// The attempt failed some other way, such as an undecodable answer.
+    case otherError
+}
+
+/// Where one connection attempt leaves the app, as a pure function of its
+/// outcome. Only a connection error opens the chat offline, on its cached
+/// history; a rejected token and every other failure are unavailable with
+/// a reason, and no chat session is started for them. An engine that
+/// answers with another API version is unavailable too, before any
+/// conversation data loads, naming the side to update.
+public enum ConnectionAttemptTransition: Equatable, Sendable {
+    case openChat
+    case openOffline
+    case unavailableTokenRejected
+    case unavailableHTTPError(statusCode: Int)
+    case unavailableOtherError
+    case unavailableUpdateNeeded(UpdateSide)
+}
+
+/// The transition for one connection attempt outcome.
+public func resolveConnectionAttempt(
+    outcome: ConnectionAttemptOutcome
+) -> ConnectionAttemptTransition {
+    switch outcome {
+    case .connected:
+        return .openChat
+    case .connectionError:
+        return .openOffline
+    case .tokenRejected:
+        return .unavailableTokenRejected
+    case .updateNeeded:
+        return .unavailableUpdateNeeded(.app)
+    case .httpError(let statusCode):
+        return .unavailableHTTPError(statusCode: statusCode)
+    case .otherError:
+        return .unavailableOtherError
+    }
+}
+
+/// The one way back the unavailable screen offers.
+public enum UnavailableAction: Equatable, Sendable {
+    /// The stored pairing is dead: clear it and pair again.
+    case pairAgain
+    /// maxd did not answer, answered with an error, or answered with
+    /// something this build cannot read: build a fresh connection and
+    /// try again.
+    case tryAgain
+}
+
+/// The way back from a screen that has no session, for one connection
+/// attempt transition, or nil for a transition that opens the chat live.
+/// A rejected token pairs again; any other failure tries again, so no
+/// answer from maxd leaves the owner on a screen only a relaunch can
+/// leave. Opening offline tries again too: the chat opens on its cached
+/// history, but every other screen has no session, so it needs the same
+/// way back as the unavailable screens.
+public func unavailableAction(
+    transition: ConnectionAttemptTransition
+) -> UnavailableAction? {
+    switch transition {
+    case .unavailableTokenRejected:
+        return .pairAgain
+    case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+        .openOffline:
+        // After updating Max on the Mac the owner tries again here; an
+        // app update relaunches the app anyway.
+        return .tryAgain
+    case .openChat:
+        return nil
+    }
+}
+
+/// The outcome of a failed connection attempt, from its error: a transport
+/// failure is a connection error, a 401 is a rejected token, a 426 is an
+/// app update, any other HTTP answer keeps its status code, and the rest
+/// is an other error.
+public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutcome {
+    if isConnectionError(error) {
+        return .connectionError
+    }
+    if let clientError = error as? MaxClientError {
+        switch clientError {
+        case .updateNeeded:
+            return .updateNeeded
+        case .http(let statusCode, _):
+            if statusCode == 401 {
+                return .tokenRejected
+            }
+            if statusCode == 426 {
+                return .updateNeeded
+            }
+            return .httpError(statusCode: statusCode)
+        default:
+            return .otherError
+        }
+    }
+    return .otherError
+}
+
+/// Why the app is reconnecting: maxd came back, or it rejected the token
+/// the current session holds. The rejected token travels with the trigger
+/// so the candidate token can be compared against it; it is nil when the
+/// session never held one.
+public enum ReconnectTrigger: Equatable, Sendable {
+    case engineBack
+    case tokenRejected(String?)
+}
+
+/// Whether a reconnect may start a session with the candidate token it
+/// just read, or must stop as unavailable instead.
+public enum ReconnectCandidateDecision: Equatable, Sendable {
+    case start
+    case unavailableTokenRejected
+}
+
+/// The decision for one reconnect candidate. Reconnecting after a
+/// rejection with the very token maxd just rejected would only be
+/// rejected again, so it stops as unavailable and starts no session; a
+/// different token, or maxd coming back, starts.
+public func resolveReconnectCandidate(
+    trigger: ReconnectTrigger,
+    candidateToken: String
+) -> ReconnectCandidateDecision {
+    if case .tokenRejected(let rejectedToken) = trigger,
+        let rejectedToken,
+        rejectedToken == candidateToken
+    {
+        return .unavailableTokenRejected
+    }
+    return .start
+}
+
+/// Guards reconnecting against a second run while one is in flight,
+/// including one asked for by the session the in-flight run just created
+/// before its start finished. That request is not dropped: it is queued
+/// as the one pending trigger, the latest wins, and `finish` hands it
+/// back so the caller runs it next. An attempt that ended unavailable
+/// drops the pending trigger instead, so a stale request cannot
+/// resurrect a session the app just gave up on.
+public struct ReconnectGate: Equatable, Sendable {
+    public private(set) var isConnecting: Bool
+    public private(set) var pendingTrigger: ReconnectTrigger?
+
+    public init() {
+        isConnecting = false
+        pendingTrigger = nil
+    }
+
+    /// Asks to reconnect. True when the caller runs the attempt now;
+    /// false when one is already in flight and this trigger is queued.
+    public mutating func request(_ trigger: ReconnectTrigger) -> Bool {
+        guard !isConnecting else {
+            pendingTrigger = trigger
+            return false
+        }
+        isConnecting = true
+        return true
+    }
+
+    /// Ends the in-flight attempt. Returns the queued trigger to run
+    /// next, keeping the gate closed, or nil when nothing is queued or
+    /// the attempt ended unavailable.
+    public mutating func finish(endedUnavailable: Bool) -> ReconnectTrigger? {
+        guard !endedUnavailable, let pendingTrigger else {
+            self.pendingTrigger = nil
+            isConnecting = false
+            return nil
+        }
+        self.pendingTrigger = nil
+        return pendingTrigger
     }
 }

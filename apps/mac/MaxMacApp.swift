@@ -20,7 +20,9 @@ struct MaxMacApp: App {
     /// The background agent's registration; onboarding and the menu bar read it.
     @State private var engineInstall = EngineInstallSession()
     @State private var agentRegistration = AgentRegistration(defaults: .standard)
-    @AppStorage("appearance") private var appearance: AppearanceChoice = .system
+    /// The device's appearance settings, injected into every scene so
+    /// the main window, Settings and the menu bar recolor together.
+    @State private var appearance = AppearanceSettingsStore()
 
     init() {
         let approvalNotifier = ApprovalNotifier()
@@ -45,19 +47,33 @@ struct MaxMacApp: App {
                     agentRegistration.refresh()
                     engineInstall.startIfNeeded(agent: agentRegistration)
                 }
-                .preferredColorScheme(colorScheme(for: appearance))
+                .appearanceSettings(appearance)
+                .tint(Color(pair: appearance.tokens.accent))
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: NSApplication.willTerminateNotification
+                    )
+                ) { _ in
+                    DiagnosticsLog.shared.writeSnapshotAndWait(timeout: .seconds(2))
+                }
         }
         .defaultSize(width: 1100, height: 720)
 
         Window("Welcome to Max", id: "onboarding") {
             MacOnboardingView(session: onboardingSession, agent: agentRegistration, engineInstall: engineInstall)
+                .appearanceSettings(appearance)
+                .tint(Color(pair: appearance.tokens.accent))
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
         .defaultSize(width: 560, height: 480)
         .windowResizability(.contentMinSize)
 
         Settings {
-            MacPermissionsView()
-                .preferredColorScheme(colorScheme(for: appearance))
+            MacSettingsView()
+                .appearanceSettings(appearance)
+                .tint(Color(pair: appearance.tokens.accent))
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
 
         MenuBarExtra {
@@ -68,6 +84,9 @@ struct MaxMacApp: App {
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )
+            .appearanceSettings(appearance)
+            .tint(Color(pair: appearance.tokens.accent))
+            .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         } label: {
             menuSession.status.icon.image
                 .accessibilityLabel(menuSession.status.title)

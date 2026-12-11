@@ -31,3 +31,23 @@ def test_a_token_that_no_longer_verifies_is_replaced(tmp_path: Path) -> None:
     assert token != "not-a-real-token"
     assert store.verify(token)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_the_local_device_takes_the_computer_name_until_the_owner_renames_it(
+    tmp_path: Path,
+) -> None:
+    store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
+    store.initialize()
+    ensure_local_token(store, tmp_path)
+
+    store.set_local_name("Senol's MacBook Pro")
+    (local,) = [device for device in store.list_active() if device.kind == "local"]
+    assert local.name == "Senol's MacBook Pro"
+    assert not local.name_set_by_owner
+
+    assert store.rename(local.id, "Studio Mac")
+    store.set_local_name("Senol's MacBook Pro")
+    (renamed,) = [device for device in store.list_active() if device.kind == "local"]
+    assert renamed.name == "Studio Mac"
+    assert renamed.name_set_by_owner
+    assert not store.rename(9999, "Nobody")

@@ -1,0 +1,132 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+final class EngineCopyTests: XCTestCase {
+    private let tr = Locale(identifier: "tr")
+    private let en = Locale(identifier: "en_US")
+
+    func testEngineTitlesAreLocalizedWithoutRewritingOwnerTitles() throws {
+        for (kind, stored, turkish) in [
+            ("ideas", "Generate ideas", "Fikir üret"),
+            ("memory_tidy", "Tidy up memory", "Belleği düzenle"),
+        ] {
+            var item = try conversation(kind: kind, title: stored)
+            item.previewKind = kind == "ideas" ? .ideasPrompt : .memoryTidyPrompt
+            XCTAssertEqual(drawerSideChat(from: item, locale: tr).title, turkish)
+            XCTAssertEqual(drawerSideChat(from: item, locale: en).title, stored)
+            XCTAssertNil(drawerSideChat(from: item, locale: tr).preview)
+        }
+
+        let owner = try conversation(kind: "literal", title: "Generate ideas")
+        XCTAssertEqual(drawerSideChat(from: owner, locale: tr).title, "Generate ideas")
+        XCTAssertEqual(drawerSideChat(from: owner, locale: tr).preview, "Generate ideas")
+    }
+
+    func testMissingAndUnknownTitleKindsFailToDecodeClearly() {
+        for (fragment, expected) in [
+            ("", ConversationTitleError.missingKind),
+            (#","title_kind":"future""#, ConversationTitleError.unknownKind("future")),
+        ] {
+            let wire = #"{"id":"c","title":"Generate ideas","origin":"chat","created_at":"2026-12-10T00:00:00Z""#
+                + fragment + "}"
+            XCTAssertThrowsError(try JSONDecoder().decode(ConversationOut.self, from: Data(wire.utf8))) {
+                XCTAssertEqual($0 as? ConversationTitleError, expected)
+                XCTAssertNotNil((($0 as? ConversationTitleError)?.errorDescription))
+            }
+        }
+    }
+
+    func testAllKnownErrorCodesUseAuthoredEnglishAndTurkish() {
+        let cases: [(RunErrorCode, String, String)] = [
+            (.auth, "Connect your model provider and try again.", "Model sağlayıcını bağlayıp tekrar dene."),
+            (.entitlement, "Your provider account cannot use this model.", "Sağlayıcı hesabın bu modeli kullanamıyor."),
+            (.quota, "Your model provider’s usage limit was reached.", "Model sağlayıcının kullanım sınırına ulaşıldı."),
+            (.reset, "Your model provider reset the run. Try again.", "Model sağlayıcın çalışmayı sıfırladı. Tekrar dene."),
+            (.transient, "The model provider could not finish. Try again.", "Model sağlayıcın işi bitiremedi. Tekrar dene."),
+            (.malformed, "The model provider returned a reply Max could not use.", "Model sağlayıcının yanıtını Max kullanamadı."),
+            (.unavailable, "Max could not start this run.", "Max bu işi başlatamadı."),
+            (.interrupted, "Max stopped before this reply finished.", "Max bu yanıtı bitiremeden durdu."),
+            (.timedOut, "Timed out: the scheduled run took too long.", "Zaman aşımı: planlı çalışma çok uzun sürdü."),
+        ]
+        for (code, english, turkish) in cases {
+            let failure = MessageFailureOut(code: code, message: "wire diagnostic", errorDetail: nil)
+            XCTAssertEqual(runErrorText(for: failure, locale: en), english)
+            XCTAssertEqual(runErrorText(for: failure, locale: tr), turkish)
+        }
+    }
+
+    func testOldTitleKindAndNewHintLocalizeAnIdeasActivityRow() throws {
+        let item = try activity(code: "interrupted", detailKind: "owner_stopped")
+        XCTAssertEqual(item.titleKind, .prompt) // The legacy engine field remains readable by older apps.
+        XCTAssertEqual(activityTitleText(for: item, locale: tr), "Fikir üret")
+        XCTAssertEqual(activityTitleText(for: item, locale: en), "Generate ideas")
+        XCTAssertEqual(activityDetailText(for: item, locale: tr), "Sen durdurdun.")
+        XCTAssertEqual(activityDetailText(for: item, locale: en), "Stopped by the owner.")
+    }
+
+    func testScheduleProviderMismatchRendersTheConfiguredAndRequiredProvider() throws {
+        let json = #"""
+            {"id":"r","schedule_id":"s","conversation_id":"c","title":"Morning",
+             "title_kind":"prompt","summary":"legacy text","finished_at":"2026-12-10T00:00:00Z",
+             "status":"failed","error_code":"unavailable","error_detail":{"kind":"schedule_provider_mismatch",
+             "required_provider":"claude-subscription","configured_provider":"scripted"}}
+            """#
+        let row = try JSONDecoder().decode(FeedItem.self, from: Data(json.utf8))
+        XCTAssertEqual(
+            feedSummaryText(for: row, locale: en),
+            "Schedule requires claude-subscription; Max is configured for scripted."
+        )
+        XCTAssertEqual(
+            feedSummaryText(for: row, locale: tr),
+            "Zamanlanmış iş claude-subscription gerektiriyor; Max şu anda scripted kullanıyor."
+        )
+    }
+
+    func testLiveStoppedLineAndUnknownCodeUseTheSharedFormatter() throws {
+        let stopped = #"{"type":"error","code":"interrupted","message":"old error","error_detail":{"kind":"owner_stopped"}}"#
+        let future = #"{"type":"error","code":"new_engine_failure","message":"Message from the newer engine."}"#
+        let transcript = ChatTranscript.idle(messages: [])
+        let stop = try JSONDecoder().decode(RunEvent.self, from: Data(stopped.utf8))
+        let error = try JSONDecoder().decode(RunEvent.self, from: Data(future.utf8))
+        let now = Date(timeIntervalSince1970: 0)
+
+        XCTAssertEqual(applying(stop, at: now, to: transcript, locale: tr).failure, "Sen durdurdun.")
+        XCTAssertEqual(applying(stop, at: now, to: transcript, locale: en).failure, "Stopped by the owner.")
+        XCTAssertEqual(applying(error, at: now, to: transcript, locale: tr).failure, "Message from the newer engine.")
+        let row = try activity(code: "new_engine_failure", detailKind: "owner_stopped")
+        XCTAssertEqual(activityDetailText(for: row, locale: tr), "legacy text")
+    }
+
+    func testCachedHistoryReformatsTheFailureInTheNewLocale() throws {
+        let wire = #"""
+            {"id":"0123456789abcdef0123456789abcdef","conversation_id":"c","role":"user","text":"Hi",
+             "created_at":"2026-12-10T00:00:00Z","failure":{"code":"interrupted","message":"legacy text",
+             "error_detail":{"kind":"owner_stopped"}}}
+            """#
+        let source = try JSONDecoder().decode(MessageOut.self, from: Data(wire.utf8))
+        let turkish = try chatMessage(from: source, locale: tr)
+        XCTAssertEqual(turkish.failure, "Sen durdurdun.")
+        let cached = messageOut(from: turkish, conversationID: "c")
+        XCTAssertEqual(cached.failure, source.failure)
+        XCTAssertEqual(try chatMessage(from: cached, locale: en).failure, "Stopped by the owner.")
+    }
+
+    private func conversation(kind: String, title: String) throws -> ConversationOut {
+        let wire = """
+            {"id":"c","title":"\(title)","preview":"\(title)","created_at":"2026-12-10T00:00:00Z",
+             "origin":"chat","title_kind":"\(kind)"}
+            """
+        return try JSONDecoder().decode(ConversationOut.self, from: Data(wire.utf8))
+    }
+
+    private func activity(code: String, detailKind: String) throws -> ActivityItem {
+        let wire = """
+            {"id":"r","conversation_id":"c","kind":"interrupted","title":"Generate ideas",
+             "icon":"alert","title_kind":"prompt","state":"interrupted","detail":"legacy text",
+             "time":"2026-12-10T00:00:00Z","engine_title_kind":"ideas",
+             "error_code":"\(code)","error_detail":{"kind":"\(detailKind)"}}
+            """
+        return try JSONDecoder().decode(ActivityItem.self, from: Data(wire.utf8))
+    }
+}

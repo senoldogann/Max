@@ -1,7 +1,11 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+import os
 import SwiftUI
+
+/// The desktop stream's bench numbers go to the structured log, never to the owner's screen.
+private let desktopLiveLogger = Logger(subsystem: "dev.senoldogan.max", category: "LiveDesktop")
 
 /// The desktop live view's model: subscribes to maxd's desktop stream and
 /// enqueues H.264 sample buffers on a display layer.
@@ -26,6 +30,8 @@ public final class DesktopLiveViewModel: Identifiable {
     public private(set) var renderedFramesPerSecond: Double = 0
     /// Seconds from `start()` to the first enqueued key frame, if any.
     public private(set) var timeToFirstKeyFrame: TimeInterval?
+    /// The size of the newest enqueued frame: the stream's aspect ratio. Nil until the first frame.
+    public private(set) var streamSize: CGSize?
 
     /// The layer the view hosts. Owned here so frames enqueue even while
     /// SwiftUI rebuilds the representable around it.
@@ -75,6 +81,7 @@ public final class DesktopLiveViewModel: Identifiable {
         guard streamTask == nil else { return }
         startedAt = Date()
         timeToFirstKeyFrame = nil
+        streamSize = nil
         renderedFramesPerSecond = 0
         frameRateWindowStart = nil
         frameRateWindowStartCount = enqueuedFrameCount
@@ -85,13 +92,14 @@ public final class DesktopLiveViewModel: Identifiable {
         lastAckedSequence = nil
         streamTask = Task {
             do {
-                for try await frame in client.connect(
+                for try await event in client.connect(
                     baseURL: baseURL,
                     token: token,
                     stream: .desktop,
                     maxWidth: maxWidth,
                     maxHeight: maxHeight
                 ) {
+                    guard case .frame(let frame) = event else { continue }
                     await handle(frame)
                 }
             } catch is CancellationError {
@@ -183,6 +191,7 @@ public final class DesktopLiveViewModel: Identifiable {
             )
             displayLayer.sampleBufferRenderer.enqueue(sampleBuffer)
             enqueuedFrameCount += 1
+            streamSize = CGSize(width: frame.width, height: frame.height)
             recordEnqueuedFrame(isKeyFrame: frame.isKeyFrame)
             latestFrameDate = frame.captureDate
             errorMessage = nil
@@ -194,11 +203,13 @@ public final class DesktopLiveViewModel: Identifiable {
         }
     }
 
-    /// Updates `timeToFirstKeyFrame` and the one-second fps window.
+    /// Updates `timeToFirstKeyFrame` and the one-second fps window. Both numbers go to the log.
     private func recordEnqueuedFrame(isKeyFrame: Bool) {
         let now = Date()
         if isKeyFrame, timeToFirstKeyFrame == nil, let startedAt {
-            timeToFirstKeyFrame = now.timeIntervalSince(startedAt)
+            let firstKey = now.timeIntervalSince(startedAt)
+            timeToFirstKeyFrame = firstKey
+            desktopLiveLogger.debug("first key frame after \(firstKey) seconds")
         }
         guard let frameRateWindowStart else {
             self.frameRateWindowStart = now
@@ -207,8 +218,9 @@ public final class DesktopLiveViewModel: Identifiable {
         }
         let elapsed = now.timeIntervalSince(frameRateWindowStart)
         guard elapsed >= 1 else { return }
-        renderedFramesPerSecond =
-            Double(enqueuedFrameCount - frameRateWindowStartCount) / elapsed
+        let framesPerSecond = Double(enqueuedFrameCount - frameRateWindowStartCount) / elapsed
+        renderedFramesPerSecond = framesPerSecond
+        desktopLiveLogger.debug("rendered \(framesPerSecond) frames per second")
         self.frameRateWindowStart = now
         frameRateWindowStartCount = enqueuedFrameCount
     }
@@ -324,20 +336,17 @@ public struct LiveDesktopView: View {
                     MaxTheme.text(localized("Waiting for the Mac desktop…"), style: .caption)
                         .padding(MaxTheme.Spacing.screenMargin)
                 }
-                #if DEBUG
-                    debugReadout
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .padding(8)
-                #endif
             }
-            .aspectRatio(16 / 10, contentMode: .fit)
+            .aspectRatio(streamAspectRatio, contentMode: .fit)
             .frame(maxWidth: .infinity)
             if let date = model.latestFrameDate {
                 caption(date: date)
             }
         }
         .task { await model.start() }
+        .onAppear { LiveViewVisibility.shared.viewAppeared() }
         .onDisappear {
+            LiveViewVisibility.shared.viewDisappeared()
             scenePhaseTask?.cancel()
             Task { await model.stop() }
         }
@@ -365,6 +374,14 @@ public struct LiveDesktopView: View {
         }
     }
 
+    /// The stream's aspect ratio, or 16:10 until the first frame says what the Mac's display is.
+    private var streamAspectRatio: CGFloat {
+        if let size = model.streamSize, size.height > 0 {
+            return size.width / size.height
+        }
+        return 16 / 10
+    }
+
     private func caption(date: Date) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             HStack(spacing: 6) {
@@ -379,17 +396,4 @@ public struct LiveDesktopView: View {
             }
         }
     }
-
-    #if DEBUG
-        /// DEBUG-only bench readout; verbatim numbers, no catalog strings.
-        private var debugReadout: some View {
-            let firstKey =
-                model.timeToFirstKeyFrame.map { String(format: "%.2f s", $0) } ?? "—"
-            let text = String(
-                format: "%.0f fps · first key %@", model.renderedFramesPerSecond, firstKey)
-            return MaxTheme.verbatim(text, style: .caption)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
-        }
-    #endif
 }

@@ -2,19 +2,20 @@
 
 Max is a personal assistant for one owner. The Mac runs everything; the iPhone is a remote over the owner's
 tailnet. Speed of computer use and browser use comes first, then simplicity. This document is the contract every
-PR follows; change it only in a PR that says why.
+PR follows; change it only in a PR that says why. Anything not built yet is marked **planned** where it is
+described; everything else describes what the code does today.
 
 ## Shape
 
 ```text
 iPhone: Max (SwiftUI, iOS 26)                 Mac: Max.app (SwiftUI, macOS 26)
    │ HTTPS via tailscale serve, APNs pushes        │ loopback HTTP      └─ Contents/Library/LoginItems/MaxAgent.app
-   └───────────────────────┬────────────────────────┘                       (launcher, LaunchAgent via SMAppService,
-                           ▼                                                  holds the macOS privacy grants)
-                 maxd (Python 3.13 daemon, child of MaxAgent, 127.0.0.1:8770)
+   └───────────────────────┬────────────────────────┘                       (the launcher, LaunchAgent via
+                           ▼                                                  SMAppService, holds the privacy grants)
+                 maxd (Python 3.13 daemon, 127.0.0.1:8770; child of MaxAgent)
                    ├─ api        REST, resumable SSE, one binary WebSocket for live view
                    ├─ agent      runs, tool registry, approval gate
-                   ├─ providers  claude (subscription CLI or API key), opencode-go
+                   ├─ providers  claude-subscription (CLI), opencode-go (chat only); claude-api planned
                    ├─ browser    Playwright + CDP on a Max Chrome profile seeded from the owner's
                    ├─ desktop    Accessibility, ScreenCaptureKit, CGEvent, Vision OCR (PyObjC)
                    ├─ live       CDP screencast frames, ScreenCaptureKit → VideoToolbox H.264
@@ -35,14 +36,19 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   pieces into small files (see "Porting from Dot") and leaves the rest of Dot behind.
 - **Playwright has first-class Python clients, not Swift ones.** A Swift CDP driver costs months for no speed gain;
   the bottleneck is page load and the model, not the driver language.
-- **TCC is solved by the launcher.** macOS attributes the grants of a child process to the app that spawned it, so
-  MaxAgent starts maxd with `posix_spawn` and waits, as Dot's 72-line launcher does.
+- **TCC is solved by the launcher.** macOS attributes the grants of a child process to the app that spawned it,
+  so MaxAgent starts maxd with `posix_spawn` and waits, as Dot's 72-line launcher does. A dev `uv run maxd`
+  gets the grants of the terminal that starts it.
 - **Native SwiftUI** because the owner's design reference is an iOS app and both platforms are Apple only.
 - **Rejected:** a TypeScript daemon (rewrites the proven engine); an all-Swift engine (no Playwright); a Swift helper
   per capability (an IPC hop on every action; revisit only for a TCC problem the launcher cannot solve);
   Electron or Tauri (not native).
 
 ## Mac packaging and permissions
+
+**Planned, not built yet** (task 88): the repo has no MaxAgent target, nothing embeds or registers a launcher,
+and no `SMAppService` call exists. This section is the design that task implements; the grant reporting and
+onboarding below it are built.
 
 - **One app.** Max.app embeds MaxAgent.app at `Contents/Library/LoginItems/` and its LaunchAgent plist at
   `Contents/Library/LaunchAgents/` (with `BundleProgram`), registered with `SMAppService.agent(plistName:)`. One
@@ -75,21 +81,40 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **API:** FastAPI. Except for health and pairing exchange, requests carry a device token. Loopback is not
   exempt, because `tailscale serve` delivers phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
-  OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
+  OpenAPI schema can be written offline (`engine/scripts/generate_openapi.py`), but no generation step feeds
+  the apps: the MaxKit models are hand-written and mirror the wire shapes by hand, and generating them from
+  the schema is planned, not built. The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
-  ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
-  `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
-  title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder),
+  ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules. A
+  scheduled run that has not finished within 30 minutes of starting (approval waits included) is stopped
+  the same way, ending with one `timed_out` error event; chat runs have no such limit.
+  `GET /v1/conversations` lists chats with at least one message by last message time,
+  with a display title (null when the chat has neither a name nor a first user message, so the apps show their own localized placeholder),
   last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation
-  carries a `schedule_id`; each scheduled slot gets its own conversation). A scheduled conversation has no
+  carries a `schedule_id`; each scheduled slot gets its own conversation). A chat the owner opened but never sent in
+  is not listed: the apps create the conversation on the first send. A scheduled conversation has no
   stored title, so the list shows the schedule's prompt as its display title; when there is no prompt left
   the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
   before this change reads as no title. On a cold connect the apps open the
   newest `chat`-origin conversation, never a scheduled run's, which still opens from Feed. Its optional `query`
-  matches chat names and messages case-insensitively.
+  matches chat names and messages case-insensitively. Conversation responses require a `title_kind`:
+  `literal` preserves owner titles, `ideas` and `memory_tidy` use the apps' catalog. The English title
+  remains on the wire. Renaming a chat makes its title literal; migration does not guess the
+  provenance of older stored titles. Optional `text_kind` on history and `preview_kind` on the chat
+  list identify the original Ideas prompt, its fixed completion line, and the memory tidy prompt.
+  They are read-time hints, not stored fields. The apps localize them without changing raw
+  `text` or `preview`, and do not infer them from later messages or literal chats. The tidy prompt
+  shows a short label rather than internal instructions; neither that label nor the history contains
+  memory contents. A new hint the app does not know fails decoding, while an omitted hint leaves
+  the literal text alone.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
+  Each approval carries its run's `conversation_id` and `conversation_title` (the schedule's prompt for
+  a scheduled run) and its `schedule_id`, so the apps can say which chat or scheduled job it belongs to.
+  It also carries `categories`, the nonempty array of every applicable permission category in catalog
+  order (the same array `approval_requested` events carry); the single `category` is the most specific
+  one, kept for older readers.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
   `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
@@ -98,6 +123,34 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   until approved; denial or two minutes without approval revokes it. `GET /v1/devices` lists active
   devices. `DELETE /v1/devices/{id}` removes a paired device from the Mac, or from the device itself,
   and closes its open run and live streams. The Mac credential cannot be removed through this route.
+- **Problem reports (API 2):** Local and paired devices may submit `PUT /v1/reports/{id}`.
+  There is no HTTP read or delete endpoint. Authenticate and check new-report budget before reading the bounded
+  request stream (6 MiB). Each report includes a UUID v4 `id` matching the path, UTC `created_at`, a 1–4000
+  character `note`, `platform` (`ios` or `macos`), `app_version`, `app_build`, `os_version` and
+  `device_model` (1–64 characters each), integer `api_version` (at least 1), a `connection` state (`live`, `lost`,
+  `stale_token`, `unavailable`, `offline`, `needs_update`), `screen` (a short lowercase identifier),
+  nullable `conversation_id` (up to 64 characters when present), `events`, `previous_session_events` and nullable base64 `screenshot_jpeg`.
+  Each event list holds at most 200 items; together they serialize to at most 64 KiB. Every event has a UTC
+  `at` and a `kind`: `http` (standard method, route ≤200, status, ms, optional error_code ≤64 and request_id UUID v4),
+  `stream` (event:
+  connect/disconnect/reconnect/decode_failure, detail ≤200 characters), `connection` (from, to, reason
+  ≤200), `decode` (type ≤100, coding_path ≤300), `screen` (screen), or `poll` (route ≤200, status, count).
+  Store assigns `device_id`, `engine_version`, `received_at`, canonical `body_sha256`, `status`
+  (open/closed), `closed_by` (up to 512 characters), `closed_at` and `has_screenshot`. A new submission
+  returns 201 and its ID. An identical retry (even from another authorized device) returns 200 with
+  the ID; missing optional fields and explicit nulls hash alike. Different content under the same ID returns
+  an empty 409. Invalid input returns a fixed 422.
+  Only new reports count against 30 per device per hour. At most 200 reports may be open and screenshot
+  storage is capped at 500 MiB; 507 includes the current counts. The screenshot only accepts JPEG
+  signature bytes and at most 4 MiB; no image decoder runs. Files are in `reports/` (0700) as private
+  0600 JPEGs, excluded from Time Machine on macOS. A committed report whose screenshot is missing
+  can repair it on identical replay; a closed report's deleted screenshot is never restored by replay.
+  The local `maxd-reports list [--status open|closed]`, `show <id>`, `close <id> --by <text>`,
+  `reopen <id>` and `delete <id>` work with an existing `MAX_DATA_DIR` even while maxd is stopped.
+  The CLI never creates or migrates a database. Closing commits the report update before deleting the
+  screenshot. The API logs metadata counts only, never the note, events or JPEG;
+  a valid optional `X-Max-Request-Id` becomes `request_id` on an existing access-log line without enabling
+  logs for successful polls. An older API 2 daemon without intake returns 404; the apps retry later.
 - **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
   execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
@@ -107,11 +160,20 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   - `claude-subscription`: the unmodified Claude Code CLI signed in with the owner's own plan, personal use on the
     owner's Mac only. A used-up 5-hour or weekly window fails the run with that reason and a push; nothing silently
     switches provider.
-  - `claude-api`: Messages API with prompt caching and the owner's Console key.
-  - `opencode-go`: OpenAI-compatible Chat Completions with streaming tool calls.
-  - Default: `claude-subscription` (owner's decision); each schedule can pin its own. No other providers until
-    the owner asks.
-- **Approval gate:** two modes per conversation and per schedule. `full_auto` never asks (owner's decision).
+  - `claude-api` (**planned, not built**): Messages API with prompt caching and the owner's Console key. The
+    name exists in the schedule and store schemas and in MaxKit, but settings refuse it as the configured
+    provider and no Messages API provider runs today.
+  - `opencode-go`: OpenAI-compatible Chat Completions, **chat only** (owner's decision): it streams chat
+    replies and runs with no tools and no approval gate, so it cannot act on the Mac. Tool calls for it are
+    not built.
+  - Default: `claude-subscription` (owner's decision). A schedule runs on the configured provider: creating
+    or updating one pinned to another provider is refused, and a body that omits the provider gets the
+    configured one. No other providers until the owner asks.
+- **Approval gate:** two modes per conversation and per schedule, under the owner's
+  permission policy (see [Permissions](permissions.md)). The gate reads the policy on
+  every check: an explicit Ask or Block applies in every mode, Full Auto included,
+  while Inherit follows the mode. Block refuses without asking; Ask pauses for a
+  decision.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text, OCR
@@ -131,8 +193,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
   `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
   prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
-  rows carry no summary, and their `detail` stays the engine's text (tool names for a finished run,
-  the error message for a failed one). `title_kind` says what a row's `title` is: the run's prompt, or
+  rows carry no summary; `detail` retains tool names or legacy English error text for older clients.
+  The apps localize known run codes in Activity, Feed, streamed replies and stored history; only an
+  unknown code displays the engine's diagnostic. Optional `error_detail` supplies stable context for
+  owner stop, daemon restart, schedule-provider mismatch and desktop readiness. Engine-owned Activity
+  titles use an optional `engine_title_kind` so older apps can still read the original `title_kind`. `title_kind` says what a row's `title` is: the run's prompt, or
   one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
   restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
   their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
@@ -148,7 +213,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   permission on every new connection. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper strip →
   overlays first → diff → 9,000 character budget, all pure functions. `browser_act` runs up to 10 steps and returns
   the settled diff. The document title is labeled separately from visible headings, inside the same untrusted
-  view and budget. Screenshots with ref labels only on request.
+  view and budget. Screenshots with ref labels only on request. The tools and live view share one session.
+  When its page closes, crashes, or disconnects, they discard the dead handles and open a fresh page on the same
+  profile. Page refs from the old session are invalid; an interrupted action is not replayed.
 - **Desktop:** accessibility snapshot with stable refs, skeleton view for dense windows, diffs per conversation,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
   for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display
@@ -200,9 +267,15 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   run once at their earlier occurrence. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
-  are stored together before the model is invoked. A provider mismatch or a locked or sleeping display for a
-  desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that mode: it waits for the owner's
-  decision on each risky action instead of running it as `full_auto`.
+  are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
+  that run then fails the slot does not fire again: a scheduled run starts at most once. While a schedule is
+  blocked on a provider mismatch, missed cron occurrences collapse to the latest one; the earlier ones do
+  not run when the provider matches again. A stored schedule whose provider no longer matches the
+  configured one is skipped without consuming its slot and lists a `blocked`; when the provider
+  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never. A locked
+  or sleeping display for a desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that
+  mode, and so does its chat: it waits for the owner's decision on each risky action instead of running
+  it as `full_auto`.
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
@@ -237,7 +310,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   idea removes it. Accepting a chat starts it with approvals for risky actions. Accepting a recurring idea
   saves a disabled schedule for the owner to review; no model-proposed schedule starts on its own.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
-  Migrations keyed by `PRAGMA user_version`. No ORM.
+  Migrations keyed by `PRAGMA user_version`. No ORM. A store whose `user_version` is newer than
+  this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.
 
 ## Operations
 
@@ -254,10 +328,40 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
-- **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
-  tells the owner. Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange an API version on connect; a mismatch shows "update Max on the Mac"
-  instead of failing quietly. One version number for the whole repo. Database migrations are additive only:
+- **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
+  message and its run together, then claims the oldest waiting item only when that chat is idle. Different
+  chats can still run independently. The prompt sees only its owner message and earlier turns, not later
+  waiting messages or work stopped before its turn. A running reply's approval still blocks that chat.
+  Devices discover support from the optional `chat_queue` capability on `GET /v1/version`.
+  The native clients save a private, per-pairing pending message under Application Support before clearing
+  the composer. Retrying `PUT /v1/conversations/{id}/messages/{message_id}` with the same UUID and text is
+  safe. A rollback to a daemon without the PUT route cannot accept a duplicate. The POST route remains for
+  older clients. A different chat or text for an existing UUID fails with 409. An ambiguous legacy POST is
+  kept for owner review, not resent automatically. Acknowledgements and linked owner history use the same
+  `run_state` values: `queued`, `running`, `done`, `error`. Legacy rows may omit the field. Replies and error
+  events are bound to that run, not to message timestamps. `GET /v1/runs/active` lists unfinished work with
+  `status` (`queued` or `running`). Both intentionally count for the forced settings-restart check, because a
+  settings change can also invalidate the provider selected for waiting work.
+  The optional SSE query `include_started=true` signals actual start without assigning a
+  resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
+  mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
+  Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
+- **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
+  interrupted and tells the owner, and deletes any `.system-prompt-*.txt` a crashed run left in the data dir.
+  Schedules are idempotent per slot.
+- **Versions:** maxd and the apps exchange one shared API version, currently API 3.
+  Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
+  missing or different value answers 426 with
+  `{"detail": {"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}}`.
+  Exempt from the header: `GET /v1/version` (still device-authenticated, so an older app
+  can discover the version and ask for an update), the public `GET /v1/health`, pairing
+  exchange, the Mac listener's local pairing and settings routes, and the run-token MCP
+  endpoint. The live-view WebSocket (`/v1/live`) is a protected device route too; on a
+  header mismatch it cannot answer HTTP 426, so it sends
+  `{"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}`
+  and closes with code 4426 before reading any token. Conversation responses carry
+  `title_kind`. A mismatch is handled before loading conversation data.
+  Database migrations are additive only:
   they may add tables, columns or indexes, but do not drop, rename or rewrite existing data in place.
   Older maxd versions can open a newer user_version so an engine rollback remains viable. A non-additive
   change needs a separate owner-approved plan.
@@ -272,7 +376,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 
 ## Apps
 
-- `MaxKit` Swift package: API client (REST, SSE, WebSocket), generated models, design tokens and components from
+- `MaxKit` Swift package: API client (REST, SSE, WebSocket), hand-written models (see the API bullet), design tokens and components from
   `docs/design.md`, Lucide icon assets.
 - **iOS app:** the screens in `docs/design.md`. Dictation uses `DictationTranscriber` on device (Turkish is not in
   `SpeechTranscriber`); the locale model downloads during onboarding. Spoken replies use `AVSpeechSynthesizer` with
@@ -309,6 +413,7 @@ engine/            uv project "maxd" (Python 3.13)
 apps/project.yml   one XcodeGen project: iOS app, Mac app, embedded MaxAgent
 apps/MaxKit/       Swift package shared by both apps
 apps/ios/, apps/mac/, apps/agent/   target sources (agent = the C launcher)
+defaults/          SOUL.md and MEMORY.md templates
 docs/              architecture.md, design.md, research/
 ```
 
@@ -317,9 +422,10 @@ docs/              architecture.md, design.md, research/
 Ported (adapted, split into files under 400 lines): browser snapshot pipeline (`snapshot.py`, 778), the parts of
 `driver.py` and `session.py` that launch, act, settle and screencast, cookie import (`chrome_import.py`, 355),
 payment guard (`payment_guard.py`, 358), desktop accessibility, views, input, OCR, screen state and live
-(`ax.py`, `views.py`, `input.py`, `ocr.py`, `screen.py`, `live.py`, about 2,000), the launcher (`dot_app.c`, 72),
+(`ax.py`, `views.py`, `input.py`, `ocr.py`, `screen.py`, `live.py`, about 2,000),
 the Claude Code stream adapter (the core of `claude_code/run.py`), APNs (`notify/apns.py`). Expected total about
-9,000 lines before splitting. Left behind: roadmap and item machinery, the web UI, Tauri, other providers and
+9,000 lines before splitting.
+Left behind: roadmap and item machinery, the web UI, Tauri, other providers and
 runtimes, campaign and bot systems, custom merge and test tooling.
 
 ## Engineering rules

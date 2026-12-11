@@ -98,7 +98,9 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
     async def verify() -> None:
         async with (
             _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
-            connect(endpoint, proxy=None, max_queue=1) as websocket,
+            connect(
+                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+            ) as websocket,
             asyncio.timeout(14),
         ):
             await websocket.send(json.dumps({"token": token}))
@@ -167,7 +169,10 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
         async with _serve(tmp_path, monkeypatch, DesktopLiveHub(start)) as (endpoint, token):
             for _ in range(2):
                 released.clear()
-                async with connect(endpoint, proxy=None) as viewer, asyncio.timeout(3):
+                async with (
+                    connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as viewer,
+                    asyncio.timeout(3),
+                ):
                     await viewer.send(json.dumps({"token": token}))
                     await viewer.send(json.dumps({"watch": "desktop"}))
                     wire = await viewer.recv()

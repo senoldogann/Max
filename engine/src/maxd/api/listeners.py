@@ -2,11 +2,13 @@
 
 import logging
 import socket
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from time import perf_counter
+from uuid import UUID
 
 import uvicorn
+from starlette.datastructures import Headers
 from starlette.routing import Match, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -39,16 +41,17 @@ def _log_response(scope: Scope, status: int, started: float) -> None:
     route = scope.get("route")
     if status < 500 and (method not in _MUTATIONS or isinstance(route, McpTransportRoute)):
         return
-    logger.log(
-        logging.WARNING if status >= 500 else logging.INFO,
-        "http_request",
-        extra={
-            "method": method if method in _KNOWN_METHODS else "OTHER",
-            "path": _route_template(route, status),
-            "status": status,
-            "duration_ms": round((perf_counter() - started) * 1000, 3),
-        },
-    )
+    extra: dict[str, object] = {
+        "method": method if method in _KNOWN_METHODS else "OTHER",
+        "path": _route_template(route, status),
+        "status": status,
+        "duration_ms": round((perf_counter() - started) * 1000, 3),
+    }
+    raw = Headers(scope=scope).get("x-max-request-id")
+    if raw is not None and len(raw) == 36:
+        with suppress(ValueError):
+            extra["request_id"] = str(UUID(raw))
+    logger.log(logging.WARNING if status >= 500 else logging.INFO, "http_request", extra=extra)
 
 
 async def _log_http(app: ASGIApp, scope: Scope, receive: Receive, send: Send) -> None:

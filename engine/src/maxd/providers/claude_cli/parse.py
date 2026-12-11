@@ -39,10 +39,11 @@ MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
 MCP_WAIT_MS = 720_000
 
 
-def build_command(executable: Path, system_prompt: str, mcp_url: str | None) -> list[str]:
+def build_command(executable: Path, system_prompt_file: Path, mcp_url: str | None) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
-    prompt, no built-in tools or settings from the owner's Claude Code setup,
-    and no saved session. The prompt itself goes to stdin."""
+    prompt from a private file (never argv, where any local process could read
+    SOUL and MEMORY), no built-in tools or settings from the owner's Claude
+    Code setup, and no saved session. The prompt itself goes to stdin."""
     command = [
         str(executable),
         "-p",
@@ -50,8 +51,8 @@ def build_command(executable: Path, system_prompt: str, mcp_url: str | None) -> 
         "stream-json",
         "--verbose",
         "--include-partial-messages",
-        "--system-prompt",
-        system_prompt,
+        "--system-prompt-file",
+        str(system_prompt_file),
         "--tools",
         "",
         "--strict-mcp-config",

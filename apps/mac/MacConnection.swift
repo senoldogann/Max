@@ -25,7 +25,7 @@ enum MacConnection {
     static func localClient() throws -> MaxClient {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
         let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
-        return MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
+        return MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
     }
 
     /// Reads the device token, then checks the engine's API version before the chat opens.
@@ -38,7 +38,7 @@ enum MacConnection {
         }
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
-            let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared)
+            let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
             return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
         } catch {
             return .unavailable(error.localizedDescription)
@@ -64,7 +64,7 @@ enum MacConnection {
                 MacUpdate(
                     side: .mac,
                     message: String(
-                        localized: "Update Max on the Mac. The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
+                        localized: "The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
                     )
                 )
             )
@@ -73,7 +73,7 @@ enum MacConnection {
                 MacUpdate(
                     side: .app,
                     message: String(
-                        localized: "Update this app. This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
+                        localized: "This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
                     )
                 )
             )

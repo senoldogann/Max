@@ -192,12 +192,20 @@ class _DuringGate:
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         if tool == "browser_act":
-            async with asyncio.timeout(3):
+            async with asyncio.timeout(8 if self.mode == "session_restart" else 3):
                 if self.mode == "tool_navigation":
                     result = await BrowserTools(self.browser, FullAutoGate()).navigate(
                         _RUN, {"url": self.url + "second"}
                     )
                     assert not result.is_error
+                elif self.mode == "session_restart":
+                    session = await self.browser.session()
+                    page = session._page  # pyright: ignore[reportPrivateUsage]
+                    assert page is not None
+                    await page.close()
+                    # Reopen the same URL with identical controls; matching its
+                    # snapshot cannot make consent for the retired page reusable.
+                    await (await self.browser.session()).navigate(self.url)
                 else:
                     session = await self.browser.session()
                     cdp = await session.new_cdp_session()
@@ -211,7 +219,7 @@ class _DuringGate:
         return GateDecision(True)
 
 
-@pytest.mark.parametrize("during", ["tool_navigation", "live_rename"])
+@pytest.mark.parametrize("during", ["tool_navigation", "live_rename", "session_restart"])
 def test_a_target_changed_during_gate_does_not_click(
     tmp_path: Path,
     during: str,
@@ -227,7 +235,12 @@ def test_a_target_changed_during_gate_does_not_click(
             latest = await tools.look(_RUN, {})
             assert not latest.is_error
             assert "Hello " not in latest.text
-            assert ("Second page" if during == "tool_navigation" else "Pay now") in latest.text
+            visible = {
+                "tool_navigation": "Second page",
+                "live_rename": "Pay now",
+                "session_restart": 'button "Go"',
+            }
+            assert visible[during] in latest.text
         finally:
             await service.close()
 

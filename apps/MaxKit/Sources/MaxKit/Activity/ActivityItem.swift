@@ -24,6 +24,26 @@ public enum ActivityState: String, Codable, CaseIterable, Sendable {
     case interrupted
 }
 
+/// The catalog table the action words live in: `ActivityActions.xcstrings`,
+/// so the Activity strings stay together instead of spreading through the
+/// shared `Localizable.xcstrings`.
+let activityActionsTable = "ActivityActions"
+
+/// What Max did in one run, as `GET /v1/activity` names it. Mirrors the
+/// engine's `ActivityActionKind`.
+///
+/// The set is closed: the engine never sends a tool id, so a row can show
+/// words in every language instead of code. A kind this app does not know
+/// fails decoding, the same way the other closed sets do.
+public enum ActivityActionKind: String, Codable, CaseIterable, Sendable {
+    case browsedWeb = "browsed_web"
+    case usedMac = "used_mac"
+    case readGoals = "read_goals"
+    case updatedGoals = "updated_goals"
+    case updatedMemory = "updated_memory"
+    case replied
+}
+
 /// What a row's title is: the run's prompt, or one of the engine's own
 /// fallbacks. Mirrors the engine's `ActivityTitleKind`.
 public enum ActivityTitleKind: String, Codable, CaseIterable, Sendable {
@@ -40,6 +60,7 @@ public enum ActivityMappingError: Error, Equatable {
     case unknownIcon(String)
     case unknownState(String)
     case unknownTitleKind(String)
+    case unknownAction(String)
     case missingApprovalSummary(String)
     case invalidDate(String)
 }
@@ -55,6 +76,12 @@ extension ActivityMappingError: LocalizedError {
             return String(localized: "the activity feed returned an unknown state: \(state)", bundle: .module)
         case .unknownTitleKind(let kind):
             return String(localized: "the activity feed returned an unknown title kind: \(kind)", bundle: .module)
+        case .unknownAction(let action):
+            return String(
+                localized: "the activity feed returned an unknown action: \(action)",
+                table: activityActionsTable,
+                bundle: .module
+            )
         case .missingApprovalSummary(let id):
             return String(
                 localized: "the activity feed returned a waiting row without its approval summary: \(id)",
@@ -92,6 +119,15 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var approvalID: String?
     public var state: ActivityState
     public var approvalSummary: String?
+    public var engineTitleKind: ConversationTitleKind? = nil
+    public var errorCode: RunErrorCode? = nil
+    public var errorDetail: RunErrorDetail? = nil
+    /// What Max did, in words' worth of kinds: the row's second line.
+    /// Empty for a waiting, failed or interrupted row, and for an older
+    /// maxd that sends no `actions` key at all.
+    public var actions: [ActivityActionKind] = []
+    public var conversationTitle: String? = nil
+    public var isMainChat: Bool = false
 
     public init(
         id: String,
@@ -131,6 +167,12 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case approvalID = "approval_id"
         case state
         case approvalSummary = "approval_summary"
+        case engineTitleKind = "engine_title_kind"
+        case errorCode = "error_code"
+        case errorDetail = "error_detail"
+        case actions
+        case conversationTitle = "conversation_title"
+        case isMainChat = "is_main_chat"
     }
 }
 
@@ -179,22 +221,46 @@ extension ActivityItem: Decodable {
             state: state,
             approvalSummary: approvalSummary
         )
+        engineTitleKind = try container.decodeIfPresent(ConversationTitleKind.self, forKey: .engineTitleKind)
+        errorCode = try container.decodeIfPresent(RunErrorCode.self, forKey: .errorCode)
+        errorDetail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+        let rawActions = try container.decodeIfPresent([String].self, forKey: .actions) ?? []
+        actions = try rawActions.map { rawAction in
+            guard let action = ActivityActionKind(rawValue: rawAction) else {
+                throw ActivityMappingError.unknownAction(rawAction)
+            }
+            return action
+        }
+        conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle)
+        isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
     }
 }
 
-/// The title a row shows, in the given locale.
+/// The title a row shows, in the given locale: what was asked.
 ///
-/// A prompt title shows as it arrived; the engine's own fallbacks format
-/// from the catalog, so a Turkish screen never shows the English text the
-/// engine kept in `title` for older clients.
+/// A prompt title is the first line of the owner's message that started
+/// the run, trimmed to about 60 characters, so two runs in one chat read
+/// differently instead of both saying "Chat". A run whose message has no
+/// text falls back to its side chat's title, and the engine's own
+/// fallbacks format from the catalog, so a Turkish screen never shows
+/// the English text the engine kept in `title` for older clients.
 public func activityTitleText(for item: ActivityItem, locale: Locale) -> String {
+    if item.titleKind != .restarted, let kind = item.engineTitleKind,
+        let title = engineConversationTitle(kind: kind, locale: locale)
+    {
+        return title
+    }
     switch item.titleKind {
     case .prompt:
-        return item.title
+        let asked = activityPromptTitle(item.title)
+        if !asked.isEmpty { return asked }
+        return sideChatTitle(for: item)
+            ?? String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
+    case .chat:
+        if !item.isMainChat, let title = sideChatTitle(for: item) { return title }
+        return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
     case .scheduled:
         return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
-    case .chat:
-        return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
     case .restarted:
         return String(
             localized: LocalizedStringResource(
@@ -206,18 +272,102 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
     }
 }
 
+/// The first line of what was asked, whitespace collapsed, at most 60
+/// characters with an ellipsis. Empty when the message has no text, for
+/// example an attachment-only message.
+public func activityPromptTitle(_ prompt: String) -> String {
+    let firstLine = prompt.split(separator: "\n", omittingEmptySubsequences: false)
+        .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+    let flat = firstLine.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    guard flat.count > 60 else { return flat }
+    return String(flat.prefix(59)).trimmingCharacters(in: .whitespaces) + "…"
+}
+
+/// The side chat's own title, trimmed; nil for the main chat, an untitled
+/// chat, or an older maxd that sends no title.
+private func sideChatTitle(for item: ActivityItem) -> String? {
+    guard let title = item.conversationTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !title.isEmpty
+    else { return nil }
+    return title
+}
+
+/// One action kind in words, in the given locale, e.g. "Searched the web".
+public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> String {
+    func word(_ key: String.LocalizationValue) -> String {
+        String(
+            localized: LocalizedStringResource(key, table: activityActionsTable, locale: locale, bundle: .module)
+        )
+    }
+    switch kind {
+    case .browsedWeb: return word("Searched the web")
+    case .usedMac: return word("Used your Mac")
+    case .readGoals: return word("Looked at your goals")
+    case .updatedGoals: return word("Updated your goals")
+    case .updatedMemory: return word("Updated its memory")
+    case .replied: return word("Replied")
+    }
+}
+
+/// What the row says Max did: its action kinds in words, joined for reading.
+public func activityActionsText(for item: ActivityItem, locale: Locale) -> String {
+    item.actions.map { activityActionText(for: $0, locale: locale) }.joined(separator: ", ")
+}
+
+/// The row's second line under what was asked: which chat the run came
+/// from, then what Max did in words. Nil when the row has no actions,
+/// because then the detail (the error, the approval) is the second line.
+public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
+    guard !item.actions.isEmpty else { return nil }
+    var parts: [String] = []
+    if let origin = activityOriginText(for: item, locale: locale) { parts.append(origin) }
+    parts.append(activityActionsText(for: item, locale: locale))
+    return parts.joined(separator: " · ")
+}
+
+/// Which chat a run came from, in the given locale: the main chat, the
+/// side chat's title, or scheduled work. Nil when the title already says
+/// it, or an older maxd sends neither the title nor the main-chat flag.
+private func activityOriginText(for item: ActivityItem, locale: Locale) -> String? {
+    switch item.kind {
+    case .scheduled:
+        guard item.titleKind == .prompt else { return nil }
+        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+    case .chat, .failed, .interrupted:
+        if item.isMainChat {
+            return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
+        }
+        guard item.titleKind == .prompt, let title = sideChatTitle(for: item) else { return nil }
+        return title
+    }
+}
+
 /// The detail a row shows, in the given locale.
 ///
 /// A waiting row formats the localized prefix around the raw approval
-/// summary the engine sent; every other row shows the engine's detail as
-/// it arrived. Decoding refuses a waiting row without a summary, so a
-/// decoded waiting row always reads in the owner's language.
+/// summary. Failed rows localize known run codes; a restarted row keeps
+/// the original owner prompt or localizes the engine-owned label instead.
 public func activityDetailText(for item: ActivityItem, locale: Locale) -> String {
     if item.state == .waiting, let summary = item.approvalSummary {
         return String(
             localized: LocalizedStringResource(
                 "Waiting for your approval: \(summary)", locale: locale, bundle: .module
             )
+        )
+    }
+    if item.titleKind == .restarted {
+        if let kind = item.engineTitleKind,
+            let title = engineConversationTitle(kind: kind, locale: locale)
+        {
+            return title
+        }
+        return item.detail
+    }
+    if item.state == .failed || item.state == .interrupted {
+        let code = item.errorCode ?? (item.state == .interrupted ? .interrupted : .unavailable)
+        return runErrorText(
+            for: MessageFailureOut(code: code, message: item.detail, errorDetail: item.errorDetail),
+            locale: locale
         )
     }
     return item.detail

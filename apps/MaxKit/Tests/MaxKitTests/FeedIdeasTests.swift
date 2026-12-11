@@ -78,7 +78,7 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(feedStatusTint(.interrupted), .badgeYellow)
     }
 
-    func testAFeedRowCarriesTheClockGlyphSummaryAndRelativeTime() throws {
+    func testAFailedFeedRowCarriesTheClockGlyphLocalizedSummaryAndRelativeTime() throws {
         let item = FeedItem(
             id: "run-1",
             scheduleID: "schedule-1",
@@ -100,7 +100,7 @@ final class FeedIdeasTests: XCTestCase {
             FeedRowModel(
                 id: "run-1",
                 title: "Morning brief",
-                subtitle: "Three things need you today.",
+                subtitle: "Max could not start this run.",
                 meta: "30 min ago",
                 icon: .clock,
                 tint: .destructive,

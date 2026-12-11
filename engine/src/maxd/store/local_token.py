@@ -7,12 +7,15 @@ can read it. A file whose token no longer verifies (revoked, or a fresh store) i
 """
 
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 
 from maxd.store.tokens import DeviceTokenStore
 
 LOCAL_TOKEN_FILE_NAME = "local-device-token"
+# The name a fresh local row starts with; startup replaces it with the Mac's
+# ComputerName (see computer_name) unless the owner renamed the device.
 LOCAL_DEVICE_NAME = "mac-app"
 
 
@@ -48,3 +51,29 @@ def ensure_local_token(store: DeviceTokenStore, data_dir: Path) -> Path:
         return path
     _write_private(path, store.replace_local_token(LOCAL_DEVICE_NAME) + "\n")
     return path
+
+
+def computer_name() -> str:
+    """This Mac's ComputerName, as the owner set it in System Settings.
+
+    The one source for the local device's display name; there is no fallback
+    chain. Raises a clear error when it cannot be read, so startup fails
+    loudly instead of showing a made-up name.
+    """
+    try:
+        result = subprocess.run(
+            ["/usr/sbin/scutil", "--get", "ComputerName"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except OSError as error:
+        raise RuntimeError(f"Could not read this Mac's ComputerName: {error}") from error
+    name = result.stdout.strip()
+    if result.returncode != 0 or not name:
+        raise RuntimeError(
+            "Could not read this Mac's ComputerName: "
+            f"scutil exited {result.returncode}: {result.stderr.strip()}"
+        )
+    return name

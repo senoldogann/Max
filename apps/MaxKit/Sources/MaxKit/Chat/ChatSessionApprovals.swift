@@ -23,10 +23,15 @@ extension ChatSession {
 
     /// Sets how risky actions run in the open conversation. The mode updates
     /// from the conversation maxd answers with; a failure keeps the old mode
-    /// and shows as `approvalModeError` by the switch.
+    /// and shows as `approvalModeError` by the switch. In a new chat the
+    /// owner has not sent in yet, this creates its conversation first, so
+    /// the choice applies to the first message.
     public func setApprovalMode(_ mode: ApprovalMode) async {
-        guard let conversationID, approvalMode != mode else { return }
+        guard approvalMode != mode else { return }
+        var target = conversationID
         do {
+            let conversationID = try await ensureConversationID()
+            target = conversationID
             let updated = try await client.setApprovalMode(
                 conversationID: conversationID, mode: mode
             )
@@ -34,7 +39,7 @@ extension ChatSession {
             approvalMode = conversationApprovalMode(updated) ?? mode
             approvalModeError = nil
         } catch {
-            guard self.conversationID == conversationID else { return }
+            guard conversationID == target else { return }
             approvalModeError = decisionErrorMessage(for: error)
         }
     }

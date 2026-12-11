@@ -29,6 +29,7 @@ struct MacFeedScreen: View {
             .padding(MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbar {
             Button("Refresh", systemImage: "arrow.clockwise") {
                 Task { await session.load() }

@@ -39,6 +39,7 @@ public struct SchedulesScreen: View {
             .padding(MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .task { await session.load() }
         .sheet(isPresented: $showCreate, onDismiss: session.clearSheetFailure) {
             CreateScheduleSheet(session: session)
@@ -149,6 +150,9 @@ struct ScheduleRow: View {
                 MaxTheme.verbatim(schedule.prompt, style: .rowTitle)
                     .lineLimit(1)
                 MaxTheme.verbatim(subtitle, style: .rowSubtitle)
+                if let blockedLine = scheduleBlockedLine(schedule.blocked, locale: .current) {
+                    MaxTheme.verbatim(blockedLine, style: .caption)
+                }
             }
             Spacer(minLength: 8)
             Toggle(
@@ -269,7 +273,7 @@ private struct CreateScheduleSheet: View {
                 MaxTheme.text(localized("Needs desktop"), style: .body)
             }
             MaxTheme.text(
-                localized("Scheduled work runs without asking for now."), style: .caption
+                localized("Scheduled work asks before risky actions."), style: .caption
             )
             if let failure = session.sheetFailure {
                 MaxTheme.verbatim(failure, style: .caption, color: .destructive)
@@ -308,9 +312,10 @@ private struct CreateScheduleSheet: View {
         return hasPrompt && hasCron
     }
 
-    /// The spec the sheet sends: every field stated, approval fixed to
-    /// full_auto until scheduled ask_risky exists in the engine. Nil until
-    /// the timezone names a real zone, which the one-off offset comes from.
+    /// The spec the sheet sends: new schedules ask before risky actions
+    /// and name no provider, so the engine pins them to the provider it
+    /// runs. Nil until the timezone names a real zone, which the one-off
+    /// offset comes from.
     private var spec: ScheduleSpec? {
         let zoneName = timezone.trimmingCharacters(in: .whitespaces)
         guard let zone = TimeZone(identifier: zoneName) else { return nil }
@@ -324,8 +329,8 @@ private struct CreateScheduleSheet: View {
                 ? scheduleRunAtString(runAt, timeZone: zone) : nil,
             timezone: zoneName,
             needsDesktop: needsDesktop,
-            approvalMode: .fullAuto,
-            provider: .claudeSubscription,
+            approvalMode: .askRisky,
+            provider: nil,
             enabled: true
         )
     }

@@ -1,0 +1,228 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+/// The live browser card and the status line are pure functions of the
+/// transcript: when the card shows, what step it names, and what the chrome
+/// says while Max works.
+final class ChatLiveBrowserTests: XCTestCase {
+
+    private let now = Date(timeIntervalSince1970: 1_000)
+    private let english = Locale(identifier: "en_US")
+    private let turkish = Locale(identifier: "tr")
+
+    // MARK: - The host in a navigate call
+
+    func testHostComesFromTheNavigateURL() {
+        XCTAssertEqual(
+            browserHost(fromArgumentsJSON: #"{"url": "https://www.youtube.com/watch?v=x"}"#),
+            "www.youtube.com"
+        )
+    }
+
+    func testHostDropsThePathQueryAndPort() {
+        XCTAssertEqual(
+            browserHost(fromArgumentsJSON: #"{"url": "https://example.com:8443/a?b=c"}"#),
+            "example.com"
+        )
+    }
+
+    func testHostIsNilWithoutAURL() {
+        XCTAssertNil(browserHost(fromArgumentsJSON: nil))
+        XCTAssertNil(browserHost(fromArgumentsJSON: #"{"steps": []}"#))
+        XCTAssertNil(browserHost(fromArgumentsJSON: "not json"))
+        XCTAssertNil(browserHost(fromArgumentsJSON: #"{"url": "about:blank"}"#))
+        XCTAssertNil(browserHost(fromArgumentsJSON: #"{"url": ""}"#))
+    }
+
+    // MARK: - The card shows
+
+    func testCardShowsWhileTheRunBrowses() {
+        let transcript = browsingRun()
+        XCTAssertTrue(showsLiveBrowserCard(transcript))
+    }
+
+    func testCardHidesWithoutBrowserUse() {
+        var transcript = startingRun(with: "Hi", at: now, in: .idle(messages: []))
+        transcript = applying(
+            .toolCall(id: "c1", name: "memory_write", argumentsJSON: nil), at: now, to: transcript)
+        XCTAssertFalse(showsLiveBrowserCard(transcript))
+    }
+
+    func testCardHidesWhenTheReplyPopsIn() {
+        let done = applying(.done, at: now, to: browsingRun())
+        XCTAssertFalse(showsLiveBrowserCard(done))
+    }
+
+    func testCardHidesWhenTheRunFails() {
+        let failed = applying(
+            .error(code: .quota, message: "limit used up", detail: nil), at: now, to: browsingRun())
+        XCTAssertFalse(showsLiveBrowserCard(failed))
+    }
+
+    func testCardStaysWhileTheRunWaitsOnTheOwner() {
+        var transcript = browsingRun()
+        transcript = applying(
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
+            at: now, to: transcript)
+        XCTAssertTrue(transcript.hasPendingApproval)
+        XCTAssertTrue(showsLiveBrowserCard(transcript))
+    }
+
+    func testCardStaysWhileTheReplyStreamsAfterBrowsing() {
+        var transcript = browsingRun()
+        transcript = applying(.textDelta("Here is what I found."), at: now, to: transcript)
+        XCTAssertNil(transcript.activeToolName)
+        XCTAssertTrue(showsLiveBrowserCard(transcript))
+    }
+
+    func testCardKeepsTheLastHostAfterAnotherTool() {
+        var transcript = browsingRun()
+        transcript = applying(
+            .toolCall(id: "c2", name: "memory_write", argumentsJSON: nil), at: now, to: transcript)
+        XCTAssertEqual(transcript.browserHost, "example.com")
+        XCTAssertTrue(showsLiveBrowserCard(transcript))
+    }
+
+    func testHostFollowsTheLatestNavigation() {
+        var transcript = browsingRun()
+        transcript = applying(
+            .toolCall(
+                id: "c2", name: "browser_navigate",
+                argumentsJSON: #"{"url": "https://news.example.org/"}"#),
+            at: now, to: transcript)
+        XCTAssertEqual(transcript.browserHost, "news.example.org")
+    }
+
+    func testAToolWithTheProviderPrefixStillCounts() {
+        var transcript = startingRun(with: "Open example.com", at: now, in: .idle(messages: []))
+        transcript = applying(
+            .toolCall(
+                id: "c1", name: "mcp__max__browser_navigate",
+                argumentsJSON: #"{"url": "https://example.com/"}"#),
+            at: now, to: transcript)
+        XCTAssertTrue(transcript.browserUsedInRun)
+        XCTAssertEqual(transcript.browserHost, "example.com")
+    }
+
+    // MARK: - The card's step words
+
+    func testStepTextIsKindPlusHost() {
+        let transcript = browsingRun()
+        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: english), "Browsing example.com")
+        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: turkish), "example.com'da geziniyor")
+    }
+
+    func testStepTextWithoutANavigationHasNoHost() {
+        var transcript = startingRun(with: "Look at this page", at: now, in: .idle(messages: []))
+        transcript = applying(
+            .toolCall(id: "c1", name: "browser_look", argumentsJSON: nil), at: now, to: transcript)
+        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: english), "Browsing the web")
+        XCTAssertEqual(liveBrowserStepText(for: transcript, locale: turkish), "Web'de geziniyor")
+    }
+
+    func testStepTextIsNilWithoutBrowserUse() {
+        XCTAssertNil(liveBrowserStepText(for: .idle(messages: []), locale: english))
+    }
+
+    // MARK: - The status line
+
+    func testStatusLineFollowsTheCurrentTool() {
+        let transcript = browsingRun()
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, locale: english),
+            ChatStatusLine(text: "Browsing example.com", needsApproval: false)
+        )
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, locale: turkish),
+            ChatStatusLine(text: "example.com'da geziniyor", needsApproval: false)
+        )
+    }
+
+    func testStatusLineNamesOtherKinds() {
+        let expected: [(String, String, String)] = [
+            ("desktop_act", "Using your Mac", "Mac kullanılıyor"),
+            ("goal_list", "Looking at your goals", "Hedeflere bakılıyor"),
+            ("goal_update_progress", "Updating your goals", "Hedefler güncelleniyor"),
+            ("memory_write", "Updating its memory", "Hafıza güncelleniyor"),
+        ]
+        for (tool, englishText, turkishText) in expected {
+            var transcript = startingRun(with: "Go", at: now, in: .idle(messages: []))
+            transcript = applying(
+                .toolCall(id: "c1", name: tool, argumentsJSON: nil), at: now, to: transcript)
+            XCTAssertEqual(
+                chatStatusLine(for: transcript, locale: english)?.text, englishText, tool)
+            XCTAssertEqual(
+                chatStatusLine(for: transcript, locale: turkish)?.text, turkishText, tool)
+        }
+    }
+
+    func testStatusLineNeedsApprovalWhileWaiting() {
+        var transcript = browsingRun()
+        transcript = applying(
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
+            at: now, to: transcript)
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, locale: english),
+            ChatStatusLine(text: "Approval needed", needsApproval: true)
+        )
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, locale: turkish),
+            ChatStatusLine(text: "Onay gerekiyor", needsApproval: true)
+        )
+    }
+
+    func testStatusLineIsEmptyForAnUnknownTool() {
+        var transcript = startingRun(with: "Go", at: now, in: .idle(messages: []))
+        transcript = applying(
+            .toolCall(id: "c1", name: "teleport", argumentsJSON: nil), at: now, to: transcript)
+        XCTAssertNil(chatStatusLine(for: transcript, locale: english))
+    }
+
+    func testStatusLineIsEmptyWhileTheReplyStreams() {
+        var transcript = browsingRun()
+        transcript = applying(.textDelta("Here is what I found."), at: now, to: transcript)
+        XCTAssertNil(chatStatusLine(for: transcript, locale: english))
+    }
+
+    func testStatusLineIsEmptyWhenIdle() {
+        XCTAssertNil(chatStatusLine(for: .idle(messages: []), locale: english))
+    }
+
+    // MARK: - The tool to kind map
+
+    func testEveryMappedToolHasAKind() {
+        let expected: [String: ActivityActionKind] = [
+            "browser_navigate": .browsedWeb,
+            "browser_look": .browsedWeb,
+            "browser_act": .browsedWeb,
+            "desktop_look": .usedMac,
+            "desktop_act": .usedMac,
+            "goal_list": .readGoals,
+            "goal_update_progress": .updatedGoals,
+            "memory_write": .updatedMemory,
+            "memory_append": .updatedMemory,
+        ]
+        for (tool, kind) in expected {
+            XCTAssertEqual(actionKind(forTool: tool), kind, tool)
+            XCTAssertEqual(actionKind(forTool: "mcp__max__\(tool)"), kind, tool)
+        }
+    }
+
+    func testAnUnmappedToolHasNoKind() {
+        XCTAssertNil(actionKind(forTool: "teleport"))
+    }
+
+    // MARK: - Helpers
+
+    /// A run that navigated to example.com and is still going.
+    private func browsingRun() -> ChatTranscript {
+        var transcript = startingRun(with: "Open example.com", at: now, in: .idle(messages: []))
+        transcript = applying(
+            .toolCall(
+                id: "c1", name: "browser_navigate",
+                argumentsJSON: #"{"url": "https://example.com/"}"#),
+            at: now, to: transcript)
+        return transcript
+    }
+}

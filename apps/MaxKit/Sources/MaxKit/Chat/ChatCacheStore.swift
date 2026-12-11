@@ -9,9 +9,15 @@ public struct ChatCacheStore: Sendable {
     public static let fileName = "chat-cache.json"
 
     private let fileURL: URL
+    let pendingDirectory: URL
 
     public init(directory: URL) {
+        self.init(directory: directory, pendingRoot: directory)
+    }
+
+    private init(directory: URL, pendingRoot: URL) {
         self.fileURL = directory.appendingPathComponent(Self.fileName)
+        self.pendingDirectory = pendingRoot.appendingPathComponent("PendingChat", isDirectory: true)
     }
 
     /// The store in a `Max` folder under the user's Caches directory, or nil when
@@ -21,7 +27,13 @@ public struct ChatCacheStore: Sendable {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
             return nil
         }
-        return ChatCacheStore(directory: caches.appendingPathComponent("Max", isDirectory: true))
+        guard let support = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        ).first else { return nil }
+        return ChatCacheStore(
+            directory: caches.appendingPathComponent("Max", isDirectory: true),
+            pendingRoot: support.appendingPathComponent("Max", isDirectory: true)
+        )
     }
 
     /// The cached chat, or nil when no cache file exists. Any other read or decode

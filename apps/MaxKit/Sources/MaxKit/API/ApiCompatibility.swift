@@ -22,7 +22,18 @@ public struct ClientVersion: Equatable, Sendable {
     }
 
     /// The version the engine and the apps ship with together.
-    public static let current = ClientVersion(apiVersion: 1)
+    public static let current = ClientVersion(apiVersion: 3)
+
+    /// The header every protected device request carries, so the engine can
+    /// refuse a build that speaks another API version with 426 instead of
+    /// serving it a contract it cannot read. Version discovery
+    /// (`GET /v1/version`) and the pre-auth pairing exchange send no header.
+    public static let apiHeaderField = "X-Max-API"
+
+    /// The header's value: this build's API version.
+    public var apiHeaderValue: String {
+        String(apiVersion)
+    }
 }
 
 /// Which side a version mismatch asks the owner to update.
@@ -60,4 +71,22 @@ public func compatibility(server: VersionOut, client: ClientVersion) -> Compatib
         return .updateMac
     }
     return .ok
+}
+
+/// The sentence for an update-needed state, naming the side to update:
+/// the same words whether the version gate found the mismatch at connect
+/// or a 426 refused this build mid-session.
+public func updateNeededMessage(side: UpdateSide) -> String {
+    switch side {
+    case .app:
+        return String(
+            localized: "Update this app: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+            bundle: .module
+        )
+    case .mac:
+        return String(
+            localized: "Update Max on the Mac: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+            bundle: .module
+        )
+    }
 }

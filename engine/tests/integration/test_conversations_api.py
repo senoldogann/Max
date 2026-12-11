@@ -24,18 +24,19 @@ def api(tmp_path: Path) -> tuple[httpx.Client, ConversationStore]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
-    client = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    client = TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"})
     return cast(httpx.Client, client), ConversationStore(settings.database_path)
 
 
-def test_lists_by_last_message_or_creation(
+def test_lists_by_last_message_newest_first(
     api: tuple[httpx.Client, ConversationStore],
 ) -> None:
     client, store = api
     first = store.create_conversation(None)
     store.add_message(first.id, "assistant", "Not the title")
     store.add_message(first.id, "user", "  Çay   planı ☕\nSecond line")
-    empty = store.create_conversation(None)
+    # A chat with no messages is not listed: it has nothing to show.
+    store.create_conversation(None)
     reply = store.add_message(first.id, "assistant", "One\n two")
     with client:
         response = client.get(PATH)
@@ -47,21 +48,30 @@ def test_lists_by_last_message_or_creation(
             "created_at": first.created_at,
             "approval_mode": "full_auto",
             "origin": "chat",
+            "title_kind": "literal",
             "display_title": "Çay planı ☕",
             "last_message_at": reply.created_at,
             "preview": "One two",
         },
-        {
-            "id": empty.id,
-            "title": None,
-            "created_at": empty.created_at,
-            "approval_mode": "full_auto",
-            "origin": "chat",
-            "display_title": None,
-            "last_message_at": None,
-            "preview": None,
-        },
     ]
+
+
+def test_empty_conversations_are_not_listed_or_searched(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    empty = store.create_conversation("Never sent")
+    used = store.create_conversation("Used")
+    store.add_message(used.id, "user", "Hello")
+    with client:
+        assert [row["id"] for row in client.get(PATH).json()] == [used.id]
+        assert client.get(PATH, params={"query": "never"}).json() == []
+        # The empty conversation is still there: it opens by id and takes
+        # a rename, so a client holding its id is never stranded.
+        assert client.get(f"{PATH}/{empty.id}/messages").json() == []
+        renamed = client.patch(f"{PATH}/{empty.id}", json={"title": "Later"})
+        assert renamed.status_code == 200
+        assert renamed.json()["title"] == "Later"
 
 
 def test_searches_titles_and_all_messages(
@@ -72,7 +82,9 @@ def test_searches_titles_and_all_messages(
     store.add_message(old.id, "user", "ÇAY %_\nnotes")
     store.add_message(old.id, "assistant", "Newest: IŞIK in İSTANBUL")
     named = store.create_conversation("Çay plans")
-    other = store.create_conversation("Other")
+    store.add_message(named.id, "user", "Plan the çay")
+    # An empty conversation: it matches nothing, not even a blank query.
+    store.create_conversation("Other")
     with client:
         for query, want in [
             (" çay ", [named.id, old.id]),
@@ -81,7 +93,7 @@ def test_searches_titles_and_all_messages(
             ("ışık", [old.id]),
             ("istanbul", [old.id]),
             ("never", []),
-            (" \t ", [other.id, named.id, old.id]),
+            (" \t ", [named.id, old.id]),
         ]:
             response = client.get(PATH, params={"query": query})
             assert response.status_code == 200
@@ -95,9 +107,10 @@ def test_rename_keeps_activity_and_requires_device_auth(
     chat = store.create_conversation("Before")
     message = store.add_message(chat.id, "user", "History")
     newer = store.create_conversation("Newer")
+    store.add_message(newer.id, "user", "Newer")
     path = f"{PATH}/{chat.id}"
     with client:
-        invalid_auth = {"Authorization": "Bearer invalid"}
+        invalid_auth = {"X-Max-API": "3", "Authorization": "Bearer invalid"}
         assert client.get(PATH, headers=invalid_auth).status_code == 401
         assert client.patch(path, json={"title": "New"}, headers=invalid_auth).status_code == 401
         invalid = [{"title": " \t"}, {"title": "x" * 121}, {"title": 3}, {}]
@@ -113,6 +126,7 @@ def test_rename_keeps_activity_and_requires_device_auth(
             "created_at": chat.created_at,
             "approval_mode": "full_auto",
             "origin": "chat",
+            "title_kind": "literal",
             "display_title": "Çay 🍵",
             "last_message_at": message.created_at,
             "preview": "History",
@@ -135,6 +149,7 @@ def test_origin_is_scheduled_only_for_a_scheduled_slots_conversation(
 ) -> None:
     client, store = api
     chat = store.create_conversation("Mine")
+    store.add_message(chat.id, "user", "Mine")
     # A later ordinary run in the owner's chat keeps it a chat.
     RunStore(store.database_path).create_run(chat.id)
     at = datetime.fromisoformat("2026-12-10T09:00:00Z")

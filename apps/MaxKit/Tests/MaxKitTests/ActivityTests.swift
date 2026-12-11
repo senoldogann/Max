@@ -286,7 +286,10 @@ final class ActivityTests: XCTestCase {
         else {
             throw XCTSkip("set MAX_INTEGRATION_URL and MAX_INTEGRATION_TOKEN to run")
         }
-        let client = MaxClient(baseURL: url, deviceToken: token, session: .shared)
+        let client = MaxClient(
+            baseURL: url, deviceToken: token, session: .shared,
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+        )
         let items = try await client.listActivity(limit: 5)
         XCTAssertLessThanOrEqual(items.count, 5)
         XCTAssertEqual(items.map(\.time), items.map(\.time).sorted(by: >))

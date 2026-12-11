@@ -56,14 +56,27 @@ class BrowserView:
         self._session = session
         self._previous: PreviousView | None = None
         self._visible_refs: dict[str, ElementRef] = {}
-        self.epoch = 0
+        self._epoch = 0
+        self._generation = session.generation
+
+    @property
+    def epoch(self) -> int:
+        generation = self._session.generation
+        if generation != self._generation:
+            self._generation = generation
+            self._epoch += 1
+            self._previous = None
+            self._visible_refs = {}
+        return self._epoch
 
     def issued_url(self) -> str:
         """URL attached to the latest issued view, without reading the browser again."""
+        _ = self.epoch
         return self._previous.url if self._previous is not None else "about:blank"
 
     def issued_ref(self, ref: str) -> ElementRef | None:
         """The driver role and name for a ref present in that issued view."""
+        _ = self.epoch
         return self._visible_refs.get(ref)
 
     async def current_url(self) -> str:
@@ -82,7 +95,7 @@ class BrowserView:
 
     async def navigate(self, url: str) -> str:
         """Go to ``url`` and return the full budgeted view of the page there."""
-        self.epoch += 1
+        self._epoch = self.epoch + 1
         self._previous = None
         self._visible_refs = {}
         try:
@@ -93,7 +106,7 @@ class BrowserView:
 
     async def look(self) -> str:
         """The full budgeted view of the current page; resets the diff base."""
-        self.epoch += 1
+        self._epoch = self.epoch + 1
         try:
             return await self._full_view()
         except BrowserDriverError as error:
@@ -109,7 +122,7 @@ class BrowserView:
         live: Sequence[Callable[[], bool] | None] | None,
     ) -> str:
         """Run gated steps, then return their outcomes and the settled diff."""
-        self.epoch += 1
+        self._epoch = self.epoch + 1
         try:
             result = await self._session.act_checked(steps, approved, live)
         except BrowserDriverError as error:

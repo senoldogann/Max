@@ -117,6 +117,28 @@ public enum ProviderName: String, Codable, Equatable, Sendable {
     case opencodeGo = "opencode-go"
 }
 
+/// Why a schedule cannot run, mirroring the engine's `ScheduleBlocked`.
+///
+/// The kind stays a plain string: an unknown kind from a newer engine
+/// decodes and shows no line, instead of failing the whole list.
+public struct ScheduleBlocked: Codable, Equatable, Sendable {
+    public var kind: String
+    public var provider: String
+    public var configuredProvider: String
+
+    public init(kind: String, provider: String, configuredProvider: String) {
+        self.kind = kind
+        self.provider = provider
+        self.configuredProvider = configuredProvider
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case provider
+        case configuredProvider = "configured_provider"
+    }
+}
+
 /// One schedule, as returned by the schedule routes.
 ///
 /// Mirrors the engine's `ScheduleOut` exactly. Dates stay ISO 8601 strings, like
@@ -135,11 +157,15 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
     public var enabled: Bool
     public var lastSlot: String?
     public var createdAt: String
+    /// Why this schedule cannot run on the engine's configured provider.
+    /// Optional so older engines still decode.
+    public var blocked: ScheduleBlocked?
 
     public init(
         id: String, goalID: String?, prompt: String, kind: ScheduleKind, cron: String?,
         runAt: String?, timezone: String, needsDesktop: Bool, approvalMode: ApprovalMode,
-        provider: ProviderName, enabled: Bool, lastSlot: String?, createdAt: String
+        provider: ProviderName, enabled: Bool, lastSlot: String?, createdAt: String,
+        blocked: ScheduleBlocked?
     ) {
         self.id = id
         self.goalID = goalID
@@ -154,6 +180,7 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         self.enabled = enabled
         self.lastSlot = lastSlot
         self.createdAt = createdAt
+        self.blocked = blocked
     }
 
     enum CodingKeys: String, CodingKey {
@@ -170,6 +197,7 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         case enabled
         case lastSlot = "last_slot"
         case createdAt = "created_at"
+        case blocked
     }
 }
 

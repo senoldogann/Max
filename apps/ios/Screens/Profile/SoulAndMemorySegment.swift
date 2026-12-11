@@ -40,6 +40,7 @@ struct SoulAndMemorySegment: View {
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
         }
         .scrollIndicators(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .task {
             async let soulLoad: Void = soul.load()
             async let memoryLoad: Void = memory.load()
