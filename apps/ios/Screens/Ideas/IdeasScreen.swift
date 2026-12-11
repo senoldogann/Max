@@ -3,8 +3,9 @@ import MaxKit
 
 /// Ideas: Max's suggestions as 56 pt tiles (a chat or a schedule glyph) with
 /// a two-line title and the why under it, separated by full-width dividers.
-/// The text runs to the margin; tapping a row opens its sheet with the two
-/// actions, and a long press offers the same actions in a menu. "New ideas"
+/// The text runs to the margin. Tapping a row switches to the chat with the
+/// idea in the composer, focused and not sent, and tells maxd the idea was
+/// taken so it is not offered again; a long press offers "Hide". "New ideas"
 /// beside the title asks Max for a fresh batch, and a placeholder row at the
 /// top of the list shows that Max is working on it.
 ///
@@ -13,8 +14,8 @@ import MaxKit
 struct IdeasScreen: View {
 
     @Bindable var session: IdeasSession
-    let onAccepted: (AcceptedIdea) -> Void
-    @State private var openIdea: Idea?
+    /// Switches to the chat with this text in the composer.
+    let onCompose: (String) -> Void
 
     var body: some View {
         MaxScreenScroll(refresh: { await session.load() }) {
@@ -27,17 +28,6 @@ struct IdeasScreen: View {
             content
         }
         .task { await session.loadIfStale(now: .now) }
-        .sheet(item: $openIdea) { idea in
-            IdeaSheet(
-                idea: idea,
-                session: session,
-                onAccepted: { accepted in
-                    openIdea = nil
-                    onAccepted(accepted)
-                },
-                onHidden: { openIdea = nil }
-            )
-        }
     }
 
     @ViewBuilder
@@ -76,10 +66,8 @@ struct IdeasScreen: View {
             ForEach(session.ideas) { idea in
                 IdeaRow(
                     row: ideaRowModel(idea),
-                    acceptTitle: ideaAcceptTitle(idea.kind),
                     isDisabled: session.actingIdeaID != nil,
-                    onOpen: { openIdea = idea },
-                    onAccept: { accept(idea) },
+                    onOpen: { compose(idea) },
                     onHide: { Task { await session.dismiss(idea) } }
                 )
                 if idea.id != session.ideas.last?.id {
@@ -99,25 +87,23 @@ struct IdeasScreen: View {
         Task { await session.refresh() }
     }
 
-    private func accept(_ idea: Idea) {
-        Task {
-            if let accepted = await session.accept(idea) {
-                onAccepted(accepted)
-            }
-        }
+    /// Opens the chat with the idea in the composer, then dismisses the idea
+    /// in maxd: dismissing only removes it and keeps it from coming back,
+    /// while accepting would start a run or save a schedule.
+    private func compose(_ idea: Idea) {
+        onCompose(ideaComposerText(idea))
+        Task { await session.dismiss(idea) }
     }
 }
 
-/// One idea row: the tile, the title and the why, as one button that opens
-/// the idea's sheet. A long press, or a VoiceOver action, accepts or hides
-/// the idea without opening it.
+/// One idea row: the tile, the title and the why, as one button over the
+/// whole row that starts the idea in the chat composer. A long press, or a
+/// VoiceOver action, hides the idea instead.
 struct IdeaRow: View {
 
     let row: IdeaRowModel
-    let acceptTitle: LocalizedStringResource
     let isDisabled: Bool
     let onOpen: () -> Void
-    let onAccept: () -> Void
     let onHide: () -> Void
 
     var body: some View {
@@ -133,17 +119,16 @@ struct IdeaRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button(action: onAccept) { Text(acceptTitle) }
-                .disabled(isDisabled)
             Button(action: onHide) { Text("Hide") }
                 .disabled(isDisabled)
         }
-        .accessibilityLabel(Text(verbatim: "\(row.title). \(row.subtitle)"))
-        .accessibilityAction(named: Text(acceptTitle), onAccept)
+        .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
+        .accessibilityHint(Text("Opens the chat with this idea"))
         .accessibilityAction(named: Text("Hide"), onHide)
     }
 }

@@ -410,7 +410,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Dismissing an idea removes it and keeps a hash of its kind, prompt (case and spacing ignored) and cron,
   the latest 500 of them, so a later batch cannot bring it back. Accepting a chat starts it with approvals
   for risky actions. Accepting a recurring idea saves a disabled schedule in the idea's zone for the owner
-  to review; no model-proposed schedule starts on its own.
+  to review; no model-proposed schedule starts on its own. The apps do not accept: tapping an idea puts its
+  title and why in the chat composer for the owner to edit and send, and dismisses the idea so it is not
+  offered again.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A store whose `user_version` is newer than
   this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.
