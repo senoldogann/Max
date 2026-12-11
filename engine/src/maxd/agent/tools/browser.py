@@ -133,7 +133,10 @@ class BrowserTools:
                         "Batch up to ten steps using refs from the latest view or "
                         "browser_find. Use the site's own menus, search, filters and sort. "
                         "Call browser tools one at a time and read each result first. Send any "
-                        "risky step on its own.",
+                        "risky step on its own. Prefer a ref; use click_at (x, y) or drag_at "
+                        "(x, y, to_x, to_y), in CSS pixels of the viewport as in a snapshot "
+                        "[box=...], only for a widget with no usable element ref, a slider, or "
+                        "a canvas.",
                         _Act,
                     ),
                     self.act,

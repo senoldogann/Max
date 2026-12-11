@@ -6,7 +6,9 @@ from typing import ClassVar, Literal, Self
 
 from maxd.settings import Settings
 
-StepAction = Literal["click", "type", "press", "select", "scroll", "wait_for"]
+StepAction = Literal[
+    "click", "type", "press", "select", "scroll", "wait_for", "click_at", "drag_at"
+]
 
 
 class BrowserDriverError(Exception):
@@ -92,7 +94,9 @@ class Step:
 
     click: ref. type: ref and text. press: key, optional ref.
     select: ref and option (value or label). scroll: scroll_x/scroll_y,
-    or ref to scroll into view. wait_for: text.
+    or ref to scroll into view. wait_for: text. click_at: x/y, drag_at:
+    x/y to to_x/to_y, all CSS pixels of the main-frame viewport (the
+    coordinates a snapshot ``[box=...]`` is measured in).
     """
 
     action: StepAction
@@ -102,6 +106,10 @@ class Step:
     option: str | None = None
     scroll_x: int = 0
     scroll_y: int = 0
+    x: float | None = None
+    y: float | None = None
+    to_x: float | None = None
+    to_y: float | None = None
 
 
 @dataclass(frozen=True)

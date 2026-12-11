@@ -1,12 +1,14 @@
 """Integration tests: the driver against real Chromium on a local page."""
 
 import asyncio
+import re
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Awaitable, Generator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Protocol, cast
 
 import pytest
 
@@ -41,11 +43,36 @@ PAGE = """<!doctype html>
 """
 
 
+CANVAS_PAGE = """<!doctype html>
+<html><head><title>Canvas</title><style>
+  body { margin: 0; }
+  #spacer { height: 2000px; }
+  canvas { position: absolute; left: 100px; top: 1000px; }
+</style></head><body>
+<div id="spacer"></div>
+<canvas id="pad" width="400" height="300"></canvas>
+<div id="out"></div>
+<script>
+  const events = [];
+  const pad = document.getElementById('pad');
+  for (const type of ['mousedown', 'mousemove', 'mouseup']) {
+    pad.addEventListener(type, (event) => {
+      if (type === 'mousemove' && !(event.buttons & 1)) return;
+      events.push(type + ':' + event.clientX + ',' + event.clientY);
+      document.getElementById('out').textContent =
+        events.join(' ') + ' dpr=' + window.devicePixelRatio;
+    });
+  }
+</script>
+</body></html>
+"""
+
+
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/slow":
             time.sleep(2)
-        body = PAGE.encode()
+        body = (CANVAS_PAGE if self.path == "/canvas" else PAGE).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -167,6 +194,79 @@ def test_navigation_timeout(tmp_path: Path) -> None:
         async with ChromeSession(slow) as session:
             with pytest.raises(NavigationTimeoutError):
                 await session.navigate(url + "slow")
+
+    with serve_page() as url:
+        asyncio.run(run(url))
+
+
+class _Emulation(Protocol):
+    def send(self, method: str, params: dict[str, object]) -> Awaitable[object]: ...
+
+
+def test_click_at_lands_on_the_pixel_after_scroll_and_at_dpr_2(tmp_path: Path) -> None:
+    async def run(url: str, dpr: int, profile: str) -> None:
+        async with ChromeSession(config(tmp_path / profile)) as session:
+            await session.navigate(url + "canvas")
+            cdp = None
+            if dpr != 1:
+                # Kept attached: detaching clears the emulation override.
+                cdp = await session.new_cdp_session()
+                await cast(_Emulation, cdp).send(
+                    "Emulation.setDeviceMetricsOverride",
+                    {
+                        "width": 1280,
+                        "height": 800,
+                        "deviceScaleFactor": dpr,
+                        "mobile": False,
+                    },
+                )
+            await session.snapshot()
+            result = await session.act(
+                [
+                    Step(action="scroll", scroll_y=600),
+                    Step(action="click_at", x=250, y=550),
+                ]
+            )
+            assert [step.ok for step in result.results] == [True, True], result.results
+            after = await session.snapshot()
+            down = re.search(r"mousedown:([\d.]+),([\d.]+)", after.text)
+            assert down is not None, after.text
+            assert abs(float(down.group(1)) - 250) <= 1
+            assert abs(float(down.group(2)) - 550) <= 1
+            assert "mouseup:250,550" in after.text
+            assert f"dpr={dpr}" in after.text
+            if cdp is not None:
+                await cdp.detach()
+
+    with serve_page() as url:
+        asyncio.run(run(url, 1, "profile"))
+        asyncio.run(run(url, 2, "profile-dpr2"))
+
+
+def test_drag_at_presses_moves_and_releases(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        async with ChromeSession(config(tmp_path / "profile")) as session:
+            await session.navigate(url + "canvas")
+            await session.snapshot()
+            result = await session.act(
+                [
+                    Step(action="scroll", scroll_y=600),
+                    Step(action="drag_at", x=150, y=450, to_x=350, to_y=650),
+                ]
+            )
+            assert [step.ok for step in result.results] == [True, True], result.results
+            after = await session.snapshot()
+            assert "mousedown:150,450" in after.text
+            assert "mouseup:350,650" in after.text
+            moves = [
+                (float(x), float(y))
+                for x, y in re.findall(r"mousemove:([\d.]+),([\d.]+)", after.text)
+            ]
+            assert any(150 < x < 350 and 450 < y < 650 for x, y in moves), after.text
+
+            outside = await session.act([Step(action="click_at", x=5000, y=10)])
+            assert not outside.results[0].ok
+            assert outside.results[0].error_code == "target_not_actionable"
 
     with serve_page() as url:
         asyncio.run(run(url))

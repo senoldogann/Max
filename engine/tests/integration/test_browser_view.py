@@ -12,10 +12,12 @@ from typing import Protocol, cast
 import pytest
 
 from maxd.action_identity import TARGET_CHANGED
+from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import FullAutoGate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
+from maxd.agent.tools.targets import classifier_target
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
@@ -59,6 +61,23 @@ _TITLE_ONLY = """<!doctype html>
 <p>This domain is for documentation examples.</p>
 """
 
+_SEND = """<!doctype html>
+<html><head><title>Send fixture</title><style>body { margin: 0; }</style></head><body>
+<button style="position:absolute;left:100px;top:100px;width:120px;height:40px"
+  onclick="document.getElementById('out').textContent='sent!'"><span>Send</span></button>
+<div id="out"></div>
+</body></html>
+"""
+
+_FRAME_SEND = """<!doctype html>
+<html><head><title>Frame fixture</title><style>body { margin: 0; }</style></head><body>
+<iframe title="widget" style="position:absolute;left:50px;top:50px;border:0"
+  width="300" height="200"
+  srcdoc="<body style='margin:0'><button style='position:absolute;left:20px;top:20px;
+    width:100px;height:40px'>Send</button></body>"></iframe>
+</body></html>
+"""
+
 _PAY = """<!doctype html>
 <form onsubmit="event.preventDefault(); document.body.dataset.paid='yes';">
 <input name="card-number" aria-label="Credit card number">
@@ -70,7 +89,13 @@ _PAY = """<!doctype html>
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        pages = {"/second": _SECOND, "/title-only": _TITLE_ONLY, "/pay": _PAY}
+        pages = {
+            "/second": _SECOND,
+            "/title-only": _TITLE_ONLY,
+            "/pay": _PAY,
+            "/send": _SEND,
+            "/frame-send": _FRAME_SEND,
+        }
         body = pages.get(self.path, _PAGE).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
@@ -260,6 +285,86 @@ def test_live_form_fields_put_risky_browser_steps_in_their_own_call(tmp_path: Pa
             assert denied.is_error and "Send that step alone" in denied.text
             allowed = await tools.act(_RUN, {"steps": [click]})
             assert not allowed.is_error
+        finally:
+            await service.close()
+
+    with serve_pages() as url:
+        asyncio.run(run(url))
+
+
+class _ClassifyingGate:
+    """Refuses exactly what the risk classifier flags, recording targets."""
+
+    def __init__(self) -> None:
+        self.targets: list[ToolTarget] = []
+
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        if tool != "browser_act":
+            return GateDecision(True)
+        self.targets.append(target)
+        if classify(classifier_target(tool, target)).risky:
+            return GateDecision(False, "asked the owner")
+        return GateDecision(True)
+
+
+def test_a_pixel_on_a_flagged_button_is_asked_about_not_pressed(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        gate = _ClassifyingGate()
+        tools = BrowserTools(service, gate)
+        try:
+            await tools.navigate(_RUN, {"url": url + "send"})
+            # The pixel lands on the span inside the button; the gate still
+            # sees the button it would press.
+            refused = await tools.act(_RUN, {"steps": [{"action": "click_at", "x": 160, "y": 120}]})
+            assert refused.is_error and "asked the owner" in refused.text
+            assert [(t.action, t.role, t.name) for t in gate.targets] == [
+                ("click_at", "button", "Send")
+            ]
+            latest = await tools.look(_RUN, {})
+            assert "sent!" not in latest.text
+
+            # A flagged pixel also makes the whole batch risky.
+            batched = await tools.act(
+                _RUN,
+                {
+                    "steps": [
+                        {"action": "click_at", "x": 160, "y": 120},
+                        {"action": "scroll", "scroll_y": 100},
+                    ]
+                },
+            )
+            assert batched.is_error and "Send that step alone" in batched.text
+
+            # A drag that drops on the flagged button is asked about too.
+            dropped = await tools.act(
+                _RUN,
+                {
+                    "steps": [
+                        {
+                            "action": "drag_at",
+                            "x": 600,
+                            "y": 400,
+                            "to_x": 160,
+                            "to_y": 120,
+                        }
+                    ]
+                },
+            )
+            assert dropped.is_error and "asked the owner" in dropped.text
+            assert gate.targets[-1].name is not None
+            assert "Send" in gate.targets[-1].name
+
+            # An unflagged pixel presses without asking.
+            allowed = await tools.act(_RUN, {"steps": [{"action": "click_at", "x": 600, "y": 400}]})
+            assert not allowed.is_error, allowed.text
+            assert "step 1 click_at: ok" in allowed.text
+
+            # Frame-aware: the flagged button inside the iframe gates too.
+            await tools.navigate(_RUN, {"url": url + "frame-send"})
+            framed = await tools.act(_RUN, {"steps": [{"action": "click_at", "x": 120, "y": 90}]})
+            assert framed.is_error and "asked the owner" in framed.text
+            assert (gate.targets[-1].role, gate.targets[-1].name) == ("button", "Send")
         finally:
             await service.close()
 
