@@ -228,6 +228,22 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX approvals_run_status ON approvals(run_id, status);
     CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
     """,
+    # Device proof (docs/device-proof.md): a paired device enrolls one
+    # P-256 public key at pairing, and a loosening consumes a single-use
+    # challenge bound to that device. Additive only; existing rows keep
+    # a NULL key and cannot loosen until they re-pair.
+    """
+    ALTER TABLE devices ADD COLUMN proof_public_key TEXT;
+    CREATE TABLE policy_challenges (
+        challenge_id TEXT PRIMARY KEY NOT NULL,
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        nonce TEXT NOT NULL,
+        expires_at REAL NOT NULL,
+        consumed_at REAL
+    );
+    CREATE INDEX policy_challenges_device_expires
+        ON policy_challenges(device_id, expires_at);
+    """,
 )
 
 
