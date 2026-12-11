@@ -249,8 +249,14 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
   at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
-  pause, resume, the risky-action mode and delete live in the row's 44 pt ellipsis menu; creating one asks
-  how often in words — once, every day, weekdays, weekly, every hour — never for a cron or a time zone),
+  a row's `rowTitle` says when in words, "Weekdays at 09:00", over the prompt's first line in `rowSubtitle`
+  and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
+  with the risky-action mode and delete; tapping the words edits it. With none, a muted clock circle, one
+  sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
+  Cancel and Create or Save, then `groupedSurface` cards on `groupedBackground` — the prompt, focused on a
+  new schedule, and when: every day, weekdays, weekly with day chips, monthly with a day, or once with a
+  date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
+  read-only as Custom until another choice replaces it),
   Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
   speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly).
 - **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,

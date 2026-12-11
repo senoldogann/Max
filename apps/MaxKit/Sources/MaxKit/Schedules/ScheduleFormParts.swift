@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// The measures of the create-schedule form.
+/// The measures of the schedule editor.
 enum ScheduleFormMetrics {
     /// One labelled control row, above the 44 pt touch target.
-    static let rowHeight: CGFloat = 52
+    static let rowHeight: CGFloat = MaxTheme.Spacing.settingsRowHeight
     static let chipSpacing: CGFloat = 4
 }
 
-/// A grouped `surface` card for form rows, as in Settings.
+/// A grouped card for form rows, as in Settings: `groupedSurface` on the
+/// sheet's `groupedBackground`, radius 24.
 struct ScheduleFormCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
@@ -17,7 +18,7 @@ struct ScheduleFormCard<Content: View>: View {
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .background(
-            MaxTheme.ColorToken.surface.color,
+            MaxTheme.ColorToken.groupedSurface.color,
             in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
         )
     }
@@ -42,22 +43,27 @@ struct ScheduleFormRow<Control: View>: View {
 struct ScheduleFormDivider: View {
     var body: some View {
         Rectangle()
-            .fill(MaxTheme.ColorToken.separator.color)
+            .fill(MaxTheme.ColorToken.groupedSeparator.color)
             .frame(height: 1)
     }
 }
 
-/// The seven weekdays as equal chips in the calendar's week order; the
-/// chosen one is filled with the ink of the owner's bubble.
+/// The seven weekdays as equal chips in the calendar's week order; each
+/// one toggles, and a chosen one is filled with the ink of the owner's
+/// bubble.
 struct WeekdayChips: View {
-    @Binding var selection: Int
+    @Binding var selection: Set<Int>
 
     var body: some View {
         HStack(spacing: ScheduleFormMetrics.chipSpacing) {
             ForEach(scheduleWeekdays(calendar: .current, locale: .current)) { day in
-                let chosen = day.cronValue == selection
+                let chosen = selection.contains(day.cronValue)
                 Button {
-                    selection = day.cronValue
+                    if chosen {
+                        selection.remove(day.cronValue)
+                    } else {
+                        selection.insert(day.cronValue)
+                    }
                 } label: {
                     MaxTheme.verbatim(day.shortName, style: .namePill, color: chosen ? .background : .textPrimary)
                         .lineLimit(1)
@@ -76,7 +82,7 @@ struct WeekdayChips: View {
     }
 }
 
-/// A refused create under the form: the alert glyph and the sentence, in
+/// A refused save under the form: the alert glyph and the sentence, in
 /// `caption` `textSecondary`, never red text.
 struct ScheduleSheetFailure: View {
     let message: String
