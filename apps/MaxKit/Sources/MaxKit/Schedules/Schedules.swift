@@ -135,25 +135,41 @@ public func scheduleGlyph(_ schedule: Schedule) -> MaxIcon {
 }
 
 /// The line under a blocked schedule's row, in the given locale, or nil
-/// when the schedule can run or the blocked kind is not known here.
+/// when the schedule can run or the blocked kind is not known here. The
+/// providers read by their product names, never their ids.
 public func scheduleBlockedLine(_ blocked: ScheduleBlocked?, locale: Locale) -> String? {
     guard let blocked, blocked.kind == "provider_mismatch" else {
         return nil
     }
+    let made = scheduleProviderName(blocked.provider)
+    let current = scheduleProviderName(blocked.configuredProvider)
     return String(
         localized: LocalizedStringResource(
-            "Needs \(blocked.provider); Max runs \(blocked.configuredProvider).",
+            "Made for \(made), but Max now uses \(current). It runs again when you switch back.",
             locale: locale, bundle: .module
         )
     )
 }
 
+/// A provider's product name for an engine provider id: "Claude",
+/// "Claude API", "OpenCode Go". An id this build does not know stays as
+/// sent, so a newer engine's provider still names something.
+public func scheduleProviderName(_ id: String) -> String {
+    switch ProviderName(rawValue: id) {
+    case .claudeSubscription: return "Claude"
+    case .claudeAPI: return "Claude API"
+    case .opencodeGo: return "OpenCode Go"
+    case nil: return id
+    }
+}
+
 /// A short line for a schedule row in the given locale: when it runs, plus the linked
 /// goal's title when there is one.
 ///
-/// A simple cron pattern reads as words ("Weekdays at 09:00"); anything the
-/// small recogniser does not know stays as the raw cron. A one-off reads in
-/// the schedule's own timezone ("Once on 31 Dec 2026 at 12:00").
+/// A cron reads as words ("Weekdays at 09:00", "Every 15 minutes"), and
+/// one the recogniser does not know reads "Custom schedule", never the raw
+/// cron. A one-off reads in the schedule's own timezone
+/// ("Once · 31 Dec 2026 at 12:00").
 public func scheduleSubtitle(
     _ schedule: Schedule, goals: [Goal], calendar: Calendar, locale: Locale
 ) -> String {
@@ -201,101 +217,21 @@ public func scheduleRunAtString(_ date: Date, timeZone: TimeZone) -> String {
     return formatter.string(from: date)
 }
 
-/// The message a schedule screen shows when maxd refuses a write: its 422
-/// `detail` entries joined, a plain string `detail`, or the error's own
-/// words otherwise.
+/// The message a schedule screen shows when a schedule call fails.
+///
+/// maxd's 422 `detail` is English developer text ("Use a valid five-field
+/// cron expression."), so a refused write reads as one plain sentence;
+/// every other failure reads as `ownerFacingErrorText(for:)` says.
 public func scheduleErrorMessage(for error: Error) -> String {
-    guard let clientError = error as? MaxClientError,
-        case .http(_, let body) = clientError
-    else {
-        return ownerFacingErrorText(for: error)
-    }
-    if let fields = try? JSONDecoder().decode([String: String].self, from: Data(body.utf8)),
-        let detail = fields["detail"]
-    {
-        return detail
-    }
-    struct Detail: Decodable {
-        var detail: [Entry]
-        struct Entry: Decodable {
-            var msg: String
-        }
-    }
-    if let parsed = try? JSONDecoder().decode(Detail.self, from: Data(body.utf8)),
-        !parsed.detail.isEmpty
-    {
-        return parsed.detail.map(\.msg).joined(separator: " ")
+    if let clientError = error as? MaxClientError, case .http(422, _) = clientError {
+        return String(
+            localized: "Max couldn’t save this schedule. Check it and try again.", bundle: .module
+        )
     }
     return ownerFacingErrorText(for: error)
 }
 
-/// Words for the cron patterns the recogniser knows, the raw cron otherwise.
-///
-/// The Ideas rows use it too: a schedule idea shows its prompt and its cron
-/// in words, so the helper is public.
-public func cronSubtitle(_ cron: String?, locale: Locale) -> String {
-    guard let cron else {
-        return String(localized: LocalizedStringResource("Repeats", locale: locale, bundle: .module))
-    }
-    let fields = cron.split(separator: " ").map(String.init)
-    guard fields.count == 5,
-        let minute = clockField(fields[0], limit: 59),
-        let hour = clockField(fields[1], limit: 23),
-        fields[2] == "*", fields[3] == "*",
-        let days = dayWords(fields[4], locale: locale)
-    else {
-        return cron
-    }
-    return String(
-        localized: LocalizedStringResource(
-            "\(days) at \(padded(hour)):\(padded(minute))", locale: locale, bundle: .module
-        )
-    )
-}
-
-/// A plain number field inside its clock range, or nil for any pattern.
-private func clockField(_ field: String, limit: Int) -> Int? {
-    guard let value = Int(field), (0...limit).contains(value) else { return nil }
-    return value
-}
-
-private func padded(_ value: Int) -> String {
-    value < 10 ? "0\(value)" : "\(value)"
-}
-
-/// The weekday words for a day-of-week field, or nil when unrecognised.
-private func dayWords(_ field: String, locale: Locale) -> String? {
-    switch field {
-    case "*":
-        return String(localized: LocalizedStringResource("Every day", locale: locale, bundle: .module))
-    case "1-5", "1,2,3,4,5":
-        return String(localized: LocalizedStringResource("Weekdays", locale: locale, bundle: .module))
-    case "0,6", "6,0", "0,7", "7,0", "6,7", "7,6":
-        return String(localized: LocalizedStringResource("Weekends", locale: locale, bundle: .module))
-    default:
-        guard let day = Int(field), (0...7).contains(day) else { return nil }
-        switch day {
-        case 0, 7:
-            return String(localized: LocalizedStringResource("Sundays", locale: locale, bundle: .module))
-        case 1:
-            return String(localized: LocalizedStringResource("Mondays", locale: locale, bundle: .module))
-        case 2:
-            return String(localized: LocalizedStringResource("Tuesdays", locale: locale, bundle: .module))
-        case 3:
-            return String(localized: LocalizedStringResource("Wednesdays", locale: locale, bundle: .module))
-        case 4:
-            return String(localized: LocalizedStringResource("Thursdays", locale: locale, bundle: .module))
-        case 5:
-            return String(localized: LocalizedStringResource("Fridays", locale: locale, bundle: .module))
-        case 6:
-            return String(localized: LocalizedStringResource("Saturdays", locale: locale, bundle: .module))
-        default:
-            return nil
-        }
-    }
-}
-
-/// "Once on 31 Dec 2026 at 12:00" in the schedule's timezone and locale.
+/// "Once · 31 Dec 2026 at 12:00" in the schedule's timezone and locale.
 private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Locale) -> String {
     guard let runAt = schedule.runAt, let date = parseISO8601(runAt) else {
         return String(localized: LocalizedStringResource("Once", locale: locale, bundle: .module))
@@ -314,7 +250,7 @@ private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Loca
     let timeText = formatter.string(from: date)
     return String(
         localized: LocalizedStringResource(
-            "Once on \(dateText) at \(timeText)", locale: locale, bundle: .module
+            "Once · \(dateText) at \(timeText)", locale: locale, bundle: .module
         )
     )
 }

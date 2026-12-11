@@ -314,30 +314,38 @@ public func activityActionsText(for item: ActivityItem, locale: Locale) -> Strin
     item.actions.map { activityActionText(for: $0, locale: locale) }.joined(separator: ", ")
 }
 
-/// The row's second line under what was asked: which chat the run came
-/// from, then what Max did in words. Nil when the row has no actions,
-/// because then the detail (the error, the approval) is the second line.
+/// The row's second line under what was asked: which side chat or
+/// schedule the run came from, then what Max did in words. Nil when the
+/// row has no actions, because then the detail (the error, the approval)
+/// is the second line.
+///
+/// Only what tells rows apart is kept: the owner has one main chat, so it
+/// is never named, and "Replied" is true of every run, so it shows only
+/// beside another action. A main-chat run that only replied has an empty
+/// second line, never the engine's raw tool list.
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
     guard !item.actions.isEmpty else { return nil }
     var parts: [String] = []
     if let origin = activityOriginText(for: item, locale: locale) { parts.append(origin) }
-    parts.append(activityActionsText(for: item, locale: locale))
+    let telling = item.actions.filter { $0 != .replied }
+    if !telling.isEmpty {
+        parts.append(telling.map { activityActionText(for: $0, locale: locale) }.joined(separator: ", "))
+    }
     return parts.joined(separator: " · ")
 }
 
-/// Which chat a run came from, in the given locale: the main chat, the
-/// side chat's title, or scheduled work. Nil when the title already says
-/// it, or an older maxd sends neither the title nor the main-chat flag.
+/// Which chat a run came from, in the given locale: the side chat's title,
+/// or scheduled work. Nil for the main chat, when the title already says
+/// it, or when an older maxd sends no title.
 private func activityOriginText(for item: ActivityItem, locale: Locale) -> String? {
     switch item.kind {
     case .scheduled:
         guard item.titleKind == .prompt else { return nil }
         return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
     case .chat, .failed, .interrupted:
-        if item.isMainChat {
-            return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
+        guard !item.isMainChat, item.titleKind == .prompt, let title = sideChatTitle(for: item) else {
+            return nil
         }
-        guard item.titleKind == .prompt, let title = sideChatTitle(for: item) else { return nil }
         return title
     }
 }

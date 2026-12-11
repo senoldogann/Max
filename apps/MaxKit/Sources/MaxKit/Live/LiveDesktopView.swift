@@ -120,7 +120,7 @@ public final class DesktopLiveViewModel: Identifiable {
         do {
             try await client.stop()
         } catch {
-            errorMessage = ownerFacingErrorText(for: error)
+            errorMessage = liveStreamErrorText(for: error)
         }
         flush(removeImage: true)
         latestFrameDate = nil
@@ -270,44 +270,15 @@ public final class DesktopLiveViewModel: Identifiable {
         }
     }
 
-    /// A coded engine error gets a message the owner can act on, and the
-    /// last frame goes away: a locked or ungranted desktop must not look
-    /// like a frozen live picture.
+    /// The stream ended with an error: the owner reads what happened in
+    /// their words, the log keeps the error itself, and the last frame goes
+    /// away, because a locked or ungranted desktop must not look like a
+    /// frozen live picture.
     private func show(_ error: Error) {
         flush(removeImage: true)
         latestFrameDate = nil
-        if let clientError = error as? LiveClientError,
-            case .codedError(let code, _) = clientError
-        {
-            errorMessage = Self.message(forCode: code)
-        } else {
-            errorMessage = ownerFacingErrorText(for: error)
-        }
-    }
-
-    private static func message(forCode code: String) -> String {
-        switch code {
-        case "screen_recording_required":
-            return String(
-                localized: "Max needs Screen Recording permission on the Mac. Open System Settings, then Privacy & Security, then Screen & System Audio Recording, allow Max, and try again.",
-                bundle: .module
-            )
-        case "desktop_locked":
-            return String(
-                localized: "The Mac screen is locked. Unlock the Mac to see its desktop.",
-                bundle: .module
-            )
-        case "display_asleep":
-            return String(
-                localized: "The Mac display is asleep. Wake the Mac to see its desktop.",
-                bundle: .module
-            )
-        default:
-            return String(
-                localized: "The Mac desktop is unavailable right now.",
-                bundle: .module
-            )
-        }
+        desktopLiveLogger.error("desktop stream failed: \(String(describing: error), privacy: .public)")
+        errorMessage = liveStreamErrorText(for: error)
     }
 }
 
@@ -329,12 +300,9 @@ public struct LiveDesktopView: View {
                 DesktopDisplayLayerView(layer: model.displayLayer)
                     .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
                 if let error = model.errorMessage {
-                    MaxTheme.verbatim(error, style: .caption, color: .destructive)
-                        .multilineTextAlignment(.center)
-                        .padding(MaxTheme.Spacing.screenMargin)
+                    LiveStreamNotice(kind: .failed(error), retry: retry)
                 } else if model.latestFrameDate == nil {
-                    MaxTheme.text(localized("Waiting for the Mac desktop…"), style: .caption)
-                        .padding(MaxTheme.Spacing.screenMargin)
+                    LiveStreamNotice(kind: .waiting(localized("Waiting for the Mac desktop…")), retry: retry)
                 }
             }
             .aspectRatio(streamAspectRatio, contentMode: .fit)
@@ -371,6 +339,13 @@ public struct LiveDesktopView: View {
                     Task { await model.returnedFromBackground() }
                 }
             #endif
+        }
+    }
+
+    /// Starts the stream again after it failed; a stream still running is left alone.
+    private var retry: MaxStateAction {
+        MaxStateAction(title: localized("Try again"), isRunning: false) {
+            Task { await model.start() }
         }
     }
 

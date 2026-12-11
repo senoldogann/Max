@@ -72,6 +72,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     // same Lucide paths filled; the asset name carries a "-filled" suffix.
     case heartFilled = "heart-filled"
     case chatFilled = "message-circle-filled"
+    /// The connected status badge in the profile header.
+    case zapFilled = "zap-filled"
 
     // Actions and status
     case share = "share"
@@ -80,6 +82,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case squarePen = "square-pen"
     case fileText = "file-text"
     case maximize = "maximize-2"
+    /// Collapses a sheet, as in the document viewer.
+    case collapse = "chevron-down"
     case circlePlay = "circle-play"
     case zap = "zap"
     case check = "check"

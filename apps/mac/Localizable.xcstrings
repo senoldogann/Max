@@ -553,22 +553,6 @@
         }
       }
     },
-    "Delete this schedule?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete this schedule?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu zamanlama silinsin mi?"
-          }
-        }
-      }
-    },
     "Deny" : {
       "localizations" : {
         "tr" : {

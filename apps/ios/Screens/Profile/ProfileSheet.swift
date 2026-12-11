@@ -73,8 +73,10 @@ struct ProfileSheet: View {
         approvalsSession = sessions.approvals
     }
 
+    /// Every segment starts 16 pt under the bar and pads only its sides and
+    /// bottom, so switching segments never moves the content's top edge.
     var body: some View {
-        VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
+        VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 16) {
                 topBar
                 identity
@@ -115,53 +117,48 @@ struct ProfileSheet: View {
         AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
     }
 
+    /// A short status only: the green bolt and "Connected", or a muted plug
+    /// and "Not connected" / "Not paired". Why there is no connection is
+    /// said once, by the segment below, never twice.
     @ViewBuilder
     private var connectionStatus: some View {
         switch connection {
         case .connected:
-            HStack(spacing: 6) {
-                MaxIcon.zap.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 12, height: 12)
-                    .foregroundStyle(MaxTheme.ColorToken.cardText.color)
-                    .frame(width: 20, height: 20)
-                    .background(MaxTheme.ColorToken.statusGreen.color, in: Circle())
-                MaxTheme.text("Connected", style: .body, color: .textPrimary)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Connected")
+            statusLine(
+                icon: .zapFilled, ink: .cardText, badge: .statusGreen,
+                label: "Connected", labelColor: .textPrimary
+            )
         case .unpaired:
-            HStack(spacing: 6) {
-                MaxIcon.plug.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 12, height: 12)
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                MaxTheme.text(
-                    "Pair this iPhone with Max on your Mac.",
-                    style: .caption,
-                    color: .textSecondary
-                )
-                .multilineTextAlignment(.center)
-            }
-            .accessibilityElement(children: .combine)
-        case .offline(_, let reason), .unavailable(let reason, _):
-            HStack(spacing: 6) {
-                MaxIcon.plug.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 12, height: 12)
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                MaxTheme.verbatim(reason, style: .caption, color: .textSecondary)
-                    .multilineTextAlignment(.center)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(reason)
+            statusLine(
+                icon: .plug, ink: .textSecondary, badge: .surfaceMuted,
+                label: "Not paired", labelColor: .textSecondary
+            )
+        case .offline, .unavailable:
+            statusLine(
+                icon: .plug, ink: .textSecondary, badge: .surfaceMuted,
+                label: "Not connected", labelColor: .textSecondary
+            )
         }
+    }
+
+    /// One status: a 10 pt glyph in an 18 pt badge, then the word.
+    private func statusLine(
+        icon: MaxIcon, ink: MaxTheme.ColorToken, badge: MaxTheme.ColorToken,
+        label: LocalizedStringResource, labelColor: MaxTheme.ColorToken
+    ) -> some View {
+        HStack(spacing: 6) {
+            icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 10, height: 10)
+                .foregroundStyle(ink.color)
+                .frame(width: 18, height: 18)
+                .background(badge.color, in: Circle())
+                .accessibilityHidden(true)
+            MaxTheme.text(label, style: .body, color: labelColor)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -174,7 +171,7 @@ struct ProfileSheet: View {
                 // A row waiting on an approval opens the Approvals segment,
                 // the same sheet keyed by segment the root view presents.
                 ActivityScreen(
-                    session: activitySession,
+                    embeddedSession: activitySession,
                     onOpenApproval: { _ in segment = .approvals },
                     onOpenConversation: { id in
                         dismiss()
@@ -183,52 +180,53 @@ struct ProfileSheet: View {
                 )
                 .task { await activitySession.load() }
             } else {
-                IOSUnavailableView(
-                    title: connection.unavailableTitle,
-                    reason: connection.unavailableReason ?? "",
-                    button: unavailableButton
-                )
+                unavailable
             }
         case .schedules:
             if let schedulesSession {
                 SchedulesScreen(embeddedSession: schedulesSession)
             } else {
-                IOSUnavailableView(
-                    title: connection.unavailableTitle,
-                    reason: connection.unavailableReason ?? "",
-                    button: unavailableButton
-                )
+                unavailable
             }
         case .approvals:
-            if let approvalsSession, let chatSession {
+            if let approvalsSession {
                 ApprovalsSegment(session: approvalsSession, chatSession: chatSession)
             } else {
-                IOSUnavailableView(
-                    title: connection.unavailableTitle,
-                    reason: connection.unavailableReason ?? "",
-                    button: unavailableButton
-                )
+                unavailable
             }
         case .liveView:
             if case .connected(let client, _) = connection {
                 LiveViewSegment(client: client)
             } else {
-                IOSUnavailableView(
-                    title: connection.unavailableTitle,
-                    reason: connection.unavailableReason ?? "",
-                    button: unavailableButton
-                )
+                unavailable
             }
         case .soulAndMemory:
             if case .connected(let client, _) = connection {
                 SoulAndMemorySegment(client: client)
             } else {
-                IOSUnavailableView(
-                    title: connection.unavailableTitle,
-                    reason: connection.unavailableReason ?? "",
-                    button: unavailableButton
-                )
+                unavailable
             }
+        }
+    }
+
+    /// Why a segment has nothing to show, said once under the bar: the
+    /// connection's reason, or how to pair while unpaired.
+    private var unavailable: some View {
+        IOSUnavailableView(
+            title: connection.unavailableTitle,
+            reason: unavailableReason,
+            button: unavailableButton
+        )
+    }
+
+    private var unavailableReason: String {
+        switch connection {
+        case .unpaired:
+            return String(localized: "Pair this iPhone with Max on your Mac.")
+        case .connected:
+            return ""
+        case .offline(_, let reason), .unavailable(let reason, _):
+            return reason
         }
     }
 }

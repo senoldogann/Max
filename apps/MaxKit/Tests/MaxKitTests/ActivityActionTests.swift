@@ -48,7 +48,7 @@ final class ActivityActionTests: XCTestCase {
         let item = Self.item(actions: [.browsedWeb, .readGoals])
         XCTAssertEqual(
             activityActionsText(for: item, locale: Locale(identifier: "tr")),
-            "Web’de araştırdı, Hedeflerine baktı"
+            "Web'de araştırdı, Hedeflerine baktı"
         )
         XCTAssertEqual(
             activityActionsText(for: item, locale: Locale(identifier: "en_US")),
@@ -61,7 +61,7 @@ final class ActivityActionTests: XCTestCase {
         let turkish = Locale(identifier: "tr")
         let expected: [(ActivityActionKind, String, String)] = [
             (.browsedWeb, "Searched the web", "Web’de araştırdı"),
-            (.usedMac, "Used your Mac", "Mac’ini kullandı"),
+            (.usedMac, "Used your Mac", "Mac'ini kullandı"),
             (.readGoals, "Looked at your goals", "Hedeflerine baktı"),
             (.updatedGoals, "Updated your goals", "Hedeflerini güncelledi"),
             (.updatedMemory, "Updated its memory", "Hafızasını güncelledi"),
@@ -79,33 +79,39 @@ final class ActivityActionTests: XCTestCase {
         XCTAssertNil(activitySecondaryText(for: item, locale: Locale(identifier: "en_US")))
     }
 
-    func testTheSecondLineNamesTheMainChatThenWhatMaxDid() {
-        var item = Self.item(actions: [.browsedWeb])
+    func testTheSecondLineNeverNamesTheMainChat() {
+        var item = Self.item(actions: [.browsedWeb, .replied])
         item.isMainChat = true
+        item.conversationTitle = "Main"
         XCTAssertEqual(
             activitySecondaryText(for: item, locale: Locale(identifier: "tr")),
-            "Ana sohbet · Web’de araştırdı"
+            "Web’de araştırdı"
         )
         XCTAssertEqual(
             activitySecondaryText(for: item, locale: Locale(identifier: "en_US")),
-            "Chat · Searched the web"
+            "Searched the web"
         )
     }
 
     func testTheSecondLineNamesTheSideChatThenWhatMaxDid() {
-        var item = Self.item(actions: [.replied])
+        var item = Self.item(actions: [.usedMac, .replied])
         item.conversationTitle = "Trip planning"
         XCTAssertEqual(
             activitySecondaryText(for: item, locale: Locale(identifier: "en_US")),
-            "Trip planning · Replied"
+            "Trip planning · Used your Mac"
         )
     }
 
-    func testTheSecondLineFromAnOlderEngineIsJustWhatMaxDid() {
-        let item = Self.item(actions: [.replied])
+    func testRepliedAloneLeavesOnlyTheSideChatOrNothing() {
+        var item = Self.item(actions: [.replied])
+        XCTAssertEqual(activitySecondaryText(for: item, locale: Locale(identifier: "en_US")), "")
+        item.isMainChat = true
+        XCTAssertEqual(activitySecondaryText(for: item, locale: Locale(identifier: "en_US")), "")
+        item.isMainChat = false
+        item.conversationTitle = "Trip planning"
         XCTAssertEqual(
             activitySecondaryText(for: item, locale: Locale(identifier: "en_US")),
-            "Replied"
+            "Trip planning"
         )
     }
 
