@@ -13,6 +13,7 @@ from maxd.api.auth import require_device, require_local_device
 from maxd.pairing.input import caller_identity, device_name, renamed_device_name
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import InvalidCode, Pairing, TooManyAttempts
+from maxd.store.device_proof import decode_proof_public_key, encode_base64url
 from maxd.store.tokens import Device, DeviceKind
 
 _LOCAL = Annotated[Device, Depends(require_local_device)]
@@ -31,6 +32,9 @@ class ExchangeBody(BaseModel):
 
     code: SecretStr
     device_name: str
+    # Optional so old apps still pair; when present it must be a P-256
+    # SPKI in base64url without padding (docs/device-proof.md).
+    proof_public_key: str | None = None
 
 
 class ExchangeOut(BaseModel):
@@ -162,8 +166,19 @@ def register_exchange(router: APIRouter, pairing: Pairing, tailnet: bool) -> Non
             name = device_name(body.device_name)
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from None
+        proof_key = None
+        if body.proof_public_key is not None:
+            try:
+                proof_key = encode_base64url(decode_proof_public_key(body.proof_public_key))
+            except ValueError:
+                raise HTTPException(
+                    status_code=422,
+                    detail="The proof public key is not a P-256 key.",
+                ) from None
         try:
-            key, token = await pairing.exchange(body.code.get_secret_value(), name, login)
+            key, token = await pairing.exchange(
+                body.code.get_secret_value(), name, login, proof_key
+            )
         except InvalidCode:
             raise HTTPException(
                 status_code=400, detail="Pairing code is invalid or expired."

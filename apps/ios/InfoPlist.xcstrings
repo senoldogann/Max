@@ -32,6 +32,22 @@
           }
         }
       }
+    },
+    "NSFaceIDUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max uses Face ID to confirm loosening a permission."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max, bir izni gevşetmeyi onaylamak için Face ID kullanır."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

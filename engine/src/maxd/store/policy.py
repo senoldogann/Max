@@ -9,11 +9,20 @@ value outside the validated sets fails closed: reads report it as
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
 from maxd.schedules.models import ApprovalMode
 from maxd.store.db import connect, initialize_database
+from maxd.store.device_proof import (
+    CHALLENGE_TTL_SECONDS,
+    DeviceProof,
+    DeviceProofError,
+    new_challenge_id,
+    new_nonce,
+    verify_and_consume_proof,
+)
 
 type CategoryId = Literal[
     "web_browsing",
@@ -63,6 +72,36 @@ class StalePolicyRevisionError(RuntimeError):
 
 class PolicyLooseningError(RuntimeError):
     """The change would loosen the policy in at least one approval mode."""
+
+
+class PolicyProofError(RuntimeError):
+    """A loosening proof failed; the reason stays in the log, never the client."""
+
+
+class PolicyChallengeLimitError(RuntimeError):
+    """The device already holds the maximum pending challenges."""
+
+
+#: A device holds at most this many unconsumed, unexpired challenges.
+MAX_PENDING_CHALLENGES_PER_DEVICE = 5
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyChallenge:
+    """A single-use loosening challenge, bound to the device that asked."""
+
+    challenge_id: str
+    nonce: str
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyProof:
+    """The proof a loosening PATCH carries: whose challenge, whose signature."""
+
+    device_id: int
+    challenge_id: str
+    signature: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +169,44 @@ def _read(connection: sqlite3.Connection) -> Policy:
     return _policy_from_row(row)
 
 
+def _write(
+    connection: sqlite3.Connection,
+    category: CategoryId,
+    choice: Choice,
+    expected_revision: int,
+) -> None:
+    cursor = connection.execute(
+        f"UPDATE permission_policy SET {_COLUMNS[category]} = ?,"
+        " revision = revision + 1 WHERE id = 1 AND revision = ?",
+        (choice, expected_revision),
+    )
+    if cursor.rowcount != 1:
+        raise StalePolicyRevisionError("the permission policy revision has moved")
+
+
+def _verify_proof(
+    connection: sqlite3.Connection,
+    category: CategoryId,
+    old: StoredChoice,
+    new: Choice,
+    revision: int,
+    proof: "PolicyProof",
+) -> None:
+    """Check the challenge and the signature, then consume the challenge."""
+    try:
+        verify_and_consume_proof(
+            connection,
+            DeviceProof(proof.device_id, proof.challenge_id, proof.signature),
+            f"policy:{category}",
+            old,
+            new,
+            str(revision),
+            "policy",
+        )
+    except DeviceProofError as error:
+        raise PolicyProofError(str(error)) from None
+
+
 @dataclass(frozen=True, slots=True)
 class PolicyStore:
     """The singleton ``permission_policy`` row in the engine SQLite store."""
@@ -158,11 +235,69 @@ class PolicyStore:
                 raise StalePolicyRevisionError("the permission policy revision has moved")
             if is_loosening(category, current.choice_for(category), choice):
                 raise PolicyLooseningError("loosening needs device proof")
-            cursor = connection.execute(
-                f"UPDATE permission_policy SET {_COLUMNS[category]} = ?,"
-                " revision = revision + 1 WHERE id = 1 AND revision = ?",
-                (choice, expected_revision),
+            _write(connection, category, choice, expected_revision)
+            return _read(connection)
+
+    def create_challenge(self, device_id: int, now: datetime) -> PolicyChallenge:
+        """Issue a single-use loosening challenge bound to one device.
+
+        Expired or consumed rows for the device are pruned first, so a
+        loop asking for challenges cannot grow the table; at most five
+        pending challenges are held per device, and the sixth ask fails
+        without writing anything.
+        """
+        self.initialize()
+        challenge = PolicyChallenge(
+            new_challenge_id(),
+            new_nonce(),
+            now + timedelta(seconds=CHALLENGE_TTL_SECONDS),
+        )
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "DELETE FROM policy_challenges WHERE device_id = ?"
+                " AND (consumed_at IS NOT NULL OR expires_at <= ?)",
+                (device_id, now.timestamp()),
             )
-            if cursor.rowcount != 1:
+            pending = connection.execute(
+                "SELECT COUNT(*) FROM policy_challenges WHERE device_id = ?",
+                (device_id,),
+            ).fetchone()
+            if pending is not None and pending[0] >= MAX_PENDING_CHALLENGES_PER_DEVICE:
+                raise PolicyChallengeLimitError("too many pending challenges for this device")
+            connection.execute(
+                "INSERT INTO policy_challenges (challenge_id, device_id, nonce, expires_at)"
+                " VALUES (?, ?, ?, ?)",
+                (
+                    challenge.challenge_id,
+                    device_id,
+                    challenge.nonce,
+                    challenge.expires_at.timestamp(),
+                ),
+            )
+        return challenge
+
+    def patch_with_proof(
+        self,
+        category: CategoryId,
+        choice: Choice,
+        expected_revision: int,
+        proof: PolicyProof,
+    ) -> Policy:
+        """Apply one category change on a verified device proof.
+
+        A tightening with a proof attached writes without consuming the
+        challenge; a loosening verifies the challenge and the signature,
+        then consumes the challenge in the same transaction as the write.
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = _read(connection)
+            if current.revision != expected_revision:
                 raise StalePolicyRevisionError("the permission policy revision has moved")
+            old = current.choice_for(category)
+            if is_loosening(category, old, choice):
+                _verify_proof(connection, category, old, choice, expected_revision, proof)
+            _write(connection, category, choice, expected_revision)
             return _read(connection)

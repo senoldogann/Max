@@ -51,6 +51,7 @@ targets:
         SUPPORTS_MACCATALYST: NO
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
         INFOPLIST_KEY_NSCameraUsageDescription: "Max scans the pairing code on your Mac."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Max uses Face ID to confirm loosening a permission."
     dependencies:
       - package: MaxKit
         product: MaxKit

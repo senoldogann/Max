@@ -153,6 +153,7 @@ struct PairingScreen: View {
                 baseURL: link.baseURL,
                 code: link.code,
                 name: UIDevice.current.name,
+                proofPublicKey: DeviceProofKeyStore().publicKeyForPairing(),
                 session: .shared
             )
             try PairedDeviceStore.save(

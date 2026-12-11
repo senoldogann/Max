@@ -1,16 +1,21 @@
 """Device-authenticated conversation routes."""
 
+import logging
 from typing import Annotated, Self
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from maxd.api.auth import require_device_token
 from maxd.api.messages import message_responses
 from maxd.api.responses import ConversationOut, MessageOut
-from maxd.schedules.models import ApprovalMode
+from maxd.schedules.models import ApprovalMode, ProofBody
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import ConversationSummary
+from maxd.store.device_proof import DeviceProof, DeviceProofError
+
+_LOG = logging.getLogger(__name__)
 
 
 class CreateConversationBody(BaseModel):
@@ -28,13 +33,16 @@ class ConversationQuery(BaseModel):
 class ConversationPatchBody(BaseModel):
     """Body of PATCH /v1/conversations/{id}: a new name, a new approval mode, or both.
 
-    The name is trimmed before its length is checked.
+    The name is trimmed before its length is checked. Ask Risky to Full
+    Auto is a loosening (``docs/device-proof.md`` section 4): it carries
+    a proof and no other change.
     """
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     title: str | None = Field(default=None, min_length=1, max_length=120)
     approval_mode: ApprovalMode | None = None
+    proof: ProofBody | None = None
 
     @model_validator(mode="after")
     def _one_change(self) -> Self:
@@ -56,6 +64,43 @@ def _response(summary: ConversationSummary) -> ConversationOut:
         preview=summary.preview,
         preview_kind=summary.preview_kind,
     )
+
+
+def _apply_patch(
+    conversations: ConversationStore,
+    conversation_id: str,
+    body: ConversationPatchBody,
+    device_id: int,
+) -> ConversationOut:
+    """Apply a conversation PATCH, proving a loosening; maps failures."""
+    proof = (
+        DeviceProof(device_id, body.proof.challenge_id, body.proof.signature)
+        if body.proof is not None
+        else None
+    )
+    try:
+        summary = conversations.update_conversation_with_proof(
+            conversation_id, body.title, body.approval_mode, proof
+        )
+    except DeviceProofError as error:
+        # Every proof failure answers the same 403; the reason goes
+        # only to the structured log, never to the client.
+        _LOG.info("conversation_proof_rejected", extra={"reason": str(error)})
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "needs_device_proof",
+                "error": "Loosening this chat needs proof on this device.",
+            },
+        ) from None
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="A loosening changes only the approval mode.",
+        ) from None
+    if summary is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    return _response(summary)
 
 
 def register_conversations(
@@ -83,11 +128,12 @@ def register_conversations(
         return [_response(summary) for summary in conversations.list_conversations(filters.query)]
 
     @protected.patch("/v1/conversations/{conversation_id}")
-    def update_conversation(conversation_id: str, body: ConversationPatchBody) -> ConversationOut:
-        summary = conversations.update_conversation(conversation_id, body.title, body.approval_mode)
-        if summary is None:
-            raise HTTPException(status_code=404, detail="conversation not found")
-        return _response(summary)
+    def update_conversation(
+        conversation_id: str,
+        body: ConversationPatchBody,
+        device_id: Annotated[int, Depends(require_device_token)],
+    ) -> ConversationOut:
+        return _apply_patch(conversations, conversation_id, body, device_id)
 
     @protected.get("/v1/conversations/{conversation_id}/messages")
     def list_messages(conversation_id: str) -> list[MessageOut]:
