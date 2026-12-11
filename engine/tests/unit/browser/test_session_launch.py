@@ -1,0 +1,96 @@
+"""Unit test: ChromeSession launch kwargs are exact (task 178, part D).
+
+The one ignored default stops Chrome announcing automation. Asserting the
+whole kwargs dict means a later stealth flag, script, or user-agent change
+added to the launch call fails here instead of slipping in.
+"""
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+from typing import cast
+
+import pytest
+from playwright.async_api import BrowserContext, Page, Playwright
+
+from maxd.browser.driver import session as session_module
+from maxd.browser.driver.session import ChromeSession
+from maxd.browser.driver.types import BrowserConfig
+
+
+class _FakePage:
+    def on(self, event: str, handler: Callable[[Page], None]) -> None:
+        assert event == "crash"
+
+    def is_closed(self) -> bool:
+        return False
+
+
+class _FakeContext:
+    def __init__(self) -> None:
+        self.pages: list[Page] = [cast(Page, _FakePage())]
+        self.closed = False
+
+    async def grant_permissions(self, permissions: list[str]) -> None:
+        assert permissions == ["clipboard-read", "clipboard-write"]
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class _FakeChromium:
+    def __init__(self, context: _FakeContext) -> None:
+        self._context = context
+        self.launch_kwargs: dict[str, object] | None = None
+
+    async def launch_persistent_context(self, **kwargs: object) -> BrowserContext:
+        self.launch_kwargs = kwargs
+        return cast(BrowserContext, self._context)
+
+
+class _FakePlaywright:
+    def __init__(self, chromium: _FakeChromium) -> None:
+        self.chromium = chromium
+        self.stopped = False
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+
+class _FakePlaywrightManager:
+    def __init__(self, playwright: _FakePlaywright) -> None:
+        self._playwright = playwright
+
+    async def start(self) -> Playwright:
+        return cast(Playwright, self._playwright)
+
+
+def test_launch_kwargs_are_exactly_the_production_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = _FakeContext()
+    chromium = _FakeChromium(context)
+    playwright = _FakePlaywright(chromium)
+    monkeypatch.setattr(
+        session_module, "async_playwright", lambda: _FakePlaywrightManager(playwright)
+    )
+    profile_dir = tmp_path / "profile"
+
+    async def run() -> None:
+        session = ChromeSession(BrowserConfig(profile_dir=profile_dir))
+        await session.start()
+        await session.close()
+
+    asyncio.run(run())
+
+    assert chromium.launch_kwargs == {
+        "user_data_dir": str(profile_dir),
+        "channel": "chrome",
+        "headless": False,
+        "viewport": {"width": 1280, "height": 800},
+        "accept_downloads": True,
+        "chromium_sandbox": True,
+        "ignore_default_args": ["--enable-automation"],
+    }
+    assert context.closed
+    assert playwright.stopped

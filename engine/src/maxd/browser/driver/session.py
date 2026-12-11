@@ -116,6 +116,9 @@ class ChromeSession:
                 # Chrome then shows its "unsupported flag" banner. The bundled
                 # Chromium in CI keeps the default so it starts in a container.
                 chromium_sandbox=config.channel is not None,
+                # Do not announce automation; this is the only launch change
+                # for human checks (no JS, no user-agent change, no other flag).
+                ignore_default_args=["--enable-automation"],
             )
             # Long text is pasted through the clipboard (see act._type_text).
             with contextlib.suppress(PlaywrightError):
