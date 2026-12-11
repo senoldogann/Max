@@ -128,6 +128,11 @@ def test_openapi_routes_reference_named_schemas(tmp_path: Path) -> None:
     assert _response_schema(schema, "/v1/conversations/{conversation_id}", "get", "200") == {
         "$ref": "#/components/schemas/ConversationOut"
     }
+    # Deleting a chat answers 204 with no body, so there is no schema to name.
+    delete = _as_object(
+        _child(_child(schema["paths"], "/v1/conversations/{conversation_id}"), "delete")
+    )
+    assert _as_object(delete["responses"])["204"] == {"description": "Successful Response"}
     assert _response_schema(schema, "/v1/health", "get", "200") == {
         "$ref": "#/components/schemas/HealthOut"
     }

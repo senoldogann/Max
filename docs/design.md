@@ -209,12 +209,15 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
   lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,
   then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
-  its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, and a long press asks for
-  a new title (1 to 120 characters) and saves it with `PATCH`. The caption "Chats you start will show up here."
-  stays when there are none; while the Mac cannot be reached the caption says the chats come back with the
-  connection, and search and compose are dimmed and disabled. The upper part scrolls when the list grows, so the
-  footer stays. Footer: settings circle, search capsule, compose circle, one family: the capsule has the circles'
-  `surface` fill, hairline and shadow. The capsule is a real field: it filters the list through
+  its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, a swipe left reveals
+  Delete, and a long press offers Rename (a new title, 1 to 120 characters, saved with `PATCH`) and Delete chat.
+  The swipe locks to the first movement's direction, so a vertical drag stays the drawer's scroll, and its
+  touch-up never opens the chat; VoiceOver offers Delete chat as a row action. Deleting asks first in an alert
+  ("Delete this chat?" naming the chat, Cancel, then a destructive Delete) and then sends `DELETE`; a chat still working is refused and the failure line says to stop it first.
+  The caption "Chats you start will show up here." stays when there are none; while the Mac cannot be reached
+  the caption says the chats come back with the connection, and search and compose are dimmed and disabled.
+  The upper part scrolls when the list grows, so the footer stays. Footer: settings circle, search capsule,
+  compose circle, one family: the capsule has the circles' `surface` fill, hairline and shadow. The capsule is a real field: it filters the list through
   the engine's `query` 250 ms after a keystroke, and an empty field restores the whole list. The compose circle starts
   a new conversation, shows it in Chat and closes the drawer. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
@@ -310,7 +313,9 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   32 pt tall with an 18 pt `textPrimary` glyph, ⌘1 to ⌘6; a "Search chats" field (28 pt, `surfaceMuted`,
   radius 8, clear button); every chat newest first, the open one included. Selection is one quiet `surfaceMuted`
   rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
-  starts at the same inset.
+  starts at the same inset. A chat row's context menu renames it or deletes it ("Delete chat…"), and ⌫ asks the
+  same only while that row has keyboard focus, never while typing in search or the composer; deleting the open
+  chat opens the newest remaining chat, or a new one.
 - **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
   approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
