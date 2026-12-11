@@ -16,6 +16,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.browser.driver import BrowserDriverError, Step
 from maxd.browser.service import BrowserService
+from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
 
 _LOG = logging.getLogger(__name__)
@@ -62,6 +63,9 @@ def _result(text: str) -> ToolResult:
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
 
 
+_CLOSED_REASON = "browser closed before the operation finished"
+
+
 def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
     # Playwright's raw exception can include a typed value or a URL query. Preserve
     # the traceback frames and a safe cause without copying those values into logs.
@@ -71,7 +75,7 @@ def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
     elif "timeout" in raw or "timed out" in raw:
         reason = "browser operation timed out"
     elif "has been closed" in raw or "browser closed" in raw:
-        reason = "browser closed before the operation finished"
+        reason = _CLOSED_REASON
     elif "singletonlock" in raw or "processsingleton" in raw or "profile is in use" in raw:
         reason = "the browser profile is already in use"
     elif "permission denied" in raw or "access denied" in raw:
@@ -89,9 +93,9 @@ def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
 
 def _closed_hint(reason: str) -> str:
     """A closed browser is recoverable by navigating again, which opens a fresh page."""
-    return (
-        " Call browser_navigate again; it opens a fresh page." if "browser closed" in reason else ""
-    )
+    if reason != _CLOSED_REASON:
+        return ""
+    return " Call browser_navigate again; it opens a fresh page."
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,9 +131,10 @@ class BrowserTools:
                 (
                     _spec(
                         "browser_look",
-                        "Read the current page in the run's tab (9,000 characters; "
-                        "'# truncated' means scroll with browser_act, then look again). Use "
-                        "browser_find to search the whole page for text, a control, or a link.",
+                        f"Read the current page in the run's tab ({VIEW_BUDGET_CHARS:,} "
+                        "characters; '# truncated' means scroll with browser_act, then look "
+                        "again). Use browser_find to search the whole page for text, a control, "
+                        "or a link.",
                         _NoArguments,
                     ),
                     self.look,

@@ -183,10 +183,10 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     text = _fenced(snapshot.url, body, nonce)
     # Only refs that survived the budget fit are shown, so only those are actable.
     shown = [line.ref for line in parse_snapshot(text) if line.ref is not None]
+    link_refs = {link.split(maxsplit=1)[0] for link in links}
     shown += [
         line.split(maxsplit=1)[0]
         for line in text.splitlines()
-        if " -> " in line
-        and line.split(maxsplit=1)[0] in {link.split(maxsplit=1)[0] for link in links}
+        if " -> " in line and line.split(maxsplit=1)[0] in link_refs
     ]
     return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))

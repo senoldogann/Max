@@ -79,7 +79,7 @@ public func avatarState(forTool name: String) -> AvatarState? {
     if tool.hasPrefix("draft_") { return .writing }
     switch tool {
     case "browser_act", "browser_navigate", "browser_click": return .browserUse
-    case "web_search", "browser_read", "browser_look", "read_file", "grep", "find": return .searching
+    case "web_search", "browser_read", "browser_look", "browser_find", "read_file", "grep", "find": return .searching
     case "memory_edit", "soul_edit": return .memorySaving
     case "write_file": return .creating
     case "send_message", "edit_file": return .writing
