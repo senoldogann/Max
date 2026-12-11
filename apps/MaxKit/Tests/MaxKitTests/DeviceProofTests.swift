@@ -202,13 +202,10 @@ final class DeviceProofTests: XCTestCase {
     }
 
     func testSetPolicyChoiceSendsProofAndRevision() async throws {
-        struct Policy: Decodable {
-            var revision: Int
-        }
         PolicyEngine.reset()
-        let policy: Policy = try await makeClient().setPolicyChoice(
-            "allow",
-            forCategory: "payment",
+        let policy = try await makeClient().setPolicyChoice(
+            .allow,
+            for: .payment,
             revision: 3,
             proof: DeviceProof(challengeID: "challenge-1", signature: "c2ln")
         )
@@ -227,12 +224,9 @@ final class DeviceProofTests: XCTestCase {
     }
 
     func testSetPolicyChoiceOmitsProofWhenTightening() async throws {
-        struct Policy: Decodable {
-            var revision: Int
-        }
         PolicyEngine.reset()
-        let _: Policy = try await makeClient().setPolicyChoice(
-            "block", forCategory: "payment", revision: 3, proof: nil
+        _ = try await makeClient().setPolicyChoice(
+            .block, for: .payment, revision: 3, proof: nil
         )
         let body = try XCTUnwrap(PolicyEngine.lastBody)
         let json = try XCTUnwrap(
@@ -350,7 +344,7 @@ private final class PolicyEngine: URLProtocol {
         Self.lastBody = request.httpBody ?? ExchangeEngine.read(request.httpBodyStream)
         let body = Self.lastPath == "/v1/policy/challenges"
             ? #"{"challenge_id":"challenge-1","nonce":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","expires_at":"2026-12-11T04:40:00Z"}"#
-            : #"{"revision":4}"#
+            : #"{"revision":4,"categories":[]}"#
         let response = HTTPURLResponse(
             url: request.url!,
             statusCode: Self.lastPath == "/v1/policy/challenges" ? 201 : 200,

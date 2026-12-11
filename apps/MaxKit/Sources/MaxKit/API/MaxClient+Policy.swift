@@ -2,6 +2,9 @@ import Foundation
 
 private struct PolicyChoiceRequest: Encodable {
     var choice: String
+    /// Nil sends no field at all: tightening needs no proof, and an
+    /// engine without device proof still accepts the change.
+    var proof: DeviceProof?
 }
 
 /// The permission-policy routes of the engine contract: `GET /v1/policy`,
@@ -15,10 +18,14 @@ extension MaxClient {
     }
 
     /// Stores one complete category choice and answers the whole policy with
-    /// its new revision. A stale `revision`, a missing device proof or an
-    /// unknown category throws `MaxClientError.policy`.
+    /// its new revision. A loosening carries the device `proof` that
+    /// `createPolicyChallenge()` and the signing key produced; tightening
+    /// passes nil and sends no proof field. A stale `revision`, a missing
+    /// or invalid device proof or an unknown category throws
+    /// `MaxClientError.policy`.
     public func setPolicyChoice(
-        _ choice: PolicyChoice, for id: PolicyCategoryID, revision: Int
+        _ choice: PolicyChoice, for id: PolicyCategoryID, revision: Int,
+        proof: DeviceProof?
     ) async throws -> PermissionPolicy {
         guard let wireChoice = choice.wireValue else {
             throw MaxClientError.policy(
@@ -36,7 +43,7 @@ extension MaxClient {
             )
         }
         let path = "v1/policy/categories/\(id.rawValue)"
-        let body = PolicyChoiceRequest(choice: wireChoice)
+        let body = PolicyChoiceRequest(choice: wireChoice, proof: proof)
         do {
             return try await perform(
                 .patch, path: path, body: body, headers: ["If-Match": "\"\(revision)\""]

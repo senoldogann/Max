@@ -216,7 +216,7 @@ public struct PermissionPolicyScreen: View {
         defer { changing = nil }
         do {
             policy = try await client.setPolicyChoice(
-                choice, for: category.id, revision: revision
+                choice, for: category.id, revision: revision, proof: nil
             )
             notice = nil
         } catch let error as MaxClientError {
