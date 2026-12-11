@@ -91,8 +91,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   the schema is planned, not built. The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules. A
-  scheduled run that has not finished within 30 minutes of starting (approval waits included) is stopped
-  the same way, ending with one `timed_out` error event; chat runs have no such limit.
+  run that has not finished within its time limit, counted from its start (approval waits included), is
+  stopped the same way, ending with one `timed_out` error event: 30 minutes for chat and scheduled runs, 5 minutes for a
+  memory tidy and for a tool-free text job (ideas). At most two scheduled runs are in flight at once; when
+  the Mac wakes and many slots are due together, the rest wait in slot order, unclaimed, and start as
+  running ones end. Chat runs are never held back by that limit. A run without tool access (OpenCode Go)
+  gets a base prompt that names no tool and says it cannot browse or save in this mode.
   `GET /v1/conversations` lists chats with at least one message by last message time,
   with a display title (null when the chat has neither a name nor a first user message, so the apps show their own localized placeholder),
   last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation

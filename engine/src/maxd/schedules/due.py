@@ -32,3 +32,15 @@ def due_slots(schedules: list[ScheduleOut], now: datetime) -> list[DueSlot]:
             continue
         due.append(DueSlot(schedule, slot))
     return sorted(due, key=lambda item: (item.at, item.schedule.id))
+
+
+def wait_in_line(waiting: tuple[DueSlot, ...], due: DueSlot) -> tuple[DueSlot, ...]:
+    """Queue ``due`` behind the slots already waiting.
+
+    A schedule waits at most once: a newer offer of a waiting schedule
+    replaces its slot where it stands, so the latest snapshot runs and its
+    turn is kept.
+    """
+    if any(item.schedule.id == due.schedule.id for item in waiting):
+        return tuple(due if item.schedule.id == due.schedule.id else item for item in waiting)
+    return (*waiting, due)

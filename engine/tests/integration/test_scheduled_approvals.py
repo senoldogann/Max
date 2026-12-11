@@ -24,7 +24,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api.app import create_app
 from maxd.api.run_launch import (
-    SCHEDULED_RUN_LIMIT_SECONDS,
+    RUN_LIMITS,
     STOPPED_MESSAGE,
     RunLauncher,
     RunToolAccess,
@@ -138,7 +138,7 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         _desktop_ready,
         RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
         broker,
-        SCHEDULED_RUN_LIMIT_SECONDS,
+        RUN_LIMITS,
     )
     device_store = DeviceTokenStore(settings.database_path)
     device_id = device_store.device_id(device_store.create_device_token("fixture phone"))

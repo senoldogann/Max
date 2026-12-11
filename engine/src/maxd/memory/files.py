@@ -11,6 +11,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,6 +32,11 @@ type MemoryFile = Literal["soul", "memory"]
 
 _FILE_NAME_BY_KEY: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
 _FILE_NAMES = tuple(_FILE_NAME_BY_KEY.values())
+
+#: Serializes every read-check-replace of a memory file in this process. Tool
+#: writes run on worker threads while the document API writes on the event
+#: loop; without it an append could replace a revision it never read.
+_WRITES = threading.Lock()
 
 
 def default_memory_text(file: MemoryFile) -> str:
@@ -156,20 +162,23 @@ class MemoryFiles:
             if current != base_sha256:
                 raise MemoryChangedError(current)
 
-        check_revision()
-        _ = self._write_atomically(path, normalize_trailing_newline(content), check_revision)
-        return self.snapshot(file)
+        with _WRITES:
+            check_revision()
+            _ = self._write_atomically(path, normalize_trailing_newline(content), check_revision)
+            return self.snapshot(file)
 
     def write(self, file: MemoryFile, content: str) -> int:
         """Replace one memory file atomically; return its size in bytes."""
         path = self._data_dir / _FILE_NAME_BY_KEY[file]
-        return self._write_atomically(path, normalize_trailing_newline(content), None)
+        with _WRITES:
+            return self._write_atomically(path, normalize_trailing_newline(content), None)
 
     def append_memory(self, text: str) -> int:
         """Append a bullet to MEMORY.md atomically; return its size in bytes."""
         path = self._data_dir / _FILE_NAME_BY_KEY["memory"]
-        existing = path.read_text(encoding="utf-8") if path.exists() else ""
-        return self._write_atomically(path, append_bullet_line(existing, text), None)
+        with _WRITES:
+            existing = path.read_text(encoding="utf-8") if path.exists() else ""
+            return self._write_atomically(path, append_bullet_line(existing, text), None)
 
     def _write_atomically(
         self, path: Path, content: str, before_replace: Callable[[], None] | None

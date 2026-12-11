@@ -1,0 +1,67 @@
+"""A run without tool access (OpenCode Go) is never told to use tools (task 204)."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT
+from maxd.agent.run_tokens import RunTokens
+from maxd.api.run_launch import RunLauncher, RunToolAccess
+from maxd.api.run_limits import RUN_LIMITS
+from maxd.approvals.broker import ApprovalBroker
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
+from maxd.settings import Settings
+from maxd.store import ConversationStore, RunStore
+from maxd.store.approvals import ApprovalStore
+
+
+def _desktop_ready() -> None:
+    return None
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        self.prompts.append(system_prompt)
+        yield Done()
+
+
+def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
+    settings = Settings(data_dir=tmp_path, provider="opencode-go")
+    MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+    RunStore(settings.database_path).initialize()
+    provider = _Recorder()
+
+    async def scenario() -> None:
+        broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
+        launcher = RunLauncher(settings, provider, _desktop_ready, access, broker, RUN_LIMITS)
+        chat = ConversationStore(settings.database_path).create_conversation("chat")
+        assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None
+        async with asyncio.timeout(5):
+            while not provider.prompts or launcher.tasks:
+                await asyncio.sleep(0.01)
+        await launcher.close()
+
+    asyncio.run(scenario())
+    assert len(provider.prompts) == 1
+    return provider.prompts[0]
+
+
+def test_a_run_without_tools_gets_the_tool_free_prompt(tmp_path: Path) -> None:
+    prompt = _chat_prompt(tmp_path, None)
+    assert prompt.startswith(TOOL_FREE_BASE_PROMPT.rstrip())
+    assert "memory_append" not in prompt
+    assert "browser_check" not in prompt
+    assert "<soul>" in prompt and "<memory>" in prompt
+
+
+def test_a_run_with_tools_keeps_the_tool_instructions(tmp_path: Path) -> None:
+    access = RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=False)
+    prompt = _chat_prompt(tmp_path, access)
+    assert "memory_append" in prompt
+    assert "duckduckgo" in prompt

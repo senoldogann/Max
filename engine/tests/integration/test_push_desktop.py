@@ -16,7 +16,7 @@ from typing import cast
 import pytest
 
 from maxd.agent.run_tokens import RunTokens
-from maxd.api.run_launch import SCHEDULED_RUN_LIMIT_SECONDS, RunLauncher, RunToolAccess
+from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.json_types import JsonObject
@@ -125,7 +125,7 @@ def _build(
         desktop,
         RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=True),
         broker,
-        SCHEDULED_RUN_LIMIT_SECONDS,
+        RUN_LIMITS,
     )
     return _Fixture(settings, sender, notifier, launcher, schedules)
 

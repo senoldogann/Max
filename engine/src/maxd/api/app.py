@@ -14,7 +14,7 @@ from maxd.api.listeners import McpTransportRoute
 from maxd.api.parts import EngineParts
 from maxd.api.routes import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
 from maxd.api.routes import register_routes
-from maxd.api.run_launch import SCHEDULED_RUN_LIMIT_SECONDS, RunLauncher, RunToolAccess
+from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
@@ -156,7 +156,7 @@ def _build_launcher(
         require_desktop_ready,
         access,
         approval_broker,
-        SCHEDULED_RUN_LIMIT_SECONDS,
+        RUN_LIMITS,
         browser,
     )
     return approval_broker, launcher

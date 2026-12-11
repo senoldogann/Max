@@ -2,13 +2,14 @@
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from maxd.agent.prompt import base_system_prompt, build_system_prompt
+from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt, build_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.text_job import TextJobInvalid
@@ -25,6 +26,7 @@ from maxd.providers.base import (
     StreamEvent,
     TextDelta,
 )
+from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.settings import ProviderName, Settings
 from maxd.store import Run, RunStore
 
@@ -64,6 +66,41 @@ def owner_system_prompt(data_dir: Path, provider: ProviderName) -> str:
     """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs."""
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
     return build_system_prompt(base_system_prompt(provider), contents.soul, contents.memory)
+
+
+def tool_free_owner_prompt(data_dir: Path) -> str:
+    """The owner prompt for a run without tool access; it promises no tool.
+
+    Read per run, like ``owner_system_prompt``.
+    """
+    contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
+    return build_system_prompt(TOOL_FREE_BASE_PROMPT, contents.soul, contents.memory)
+
+
+def interrupt_crashed_run(database_path: Path, run_id: str) -> None:
+    """End a crashed run's row, retrying once.
+
+    A row left ``running`` blocks its chat's queue until a restart, so a
+    transient store error gets one more try. A second failure is logged
+    with the run id; restart recovery then ends the row.
+    """
+    store = RunStore(database_path)
+    try:
+        store.try_interrupt_run(run_id, INTERRUPTED_MESSAGE)
+        return
+    except (sqlite3.Error, OSError) as error:
+        logger.warning(
+            "run_interrupt_retry",
+            extra={"run_id": run_id, "error_type": type(error).__name__},
+        )
+    try:
+        store.try_interrupt_run(run_id, INTERRUPTED_MESSAGE)
+    except (sqlite3.Error, OSError) as error:
+        logger.error(
+            "run_interrupt_failed",
+            extra={"run_id": run_id, "error_type": type(error).__name__},
+            exc_info=error,
+        )
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
