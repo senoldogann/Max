@@ -336,7 +336,8 @@ onboarding below it are built.
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
 - **Crash recovery:** launchd keeps MaxAgent alive once the planned launcher lands; on start maxd marks runs
-  that were in flight as interrupted and tells the owner. Schedules are idempotent per slot.
+  that were in flight as interrupted and tells the owner, and deletes any `.system-prompt-*.txt` a crashed
+  run left in the data dir. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires
   `title_kind` in conversation responses. An API 2 app connected to an API 1 engine asks to update Max
   on the Mac; an API 1 app connected to an API 2 engine asks to update the app. A mismatch is handled

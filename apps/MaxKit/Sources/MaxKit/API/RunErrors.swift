@@ -90,7 +90,7 @@ public func runErrorText(for failure: MessageFailureOut, locale: Locale) -> Stri
     case .interrupted:
         copy = .init("Max stopped before this reply finished.", locale: locale, bundle: .module)
     case .timedOut:
-        copy = .init("Timed out: the scheduled run did not finish within 30 minutes.", locale: locale, bundle: .module)
+        copy = .init("Timed out: the scheduled run took too long.", locale: locale, bundle: .module)
     default:
         return failure.message
     }
