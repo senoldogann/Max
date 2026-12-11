@@ -6788,6 +6788,38 @@
           }
         }
       }
+    },
+    "Approve this action" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve this action"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu işlemi onayla"
+          }
+        }
+      }
+    },
+    "Create this schedule to run risky actions without asking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create this schedule to run risky actions without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış işi riskli işlemleri sormadan çalıştıracak şekilde oluştur"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

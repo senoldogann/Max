@@ -251,7 +251,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         assert options.collapse_id == pending.id
         assert options.expiration is not None
 
-        assert broker.decide(pending.id, True, phone) is not None
+        assert broker.decide(pending.id, True, phone, None) is not None
         await _wait_finished(settings, run_id)
         await _wait_sends(sender, 4)
         await notifier.wait_idle()

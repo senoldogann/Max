@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.schedules.models import schedule_create_proof_target
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.device_proof import (
@@ -244,12 +245,24 @@ def test_schedule_wrong_target_is_refused(tmp_path: Path) -> None:
 
 def test_schedule_proof_free_changes_still_work(tmp_path: Path) -> None:
     client, _, local_auth = _setup(tmp_path)
-    _, key_text = _key_pair()
+    private, key_text = _key_pair()
     with client:
-        _, headers = _pair(client, local_auth, "Phone", key_text)
+        device_id, headers = _pair(client, local_auth, "Phone", key_text)
         goal = client.post("/v1/goals", json={"title": "Goal", "category": "work"}, headers=headers)
         assert goal.status_code == 201
         run_at = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+        # Born Full Auto needs proof (task 215); tightening and pausing
+        # after that stay proof-free, which is what this test pins.
+        challenge_id, nonce = _challenge(client, headers)
+        signature = _sign(
+            private,
+            device_id,
+            schedule_create_proof_target("Plan", None, "Europe/Helsinki", "full_auto"),
+            "none",
+            "full_auto",
+            "schedule_create",
+            nonce,
+        )
         created = client.post(
             "/v1/schedules",
             json={
@@ -257,7 +270,9 @@ def test_schedule_proof_free_changes_still_work(tmp_path: Path) -> None:
                 "prompt": "Plan",
                 "kind": "once",
                 "run_at": run_at,
+                "timezone": "Europe/Helsinki",
                 "approval_mode": "full_auto",
+                "proof": {"challenge_id": challenge_id, "signature": signature},
             },
             headers=headers,
         )
@@ -384,3 +399,104 @@ def test_schedule_agreed_canonical_vector(tmp_path: Path) -> None:
         )
         assert loosened.status_code == 200, loosened.text
         assert loosened.json()["approval_mode"] == "full_auto"
+
+
+def _create_full_auto(
+    client: httpx.Client,
+    headers: dict[str, str],
+    proof: dict[str, str] | None,
+    prompt: str = "Plan",
+) -> httpx.Response:
+    run_at = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    body: dict[str, object] = {
+        "prompt": prompt,
+        "kind": "once",
+        "run_at": run_at,
+        "timezone": "Europe/Helsinki",
+        "approval_mode": "full_auto",
+    }
+    if proof is not None:
+        body["proof"] = proof
+    return client.post("/v1/schedules", json=body, headers=headers)
+
+
+def test_create_full_auto_without_proof_is_refused_and_writes_nothing(tmp_path: Path) -> None:
+    client, _, local_auth = _setup(tmp_path)
+    _, key_text = _key_pair()
+    with client:
+        _, headers = _pair(client, local_auth, "Phone", key_text)
+        _refused(_create_full_auto(client, headers, None))
+        listed = client.get("/v1/schedules", headers=headers)
+        assert listed.status_code == 200 and listed.json() == []
+
+
+def test_create_full_auto_with_proof_succeeds_and_consumes(tmp_path: Path) -> None:
+    client, settings, local_auth = _setup(tmp_path)
+    private, key_text = _key_pair()
+    with client:
+        device_id, headers = _pair(client, local_auth, "Phone", key_text)
+        challenge_id, nonce = _challenge(client, headers)
+        signature = _sign(
+            private,
+            device_id,
+            schedule_create_proof_target("Plan", None, "Europe/Helsinki", "full_auto"),
+            "none",
+            "full_auto",
+            "schedule_create",
+            nonce,
+        )
+        created = _create_full_auto(
+            client, headers, {"challenge_id": challenge_id, "signature": signature}
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["approval_mode"] == "full_auto"
+        assert "proof" not in created.json()
+    assert _consumed(settings, challenge_id)
+
+
+def test_create_full_auto_from_a_device_without_a_key_is_refused(tmp_path: Path) -> None:
+    client, _, local_auth = _setup(tmp_path)
+    with client:
+        _, headers = _pair(client, local_auth, "Phone", None)
+        _refused(_create_full_auto(client, headers, None))
+        # Ask Risky creation still needs no proof, key or not.
+        run_at = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+        created = client.post(
+            "/v1/schedules",
+            json={"prompt": "Plan", "kind": "once", "run_at": run_at},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["approval_mode"] == "ask_risky"
+
+
+def test_create_full_auto_signature_binds_the_spec(tmp_path: Path) -> None:
+    """A signature for one schedule cannot create a different one.
+
+    The target hashes the canonical spec (task 215), so reusing the
+    captured proof with another prompt is refused, writes nothing and
+    does not consume the challenge: the schedule it was signed for
+    still creates with the same proof.
+    """
+    client, settings, local_auth = _setup(tmp_path)
+    private, key_text = _key_pair()
+    with client:
+        device_id, headers = _pair(client, local_auth, "Phone", key_text)
+        challenge_id, nonce = _challenge(client, headers)
+        signature = _sign(
+            private,
+            device_id,
+            schedule_create_proof_target("Plan", None, "Europe/Helsinki", "full_auto"),
+            "none",
+            "full_auto",
+            "schedule_create",
+            nonce,
+        )
+        proof = {"challenge_id": challenge_id, "signature": signature}
+        _refused(_create_full_auto(client, headers, proof, prompt="Other"))
+        listed = client.get("/v1/schedules", headers=headers)
+        assert listed.status_code == 200 and listed.json() == []
+        assert not _consumed(settings, challenge_id)
+        created = _create_full_auto(client, headers, proof)
+        assert created.status_code == 201, created.text
+    assert _consumed(settings, challenge_id)

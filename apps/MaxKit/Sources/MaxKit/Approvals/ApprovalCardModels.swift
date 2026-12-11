@@ -182,6 +182,11 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var createdAt: String
     public var decidedAt: String?
     public var decidedByDevice: Int?
+    /// How the decision was made (task 215): "device_proof" when the
+    /// deciding device signed it, "bearer" when its token alone did.
+    /// Nil from an older engine, or on a row decided before it was
+    /// recorded.
+    public var decidedCredentialKind: String?
     /// The run's conversation and its display title, and the schedule when
     /// the run came from one, so the lists can say which chat or scheduled
     /// job an approval belongs to. Nil from an older engine.
@@ -207,6 +212,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         createdAt: String,
         decidedAt: String?,
         decidedByDevice: Int?,
+        decidedCredentialKind: String? = nil,
         conversationID: String? = nil,
         conversationTitle: String? = nil,
         scheduleID: String? = nil,
@@ -225,6 +231,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.decidedAt = decidedAt
         self.decidedByDevice = decidedByDevice
+        self.decidedCredentialKind = decidedCredentialKind
         self.conversationID = conversationID
         self.conversationTitle = conversationTitle
         self.scheduleID = scheduleID
@@ -245,6 +252,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case decidedAt = "decided_at"
         case decidedByDevice = "decided_by_device"
+        case decidedCredentialKind = "decided_credential_kind"
         case conversationID = "conversation_id"
         case conversationTitle = "conversation_title"
         case scheduleID = "schedule_id"
@@ -273,6 +281,9 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         createdAt = try container.decode(String.self, forKey: .createdAt)
         decidedAt = try container.decodeIfPresent(String.self, forKey: .decidedAt)
         decidedByDevice = try container.decodeIfPresent(Int.self, forKey: .decidedByDevice)
+        decidedCredentialKind = try container.decodeIfPresent(
+            String.self, forKey: .decidedCredentialKind
+        )
         conversationID = try container.decodeIfPresent(String.self, forKey: .conversationID)
         conversationTitle = try container.decodeIfPresent(
             String.self, forKey: .conversationTitle
@@ -296,6 +307,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         try container.encode(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(decidedAt, forKey: .decidedAt)
         try container.encodeIfPresent(decidedByDevice, forKey: .decidedByDevice)
+        try container.encodeIfPresent(decidedCredentialKind, forKey: .decidedCredentialKind)
         try container.encodeIfPresent(conversationID, forKey: .conversationID)
         try container.encodeIfPresent(conversationTitle, forKey: .conversationTitle)
         try container.encodeIfPresent(scheduleID, forKey: .scheduleID)

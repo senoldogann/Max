@@ -219,7 +219,7 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             )
             assert waiting.approval_id == pending.id
 
-            decided = scheduled.broker.decide(pending.id, True, scheduled.device_id)
+            decided = scheduled.broker.decide(pending.id, True, scheduled.device_id, None)
             assert decided is not None and decided.status == "allowed"
 
             result = await scheduled.provider.results.get()
@@ -253,7 +253,7 @@ def test_a_denied_scheduled_approval_stops_the_run_without_the_action(tmp_path: 
         async with _scheduled_run(Settings(data_dir=tmp_path), 3) as scheduled:
             await _wait_started(scheduled.provider)
             pending = await _wait_pending(scheduled.approvals, scheduled.run_id)
-            decided = scheduled.broker.decide(pending.id, False, scheduled.device_id)
+            decided = scheduled.broker.decide(pending.id, False, scheduled.device_id, None)
             assert decided is not None and decided.status == "denied"
 
             result = await scheduled.provider.results.get()
