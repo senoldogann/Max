@@ -22,7 +22,6 @@ from websockets.asyncio.client import ClientConnection, connect
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.api import create_app, create_app_with_browser
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
@@ -31,6 +30,7 @@ from maxd.live import browser as live_browser
 from maxd.live.browser import BrowserIdle
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from support.gates import FullAutoGate
 
 #: One run id for every page these tests drive (task 138).
 RUN = "fixture"

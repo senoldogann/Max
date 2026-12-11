@@ -13,7 +13,6 @@ from fastapi import FastAPI
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.registry import ToolRegistry
@@ -36,6 +35,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
+from support.gates import FullAutoGate
 
 _RUN = RunContext("owner-chat", "full_auto", None)
 

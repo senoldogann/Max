@@ -1,8 +1,8 @@
 """Startup recovery for the runs a crash left in flight.
 
 ``docs/architecture.md`` ("Operations"): launchd keeps MaxAgent alive; on
-start maxd marks the runs that were in flight as interrupted and tells the
-owner. The pick is a pure function over run rows; the store adapter writes,
+start maxd marks the runs that were in flight as interrupted; no push is
+sent. The pick is a pure function over run rows; the store adapter writes,
 so the choice is testable without a database.
 """
 

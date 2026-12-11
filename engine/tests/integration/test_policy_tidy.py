@@ -20,7 +20,6 @@ from mcp.client.streamable_http import streamable_http_client
 
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
@@ -35,6 +34,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
+from support.gates import FullAutoGate
 
 
 class _TidyProvider:

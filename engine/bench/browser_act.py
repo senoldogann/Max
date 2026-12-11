@@ -27,13 +27,21 @@ from websockets.asyncio.client import connect
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.gate import FullAutoGate
+from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
 from maxd.browser.service import BrowserService
 
 CLICKS = 50
 RUN = "bench-act"
 _CONTEXT = RunContext(RUN, "full_auto", None)
+
+
+class _AllowEveryAction:
+    """Allows every action: the benchmark times the tool path, not the approval policy."""
+
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        return GateDecision(True)
+
 
 PAGE = """<!doctype html>
 <html><head><title>Bench</title></head><body>
@@ -154,7 +162,7 @@ async def bench_view(url: str, channel: str | None, headless: bool, live: bool) 
     with tempfile.TemporaryDirectory() as profile:
         config = BrowserConfig(profile_dir=Path(profile), channel=channel, headless=headless)
         service = BrowserService(config)
-        tools = BrowserTools(service, FullAutoGate())
+        tools = BrowserTools(service, _AllowEveryAction())
         try:
             full = await tools.navigate(_CONTEXT, {"url": url})
             match = re.search(r'- button "Count" \[ref=((?:f\d+)?e\d+)\]', full.text)

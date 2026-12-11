@@ -1,6 +1,6 @@
 # Permissions: engine policy
 
-**Status: engine policy built; device proof not built.** The engine stores the policy
+**Status: engine policy and device proof built.** The engine stores the policy
 (a revision and the seven category choices), serves the read/tighten API below, and
 enforces the stored policy in the approval gate: explicit Ask and Block apply in every
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
@@ -8,10 +8,9 @@ fails closed for categorized tools, a mid-run change to Block expires pending ca
 that category, Memory Block/Ask reaches the nightly consolidation, and `desktop_act`
 against Max or MaxAgent is hard-denied. The device API is API 3 (see
 [Architecture](architecture.md), Versions).
-What is not built is the biometric device proof, and with it loosening: a `PATCH` that
-would loosen any mode answers 403 `needs_device_proof` and writes nothing, while
-tightening needs no proof. The proof design below is the contract for that work, not a
-description of running code.
+Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
+would loosen any mode without a valid proof answers 403 `needs_device_proof` and writes
+nothing, while tightening needs no proof.
 
 ## What the owner controls
 
@@ -74,14 +73,13 @@ can loosen any mode, require confirmation. Do not silently use a passcode or the
 device when biometrics are absent, unenrolled, or cancelled.
 
 Use LocalAuthentication with authenticated, device-bound proof, not a “biometric passed”
-request flag. Proposed: a nonexportable device signing key gated by current biometric
+request flag: a nonexportable device signing key gated by current biometric
 enrollment; enroll its public key only through the trusted owner pairing or local-owner
 flow. Bind a short-lived, single-use daemon challenge to device, exact diff, revision,
 and purpose; verify it and consume it atomically at commit. A device removal revokes
 its proof key, enrollment changes invalidate local signing, and a replay, revision
-race, no usable key or failed biometric check writes nothing. Security review must
-validate platform key handling and the trusted enrollment assumptions before code ships;
-a paired bearer alone must never suffice to loosen policy.
+race, no usable key or failed biometric check writes nothing. A paired bearer alone
+never suffices to loosen policy.
 
 ## Approvals and running work
 

@@ -29,7 +29,7 @@ Every state clip is `720×720` (`1:1`), silent (`-an`, no audio track), H.264 `y
 | `thinking` | Upward curious tilt, blue pulse, orbiting silver pearls | Model turn active (reasoning/planning) with no specific tool running yet. |
 | `searching` | Frosted-glass magnifying lens gliding over visor | Web search, reading docs/pages, grepping files, or gathering context without mutating state. |
 | `browser_use` | Horizontal sapphire scan beam across visor | Active Playwright / Chrome navigation or `browser_act` interaction. |
-| `desktop_act` | Crisp micro-bounces + orbiting silver click ripples | Active macOS Accessibility / `desktop_act` / CGEvent / Vision OCR step. |
+| `desktop_act` | Crisp micro-bounces + orbiting silver click ripples | Active macOS Accessibility / `desktop_act` / CGEvent step. |
 | `writing` | Floating brushed-silver stylus tracing cobalt strokes | Drafting messages, emails, code, notes, or streaming a long written response. |
 | `creating` | Translucent cobalt-silver 3D cubes assembling above head | Generating artifacts, files, structured plans, images, or scaffolding new work. |
 | `voice_live` | Eyes morph into audio bars + expanding acoustic rings | Active push-to-talk dictation (`DictationTranscriber`) or streaming spoken reply (`AVSpeechSynthesizer`). |

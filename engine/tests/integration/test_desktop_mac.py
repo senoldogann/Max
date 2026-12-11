@@ -13,10 +13,10 @@ import pytest
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
-from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from support.gates import FullAutoGate
 
 pytestmark = [
     pytest.mark.mac,

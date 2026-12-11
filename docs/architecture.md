@@ -16,8 +16,8 @@ iPhone: Max (SwiftUI, iOS 26)                 Mac: Max.app (SwiftUI, macOS 26)
                    ├─ api        REST, resumable SSE, one binary WebSocket for live view
                    ├─ agent      runs, tool registry, approval gate
                    ├─ providers  claude-subscription (CLI), opencode-go (chat only); claude-api planned
-                   ├─ browser    Playwright + CDP on a Max Chrome profile seeded from the owner's
-                   ├─ desktop    Accessibility, ScreenCaptureKit, CGEvent, Vision OCR (PyObjC)
+                   ├─ browser    Playwright + CDP on Max's own Chrome profile
+                   ├─ desktop    Accessibility and CGEvent input (PyObjC)
                    ├─ live       CDP screencast frames, ScreenCaptureKit → VideoToolbox H.264
                    ├─ schedules  goals, recurring and one-off tasks
                    ├─ memory     SOUL.md, MEMORY.md
@@ -46,9 +46,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 
 ## Mac packaging and permissions
 
-**Planned, not built yet** (task 88): the repo has no MaxAgent target, nothing embeds or registers a launcher,
-and no `SMAppService` call exists. This section is the design that task implements; the grant reporting and
-onboarding below it are built.
+The launcher is in `apps/agent/` (`max_agent.c`, its Info.plist, entitlements and LaunchAgent plist), and the
+Mac app registers it in `apps/mac/AgentRegistration.swift`.
 
 - **One app.** Max.app embeds MaxAgent.app at `Contents/Library/LoginItems/` and its LaunchAgent plist at
   `Contents/Library/LaunchAgents/` (with `BundleProgram`), registered with `SMAppService.agent(plistName:)`. One
@@ -81,7 +80,9 @@ onboarding below it are built.
 
 ## Engine (maxd)
 
-- One process, one asyncio loop; blocking macOS calls run on one dedicated worker thread per subsystem.
+- One process, one asyncio loop. Blocking calls leave the loop: desktop accessibility reads and input run on one
+  dedicated desktop worker thread; store reads and writes and the desktop live capture's start and stop run on
+  asyncio's default thread pool (`asyncio.to_thread`).
 - **API:** FastAPI. Except for health and pairing exchange, requests carry a device token. Loopback is not
   exempt, because `tailscale serve` delivers phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
@@ -159,10 +160,10 @@ onboarding below it are built.
   screenshot. The API logs metadata counts only, never the note, events or JPEG;
   a valid optional `X-Max-Request-Id` becomes `request_id` on an existing access-log line without enabling
   logs for successful polls. An older API 2 daemon without intake returns 404; the apps retry later.
-- **Runs and the loop:** with an API provider, maxd owns the loop: model turn → tool calls → approval gate →
-  execution → result. With the Claude subscription, `claude -p --output-format stream-json` owns the loop and calls
-  Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
-  those MCP handlers, so it applies either way. Tool schemas are defined once in Python.
+- **Runs and the loop:** with the Claude subscription, `claude -p --output-format stream-json` owns the loop and
+  calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs
+  inside those MCP handlers. maxd runs no tool loop of its own: `opencode-go` is chat only, and an API provider
+  with a maxd-owned loop is **planned**. Tool schemas are defined once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
   The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
   searches use it instead of a search engine in Max's browser, and its call reaches the run events as
@@ -189,8 +190,8 @@ onboarding below it are built.
   decision.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
-  fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text, OCR
-  text and file contents enter the prompt tagged as untrusted data, and Max never types into password fields or
+  fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text
+  and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
   its own temporary MCP token in its environment; Max keeps only the token's hash and revokes it before
@@ -219,45 +220,45 @@ onboarding below it are built.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
-  "Allow" dialog and schedules run unattended. Onboarding seeds that profile once by importing the owner's cookies
-  (Chrome must be quit for the copy; the profile uses the real Keychain key). The owner can re-import any time, and
-  logs in inside Max's window when a site rotates a session. Attaching to the owner's running Chrome
-  (`DevToolsActivePort`) is an opt-in for interactive runs only, never for schedules, because Chrome asks for
-  permission on every new connection. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper strip →
-  overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
+  "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. A cookie
+  import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
+  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Attaching
+  to the owner's running Chrome is **planned**. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
   the settled diff. `browser_check` finds a human check (checkbox, Press & Hold, Turnstile, hCaptcha, reCAPTCHA),
   presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
   unfinished; an unfinished check leaves the tab open (up to ten minutes past the run's end) and returns a cropped image
   for the owner. The document title is labeled separately from visible headings, inside the same untrusted
-  view and budget. Screenshots with ref labels only on request. The tools and live view share one session and
-  profile, but every run owns its own tab: it opens on the run's first browser action, every tool acts only on that
+  view and budget. There is no screenshot tool: the only image a browser tool returns is `browser_check`'s
+  cropped image of an unfinished check. The tools and live view share one session and profile, but every run
+  owns its own tab: it opens on the run's first browser action, every tool acts only on that
   tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
   are invalid; an interrupted action is not replayed.
-- **Desktop:** accessibility snapshot with stable refs, skeleton view for dense windows, diffs per conversation,
-  `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
-  for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display
-  fails desktop runs fast with that reason; browser-only runs continue. Runs hold a power assertion.
+- **Desktop:** accessibility snapshot with stable refs, a full view capped at 8,500 characters on every look,
+  `desktop_act` with up to 25 steps, accessibility press before pointer clicks. A locked screen or sleeping display
+  fails desktop runs fast with that reason; browser-only runs continue. A skeleton view for dense windows and diffs
+  between looks are **planned**: their pure functions are in `desktop/view/`, but `desktop_look` does not use them.
 
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view, by accessibility actions and
   pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
   typing or a scroll. Only a separate focus step brings a running app forward, and the app the owner had in front
   is put back afterwards unless the owner moved on. Input is refused while Max itself is frontmost. Protected dialogs and secure fields are not operated.
-  The adapter does not take screenshots or request Screen Recording. Desktop readiness checks Accessibility and
+  The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
   `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.
 - **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
-  background the phone flushes and requests a key frame. The Mac app does not re-render browser frames, since Chrome
-  is on screen; it offers "bring to front". Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
-  `run_id`, and shows the idle state while no run has a tab. Takeover from the phone sends
-  taps, scrolls and text, then hands back. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  background the phone flushes and requests a key frame. The Mac app shows the same two streams in its inspector's
+  Live panel. Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
+  `run_id`, and shows the idle state while no run has a tab. The live view is watch-only: taking over from the
+  phone is **planned**. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
-  The browser preview does not resize the browser viewport or screenshots.
+  The browser preview does not resize the browser viewport.
   **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
   optional maximum dimensions, `{"request_key_frame":true}` to resynchronize, or `{"stop":true}`.
   The desktop client sends cumulative `{"desktop_ack":sequence}` for the latest frame enqueued to its
@@ -370,7 +371,9 @@ onboarding below it are built.
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
-  interrupted and tells the owner, and deletes any `.system-prompt-*.txt` a crashed run left in the data dir.
+  interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
+  sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a
+  crashed run left in the data dir.
   Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version, currently API 3.
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
@@ -387,10 +390,11 @@ onboarding below it are built.
   `{"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}`
   and closes with code 4426 before reading any token. Conversation responses carry
   `title_kind`. A mismatch is handled before loading conversation data.
-  Database migrations are additive only:
-  they may add tables, columns or indexes, but do not drop, rename or rewrite existing data in place.
-  Older maxd versions can open a newer user_version so an engine rollback remains viable. A non-additive
-  change needs a separate owner-approved plan.
+  Database migrations add tables, columns or indexes and keep existing data. A migration that must change a
+  constraint rebuilds its table in SQLite's documented order and copies every row (the approvals rebuild for
+  permission categories is the only one so far). An older maxd refuses a newer `user_version` (see Store), so
+  an engine rolled back across a migration starts only after the owner restores the backup below. A change that
+  drops or rewrites stored data needs a separate owner-approved plan.
   Before a new engine starts, Max stops the agent and copies maxd.sqlite3 and any WAL/SHM sidecars to
   `backups/maxd-<previous engine build id>.sqlite3` and matching sidecar names in its data directory.
   The three latest backups are kept. The installer never writes the live database; if health fails, Max
@@ -409,8 +413,9 @@ onboarding below it are built.
   an enhanced voice, sentence by sentence as the reply streams. Push-to-talk in v1. A cold start shows the cached
   chat at once, then refreshes it in one parallel round (version, chat list, the cached chat's messages). When the
   Mac is unreachable the app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
-- **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for grants,
-  cookie import and pairing. Dictation as on iOS.
+- **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
+  background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
+  app (see the Browser bullet). Dictation as on iOS.
 - **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat
   session polls the device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed
   send, mean the engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is
@@ -436,29 +441,28 @@ engine/            uv project "maxd" (Python 3.13)
   src/maxd/defaults/      SOUL.md and MEMORY.md templates included in the wheel
   tests/unit/             pure functions
   tests/integration/      real Chrome, real API calls; `mac` marker for macOS-only tests
+  tests/support/          shared test doubles, imported as `support.<module>`
   bench/                  speed budgets, run on the owner's Mac
 apps/project.yml   one XcodeGen project: iOS app, Mac app, embedded MaxAgent
 apps/MaxKit/       Swift package shared by both apps
 apps/ios/, apps/mac/, apps/agent/   target sources (agent = the C launcher)
-defaults/          SOUL.md and MEMORY.md templates
 docs/              architecture.md, design.md, research/
 ```
 
 ## Porting from Dot
 
 Ported (adapted, split into files under 400 lines): browser snapshot pipeline (`snapshot.py`, 778), the parts of
-`driver.py` and `session.py` that launch, act, settle and screencast, cookie import (`chrome_import.py`, 355),
-payment guard (`payment_guard.py`, 358), desktop accessibility, views, input, OCR, screen state and live
-(`ax.py`, `views.py`, `input.py`, `ocr.py`, `screen.py`, `live.py`, about 2,000),
-the Claude Code stream adapter (the core of `claude_code/run.py`), APNs (`notify/apns.py`). Expected total about
-9,000 lines before splitting.
+`driver.py` and `session.py` that launch, act, settle and screencast, cookie import (`chrome_import.py`, 355;
+not wired, see Browser), payment guard (`payment_guard.py`, 358), desktop accessibility, views, input, screen
+state and live (`ax.py`, `views.py`, `input.py`, `screen.py`, `live.py`), the Claude Code stream adapter (the
+core of `claude_code/run.py`), APNs (`notify/apns.py`). Expected total about 9,000 lines before splitting.
 Left behind: roadmap and item machinery, the web UI, Tauri, other providers and
 runtimes, campaign and bot systems, custom merge and test tooling.
 
 ## Engineering rules
 
 - Python: uv, ruff, basedpyright strict, pytest. Swift: Swift 6.2 strict concurrency, default MainActor isolation
-  in the app targets, swift-format, XcodeGen.
+  in the app targets, XcodeGen.
 - A file stays under 400 lines and a function under 60; split by responsibility.
 - Business logic in pure functions (snapshot pipeline, approval classification, schedule math, memory budget); side
   effects in thin adapters (Playwright, PyObjC, HTTP, SQLite, APNs).

@@ -12,9 +12,10 @@ from pathlib import Path
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.gate import FullAutoGate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
+from support.gates import FullAutoGate
 
 _RUN = RunContext("fixture", "full_auto", None)
 
