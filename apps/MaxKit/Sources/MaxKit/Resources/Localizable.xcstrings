@@ -6805,6 +6805,22 @@
         }
       }
     },
+    "Save this schedule to run risky actions without asking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save this schedule to run risky actions without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış işi riskli işlemleri sormadan çalıştıracak şekilde kaydet"
+          }
+        }
+      }
+    },
     "Create this schedule to run risky actions without asking" : {
       "localizations" : {
         "en" : {

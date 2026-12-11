@@ -380,13 +380,16 @@ def test_rescheduled_one_off_fires_once_more_at_its_new_time(
         monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
         app = create_app(settings, provider)
         token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        # Ask Risky: moving a Full Auto schedule needs a device proof
+        # (task 278, covered in test_device_proof_schedule_modes.py),
+        # and the mode is not what this test is about.
         schedule_id = _seed(
             settings,
             ScheduleSpec(
                 prompt="Tell me",
                 kind="once",
                 run_at=_time("2026-12-10T09:00:00Z"),
-                approval_mode="full_auto",
+                approval_mode="ask_risky",
             ),
         )
         url = f"/v1/schedules/{schedule_id}"
