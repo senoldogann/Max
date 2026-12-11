@@ -18,7 +18,10 @@ let package = Package(
         ),
         .testTarget(
             name: "MaxKitTests",
-            dependencies: ["MaxKit"]
+            dependencies: ["MaxKit"],
+            // Read from disk by path: the engine's pytest parses the
+            // same fixture file, so it is not a bundle resource.
+            exclude: ["Fixtures"]
         )
     ],
     swiftLanguageModes: [.v6]
