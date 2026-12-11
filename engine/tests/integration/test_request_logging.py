@@ -23,7 +23,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
@@ -145,7 +145,7 @@ def test_only_mcp_server_errors_write_access_records(
         ClaudeSubscriptionProvider(tmp_path / "not-started", tmp_path),
         tools,
         ApprovalBroker(ApprovalStore(settings.database_path), 10),
-        MemoryMaintenance(MemoryConsolidation(tmp_path, files), tidy),
+        MemoryMaintenance(MemoryConsolidation(tmp_path, files, COOLDOWN), tidy),
     )
     listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
     caplog.set_level(logging.INFO, logger="maxd.api.listeners")
