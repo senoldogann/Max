@@ -30,26 +30,77 @@ public func policyChoiceOptions(for category: PolicyCategory) -> [PolicyChoice] 
     category.choice == .invalid ? [.block] : [.inherit, .allow, .ask, .block]
 }
 
-/// Whether one menu choice can be picked now. A loosening choice is shown
-/// disabled until device proof lands; the current choice stays enabled,
-/// since picking it again changes nothing.
+/// Whether this device can sign a loosening right now, and if not, why
+/// not. Signing needs a stored proof key: on the phone the one pairing
+/// enrolled, on the Mac the one local enrollment stored. A Mac without
+/// Touch ID can never hold one; a locked device holds one it cannot
+/// read yet, which is not unenrolled.
+public enum PolicyLooseningAvailability: Equatable, Sendable {
+    case canSign
+    case unenrolled
+    case touchIDUnavailable
+    case deviceLocked
+    case unavailable
+}
+
+/// The availability one surface, key presence and biometric check mean.
+public func policyLooseningAvailability(
+    surface: PermissionPolicySurface,
+    keyPresence: DeviceProofKeyPresence,
+    biometricsAvailable: Bool
+) -> PolicyLooseningAvailability {
+    if surface == .mac, !biometricsAvailable {
+        return .touchIDUnavailable
+    }
+    switch keyPresence {
+    case .present: return .canSign
+    case .absent: return .unenrolled
+    case .locked: return .deviceLocked
+    case .unavailable: return .unavailable
+    }
+}
+
+/// Whether one menu choice can be picked now. A loosening choice needs
+/// a device that can sign its proof; tightening and the current choice
+/// stay enabled, since picking the current one changes nothing.
 public func policyChoiceIsEnabled(
-    _ choice: PolicyChoice, for category: PolicyCategory
+    _ choice: PolicyChoice, for category: PolicyCategory,
+    availability: PolicyLooseningAvailability
 ) -> Bool {
     if category.choice == .invalid {
         return choice == .block
     }
-    return choice == category.choice || !isLoosening(category: category, newChoice: choice)
+    if choice == category.choice || !isLoosening(category: category, newChoice: choice) {
+        return true
+    }
+    return availability == .canSign
 }
 
 /// Whether any row has a loosening choice the menu shows disabled, which
 /// is when the loosening footnote belongs under the list.
-public func policyHasDisabledLoosening(_ policy: PermissionPolicy) -> Bool {
+public func policyHasDisabledLoosening(
+    _ policy: PermissionPolicy, availability: PolicyLooseningAvailability
+) -> Bool {
     policy.categories.contains { category in
         policyChoiceOptions(for: category).contains {
-            !policyChoiceIsEnabled($0, for: category)
+            !policyChoiceIsEnabled($0, for: category, availability: availability)
         }
     }
+}
+
+/// The exact change the biometric prompt names for one loosening, e.g.
+/// "Change Payment from Ask to Allow": the category and both choices,
+/// so the owner approves this change and no other.
+public func policyLooseningPromptReason(
+    category: PolicyCategoryID, from old: PolicyChoice, to new: PolicyChoice,
+    locale: Locale
+) -> String {
+    String(
+        format: policySentence("Change %1$@ from %2$@ to %3$@", locale: locale),
+        policyCategoryTitle(category, locale: locale),
+        policyChoiceLabel(old, locale: locale),
+        policyChoiceLabel(new, locale: locale)
+    )
 }
 
 /// What a Default row means now, when the two modes resolve it
@@ -82,12 +133,25 @@ func policyEffectVerb(
     }
 }
 
-/// The footnote under the policy list when a loosening choice is disabled,
-/// and the sentence a `needs_device_proof` refusal shows.
-public func policyLooseningFootnote(locale: Locale) -> String {
-    policySentence(
-        "Loosening needs Face ID or Touch ID on this device. Coming soon.", locale: locale
-    )
+/// The footnote under the policy list when a loosening choice is
+/// disabled, and the sentence a `needs_device_proof` refusal shows:
+/// the section 5 words for why this device cannot sign. Nil when it
+/// can, since then no loosening choice is disabled for want of proof.
+public func policyLooseningFootnote(
+    availability: PolicyLooseningAvailability, locale: Locale
+) -> String? {
+    switch availability {
+    case .canSign:
+        return nil
+    case .unenrolled:
+        return deviceProofFailureText(.unenrolled, locale: locale)
+    case .touchIDUnavailable:
+        return touchIDUnavailableText(locale: locale)
+    case .deviceLocked:
+        return deviceProofFailureText(.deviceLocked, locale: locale)
+    case .unavailable:
+        return deviceProofFailureText(.notAvailable, locale: locale)
+    }
 }
 
 /// The sentence a stale-revision (412) refusal shows after the reload.
