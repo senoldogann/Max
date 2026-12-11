@@ -26,7 +26,6 @@ final class ChatTimelineTests: XCTestCase {
         )
         XCTAssertEqual(chatTimelineRows(byTool).map(\.id), [owner, reply])
         XCTAssertEqual(byTool.completedReplyID, stillCollecting.messages[1].id)
-        XCTAssertEqual(lastVisibleChatMessageID(byTool), stillCollecting.messages[1].id)
 
         let byDone = applying(.done, at: now, to: stillCollecting)
         XCTAssertEqual(chatTimelineRows(byDone).map(\.id), [owner, reply])

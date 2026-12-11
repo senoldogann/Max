@@ -50,6 +50,12 @@ class ToolRegistry:
         ]
         return ToolRegistry(entries)
 
+    def wrapped(self, wrap: Callable[[str, Handler], Handler]) -> "ToolRegistry":
+        """The same tools, each handler replaced by ``wrap(name, handler)``."""
+        return ToolRegistry(
+            [(spec, wrap(spec.name, self._handlers[spec.name])) for spec in self.specs]
+        )
+
     async def call(self, run: RunContext, name: str, arguments: JsonObject) -> ToolResult:
         handler = self._handlers.get(name)
         if handler is None:

@@ -66,6 +66,8 @@ extension PushTests {
     func testDecodesRunFinishedAndBlocked() {
         XCTAssertEqual(pushKind(userInfo: ["kind": "run_finished"]), .runFinished)
         XCTAssertEqual(pushKind(userInfo: ["kind": "run_blocked"]), .runBlocked)
+        XCTAssertEqual(pushKind(userInfo: ["kind": "run_failed"]), .runFailed)
+        XCTAssertEqual(pushKind(userInfo: ["kind": "schedule_disabled"]), .scheduleDisabled)
     }
 
     func testRejectsUnknownAndMalformedPayloads() {

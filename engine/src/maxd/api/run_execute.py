@@ -16,6 +16,7 @@ from maxd.agent.prompt import (
     context_block,
     current_time_line,
     with_current_time,
+    with_scheduled_frame,
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
@@ -34,8 +35,10 @@ from maxd.providers.base import (
     TextDelta,
 )
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
+from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
 
 if TYPE_CHECKING:
@@ -99,6 +102,7 @@ def owner_prompt(
     now: Callable[[], datetime],
     zone: Callable[[], str],
     history: list[ChatMessage],
+    scheduled: bool = False,
 ) -> ProviderPrompt:
     """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
 
@@ -107,12 +111,15 @@ def owner_prompt(
     reads the owner's time in: the Mac's own for a chat, the schedule's
     for a scheduled run. The day goes into the system prompt and the hour
     and minute into the latest user turn, so the system prompt stays the
-    same all day.
+    same all day. A scheduled run also carries the firing frame in that
+    turn; neither line is stored in the conversation.
     """
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
     moment, place = now(), zone()
     context = context_block(moment, place, system_locale())
     system = build_system_prompt(base, contents, context)
+    if scheduled:
+        history = with_scheduled_frame(history)
     return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
 
 
@@ -232,6 +239,36 @@ def finish_existing_run(path: Path, run: Run, event: Error | Done, reply: str) -
     return RunStore(path).finish_existing_run(run, event, reply)
 
 
+def record_schedule_outcome(
+    database_path: Path, record: Run, event: Done | Error, desktop_failure: bool
+) -> int | None:
+    """Feed a scheduled run's outcome to its failure streak.
+
+    Returns the streak after a counted failure, else None. Counting
+    happens whether or not pushes are configured: the streak, and
+    switching off at its limit, are the schedule's own rule, not a
+    side effect of having an APNs key. A store failure is logged
+    and never touches the run's own outcome.
+    """
+    if record.schedule_id is None:
+        return None
+    try:
+        schedules = ScheduleStore(database_path)
+        if isinstance(event, Done):
+            schedules.record_success(record.schedule_id)
+            return None
+        if desktop_failure or not counts_toward_schedule_failure(event.code):
+            return None
+        return schedules.record_failure(record.schedule_id)
+    except Exception as error:
+        logger.warning(
+            "schedule_failure_record_failed",
+            extra={"schedule_id": record.schedule_id, "error": type(error).__name__},
+            exc_info=True,
+        )
+        return None
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -277,13 +314,23 @@ async def execute_run(
     )
     if not finalized:
         return
+    desktop_failure = failure is not None and failure.desktop
+    schedule_failures = await asyncio.to_thread(
+        record_schedule_outcome,
+        settings.database_path,
+        record,
+        outcome.event,
+        desktop_failure,
+    )
     if notify is not None:
         event = outcome.event
         try:
-            if isinstance(event, Error) and failure is not None and failure.desktop:
+            if isinstance(event, Error) and desktop_failure:
                 await notify.desktop_blocked(record, event.message, owner_visible)
             else:
-                await notify.run_ended(record, event, outcome.reply, owner_visible)
+                await notify.run_ended(
+                    record, event, outcome.reply, owner_visible, schedule_failures
+                )
         except Exception as error:
             # Nothing about a push may touch the run's own outcome.
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)

@@ -13,12 +13,10 @@ from fastapi import FastAPI
 
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
-from maxd.agent.tools.browser import BrowserTools
-from maxd.agent.tools.browser_files import BrowserFileTools
-from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import (
     MemoryMaintenance,
@@ -128,10 +126,7 @@ def _tool_registry(
     memory_tools: MemoryTools,
 ) -> ToolRegistry:
     return (
-        BrowserTools(browser, gate)
-        .registry()
-        .combined(BrowserFileTools(browser, gate, Path.home()).registry())
-        .combined(DesktopTools(desktop, gate).registry())
+        controlled_tools(browser, desktop, gate, home=Path.home())
         .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
         .combined(memory_tools.registry())
     )

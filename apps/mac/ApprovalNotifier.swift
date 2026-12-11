@@ -222,7 +222,8 @@ final class ApprovalNotifier: NSObject {
     /// An allow on this Mac, whose proof key is enrolled at launch, asks
     /// for Touch ID when maxd answers 403 `needs_device_proof`; a deny
     /// never does. A failed or cancelled proof leaves the approval
-    /// pending and opens the Approvals panel.
+    /// pending and opens the Approvals panel. The Mac is the local
+    /// device, so maxd never answers it `needs_device_key`.
     /// A decision that could not reach maxd at all (it is down or still
     /// starting, as when a notification's Allow relaunched Max) is queued
     /// again and sent after the next successful poll. Any other failure,
