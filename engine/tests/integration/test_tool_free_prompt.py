@@ -61,7 +61,7 @@ def test_a_run_without_tools_gets_the_tool_free_prompt(tmp_path: Path) -> None:
     assert prompt.startswith(TOOL_FREE_BASE_PROMPT.rstrip())
     assert "memory_append" not in prompt
     assert "browser_check" not in prompt
-    assert "<soul>" in prompt and "<memory>" in prompt
+    assert "<soul revision=" in prompt and "<memory revision=" in prompt
     # It gets the owner's day and zone too, but no per-minute text.
     assert "<context>\nToday: " in prompt and "\nTime zone: " in prompt
     assert re.search(r"\[Current time: \d\d:\d\d\]", prompt) is None

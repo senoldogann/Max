@@ -101,7 +101,7 @@ def test_chat_and_scheduled_runs_carry_their_zones(
     assert scheduled_turns[-1].text == "[Current time: 23:04]\nPlan the day"
     for prompt in (chat_prompt, scheduled_prompt):
         # After the memory section, so the stable part of the prompt comes first.
-        assert prompt.index("</memory>") < prompt.index("<context>")
+        assert prompt.index("</memory revision=") < prompt.index("<context>")
         assert prompt.rstrip().endswith("</context>")
         assert "\nLocale: " in prompt
         assert "[Current time" not in prompt.split("<context>")[0]

@@ -461,7 +461,7 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
         await waiting.wait()
         [pending] = store.list(["pending"], 1)
         assert pending.category == "system_settings"
-        assert pending.categories == ("system_settings",)
+        assert pending.categories == ("memory", "system_settings")
         assert broker.decide(pending.id, True, device_id) is not None
         assert await task
 

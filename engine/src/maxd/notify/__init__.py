@@ -9,6 +9,7 @@ from maxd.notify.payloads import (
     cut_on_word,
     finished_payload,
     payload_size,
+    soul_changed_payload,
 )
 from maxd.notify.sender import ApnsConfig, ApnsSender, Delivery, PushOptions, PushSender
 from maxd.notify.token import (
@@ -39,4 +40,5 @@ __all__ = [
     "finished_payload",
     "payload_size",
     "read_key",
+    "soul_changed_payload",
 ]

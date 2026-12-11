@@ -22,7 +22,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
-from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
+from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -63,7 +63,8 @@ class _Setup:
     def __init__(self, tmp_path: Path, provider: WaitingProvider) -> None:
         settings = Settings(data_dir=tmp_path)
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
-        self.memory = MemoryTools(files, FullAutoGate())
+        self.files = files
+        self.memory = MemoryTools(files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME)
         browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
         self.mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
         policy = PolicyStore(settings.database_path)
@@ -80,7 +81,9 @@ class _Setup:
         )
 
     async def write(self, content: str) -> None:
-        result = await self.memory.memory_write(_RUN, {"file": "memory", "content": content})
+        revision = self.files.snapshot("memory").revision
+        arguments: JsonObject = {"file": "memory", "revision": revision, "content": content}
+        result = await self.memory.memory_write(_RUN, arguments)
         assert not result.is_error
 
     async def append(self, text: str) -> None:
@@ -99,17 +102,22 @@ async def _scenario(tmp_path: Path) -> None:
         transport=httpx.ASGITransport(app=app), base_url="http://max"
     ) as client:
         await setup.write("a" * 16000)
-        soul = await setup.memory.memory_write(_RUN, {"file": "soul", "content": "s" * 17000})
+        soul_now = setup.files.snapshot("soul")
+        soul_text = soul_now.data.decode("utf-8") + "- Be brief.\n"
+        soul = await setup.memory.memory_write(
+            _RUN, {"file": "soul", "revision": soul_now.revision, "content": soul_text}
+        )
         assert not soul.is_error
         assert not app.state.run_tasks
         await setup.append("b" * 500)
         assert len(app.state.run_tasks) == 1
         async with asyncio.timeout(2):
             await provider.started.wait()
-        backups = list((tmp_path / "memory-backups").glob("MEMORY-*.md"))
-        assert len(backups) == 1
-        assert backups[0].read_bytes() == (tmp_path / "MEMORY.md").read_bytes()
-        assert backups[0].stat().st_size > MEMORY_BUDGET_BYTES
+        # One copy from the agent's own write, then the tidy's own.
+        backups = sorted((tmp_path / "memory-backups").glob("MEMORY-*.md"))
+        assert len(backups) == 2
+        assert backups[-1].read_bytes() == (tmp_path / "MEMORY.md").read_bytes()
+        assert backups[-1].stat().st_size > MEMORY_BUDGET_BYTES
         assert 'memory_write(file="memory")' in provider.prompts[0]
         assert "every distinct fact" in provider.prompts[0]
         connection = provider.connections[0]
@@ -151,7 +159,7 @@ async def _scenario(tmp_path: Path) -> None:
     restarted = _Setup(tmp_path, WaitingProvider())
     await restarted.append("still within cooldown")
     assert not restarted.app.state.run_tasks
-    assert len(list((tmp_path / "memory-backups").glob("MEMORY-*.md"))) == 1
+    assert len(list((tmp_path / "memory-backups").glob("MEMORY-*.md"))) == 2
 
 
 def test_crossing_memory_budget_starts_one_visible_run(tmp_path: Path) -> None:
@@ -260,7 +268,8 @@ def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
     consolidation = MemoryConsolidation(
         tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN
     )
-    mcp = LocalMcp(browser, MemoryTools(files, FullAutoGate()).registry(), tokens)
+    memory = MemoryTools(files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME)
+    mcp = LocalMcp(browser, memory.registry(), tokens)
     shared = LocalMcp(browser, consolidation_registry(consolidation, FullAutoGate()), tokens)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     with pytest.raises(ValueError, match="own run tokens"):

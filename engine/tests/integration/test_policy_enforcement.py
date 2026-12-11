@@ -143,9 +143,12 @@ def test_blocked_memory_write_leaves_the_file_unchanged(tmp_path: Path) -> None:
         files.ensure_seeded()
         before = (tmp_path / "MEMORY.md").read_bytes()
         fixture.set_policy("memory", "block")
-        tools = MemoryTools(files, fixture.gate).registry()
+        tools = MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry()
+        revision = files.snapshot("memory").revision
         result = await tools.call(
-            fixture.run("full_auto"), "memory_write", {"file": "memory", "content": "new\n"}
+            fixture.run("full_auto"),
+            "memory_write",
+            {"file": "memory", "revision": revision, "content": "new\n"},
         )
         assert result.is_error and "Blocked by permissions: memory" in result.text
         assert (tmp_path / "MEMORY.md").read_bytes() == before
@@ -206,7 +209,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         # The app first: startup recovery would expire a card made before it.
         browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
         registry = MemoryTools(
-            MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate
+            MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate, tmp_path / "memory-backups"
         ).registry()
         mcp = LocalMcp(browser, registry, fixture.tokens)
         app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)
@@ -267,7 +270,7 @@ def _text(result: types.CallToolResult) -> str:
     return "\n".join(item.text for item in result.content if isinstance(item, types.TextContent))
 
 
-async def _blocked_calls(session: ClientSession, port: int) -> None:
+async def _blocked_calls(session: ClientSession, port: int, revision: str) -> None:
     navigated = await session.call_tool(
         "browser_navigate", {"url": f"http://127.0.0.1:{port}/fixture"}
     )
@@ -276,7 +279,9 @@ async def _blocked_calls(session: ClientSession, port: int) -> None:
         "desktop_act", {"steps": [{"action": "focus", "app": "test.editor"}]}
     )
     assert acted.isError and "desktop_control" in _text(acted)
-    wrote = await session.call_tool("memory_write", {"file": "memory", "content": "new\n"})
+    wrote = await session.call_tool(
+        "memory_write", {"file": "memory", "revision": revision, "content": "new\n"}
+    )
     assert wrote.isError and "memory" in _text(wrote)
 
 
@@ -303,7 +308,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
             BrowserTools(browser, fixture.gate)
             .registry()
             .combined(DesktopTools(service, fixture.gate).registry())
-            .combined(MemoryTools(files, fixture.gate).registry())
+            .combined(MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry())
         )
         mcp = LocalMcp(browser, registry, fixture.tokens)
         app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)
@@ -330,7 +335,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
-                await _blocked_calls(session, port)
+                await _blocked_calls(session, port, files.snapshot("memory").revision)
         assert hits == []
         assert driver.applied == []
         assert (tmp_path / "MEMORY.md").read_bytes() == before
