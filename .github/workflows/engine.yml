@@ -1,7 +1,8 @@
 name: engine
 
 # Runs on every pull request so the "engine" check can be required on main: when
-# nothing under engine/ changed, the job is skipped, and a skipped job passes.
+# no engine inputs changed, the jobs are skipped, and skipped jobs pass. The
+# packaged defaults live under engine/src/maxd/defaults/, inside engine/.
 on:
   pull_request:
   push:
@@ -46,3 +47,73 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run basedpyright
       - run: uv run pytest
+
+  engine-mac:
+    name: engine tests (mac)
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      # Only the darwin-marked tests: the Linux job already runs the rest.
+      # MAX_RUN_DESKTOP_LIVE stays unset, so the opt-in live capture tests skip;
+      # the Accessibility test skips itself when the runner has no grant.
+      - name: Run macOS engine tests without live capture
+        run: uv run pytest -m "mac and not live" -rs
+
+  wheel:
+    name: wheel build and start smoke
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    # macOS: maxd reads the ComputerName with scutil at startup, so the
+    # installed daemon only starts on a Mac, which is where it ships.
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      # Build the wheel, install it into a clean venv (no source tree on the
+      # path), and start the installed maxd: the packaged defaults must be in
+      # the wheel and the daemon must answer /v1/health.
+      - name: Build, install and start the wheel
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/wheel"
+          uv venv "$RUNNER_TEMP/wheel-venv" --python 3.13
+          uv pip install --python "$RUNNER_TEMP/wheel-venv/bin/python" "$RUNNER_TEMP"/wheel/*.whl
+          "$RUNNER_TEMP/wheel-venv/bin/python" - <<'PY'
+          from importlib.resources import files
+
+          for name in ("SOUL.md", "MEMORY.md"):
+              text = files("maxd").joinpath("defaults", name).read_text(encoding="utf-8")
+              assert text.strip(), f"packaged defaults/{name} is empty"
+          PY
+          mkdir -p "$RUNNER_TEMP/maxd-data" "$RUNNER_TEMP/maxd-logs"
+          printf '{"turns":[[]]}' > "$RUNNER_TEMP/script.json"
+          MAX_TEST_MODE=1 MAX_PROVIDER=scripted \
+            MAX_SCRIPTED_PROVIDER_FILE="$RUNNER_TEMP/script.json" \
+            MAX_DATA_DIR="$RUNNER_TEMP/maxd-data" MAX_LOG_DIR="$RUNNER_TEMP/maxd-logs" \
+            "$RUNNER_TEMP/wheel-venv/bin/maxd" &
+          maxd_pid=$!
+          trap 'kill "$maxd_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            if curl -fs http://127.0.0.1:8770/v1/health; then
+              echo
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "maxd did not answer /v1/health in time"
+          exit 1

@@ -15,12 +15,25 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.desktop.mac import MacDriver
+from maxd.desktop.permissions import read_permissions
 from maxd.desktop.service import DesktopService
 from support.gates import FullAutoGate
 
+
+def _grants_missing() -> bool:
+    if sys.platform != "darwin":
+        return True
+    permissions = read_permissions()
+    return permissions.accessibility != "granted" or permissions.screen_recording != "granted"
+
+
 pytestmark = [
     pytest.mark.mac,
-    pytest.mark.skipif(sys.platform != "darwin", reason="requires Mac Accessibility"),
+    # CI runners have no Accessibility or Screen Recording grant; skip there
+    # instead of failing, and run for real on a granted Mac session.
+    pytest.mark.skipif(
+        _grants_missing(), reason="requires Mac Accessibility and Screen Recording grants"
+    ),
 ]
 
 _BUNDLE = "com.apple.TextEdit"
