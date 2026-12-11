@@ -60,6 +60,78 @@ final class ChatScrollAnchorTests: XCTestCase {
         XCTAssertTrue(chatReadsAtBottom(from: keyboardUp(offset: 1_200), to: bottom, wasAtBottom: false))
     }
 
+    /// The keyboard rising only shrinks the viewport: the offset stays, so
+    /// the end slips under the keyboard and the transcript scrolls it back
+    /// for an owner who read at the bottom.
+    func testKeyboardRisingKeepsAnOwnerAtTheBottomPinned() {
+        let before = keyboardDown(offset: 1_883 - 172 - 553)
+        let risen = ChatScrollMetrics(contentOffsetY: before.contentOffsetY, containerHeight: 308, contentHeight: 1_883, topInset: 172)
+        XCTAssertTrue(chatScrollViewportResized(from: before, to: risen))
+        XCTAssertFalse(chatIsAtBottom(risen))
+        XCTAssertTrue(chatReadsAtBottom(from: before, to: risen, wasAtBottom: true))
+        XCTAssertTrue(chatScrollKeepsEndInView(from: before, to: risen, wasAtBottom: true))
+        // An owner reading further up stays where they read.
+        XCTAssertFalse(chatScrollKeepsEndInView(from: before, to: risen, wasAtBottom: false))
+    }
+
+    /// The scroll view may move the offset while the keyboard animates; a
+    /// resized viewport is never the owner scrolling away.
+    func testAnOffsetMovedWithTheKeyboardIsNotTheOwnerScrolling() {
+        let before = keyboardDown(offset: 1_158)
+        let risen = keyboardUp(offset: 1_200)
+        XCTAssertTrue(chatReadsAtBottom(from: before, to: risen, wasAtBottom: true))
+        XCTAssertTrue(chatScrollKeepsEndInView(from: before, to: risen, wasAtBottom: true))
+    }
+
+    /// The keyboard falling clamps the offset to the larger viewport, which
+    /// already shows the end: nothing to scroll, and the owner stays pinned.
+    func testKeyboardFallingKeepsTheOwnerAtTheBottom() {
+        let up = keyboardUp(offset: 1_403)
+        let down = keyboardDown(offset: 1_883 - 172 - 553)
+        XCTAssertTrue(chatReadsAtBottom(from: up, to: down, wasAtBottom: true))
+        XCTAssertFalse(chatScrollKeepsEndInView(from: up, to: down, wasAtBottom: true))
+    }
+
+    /// A second line in the composer grows the bar under a still offset.
+    func testComposerGrowingKeepsTheEndInView() {
+        let before = keyboardUp(offset: 1_403)
+        let taller = ChatScrollMetrics(contentOffsetY: 1_403, containerHeight: 250, contentHeight: 1_883, topInset: 172)
+        XCTAssertTrue(chatScrollKeepsEndInView(from: before, to: taller, wasAtBottom: true))
+    }
+
+    /// After a chat opens, lazy rows, cards and the live card take their
+    /// real heights under a still offset: the end is kept in view. Once the
+    /// owner scrolls away, growth leaves them where they read.
+    func testRowsMeasuringLateKeepTheEndInViewOnlyAtTheBottom() {
+        let opened = keyboardDown(offset: 1_158)
+        var measured = opened
+        measured.contentHeight += 400
+        XCTAssertTrue(chatScrollKeepsEndInView(from: opened, to: measured, wasAtBottom: true))
+        let scrolledUp = keyboardDown(offset: 400)
+        XCTAssertFalse(chatReadsAtBottom(from: opened, to: scrolledUp, wasAtBottom: true))
+        var grownAbove = scrolledUp
+        grownAbove.contentHeight += 400
+        XCTAssertFalse(chatScrollKeepsEndInView(from: scrolledUp, to: grownAbove, wasAtBottom: false))
+    }
+
+    /// The jump circle shows only more than one viewport above the end.
+    func testJumpToEndShowsMoreThanAScreenAboveTheEnd() {
+        let bottom = 1_883 - 172 - 553.0
+        XCTAssertEqual(chatScrollDistanceFromEnd(keyboardDown(offset: bottom)), 0)
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom)))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 300)))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 553)))
+        XCTAssertTrue(chatShowsJumpToEnd(keyboardDown(offset: bottom - 554)))
+        XCTAssertFalse(
+            chatShowsJumpToEnd(ChatScrollMetrics(contentOffsetY: -172, containerHeight: 553, contentHeight: 553, topInset: 172))
+        )
+        XCTAssertFalse(chatShowsJumpToEnd(ChatScrollMetrics(contentOffsetY: 0, containerHeight: 0, contentHeight: 900, topInset: 0)))
+    }
+
+    private func keyboardDown(offset: Double) -> ChatScrollMetrics {
+        ChatScrollMetrics(contentOffsetY: offset, containerHeight: 553, contentHeight: 1_883, topInset: 172)
+    }
+
     private func keyboardUp(offset: Double) -> ChatScrollMetrics {
         ChatScrollMetrics(contentOffsetY: offset, containerHeight: 308, contentHeight: 1_883, topInset: 172)
     }

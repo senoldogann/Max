@@ -14,16 +14,18 @@ public struct ChatScreen: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @State private var transcriptViewportHeight: CGFloat = 0
-    /// The topmost visible row: the scroll position's identity, so a
-    /// re-layout (an appearance change) keeps that row in view.
-    @State private var topRowID: ChatTimelineRow.ID?
-    /// Whether the owner is reading at the bottom, where a size change
-    /// keeps them and what Max adds scrolls into view; scrolled up, a size
-    /// change keeps the top row instead.
+    /// The scroll position's identity: the bottom row while the owner reads
+    /// at the bottom, the topmost visible row once they scrolled up, so a
+    /// re-layout (an appearance change, a cached chat refreshed) keeps the
+    /// same place in view.
+    @State private var anchorRowID: ChatTimelineRow.ID?
+    /// Whether the owner is reading at the bottom, where a size change, the
+    /// keyboard and the composer keep them and what Max adds scrolls into
+    /// view; scrolled up, a size change keeps the top row instead.
     @State private var atBottom = true
-    /// The live card's height, which follows the stream's aspect ratio and
-    /// so can change after the card was scrolled into view.
-    @State private var liveCardHeight: CGFloat = 0
+    /// Whether the jump-to-latest circle shows above the composer.
+    @State private var showsJumpToEnd = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
@@ -155,13 +157,25 @@ public struct ChatScreen: View {
                     ChatEmptyState(isLoading: session.isLoading)
                 }
             }
-            .scrollPosition(id: $topRowID, anchor: .top)
+            // Inside the composer bar's safe area, so it floats just above the
+            // composer (and the keyboard), centered.
+            .overlay(alignment: .bottom) {
+                if showsJumpToEnd {
+                    ChatJumpToEndButton { scrollToEnd(proxy, animated: !reduceMotion) }
+                        .padding(.bottom, 8)
+                        .transition(.opacity)
+                }
+            }
+            .scrollPosition(id: $anchorRowID, anchor: sizeChangeAnchor)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(sizeChangeAnchor, for: .sizeChanges)
             .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
-                transcriptViewportHeight = CGFloat(new.containerHeight)
-                atBottom = chatReadsAtBottom(from: old, to: new, wasAtBottom: atBottom)
+                followGeometry(from: old, to: new, proxy: proxy)
             }
+            // Opening a chat, switching to another one or coming back to it
+            // lands at its end, cached or fresh, short or long.
+            .onAppear { landAtEnd(proxy) }
+            .onChange(of: session.openConversationID) { landAtEnd(proxy) }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
             // The transcript scrolls under the top chrome and under the composer; the
@@ -176,14 +190,43 @@ public struct ChatScreen: View {
             .onChange(of: chatScrollTail(session.transcript)) { old, new in
                 followTail(from: old, to: new, proxy: proxy)
             }
-            // The card renders once its shared model exists, which can land after
-            // the card's turn to show, and its frame takes the stream's aspect
-            // ratio later still; keep its lower edge above the composer each time.
-            .onChange(of: liveCardHeight) { _, height in
-                guard height > 0, atBottom, chatScrollTarget(session.transcript) == .liveBrowserCard
-                else { return }
-                proxy.scrollTo(ChatTimelineRow.ID.liveBrowserCard, anchor: .bottom)
-            }
+        }
+    }
+
+    /// One change of the transcript's geometry: the viewport's height for a
+    /// short chat's layout, where the owner reads, the jump circle, and the
+    /// end kept above the composer. The keyboard rising, the composer growing
+    /// and rows, cards or the live card taking their real heights all keep an
+    /// owner reading at the bottom there, through this one rule.
+    private func followGeometry(from old: ChatScrollMetrics, to new: ChatScrollMetrics, proxy: ScrollViewProxy) {
+        transcriptViewportHeight = CGFloat(new.containerHeight)
+        let keepsEnd = chatScrollKeepsEndInView(from: old, to: new, wasAtBottom: atBottom)
+        atBottom = chatReadsAtBottom(from: old, to: new, wasAtBottom: atBottom)
+        let showsJump = chatShowsJumpToEnd(new)
+        if showsJump != showsJumpToEnd {
+            withAnimation(.easeOut(duration: 0.2)) { showsJumpToEnd = showsJump }
+        }
+        if keepsEnd {
+            scrollToEnd(proxy)
+        }
+    }
+
+    /// A chat opened or came back: the owner reads at its end again, so the
+    /// rows measuring their real heights afterwards keep the end in view.
+    private func landAtEnd(_ proxy: ScrollViewProxy) {
+        atBottom = true
+        showsJumpToEnd = false
+        scrollToEnd(proxy)
+    }
+
+    /// Scrolls the transcript's last visible item to the bottom, above the
+    /// composer: the only way the transcript scrolls itself.
+    private func scrollToEnd(_ proxy: ScrollViewProxy, animated: Bool = false) {
+        guard let target = chatScrollTarget(session.transcript) else { return }
+        if animated {
+            withAnimation { proxy.scrollTo(target, anchor: .bottom) }
+        } else {
+            proxy.scrollTo(target, anchor: .bottom)
         }
     }
 
@@ -192,13 +235,8 @@ public struct ChatScreen: View {
     /// of Max's additions only when the owner reads at the bottom. Only the
     /// dots animate in.
     private func followTail(from old: ChatScrollTail, to new: ChatScrollTail, proxy: ScrollViewProxy) {
-        guard chatScrollFollowsTail(from: old, to: new, atBottom: atBottom), let target = new.target
-        else { return }
-        if chatScrollAnimatesTail(from: old, to: new) {
-            withAnimation { proxy.scrollTo(target, anchor: .bottom) }
-        } else {
-            proxy.scrollTo(target, anchor: .bottom)
-        }
+        guard chatScrollFollowsTail(from: old, to: new, atBottom: atBottom) else { return }
+        scrollToEnd(proxy, animated: chatScrollAnimatesTail(from: old, to: new))
     }
 
     @ViewBuilder
@@ -259,8 +297,9 @@ public struct ChatScreen: View {
             && !poppedReplyIDs.contains(message.id)
     }
 
-    /// The size-change anchor for where the owner is reading: the bottom
-    /// when they are there, the topmost row when they scrolled up.
+    /// The size-change and scroll-position anchor for where the owner is
+    /// reading: the bottom when they are there, the topmost row when they
+    /// scrolled up.
     private var sizeChangeAnchor: UnitPoint {
         switch chatScrollSizeChangeAnchor(atBottom: atBottom) {
         case .bottom: .bottom
@@ -279,8 +318,6 @@ public struct ChatScreen: View {
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { liveCardHeight = $0 }
-            .onDisappear { liveCardHeight = 0 }
             .id(ChatTimelineRow.ID.liveBrowserCard)
         }
     }
