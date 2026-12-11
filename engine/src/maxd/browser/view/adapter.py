@@ -59,6 +59,9 @@ class BrowserView:
         self._session = session
         self._run_id = run_id
         self._previous: PreviousView | None = None
+        # The page a find read before any view existed: its refs are actable
+        # against this URL, while the diff base stays unset.
+        self._find_url: str | None = None
         self._visible_refs: dict[str, ElementRef] = {}
         self._epoch = 0
         self._generation = session.generation(run_id)
@@ -75,13 +78,16 @@ class BrowserView:
             self._generation = generation
             self._epoch += 1
             self._previous = None
+            self._find_url = None
             self._visible_refs = {}
         return self._epoch
 
     def issued_url(self) -> str:
         """URL attached to the latest issued view, without reading the browser again."""
         _ = self.epoch
-        return self._previous.url if self._previous is not None else "about:blank"
+        if self._previous is not None:
+            return self._previous.url
+        return self._find_url or "about:blank"
 
     def issued_ref(self, ref: str) -> ElementRef | None:
         """The driver role and name for a ref present in that issued view."""
@@ -109,6 +115,7 @@ class BrowserView:
 
     def _remember(self, rendered: RenderedView) -> None:
         self._previous = rendered.previous
+        self._find_url = None
         body = rendered.previous.body
         refs = {line.ref for line in parse_snapshot(body) if line.role and line.ref is not None}
         self._visible_refs = {
@@ -119,6 +126,7 @@ class BrowserView:
         """Go to ``url`` and return the full budgeted view of the page there."""
         self._epoch = self.epoch + 1
         self._previous = None
+        self._find_url = None
         self._visible_refs = {}
         try:
             await self._session.navigate(self._run_id, url)
@@ -146,6 +154,11 @@ class BrowserView:
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
         found = render_find(snapshot, text, secrets.token_hex(8))
+        if self._previous is None and self._find_url != snapshot.url:
+            # Without a view the refs answer for the page the finds read; one
+            # from another page would pass the gate under this page's URL.
+            self._find_url = snapshot.url
+            self._visible_refs = {}
         shown = set(found.refs)
         self._visible_refs.update(
             {
@@ -176,12 +189,14 @@ class BrowserView:
         lines: list[str] = [_outcome_line(step) for step in result.results]
         if any(step.error_code == "approval_target_changed" for step in result.results):
             self._previous = None
+            self._find_url = None
             self._visible_refs = {}
             return "\n".join(lines)
         try:
             snapshot = await self._session.snapshot(self._run_id)
         except BrowserDriverError as error:
             self._previous = None
+            self._find_url = None
             self._visible_refs = {}
             lines.append(_error_line(error.code, str(error)))
             return "\n".join(lines)

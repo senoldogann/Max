@@ -75,7 +75,11 @@ def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
     return "\n".join(part for part in parts if part)
 
 
-def _fit(body: str, available: int) -> str:
+_SCROLL_NOTE = "scroll, then look again"
+_NARROWER_NOTE = "search with narrower text"
+
+
+def _fit(body: str, available: int, cut_note: str) -> str:
     """``body`` cut at a line boundary to ``available`` characters, saying how
     many lines the budget dropped instead of dropping them silently."""
     fitted, dropped = fit_to_budget(body, max(available, 0))
@@ -84,7 +88,7 @@ def _fit(body: str, available: int) -> str:
     for _ in range(3):
         note: str = (
             f"# truncated: {dropped} more lines beyond the "
-            f"{VIEW_BUDGET_CHARS}-character budget; scroll, then look again"
+            f"{VIEW_BUDGET_CHARS}-character budget; {cut_note}"
         )
         fitted, dropped = fit_to_budget(body, max(available - len(note) - 1, 0))
         if len(fitted) + 1 + len(note) <= available:
@@ -92,16 +96,16 @@ def _fit(body: str, available: int) -> str:
     return fitted
 
 
-def _fenced(url: str, body: str, nonce: str) -> str:
+def _fenced(url: str, body: str, nonce: str, cut_note: str) -> str:
     """``body`` fenced as untrusted, fitted so the fenced result as a whole
     stays within the budget (the fence itself counts)."""
     available: int = VIEW_BUDGET_CHARS - len(fence_untrusted(url, "", nonce))
-    text: str = fence_untrusted(url, _fit(body, available), nonce)
+    text: str = fence_untrusted(url, _fit(body, available, cut_note), nonce)
     while len(text) > VIEW_BUDGET_CHARS and available > 0:
         # Fencing can grow the body (a closing tag written by the page is
         # broken), so refit by the overflow until the result fits.
         available -= len(text) - VIEW_BUDGET_CHARS
-        text = fence_untrusted(url, _fit(body, available), nonce)
+        text = fence_untrusted(url, _fit(body, available, cut_note), nonce)
     return text
 
 
@@ -138,19 +142,25 @@ def render_view(snapshot: RawSnapshot, previous: PreviousView | None, nonce: str
     """
     body: str = _full_body(snapshot)
     current: PreviousView = PreviousView(
-        url=snapshot.url, body=_fit(body, _body_budget(snapshot, nonce))
+        url=snapshot.url, body=_fit(body, _body_budget(snapshot, nonce), _SCROLL_NOTE)
     )
     if previous is None or previous.url != snapshot.url:
         return RenderedView(
-            text=_fenced(snapshot.url, current.body, nonce), previous=current, is_diff=False
+            text=_fenced(snapshot.url, current.body, nonce, _SCROLL_NOTE),
+            previous=current,
+            is_diff=False,
         )
     diff: ViewDiff = diff_views(previous.body, current.body)
     if not prefer_diff(diff, current.body):
         return RenderedView(
-            text=_fenced(snapshot.url, current.body, nonce), previous=current, is_diff=False
+            text=_fenced(snapshot.url, current.body, nonce, _SCROLL_NOTE),
+            previous=current,
+            is_diff=False,
         )
     return RenderedView(
-        text=_fenced(snapshot.url, render_diff(diff), nonce), previous=current, is_diff=True
+        text=_fenced(snapshot.url, render_diff(diff), nonce, _SCROLL_NOTE),
+        previous=current,
+        is_diff=True,
     )
 
 
@@ -160,6 +170,13 @@ def _body_budget(snapshot: RawSnapshot, nonce: str) -> int:
 
 
 _FIND_LIMIT = 30
+
+
+def _limit_note(count: int) -> str:
+    """Says a find list stopped at its limit, so the model knows there may be more."""
+    if count < _FIND_LIMIT:
+        return ""
+    return f" (the first {_FIND_LIMIT}; there may be more)"
 
 
 def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
@@ -176,11 +193,16 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     if not hits and not links:
         body = "# no matches on this page; try different text, or browser_look"
     else:
-        parts = [f"# {len(hits)} matching lines, {len(links)} matching links", *hits]
+        lines_note = _limit_note(len(hits))
+        links_note = _limit_note(len(links))
+        header = (
+            f"# {len(hits)} matching lines{lines_note}, {len(links)} matching links{links_note}"
+        )
+        parts = [header, *hits]
         if links:
             parts += ["# links:", *links]
         body = "\n".join(parts)
-    text = _fenced(snapshot.url, body, nonce)
+    text = _fenced(snapshot.url, body, nonce, _NARROWER_NOTE)
     # Only refs that survived the budget fit are shown, so only those are actable.
     shown = [line.ref for line in parse_snapshot(text) if line.ref is not None]
     link_refs = {link.split(maxsplit=1)[0] for link in links}

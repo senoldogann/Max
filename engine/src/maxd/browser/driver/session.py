@@ -316,7 +316,7 @@ class ChromeSession:
     async def probe_checks(self, run_id: str) -> Reading:
         """The human checks in front of the run's page, for the gate to weigh."""
         async with self._lock:
-            return await find_checks(self._require_page(run_id))
+            return await find_checks(self._require_page(run_id), set(), None)
 
     async def check(
         self,
