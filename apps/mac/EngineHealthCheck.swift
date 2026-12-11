@@ -4,7 +4,7 @@ import OSLog
 
 /// Loopback health plus the authenticated `GET /v1/version`, polled for up to 30 s after a
 /// kickstart. Writes one bounded verdict line to engine-install.log.
-struct EngineHealthCheck: Sendable {
+nonisolated struct EngineHealthCheck: Sendable {
     let root: URL
 
     func verify(build: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
@@ -59,7 +59,7 @@ struct EngineHealthCheck: Sendable {
 }
 
 /// Appends one line to engine-install.log; a failed write goes to the unified log instead.
-func writeEngineInstallLog(_ message: String, to log: FileHandle) {
+nonisolated func writeEngineInstallLog(_ message: String, to log: FileHandle) {
     do {
         try log.write(contentsOf: Data((message + "\n").utf8))
     } catch {
