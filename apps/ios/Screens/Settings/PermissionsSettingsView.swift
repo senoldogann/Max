@@ -79,7 +79,7 @@ struct PermissionsSettingsView: View {
     }
 
     private func load() async {
-        guard case .connected(let client) = connection else { return }
+        guard case .connected(let client, _) = connection else { return }
         do {
             permissions = try await client.permissions()
             failure = nil

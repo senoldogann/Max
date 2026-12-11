@@ -12,7 +12,9 @@ import SwiftUI
 /// directory with `SIMCTL_CHILD_MAX_DATA_DIR`. That code is compiled only
 /// for the Simulator, so a device build has no path to the token file.
 enum IOSConnection {
-    case connected(MaxClient)
+    /// The client and the device token it holds, kept so a reconnect can
+    /// tell a fresh token from the one maxd just rejected.
+    case connected(MaxClient, String)
     /// No paired token: show the pairing screen.
     case unpaired
     /// maxd did not answer, but the chat can still open on its cached history.
@@ -31,7 +33,8 @@ enum IOSConnection {
                     deviceToken: credentials.token,
                     session: .shared,
                     diagnostics: .shared
-                )
+                ),
+                credentials.token
             )
         }
         #if targetEnvironment(simulator)
@@ -43,7 +46,8 @@ enum IOSConnection {
                     dataDirectory: LocalDeviceToken.defaultDataDirectory()
                 )
                 return .connected(
-                    MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
+                    MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared),
+                    token
                 )
             } catch LocalDeviceTokenError.missingFile {
                 return .unpaired
@@ -53,6 +57,21 @@ enum IOSConnection {
         #else
             return .unpaired
         #endif
+    }
+
+    /// The device token the client holds, or nil without a client.
+    var token: String? {
+        if case .connected(_, let token) = self {
+            return token
+        }
+        return nil
+    }
+
+    /// Why the app is unavailable after maxd rejected its token.
+    static var tokenRejectedReason: String {
+        String(
+            localized: "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect."
+        )
     }
 
     /// Why there is no connection, or nil when connected.

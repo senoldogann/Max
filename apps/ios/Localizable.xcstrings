@@ -611,6 +611,22 @@
         }
       }
     },
+    "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max bu iPhone'u artık kabul etmiyor. Yeniden bağlanmak için tekrar eşleştir."
+          }
+        }
+      }
+    },
     "Max suggests work here from your goals." : {
       "localizations" : {
         "tr" : {
