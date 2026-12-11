@@ -4026,6 +4026,70 @@
           }
         }
       }
+    },
+    "Check this message before resending." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check this message before resending."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar göndermeden önce bu mesajı kontrol et."
+          }
+        }
+      }
+    },
+    "Max couldn’t save this message. Your draft is still here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t save this message. Your draft is still here."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu mesajı kaydedemedi. Taslağın hâlâ burada."
+          }
+        }
+      }
+    },
+    "Review draft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review draft"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taslağı gözden geçir"
+          }
+        }
+      }
+    },
+    "Waiting in line" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting in line"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sırada"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

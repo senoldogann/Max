@@ -292,6 +292,24 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
+- **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
+  message and its run together, then claims the oldest waiting item only when that chat is idle. Different
+  chats can still run independently. The prompt sees only its owner message and earlier turns, not later
+  waiting messages or work stopped before its turn. A running reply's approval still blocks that chat.
+  Devices discover support from the optional `chat_queue` capability on `GET /v1/version`.
+  The native clients save a private, per-pairing pending message under Application Support before clearing
+  the composer. Retrying `PUT /v1/conversations/{id}/messages/{message_id}` with the same UUID and text is
+  safe. A rollback to a daemon without the PUT route cannot accept a duplicate. The POST route remains for
+  older clients. A different chat or text for an existing UUID fails with 409. An ambiguous legacy POST is
+  kept for owner review, not resent automatically. Acknowledgements and linked owner history use the same
+  `run_state` values: `queued`, `running`, `done`, `error`. Legacy rows may omit the field. Replies and error
+  events are bound to that run, not to message timestamps. `GET /v1/runs/active` lists unfinished work with
+  `status` (`queued` or `running`). Both intentionally count for the forced settings-restart check, because a
+  settings change can also invalidate the provider selected for waiting work.
+  The optional SSE query `include_started=true` signals actual start without assigning a
+  resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
+  mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
+  Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as interrupted and
   tells the owner. Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires

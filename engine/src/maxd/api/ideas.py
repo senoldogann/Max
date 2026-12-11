@@ -112,7 +112,7 @@ def _accept(
     chat = conversations.create_conversation(spec.title)
     if conversations.update_conversation(chat.id, None, "ask_risky") is None:
         raise HTTPException(409, detail="The new conversation is unavailable.")
-    run_id = launcher.interactive(chat.id, spec.prompt)
+    run_id = launcher.interactive(chat.id, spec.prompt, None)
     if run_id is None:
         raise HTTPException(409, detail="The new conversation is unavailable.")
     return AcceptedChatIdea(kind="chat", conversation_id=chat.id, run_id=run_id)

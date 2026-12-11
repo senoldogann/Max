@@ -55,6 +55,7 @@ public struct ChatTranscript: Equatable, Sendable {
     public var activeToolName: String?
     /// Characters of assistant text streamed in the current run.
     public var streamedTextLength: Int
+    var runOwnerMessageID: UUID?
     public var isRunning: Bool
     /// Reactions that fired and have not finished playing on the avatar.
     public var pendingReactions: Set<AvatarReaction>
@@ -127,6 +128,8 @@ public func applying(
 ) -> ChatTranscript {
     var next = transcript
     switch event {
+    case .started:
+        next = startingQueuedReply(in: next)
     case .textDelta(let text):
         next.activeToolName = nil
         next.streamedTextLength += text.count
@@ -146,10 +149,16 @@ public func applying(
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
     case .error(let code, let message, let detail):
+        let ownerID = next.runOwnerMessageID
         next = endingRun(next)
-        next.failure = runErrorText(
-            for: MessageFailureOut(code: code, message: message, errorDetail: detail), locale: locale
-        )
+        let failure = MessageFailureOut(code: code, message: message, errorDetail: detail)
+        let caption = runErrorText(for: failure, locale: locale)
+        if let index = next.messages.firstIndex(where: { $0.id == ownerID }) {
+            next.messages[index].failure = caption
+            next.messages[index].failureSource = failure
+        } else {
+            next.failure = caption
+        }
         next.pendingReactions.insert(.blocked)
     }
     return next
@@ -202,7 +211,7 @@ public func requestingApproval(
             category: category,
             summary: summary,
             status: .pending,
-            afterMessageID: next.messages.last?.id,
+            afterMessageID: next.messages.prefix(replyInsertionIndex(next)).last?.id,
             isDeciding: false,
             decisionError: nil
         )
@@ -277,8 +286,21 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
         return
     }
     let id = UUID()
-    transcript.messages.append(ChatMessage(id: id, role: .assistant, text: text, date: date, failure: nil))
+    let index = replyInsertionIndex(transcript)
+    transcript.messages.insert(
+        ChatMessage(id: id, role: .assistant, text: text, date: date, failure: nil), at: index
+    )
     transcript.collectingReplyID = id
+}
+
+private func replyInsertionIndex(_ transcript: ChatTranscript) -> Int {
+    let messages = transcript.messages
+    if let owner = messages.firstIndex(where: { $0.id == transcript.runOwnerMessageID }),
+       let followingOwner = messages[(owner + 1)...].firstIndex(where: { $0.role == .owner })
+    {
+        return followingOwner
+    }
+    return messages.endIndex
 }
 
 /// The transcript after the run stops without a reply: the messages stay,
@@ -287,6 +309,10 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
 /// caller's job: a lost engine already says so under the composer.
 func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
     var next = completingReplySegment(in: transcript)
+    if let index = next.messages.firstIndex(where: { $0.id == next.runOwnerMessageID }) {
+        next.messages[index].runState = nil
+    }
+    next.runOwnerMessageID = nil
     next.isRunning = false
     next.activeToolName = nil
     next.streamedTextLength = 0

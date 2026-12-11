@@ -40,6 +40,7 @@ def engine_lifespan(
             stack.push_async_callback(runs.close)
             stack.callback(pairing.close)
             pairing.resume()
+            runs.resume_queue()
             scheduler = Scheduler(schedules, runs.scheduled, clock, schedules_changed, ideas.daily)
             worker = asyncio.create_task(scheduler.run(), name="schedule-loop")
             try:

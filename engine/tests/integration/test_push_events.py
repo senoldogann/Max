@@ -387,7 +387,7 @@ def test_an_interactive_run_does_not_push_its_finish(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
-        fixture.launcher.interactive(conversation.id, "hello")
+        fixture.launcher.interactive(conversation.id, "hello", None)
         run_id = _last_run_id(fixture.settings)
         await _wait_finished(fixture.settings, run_id)
         await fixture.notifier.wait_idle()

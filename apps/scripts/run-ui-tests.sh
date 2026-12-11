@@ -385,7 +385,8 @@ mac_chat() {
 mac_approvals_act() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder
 }
 
 mac_approvals_expire() {

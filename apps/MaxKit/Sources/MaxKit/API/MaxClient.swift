@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 private struct CreateConversationRequest: Encodable {
@@ -67,6 +68,12 @@ public actor MaxClient {
         self.diagnostics = diagnostics
     }
 
+    /// Keep a journal scoped to the paired endpoint; never store the token itself.
+    func pendingChatScope() -> String {
+        let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)\0\(deviceToken)".utf8)
+        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Reuses the existing device-authenticated browser stream for an explicit chat view.
     public func makeChatLiveView() async -> LiveViewModel? {
         guard let webSocketURL = liveWebSocketBaseURL(from: baseURL) else { return nil }
@@ -132,8 +139,14 @@ public actor MaxClient {
 
     public func sendMessage(conversationID: String, text: String) async throws -> CreatedRun {
         try await perform(
-            .post,
-            path: "v1/conversations/\(conversationID)/messages",
+            .post, path: "v1/conversations/\(conversationID)/messages",
+            body: CreateMessageRequest(text: text)
+        )
+    }
+
+    func sendQueuedMessage(conversationID: String, text: String, messageID: UUID) async throws -> CreatedRun {
+        try await perform(
+            .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
             body: CreateMessageRequest(text: text)
         )
     }

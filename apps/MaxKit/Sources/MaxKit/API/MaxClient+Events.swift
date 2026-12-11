@@ -32,11 +32,10 @@ extension MaxClient {
                 )
             }
             do {
-                let outcome = try await openStream(
-                    runID: runID, lastEventID: lastEventID, continuation: continuation
+                let finished = try await openStream(
+                    runID: runID, lastEventID: &lastEventID, continuation: continuation
                 )
-                lastEventID = outcome.lastEventID
-                if outcome.finished {
+                if finished {
                     return
                 }
                 await diagnostics.record(
@@ -66,19 +65,16 @@ extension MaxClient {
         }
     }
 
-    private struct StreamOutcome {
-        var finished: Bool
-        var lastEventID: String?
-    }
-
     /// Opens one SSE connection. Reports whether a terminal event ended the
-    /// run and the last frame id seen, so the next attempt can resume.
+    /// run and keeps the resume cursor even if reading the socket throws.
     private func openStream(
         runID: String,
-        lastEventID: String?,
+        lastEventID: inout String?,
         continuation: AsyncThrowingStream<RunEvent, Error>.Continuation
-    ) async throws -> StreamOutcome {
-        var request = URLRequest(url: baseURL.appendingPathComponent("v1/runs/\(runID)/events"))
+    ) async throws -> Bool {
+        let url = baseURL.appendingPathComponent("v1/runs/\(runID)/events")
+            .appending(queryItems: [URLQueryItem(name: "include_started", value: "true")])
+        var request = URLRequest(url: url)
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         if let lastEventID {
@@ -104,7 +100,6 @@ extension MaxClient {
         // Feed raw bytes line by line: `AsyncBytes.lines` drops the blank
         // lines that end SSE frames, so no frame would ever dispatch.
         var parser = SSEParser()
-        var seenID = lastEventID
         var line = Data()
         for try await byte in bytes {
             line.append(byte)
@@ -112,19 +107,19 @@ extension MaxClient {
             let frames = parser.feed(line)
             line.removeAll(keepingCapacity: true)
             for frame in frames {
-                seenID = frame.id ?? seenID
                 let event = try await decodeEvent(frame)
+                lastEventID = frame.id ?? lastEventID
                 continuation.yield(event)
                 if event.isTerminal {
                     await diagnostics.record(
                         .stream(at: .now, event: .disconnect, detail: "terminal_event")
                     )
                     continuation.finish()
-                    return StreamOutcome(finished: true, lastEventID: seenID)
+                    return true
                 }
             }
         }
-        return StreamOutcome(finished: false, lastEventID: seenID)
+        return false
     }
 
     private func decodeEvent(_ frame: SSEFrame) async throws -> RunEvent {

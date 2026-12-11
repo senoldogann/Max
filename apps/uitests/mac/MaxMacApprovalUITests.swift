@@ -61,6 +61,28 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
     }
 
+    /// The first approval gives the test a deterministic slow run without a sleep.
+    @MainActor
+    func testSendWhileReplyWaitsAndShowsBothRepliesInOrder() async throws {
+        let app = try await launchAskRiskyChat()
+        requireActingWindow()
+        send("First message", in: app)
+        awaitApprovalCard(in: app)
+        send("Second message", in: app)
+        let queued = app.descendants(matching: .any)["chat-message-queued"].firstMatch
+        XCTAssertTrue(queued.waitForExistence(timeout: 8))
+        XCTAssertTrue(E2EHarness.transcriptElement(containingLabel: "Second message", in: app).exists)
+        decide(Label.allow, in: app)
+        assertText(Self.allowedText, in: app, timeout: 8)
+        awaitApprovalCard(in: app)
+        XCTAssertTrue(queued.waitForNonExistence(timeout: 8))
+        decide(Label.deny, in: app)
+        assertText(Self.deniedText, in: app, timeout: 8)
+        let first = E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app)
+        let second = E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app)
+        XCTAssertLessThan(first.frame.midY, second.frame.midY)
+    }
+
     /// Deny: the card shows, Reddet ends the run with the denied text.
     @MainActor
     func testApprovalDenyEndsRun() async throws {

@@ -146,6 +146,12 @@ MIGRATIONS: tuple[str, ...] = (
         ON problem_report_admissions(device_id, received_at);
     CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(received_at);
     """,
+    """
+    ALTER TABLE runs ADD COLUMN chat_started INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE messages ADD COLUMN run_id TEXT REFERENCES runs(id);
+    CREATE UNIQUE INDEX messages_run_role ON messages(run_id, role) WHERE run_id IS NOT NULL;
+    CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
+    """,
 )
 
 

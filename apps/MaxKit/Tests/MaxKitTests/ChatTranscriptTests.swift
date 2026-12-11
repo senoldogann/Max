@@ -41,6 +41,27 @@ final class ChatTranscriptTests: XCTestCase {
         XCTAssertEqual(resolveAvatarState(avatarSnapshot(of: failed, isConnected: true)), .blocked)
     }
 
+    func testAWaitingMessageKeepsItsBubbleAndDoesNotInterruptTheReply() throws {
+        let first = UUID()
+        let second = UUID()
+        var chat = queuingOwnerMessage(id: first, text: "First", at: now, in: .idle(messages: []))
+        chat = followingReply(for: first, in: chat)
+        let start = try JSONDecoder().decode(RunEvent.self, from: Data(#"{"type":"started"}"#.utf8))
+        chat = applying(start, at: now, to: chat)
+        chat = queuingOwnerMessage(id: second, text: "Second", at: now, in: chat)
+        XCTAssertTrue(chat.isRunning)
+        XCTAssertEqual(chat.messages.last?.runState, .queued)
+        chat = applying(.textDelta("First reply"), at: now, to: chat)
+        chat = applying(.done, at: now, to: chat)
+        XCTAssertEqual(chat.messages.map(\.text), ["First", "First reply", "Second"])
+        XCTAssertEqual(chat.messages.last?.id, second)
+        chat = followingReply(for: second, in: chat)
+        XCTAssertFalse(chat.isRunning)
+        chat = applying(start, at: now, to: chat)
+        XCTAssertTrue(chat.isRunning)
+        XCTAssertEqual(chat.messages.last?.runState, .running)
+    }
+
     func testStoredMessagesMapFromTheEngine() throws {
         let stored = MessageOut(
             id: "4e1e9d99f1fe4f4bb4885f195cbccf36",

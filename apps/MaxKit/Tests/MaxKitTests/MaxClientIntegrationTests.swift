@@ -28,7 +28,7 @@ final class MaxClientIntegrationTests: XCTestCase {
         XCTAssertEqual(health.status, "ok")
 
         let version = try await client.serverInfo()
-        XCTAssertEqual(version.apiVersion, 1)
+        XCTAssertEqual(version.apiVersion, 2)
 
         let conversation = try await client.createConversation(title: "MaxKit integration")
         let run = try await client.sendMessage(conversationID: conversation.id, text: "Say hi.")
@@ -44,7 +44,7 @@ final class MaxClientIntegrationTests: XCTestCase {
                 sawTerminal = true
             case .error(let code, let message, _):
                 XCTFail("run failed with \(code): \(message)")
-            case .toolCall, .usage, .approvalRequested, .approvalResolved:
+            case .started, .toolCall, .usage, .approvalRequested, .approvalResolved:
                 break
             }
         }

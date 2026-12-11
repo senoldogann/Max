@@ -169,8 +169,22 @@ public struct ChatScreen: View {
                         poppedReplyIDs.insert(message.id)
                     }
                 }
+                if message.runState == .queued {
+                    MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityIdentifier("chat-message-queued")
+                }
                 if let failure = message.failure {
                     failureLine(failure)
+                }
+                if message.needsSendReview {
+                    Button {
+                        session.reviewPendingMessage(message.id)
+                    } label: {
+                        Text(localized("Review draft"))
+                    }
+                    .disabled(session.isReadOnly || !session.draft.isEmpty)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         case .approval(let approval):
