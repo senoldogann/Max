@@ -96,6 +96,7 @@ public final class SchedulesSession {
                     purpose: .scheduleMode,
                     old: schedule.approvalMode.rawValue,
                     new: mode.rawValue,
+                    revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
                             "Allow this schedule to run risky actions without asking",

@@ -10,19 +10,28 @@ public enum PermissionPolicySurface: Sendable {
 }
 
 /// Settings → Permissions, the same screen on iPhone and Mac: the seven
-/// policy rows in catalog order, each with a menu to tighten it, the
+/// policy rows in catalog order, each with a menu to change it, the
 /// coming-soon rows under them, then the macOS grant report.
 ///
 /// Tightening sends the PATCH with the current revision and shows the
-/// policy the engine answers. A loosening choice is disabled in the menu
-/// until device proof lands, with one footnote under the list. A stale
-/// revision reloads the policy and says so; a `needs_device_proof`
-/// refusal shows the footnote's sentence. iOS adds its settings header
-/// and unavailable view around this; the Mac pane connects the client.
+/// policy the engine answers. Loosening is signed first
+/// (`docs/device-proof.md`): a challenge, a Face ID or Touch ID prompt
+/// naming the exact category and change, then the PATCH with the
+/// proof, retried once on a 403 `needs_device_proof`. A device that
+/// cannot sign (no enrolled key, a Mac without Touch ID, a locked
+/// Keychain) shows loosening choices disabled with one footnote under
+/// the list saying why. A stale revision reloads the policy and says
+/// so. iOS adds its settings header and unavailable view around this;
+/// the Mac pane connects the client.
 public struct PermissionPolicyScreen: View {
 
     let client: MaxClient
     let surface: PermissionPolicySurface
+    /// This device's proof key, for whether loosening can sign at all.
+    let keyStore: DeviceProofKeyStore
+    /// How a loosening signs its device proof, live against the client
+    /// and this device's key, as in chat and schedules.
+    let proofFlow: DeviceProofFlow
 
     @Environment(\.locale) var locale
     @Environment(\.openURL) var openURL
@@ -31,10 +40,16 @@ public struct PermissionPolicyScreen: View {
     @State private var failure: String?
     @State private var notice: String?
     @State private var changing: PolicyCategoryID?
+    /// Whether loosening choices are enabled, read on load and after a
+    /// failed change: a deleted dead key disables them again.
+    @State private var availability: PolicyLooseningAvailability = .unavailable
 
     public init(client: MaxClient, surface: PermissionPolicySurface) {
         self.client = client
         self.surface = surface
+        let keyStore = DeviceProofKeyStore()
+        self.keyStore = keyStore
+        self.proofFlow = DeviceProofFlow.live(client: client, keyStore: keyStore)
     }
 
     public var body: some View {
@@ -53,7 +68,9 @@ public struct PermissionPolicyScreen: View {
                     if let notice {
                         MaxTheme.verbatim(notice, style: .caption)
                     }
-                    if policyHasDisabledLoosening(policy) {
+                    if policyHasDisabledLoosening(policy, availability: availability),
+                        let looseningFootnote
+                    {
                         MaxTheme.verbatim(looseningFootnote, style: .caption)
                     }
                     grantsSection
@@ -73,14 +90,18 @@ public struct PermissionPolicyScreen: View {
     }
 
     /// The sentence under the list while loosening choices are
-    /// disabled. A Mac without Touch ID can never sign one, so its
-    /// loosening rows say that instead (`docs/device-proof.md`
-    /// section 1) and offer nothing else.
-    private var looseningFootnote: String {
-        if surface == .mac, !DeviceProofKeyStore().biometricsAvailable() {
-            return touchIDUnavailableText(locale: locale)
-        }
-        return policyLooseningFootnote(locale: locale)
+    /// disabled: the section 5 words for why this device cannot sign.
+    private var looseningFootnote: String? {
+        policyLooseningFootnote(availability: availability, locale: locale)
+    }
+
+    /// Re-reads whether this device can sign a loosening right now.
+    private func refreshAvailability() {
+        availability = policyLooseningAvailability(
+            surface: surface,
+            keyPresence: keyStore.keyPresence(),
+            biometricsAvailable: keyStore.biometricsAvailable()
+        )
     }
 
     // MARK: - Policy rows
@@ -157,7 +178,9 @@ public struct PermissionPolicyScreen: View {
                         }
                     }
                 }
-                .disabled(!policyChoiceIsEnabled(choice, for: category))
+                .disabled(
+                    !policyChoiceIsEnabled(choice, for: category, availability: availability)
+                )
             }
         } label: {
             HStack(spacing: 4) {
@@ -202,6 +225,7 @@ public struct PermissionPolicyScreen: View {
     // MARK: - Loading and changing
 
     private func load() async {
+        refreshAvailability()
         do {
             policy = try await client.policy()
             failure = nil
@@ -224,17 +248,67 @@ public struct PermissionPolicyScreen: View {
         changing = category.id
         defer { changing = nil }
         do {
-            policy = try await client.setPolicyChoice(
-                choice, for: category.id, revision: revision, proof: nil
-            )
+            if isLoosening(category: category, newChoice: choice) {
+                policy = try await loosen(category, to: choice, revision: revision)
+            } else {
+                policy = try await client.setPolicyChoice(
+                    choice, for: category.id, revision: revision, proof: nil
+                )
+            }
             notice = nil
         } catch let error as MaxClientError {
             await handleChangeFailure(error)
+        } catch let failure as DeviceProofFailure {
+            // The prompt or the key stopped it; nothing was sent, or the
+            // engine refused the proof twice. A dead key deleted on the
+            // way out disables loosening again.
+            refreshAvailability()
+            notice = looseningFailureText(for: failure, locale: locale)
         } catch {
             if !Task.isCancelled {
                 notice = error.localizedDescription
             }
         }
+    }
+
+    /// One signed loosening: the proof binds this category, the stored
+    /// choice, the chosen choice and the current revision, and the
+    /// prompt names exactly that change. The menu only offers it when
+    /// this device can sign; the guard keeps a stale menu honest.
+    private func loosen(
+        _ category: PolicyCategory, to choice: PolicyChoice, revision: Int
+    ) async throws -> PermissionPolicy {
+        refreshAvailability()
+        guard availability == .canSign,
+            let old = category.choice.wireValue, let new = choice.wireValue
+        else {
+            let failure: DeviceProofFailure
+            switch availability {
+            case .deviceLocked:
+                failure = .deviceLocked
+            case .touchIDUnavailable, .unavailable:
+                failure = .notAvailable
+            case .canSign, .unenrolled:
+                failure = .unenrolled
+            }
+            throw failure
+        }
+        return try await proofFlow.loosening(
+            target: .policy(category: category.id.rawValue),
+            purpose: .policy,
+            old: old,
+            new: new,
+            revision: revision,
+            reason: policyLooseningPromptReason(
+                category: category.id, from: category.choice, to: choice,
+                locale: locale
+            ),
+            send: { [client] proof in
+                try await client.setPolicyChoice(
+                    choice, for: category.id, revision: revision, proof: proof
+                )
+            }
+        )
     }
 
     private func handleChangeFailure(_ error: MaxClientError) async {
@@ -251,10 +325,14 @@ public struct PermissionPolicyScreen: View {
         case .needsDeviceProof:
             // The footnote already says this when a loosening choice is
             // disabled; only add the sentence when it is not on screen.
-            if let policy, policyHasDisabledLoosening(policy) {
+            refreshAvailability()
+            if let policy,
+                policyHasDisabledLoosening(policy, availability: availability)
+            {
                 notice = nil
             } else {
                 notice = looseningFootnote
+                    ?? deviceProofFailureText(.challengeInvalid, locale: locale)
             }
         case .unknownCategory, .unknownChoice, .preconditionRequired, .unexpected:
             notice = error.localizedDescription

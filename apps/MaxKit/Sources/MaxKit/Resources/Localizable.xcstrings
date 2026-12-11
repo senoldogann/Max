@@ -543,6 +543,22 @@
         }
       }
     },
+    "Unlock this device and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock this device and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazın kilidini açıp yeniden deneyin."
+          }
+        }
+      }
+    },
     "Update Max on the Mac: maxd no longer speaks API version %lld." : {
       "localizations" : {
         "en" : {

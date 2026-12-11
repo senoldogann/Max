@@ -172,6 +172,11 @@ final class DeviceProofTests: XCTestCase {
                 "Bu onay bilinmiyor, süresi doldu, zaten kullanıldı veya başka bir cihazdan geldi. Yeniden başlayın."
             ),
             (
+                .deviceLocked,
+                "Unlock this device and try again.",
+                "Bu cihazın kilidini açıp yeniden deneyin."
+            ),
+            (
                 .staleRevision,
                 "Permissions changed just now. Review the current settings and try again.",
                 "İzinler az önce değişti. Güncel ayarları inceleyip yeniden deneyin."

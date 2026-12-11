@@ -25,6 +25,7 @@ final class DeviceProofFlowTests: XCTestCase {
             purpose: .conversationMode,
             old: "ask_risky",
             new: "full_auto",
+            revision: nil,
             reason: "test"
         ) { proof in proof }
         XCTAssertEqual(proof, DeviceProof(challengeID: "challenge-1", signature: "c2ln"))
@@ -46,6 +47,7 @@ final class DeviceProofFlowTests: XCTestCase {
             purpose: .scheduleMode,
             old: "ask_risky",
             new: "full_auto",
+            revision: nil,
             reason: "test"
         ) { proof in
             try await stub.send(proof)
@@ -67,6 +69,7 @@ final class DeviceProofFlowTests: XCTestCase {
                 purpose: .conversationMode,
                 old: "ask_risky",
                 new: "full_auto",
+                revision: nil,
                 reason: "test"
             ) { proof in
                 try await stub.send(proof)
@@ -89,6 +92,7 @@ final class DeviceProofFlowTests: XCTestCase {
                 purpose: .conversationMode,
                 old: "ask_risky",
                 new: "full_auto",
+                revision: nil,
                 reason: "test"
             ) { proof in
                 try await stub.send(proof)

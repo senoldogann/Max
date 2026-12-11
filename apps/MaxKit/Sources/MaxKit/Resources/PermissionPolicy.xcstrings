@@ -129,6 +129,22 @@
         }
       }
     },
+    "Change %1$@ from %2$@ to %3$@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change %1$@ from %2$@ to %3$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@ → %3$@"
+          }
+        }
+      }
+    },
     "Coming soon" : {
       "localizations" : {
         "en" : {
@@ -253,22 +269,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzinler yükleniyor"
-          }
-        }
-      }
-    },
-    "Loosening needs Face ID or Touch ID on this device. Coming soon." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loosening needs Face ID or Touch ID on this device. Coming soon."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gevşetmek için bu cihazda Face ID veya Touch ID gerekecek. Yakında."
           }
         }
       }

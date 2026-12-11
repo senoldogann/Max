@@ -45,28 +45,32 @@ public struct DeviceProofFlow: Sendable {
             },
             createChallenge: { try await client.createPolicyChallenge() },
             sign: { bytes, reason in try await keyStore.sign(bytes, reason: reason) },
-            hasLocalKey: { keyStore.hasKey() }
+            hasLocalKey: { keyStore.keyPresence() != .absent }
         )
     }
 
     /// Signs one loosening and sends it through `send`, which carries
-    /// the proof beside the change. On a 403 `needs_device_proof` the
-    /// whole flow runs once more with a fresh challenge and a fresh
-    /// prompt (section 3); a second refusal, and a 401, throw the
-    /// `DeviceProofFailure` the section 5 table names. A signing
+    /// the proof beside the change. `revision` is the policy revision
+    /// for purpose `policy` and nil otherwise, as the canonical bytes
+    /// name it. On a 403 `needs_device_proof` the whole flow runs once
+    /// more with a fresh challenge and a fresh prompt (section 3); a
+    /// second refusal, and a 401, throw the `DeviceProofFailure` the
+    /// section 5 table names. A policy 412 passes through unchanged,
+    /// so the Permissions screen reloads as it does today. A signing
     /// failure throws before anything is sent.
     public func loosening<T>(
         target: DeviceProofTarget,
         purpose: DeviceProofPurpose,
         old: String,
         new: String,
+        revision: Int?,
         reason: String,
         send: @Sendable (DeviceProof) async throws -> T
     ) async throws -> T {
         do {
             return try await attempt(
                 target: target, purpose: purpose, old: old, new: new,
-                reason: reason, send: send
+                revision: revision, reason: reason, send: send
             )
         } catch let error as MaxClientError {
             guard Self.isNeedsDeviceProof(error) else {
@@ -76,7 +80,7 @@ public struct DeviceProofFlow: Sendable {
         do {
             return try await attempt(
                 target: target, purpose: purpose, old: old, new: new,
-                reason: reason, send: send
+                revision: revision, reason: reason, send: send
             )
         } catch let error as MaxClientError {
             throw Self.mapped(error, hasLocalKey: hasLocalKey())
@@ -89,6 +93,7 @@ public struct DeviceProofFlow: Sendable {
         purpose: DeviceProofPurpose,
         old: String,
         new: String,
+        revision: Int?,
         reason: String,
         send: @Sendable (DeviceProof) async throws -> T
     ) async throws -> T {
@@ -99,7 +104,7 @@ public struct DeviceProofFlow: Sendable {
             target: target,
             old: old,
             new: new,
-            revision: nil,
+            revision: revision,
             purpose: purpose,
             nonce: challenge.nonce
         )
@@ -110,25 +115,48 @@ public struct DeviceProofFlow: Sendable {
     }
 
     /// Whether the engine refused for want of a valid proof, the one
-    /// refusal a fresh challenge can cure.
+    /// refusal a fresh challenge can cure. The policy route's refusal
+    /// arrives already typed as `.policy`; the chat and schedule routes
+    /// answer the raw HTTP error.
     static func isNeedsDeviceProof(_ error: MaxClientError) -> Bool {
-        guard case .http(let statusCode, let body) = error, statusCode == 403,
-            let failure = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))
-        else { return false }
-        return failure.reason == .needsDeviceProof
+        switch error {
+        case .policy(let refusal):
+            return refusal.statusCode == 403 && refusal.reason == .needsDeviceProof
+        case .http(let statusCode, let body):
+            guard statusCode == 403,
+                let failure = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))
+            else { return false }
+            return failure.reason == .needsDeviceProof
+        default:
+            return false
+        }
     }
 
     /// The section 5 failure one engine refusal means, or the refusal
-    /// itself when the table does not name it.
+    /// itself when the table does not name it. A typed policy refusal
+    /// passes through except for `needs_device_proof`: the Permissions
+    /// screen handles its 412 by reloading, as it does today.
     static func mapped(_ error: MaxClientError, hasLocalKey: Bool) -> Error {
-        guard case .http(let statusCode, let body) = error else { return error }
-        let code = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))?.code
-        guard
-            let failure = deviceProofFailure(
-                statusCode: statusCode, code: code, hasLocalKey: hasLocalKey
-            )
-        else { return error }
-        return failure
+        switch error {
+        case .policy(let refusal):
+            guard refusal.reason == .needsDeviceProof,
+                let failure = deviceProofFailure(
+                    statusCode: refusal.statusCode, code: refusal.code,
+                    hasLocalKey: hasLocalKey
+                )
+            else { return error }
+            return failure
+        case .http(let statusCode, let body):
+            let code = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))?.code
+            guard
+                let failure = deviceProofFailure(
+                    statusCode: statusCode, code: code, hasLocalKey: hasLocalKey
+                )
+            else { return error }
+            return failure
+        default:
+            return error
+        }
     }
 }
 
@@ -187,7 +215,7 @@ public func enrollMacProofKey(
     client: MaxClient, keyStore: DeviceProofKeyStore
 ) async -> MacProofEnrollment {
     await enrollMacProofKey(
-        hasKey: { keyStore.hasKey() },
+        hasKey: { keyStore.keyPresence() == .present },
         createKey: { keyStore.publicKeyForPairing() },
         deleteKey: { keyStore.deleteKey() },
         send: { publicKey in try await client.enrollProofKey(publicKey: publicKey) }

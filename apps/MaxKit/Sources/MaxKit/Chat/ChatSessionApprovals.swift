@@ -47,6 +47,7 @@ extension ChatSession {
                     purpose: .conversationMode,
                     old: previous.rawValue,
                     new: mode.rawValue,
+                    revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
                             "Allow this chat to run risky actions without asking",
