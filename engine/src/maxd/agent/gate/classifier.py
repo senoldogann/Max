@@ -197,7 +197,11 @@ def _commit_verdict(
     """The category of a click or submit on an actionable element."""
     if _has_payment_field(target.form_fields) or _matches_phrase(name, _PAYMENT_PHRASES):
         return RiskCategory.PAYMENT
-    pressing_button = role == "button" or (role == "" and action == "click")
+    # A pixel press (click_at/drag_at) commits like a click on whatever
+    # element the pixel resolved to, including an unlabelled one at checkout.
+    pressing_button = role == "button" or (
+        role == "" and action in {"click", "click at", "drag at"}
+    )
     if (
         _is_checkout_url(target.url)
         and (pressing_button or submitting)

@@ -1,6 +1,7 @@
 """Multi-step act: resolve refs, re-validate them, act, settle each step."""
 
 import json
+import math
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -9,7 +10,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity, matches_identity
-from maxd.browser.driver.identity import focused, form_fields
+from maxd.browser.driver.identity import focused, form_fields, point_identity
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
 from maxd.browser.driver.types import (
     ActResult,
@@ -23,6 +24,9 @@ from maxd.browser.driver.types import (
 )
 
 MAX_STEPS = 10
+# Intermediate moves in a drag, so a slider or drag widget sees a path,
+# not a teleport from press to release.
+DRAG_MOVES = 10
 # Text longer than this goes in as one clipboard paste, not key by key.
 PASTE_OVER_CHARS = 40
 
@@ -83,12 +87,25 @@ def _validate_step(step: Step) -> None:
             pass
         case "wait_for":
             _require(step.text, "wait_for needs text")
+        case "click_at":
+            _require_point(step.x, step.y, "click_at needs x and y")
+        case "drag_at":
+            _require_point(step.x, step.y, "drag_at needs x and y")
+            _require_point(step.to_x, step.to_y, "drag_at needs to_x and to_y")
 
 
 def _require(value: str | None, message: str) -> str:
     if value is None:
         raise ValueError(message)
     return value
+
+
+def _require_point(x: float | None, y: float | None, message: str) -> tuple[float, float]:
+    if x is None or y is None:
+        raise ValueError(message)
+    if not (math.isfinite(x) and math.isfinite(y)) or x < 0 or y < 0:
+        raise ValueError("coordinates are CSS pixels of the viewport, so 0 or more")
+    return x, y
 
 
 async def run_steps(
@@ -182,6 +199,16 @@ async def _checked_locator(
     locator: Locator | None = None
     element: ElementRef | None = None
     try:
+        if step.action in ("click_at", "drag_at"):
+            if approved is not None:
+                # Re-resolve the pixel at execution time: what the gate
+                # approved is the element that was under it, not the
+                # coordinates alone.
+                element, fields = await point_identity(page, step, timeout_ms)
+                current = ActionIdentity(page.url, element.role, element.name, fields)
+                if not matches_identity(approved, current):
+                    raise ApprovalTargetChangedError(TARGET_CHANGED)
+            return None
         if step.ref is not None:
             locator = await _resolve(page, step.ref, issued_refs, timeout_ms)
             element = issued_refs[step.ref]  # _resolve matched fresh role and name
@@ -231,6 +258,32 @@ async def _execute(page: Page, step: Step, locator: Locator | None, timeout_ms: 
         case "wait_for":
             text = _require(step.text, "wait_for needs text")
             await page.get_by_text(text).first.wait_for(state="visible", timeout=timeout_ms)
+        case "click_at":
+            x, y = _require_point(step.x, step.y, "click_at needs x and y")
+            await _require_in_viewport(page, step, [(x, y)])
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.up()
+        case "drag_at":
+            x, y = _require_point(step.x, step.y, "drag_at needs x and y")
+            to_x, to_y = _require_point(step.to_x, step.to_y, "drag_at needs to_x and to_y")
+            await _require_in_viewport(page, step, [(x, y), (to_x, to_y)])
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            try:
+                await page.mouse.move(to_x, to_y, steps=DRAG_MOVES)
+            finally:
+                await page.mouse.up()
+
+
+async def _require_in_viewport(page: Page, step: Step, points: list[tuple[float, float]]) -> None:
+    width, height = await page.evaluate("() => [window.innerWidth, window.innerHeight]")
+    for x, y in points:
+        if x >= width or y >= height:
+            raise TargetNotActionableError(
+                f"{step.action} point ({x:g}, {y:g}) is outside the "
+                f"{width:g}x{height:g} viewport; look again"
+            )
 
 
 async def _resolve(
@@ -280,4 +333,11 @@ async def _type_text(page: Page, locator: Locator, text: str, action_timeout_ms:
     await page.keyboard.press("ControlOrMeta+V")
 
 
-__all__ = ["MAX_STEPS", "PASTE_OVER_CHARS", "parse_snapshot_refs", "run_steps", "validate_steps"]
+__all__ = [
+    "DRAG_MOVES",
+    "MAX_STEPS",
+    "PASTE_OVER_CHARS",
+    "parse_snapshot_refs",
+    "run_steps",
+    "validate_steps",
+]

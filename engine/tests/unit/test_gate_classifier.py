@@ -236,6 +236,25 @@ CASES: list[Case] = [
     Case("Reply", RiskCategory.NONE),
     Case("Geri", RiskCategory.NONE),
     Case("Save draft", RiskCategory.NONE, bundle_id="com.apple.mail"),
+    # A pixel press gates on the element under the pixel, like a click.
+    Case("Send", RiskCategory.SEND, action="click_at"),
+    Case("Delete", RiskCategory.DELETE, action="drag_at"),
+    Case("Pay now", RiskCategory.PAYMENT, action="click_at"),
+    Case(
+        "Continue",
+        RiskCategory.PAYMENT,
+        action="click_at",
+        fields=(FormField(name="card_number", autocomplete="cc-number"),),
+    ),
+    # An unlabelled pixel at checkout pays like an unlabelled click.
+    Case("", RiskCategory.PAYMENT, role="", action="click_at", url="https://shop.example/checkout"),
+    Case("", RiskCategory.PAYMENT, role="", action="drag_at", url="https://shop.example/checkout"),
+    # A canvas or slider pixel with no flagged label does not pause.
+    Case("", RiskCategory.NONE, role="img", action="click_at"),
+    Case("", RiskCategory.NONE, role="slider", action="drag_at"),
+    # Link parity: a pixel on a navigation link is judged by its name alone.
+    Case("Pay with PayPal", RiskCategory.NONE, role="link", action="click_at"),
+    Case("Send feedback", RiskCategory.NONE, role="link", action="click_at"),
 ]
 
 
