@@ -1,0 +1,81 @@
+"""Unit tests: each run has its own browser lock (task 196).
+
+A run in a long ``browser_check`` (up to two minutes) must not hold another
+run's browser tools, because each run works on its own page.
+"""
+
+import asyncio
+from pathlib import Path
+from typing import cast
+
+from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+
+
+class _FakeSession:
+    def __init__(self) -> None:
+        self.closed: list[str] = []
+        self.all_closed = False
+
+    def generation(self, run_id: str) -> int:
+        return 0
+
+    def has_page(self, run_id: str) -> bool:
+        return run_id not in self.closed and not self.all_closed
+
+    async def start(self) -> None:
+        return None
+
+    async def close_page(self, run_id: str) -> None:
+        self.closed.append(run_id)
+
+    async def close(self) -> None:
+        self.all_closed = True
+
+
+def _service() -> BrowserService:
+    config = BrowserConfig(profile_dir=Path("/tmp/max-test-profile"))
+    fake = cast(ChromeSession, _FakeSession())
+    return BrowserService(config, fake, HANDOFF_KEEP_SECONDS)
+
+
+def test_each_run_has_its_own_lock() -> None:
+    service = _service()
+    assert service.actions("run-a") is service.actions("run-a")
+    assert service.actions("run-a") is not service.actions("run-b")
+
+
+def test_a_long_action_in_one_run_does_not_hold_another_run() -> None:
+    async def run() -> None:
+        service = _service()
+        holding = asyncio.Event()
+        released = asyncio.Event()
+
+        async def long_check() -> None:
+            async with service.actions("run-a"):
+                holding.set()
+                await released.wait()
+
+        task = asyncio.create_task(long_check())
+        await holding.wait()
+
+        async def other_run() -> None:
+            async with service.actions("run-b"):
+                return
+
+        # A shared lock would make this wait for asyncio.wait_for to time out.
+        await asyncio.wait_for(other_run(), 1.0)
+        released.set()
+        await task
+
+    asyncio.run(run())
+
+
+def test_a_closed_run_drops_its_lock() -> None:
+    async def run() -> None:
+        service = _service()
+        lock = service.actions("run-a")
+        await service.close_run("run-a")
+        assert service.actions("run-a") is not lock
+
+    asyncio.run(run())

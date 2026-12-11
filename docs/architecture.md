@@ -248,7 +248,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   owns its own tab: it opens on the run's first browser action, every tool acts only on that
   tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
-  are invalid; an interrupted action is not replayed.
+  are invalid; an interrupted action is not replayed. Each run's browser tools take that run's own lock, so a run
+  waiting on a long `browser_check` never holds another run's tools; launching and closing the browser stay on
+  one profile lock.
 - **Desktop:** accessibility snapshot with stable refs, a full view capped at 8,500 characters on every look,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks. A locked screen or sleeping display
   fails desktop runs fast with that reason; browser-only runs continue. A skeleton view for dense windows and diffs

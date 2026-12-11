@@ -128,6 +128,7 @@ def _build(
         broker,
         RUN_LIMITS,
         SystemClock().now,
+        None,
     )
     return _Fixture(settings, sender, notifier, launcher, schedules)
 

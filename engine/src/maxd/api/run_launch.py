@@ -65,7 +65,7 @@ class RunLauncher:
         broker: ApprovalBroker,
         limits: RunLimits,
         now: Callable[[], datetime],
-        tabs: RunTabs | None = None,
+        tabs: RunTabs | None,
     ) -> None:
         self.settings = settings
         self.provider = provider

@@ -1,6 +1,8 @@
 """Unit tests: only a focus step activates, and the owner gets focus back (task 138)."""
 
-from maxd.desktop.focus import plan_focus, restore_needed
+import pytest
+
+from maxd.desktop.focus import plan_focus, restore_needed, wait_for_front
 
 
 def test_click_type_press_and_scroll_never_activate() -> None:
@@ -37,3 +39,48 @@ def test_focus_goes_back_only_while_the_activated_app_is_still_front() -> None:
     assert not restore_needed("test.other", "test.editor", None)
     assert not restore_needed(None, "test.editor", "test.editor")
     assert not restore_needed("test.editor", "test.editor", "test.editor")
+
+
+class _Clock:
+    """A fake clock that only moves when the poll sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def _reads(*fronts: str | None) -> list[str | None]:
+    return list(fronts)
+
+
+def test_an_activation_not_yet_visible_is_waited_for() -> None:
+    clock = _Clock()
+    fronts = _reads("test.owner", "test.owner", "test.target")
+    assert wait_for_front("test.target", lambda: fronts.pop(0), clock.time, clock.sleep, 1.0, 0.025)
+    assert clock.sleeps == [0.025, 0.025]
+
+
+def test_an_activation_that_never_shows_is_not_a_focus() -> None:
+    clock = _Clock()
+    reads: list[str | None] = []
+
+    def owner_stays() -> str | None:
+        reads.append("test.owner")
+        return "test.owner"
+
+    assert not wait_for_front("test.target", owner_stays, clock.time, clock.sleep, 0.1, 0.025)
+    # Bounded: it gives up at the deadline instead of polling forever.
+    assert clock.now == pytest.approx(0.1)
+    assert len(reads) == 5
+
+
+def test_an_unreadable_front_app_is_not_the_target() -> None:
+    clock = _Clock()
+    assert not wait_for_front("test.target", lambda: None, clock.time, clock.sleep, 0.05, 0.025)

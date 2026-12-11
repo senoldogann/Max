@@ -68,7 +68,7 @@ class _Session:
     def active_run(self) -> str | None:
         return next(iter(self.runs), None)
 
-    async def new_cdp_session(self, run_id: str | None = None) -> CDPSession:
+    async def new_cdp_session(self, run_id: str | None) -> CDPSession:
         self.requests.append(run_id)
         target = run_id if run_id is not None else self.active_run()
         if target is None or target not in self.runs:
@@ -89,7 +89,7 @@ def test_unnamed_watch_follows_the_newest_run() -> None:
     async def run() -> None:
         session = _Session({"run-a"})
         hub = _hub(session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         assert session.requests == [None]
         session.cdps[0].emit()
         item = await asyncio.wait_for(subscription.get(), 1)

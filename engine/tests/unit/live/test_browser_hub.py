@@ -17,6 +17,7 @@ from maxd.live import (
     BrowserLiveHub,
     LiveSubscription,
     LiveSubscriptionClosed,
+    browser_cdp,
     decode_frame,
 )
 from maxd.live import browser as live_browser
@@ -76,7 +77,7 @@ class FakeSession:
     def __init__(self, cdp: FakeCdp) -> None:
         self.cdp = cdp
 
-    async def new_cdp_session(self, run_id: str | None = None) -> CDPSession:
+    async def new_cdp_session(self, run_id: str | None) -> CDPSession:
         return cast(CDPSession, self.cdp)
 
 
@@ -89,7 +90,7 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         assert hub.is_capturing
         assert cdp.commands == [
             (
@@ -149,7 +150,7 @@ def test_blank_page_reports_idle_and_holds_frames(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         assert await asyncio.wait_for(subscription.get(), timeout=1) == BrowserIdle(True)
         cdp.emit(1)
         with pytest.raises(TimeoutError):
@@ -177,7 +178,7 @@ def test_active_page_sends_no_idle_state() -> None:
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(subscription.get(), timeout=0.2)
         cdp.emit(1)
@@ -203,10 +204,10 @@ def test_late_subscriber_learns_a_blank_browser(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        first = await hub.subscribe(640, 400)
+        first = await hub.subscribe(640, 400, None)
         cdp.url = "about:blank"
         assert await asyncio.wait_for(first.get(), timeout=2) == BrowserIdle(True)
-        second = await hub.subscribe(640, 400)
+        second = await hub.subscribe(640, 400, None)
         assert await asyncio.wait_for(second.get(), timeout=1) == BrowserIdle(True)
         await hub.unsubscribe(first)
         await hub.unsubscribe(second)
@@ -239,7 +240,7 @@ def test_close_stops_capture_and_ends_watchers() -> None:
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         await hub.close()
         await hub.close()
         assert not hub.is_capturing
@@ -250,7 +251,7 @@ def test_close_stops_capture_and_ends_watchers() -> None:
             await subscription.get()
         assert caught.value.error is None
         with pytest.raises(RuntimeError, match="live hub is closed"):
-            await hub.subscribe(640, 400)
+            await hub.subscribe(640, 400, None)
 
     asyncio.run(run())
 
@@ -269,7 +270,7 @@ def test_stale_session_restarts_capture_for_remaining_watchers(
             return cast(ChromeSession, sessions[current])
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         # The browser closes and restarts: the old CDP session is dead and
         # the provider now hands out the new session.
         first.dead = True
@@ -306,7 +307,7 @@ def test_stale_session_that_cannot_restart_ends_watchers(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         cdp.dead = True
         broken = True
         for _ in range(200):
@@ -331,9 +332,9 @@ def test_screencast_caps_large_previews_without_upscaling_smaller_ones() -> None
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        small = await hub.subscribe(640, 400)
-        large = await hub.subscribe(1280, 800)
-        bigger = await hub.subscribe(1920, 1080)
+        small = await hub.subscribe(640, 400, None)
+        large = await hub.subscribe(1280, 800, None)
+        bigger = await hub.subscribe(1920, 1080, None)
         starts = [settings for method, settings in cdp.commands if method == "Page.startScreencast"]
         assert [(settings["maxWidth"], settings["maxHeight"]) for settings in starts] == [
             (640, 400),
@@ -377,10 +378,10 @@ def test_stop_after_page_closed_logs_at_debug_not_warning(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        await hub.subscribe(640, 400)
+        await hub.subscribe(640, 400, None)
         # The run's tab closed under the screencast (task 138).
         cdp.dead = True
-        with caplog.at_level(logging.DEBUG, logger="maxd.live.browser"):
+        with caplog.at_level(logging.DEBUG, logger="maxd.live.browser_cdp"):
             await hub.close()
 
     asyncio.run(run())
@@ -395,7 +396,7 @@ def test_stop_after_page_closed_logs_at_debug_not_warning(
 def test_stop_capture_is_bounded_when_page_never_answers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(live_browser, "STOP_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(browser_cdp, "STOP_TIMEOUT_SECONDS", 0.05)
 
     class HangingCdp(FakeCdp):
         async def send(
@@ -416,7 +417,7 @@ def test_stop_capture_is_bounded_when_page_never_answers(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        await hub.subscribe(640, 400)
+        await hub.subscribe(640, 400, None)
         started = time.monotonic()
         await hub.close()
         return time.monotonic() - started

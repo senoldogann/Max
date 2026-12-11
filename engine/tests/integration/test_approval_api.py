@@ -26,7 +26,7 @@ from maxd.api.app import create_app_with_approvals
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import ApprovalRequest
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -88,7 +88,11 @@ async def _fixture(
     broker = ApprovalBroker(store, timeout)
     tokens = RunTokens()
     fake = _FakeProvider(ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens)
-    mcp = LocalMcp(BrowserService(BrowserConfig(tmp_path / "profile")), fake.registry, tokens)
+    mcp = LocalMcp(
+        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        fake.registry,
+        tokens,
+    )
     app = create_app_with_approvals(settings, fake, mcp, broker)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
     async with (

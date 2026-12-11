@@ -25,7 +25,7 @@ from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
@@ -74,7 +74,9 @@ class _Setup:
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
         self.memory = MemoryTools(self.files, FullAutoGate())
-        browser = BrowserService(BrowserConfig.from_settings(self.settings))
+        browser = BrowserService(
+            BrowserConfig.from_settings(self.settings), None, HANDOFF_KEEP_SECONDS
+        )
         self.broker = ApprovalBroker(ApprovalStore(self.settings.database_path), timeout)
         self.consolidation = MemoryConsolidation(tmp_path, self.files, self.policy, COOLDOWN)
         self.memory.on_memory_change(self.consolidation.changed)

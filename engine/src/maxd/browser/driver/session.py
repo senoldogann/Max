@@ -365,9 +365,10 @@ class ChromeSession:
 
         This does not take the session lock for the loop: a check can wait on
         the page for the whole timeout, and the live view must keep reading
-        while it does. The caller serializes tool calls on
-        ``BrowserService.actions`` instead, and ``live`` is re-checked before
-        every press. It never opens a tab: a run without a page has no check.
+        while it does. The caller serializes the run's tool calls on
+        ``BrowserService.actions(run_id)`` instead, and ``live`` is re-checked
+        before every press. It never opens a tab: a run without a page has no
+        check.
         """
         async with self._lock:
             page = self._require_page(run_id)

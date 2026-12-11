@@ -11,7 +11,7 @@ from pathlib import Path
 
 from maxd.api.app import create_app_with_browser
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.settings import Settings
 
 
@@ -19,7 +19,9 @@ def test_shutdown_with_browser_page_open_is_fast(tmp_path: Path) -> None:
     async def run() -> float:
         settings = Settings(data_dir=tmp_path / "data")
         browser = BrowserService(
-            BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+            BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+            None,
+            HANDOFF_KEEP_SECONDS,
         )
         app = create_app_with_browser(settings, None, browser)
         async with app.router.lifespan_context(app):

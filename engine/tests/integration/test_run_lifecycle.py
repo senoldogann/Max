@@ -227,6 +227,7 @@ def test_a_failing_history_build_marks_the_scheduled_run_error(
             broker,
             _limits(60, 60),
             SystemClock().now,
+            None,
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
@@ -296,6 +297,7 @@ def _launcher(
         broker,
         limits,
         SystemClock().now,
+        None,
     )
 
 
@@ -381,6 +383,7 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             broker,
             _limits(60, 0.2),
             SystemClock().now,
+            None,
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(

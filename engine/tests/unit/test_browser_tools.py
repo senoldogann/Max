@@ -38,8 +38,15 @@ class _ClosedView:
 
 class _Service:
     def __init__(self) -> None:
-        self.actions = asyncio.Lock()
+        self._locks: dict[str, asyncio.Lock] = {}
         self._view = _ClosedView()
+
+    def actions(self, run_id: str) -> asyncio.Lock:
+        lock = self._locks.get(run_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[run_id] = lock
+        return lock
 
     def view(self, run_id: str) -> BrowserView:
         return cast(BrowserView, self._view)

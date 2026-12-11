@@ -161,11 +161,11 @@ class BrowserTools:
             return ToolResult(
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             if view.epoch != previous_epoch:
                 return _changed()
             try:
@@ -207,7 +207,7 @@ class BrowserTools:
         read: Callable[[BrowserView], Awaitable[str]],
     ) -> ToolResult:
         """Read the current page through the gate, the way browser_look always has."""
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
             try:
@@ -215,7 +215,7 @@ class BrowserTools:
             except BrowserDriverError:
                 url = None  # The lazy browser has not started yet.
         decision = await self._gate.check(run, tool, ToolTarget(url or "about:blank", "look"))
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             if view.epoch != previous_epoch:
                 return _changed()
             try:
@@ -274,7 +274,7 @@ class BrowserTools:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
         view = self._browser.view(run.run_id)
         try:
-            async with self._browser.actions:
+            async with self._browser.actions(run.run_id):
                 planned = await self._plan(view, steps)
             if isinstance(planned, ToolResult):
                 return planned
@@ -286,7 +286,7 @@ class BrowserTools:
                 if denied := decision.refusal("Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
-            async with self._browser.actions:
+            async with self._browser.actions(run.run_id):
                 if view.epoch != planned.epoch:
                     return _changed()
                 return _result(
@@ -305,7 +305,7 @@ class BrowserTools:
         """The checks on the page the model last saw, read under the actions
         lock; a page that moved on since then is reported as changed."""
         try:
-            async with self._browser.actions:
+            async with self._browser.actions(view.run_id):
                 if view.epoch != epoch:
                     return _changed()
                 await self._browser.session()
@@ -327,7 +327,7 @@ class BrowserTools:
         except ValidationError:
             return ToolResult("Give browser_check a timeout in seconds.", True)
         view = self._browser.view(run.run_id)
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             previous_epoch = view.epoch
             url = view.issued_url()
         if url == "about:blank":
@@ -350,7 +350,7 @@ class BrowserTools:
             authorized = (front.kind, front.role)
             live = decision.live
         try:
-            async with self._browser.actions:
+            async with self._browser.actions(run.run_id):
                 if view.epoch != previous_epoch or await view.current_url() != url:
                     return _changed()
                 outcome = await view.check(timeout_s, authorized, live)

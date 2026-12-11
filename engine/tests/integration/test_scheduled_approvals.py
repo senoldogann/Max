@@ -141,6 +141,7 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         broker,
         RUN_LIMITS,
         SystemClock().now,
+        None,
     )
     device_store = DeviceTokenStore(settings.database_path)
     device_id = device_store.device_id(device_store.create_device_token("fixture phone"))

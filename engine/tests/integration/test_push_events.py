@@ -151,6 +151,7 @@ def _build(
         broker,
         RUN_LIMITS,
         SystemClock().now,
+        None,
     )
     return _PushFixture(settings, devices, schedules, sender, notifier, broker, launcher, device_id)
 
@@ -225,6 +226,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
             broker,
             RUN_LIMITS,
             SystemClock().now,
+            None,
         )
         schedule = schedules.create(
             ScheduleSpec(prompt=_PROMPT, kind="once", run_at=_DUE, approval_mode="ask_risky"), _NOW
