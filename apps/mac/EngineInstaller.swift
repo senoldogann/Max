@@ -260,7 +260,7 @@ actor EngineInstaller {
     private func localClient(session: URLSession) throws -> MaxClient {
         guard let url = URL(string: "http://127.0.0.1:8770") else { preconditionFailure("invalid loopback URL") }
         let token = try LocalDeviceToken.read(dataDirectory: layout.root)
-        return MaxClient(baseURL: url, deviceToken: token, session: session)
+        return MaxClient(baseURL: url, deviceToken: token, session: session, diagnostics: .shared)
     }
 
     private var job: String { "gui/\(getuid())/dev.senoldogan.max.agent" }
