@@ -6,6 +6,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalCategory, ApprovalRequest
 
@@ -48,8 +49,20 @@ class ApprovalGate:
         details = target_details(target)
         kind = _CATEGORIES[category]
         summary = approval_summary(kind, details)
+        presentation = approval_presentation(tool, kind, target)
+        details["presentation"] = presentation_json(presentation)
         status = await self.broker.request(
-            ApprovalRequest(run.run_id, tool, kind, summary, details)
+            ApprovalRequest(
+                run.run_id,
+                tool,
+                kind,
+                summary,
+                details,
+                title_key=presentation.title_key,
+                title_args=presentation.title_args,
+                icon=presentation.icon,
+                details=presentation.details,
+            )
         )
         if status != "allowed":
             return GateDecision(

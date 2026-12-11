@@ -9,7 +9,7 @@ from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
 
 
-def _label(text: str | None, limit: int) -> str:
+def clean_label(text: str | None, limit: int) -> str:
     if text is None:
         return ""
     # Remove control and formatting characters, including direction overrides.
@@ -17,24 +17,28 @@ def _label(text: str | None, limit: int) -> str:
     return " ".join(flat.split())[:limit]
 
 
-def _punycode_host(url: str) -> str:
+def punycode_host(url: str) -> str:
     try:
         host = urlsplit(url).hostname
-        return _label(host.encode("idna").decode("ascii").lower(), 254) if host else ""
+        return clean_label(host.encode("idna").decode("ascii").lower(), 254) if host else ""
     except (ValueError, UnicodeError):
         return ""
 
 
 def target_details(target: ToolTarget) -> JsonObject:
     return {
-        "host": _punycode_host(target.url),
-        "bundle_id": _label(target.app_bundle_id, 160),
-        "action": _label(target.action, 32),
-        "role": _label(target.role, 32),
-        "name": _label(target.name, 100),
-        "key": _label(target.key, 40),
+        "host": punycode_host(target.url),
+        "bundle_id": clean_label(target.app_bundle_id, 160),
+        "action": clean_label(target.action, 32),
+        "role": clean_label(target.role, 32),
+        "name": clean_label(target.name, 100),
+        "key": clean_label(target.key, 40),
         # Do not put typed passwords, card details, or private text in API/event logs.
         "text_length": len(target.text) if target.text is not None else None,
+        # Form field names only, never their values.
+        "fields": [
+            clean_label(field, 80) for field in target.fields[:20] if clean_label(field, 80)
+        ],
     }
 
 

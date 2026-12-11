@@ -16,8 +16,9 @@ final class MaxIOSApprovalUITests: XCTestCase {
 
     /// Turkish labels, each the `tr` value of a shipped MaxKit string.
     private enum Label {
-        /// Approval card title, "Allow Max to continue?".
-        static let cardTitle = "Max devam etsin mi?"
+        /// Approval card title: the browser_use_control question for the
+        /// fixture, worded by MaxKit in Turkish.
+        static let cardTitle = "Max, “Send reply” kontrolünü mail.example üzerinde kullansın mı?"
         /// Approval card allow button, "Allow".
         static let allow = "İzin ver"
         /// Approval card deny button, "Deny".
