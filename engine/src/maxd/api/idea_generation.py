@@ -3,10 +3,13 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import partial
+from zoneinfo import ZoneInfo
 
-from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION
+from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION, context_block
 from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
@@ -28,9 +31,10 @@ that language too.
 Return only a JSON array, without Markdown. Every item has a one-line title
 (at most 60 characters), a one-sentence why (at most 200), kind, and a prompt.
 Use kind "chat" for a one-off prompt. For recurring ideas use kind "schedule"
-and include cron, as a five-field numeric expression, in UTC. Do not output
-any other fields. Do not execute anything."""
-_DAILY_HOUR_UTC = 9
+and include cron, as a five-field numeric expression, in the owner's local time
+zone named in <context>. Do not output any other fields. Do not execute anything."""
+#: The daily ideas run starts at this hour in the owner's local zone.
+_DAILY_HOUR = 9
 
 
 def _input(goals: list[GoalOut], memory: str) -> str:
@@ -53,8 +57,16 @@ class IdeaGeneration:
     goals: GoalStore
     launcher: RunLauncher
     clock: Clock
+    #: The owner's IANA zone and locale, read on every check: the daily slot
+    #: follows the Mac when it moves to another zone.
+    zone: Callable[[], str]
+    locale: Callable[[], str]
     current_run: str | None = None
+    #: The last local day the daily slot was taken.
     checked_day: date | None = None
+    #: The last UTC day a failed daily check was logged; the scheduler
+    #: ticks every minute, and a failure that repeats is logged once a day.
+    warned_day: date | None = None
 
     def _active_run(self) -> str | None:
         key = self.current_run
@@ -64,8 +76,8 @@ class IdeaGeneration:
                 return key
         return None
 
-    def _save(self, text: str) -> str:
-        self.store.add(parse_ideas(text), self.clock.now())
+    def _save(self, zone: str, text: str) -> str:
+        self.store.add(parse_ideas(text), self.clock.now(), zone)
         return IDEAS_READY
 
     def _memory(self) -> str:
@@ -79,20 +91,24 @@ class IdeaGeneration:
         except FileNotFoundError:
             return ""
 
-    def _job(self, manual: bool) -> TextJob | None:
+    def _job(self, manual: bool, now: datetime, zone: str) -> TextJob | None:
         memory = self._memory()
         goals = [goal for goal in self.goals.list() if goal.status == "active"]
         if not manual and not goals:
             template = default_memory_text("memory")
             if not memory.strip() or memory.strip() == template.strip():
                 return None
-        return TextJob(IDEAS_PROMPT, "ideas", _SYSTEM, _input(goals, memory), self._save)
+        system = f"{_SYSTEM}\n\n{context_block(now, zone, self.locale())}\n"
+        return TextJob(
+            IDEAS_PROMPT, "ideas", system, _input(goals, memory), partial(self._save, zone)
+        )
 
     def start(self, now: datetime, manual: bool) -> str | None:
-        now = now.astimezone(UTC)
-        day = now.date()
+        zone = self.zone()
+        local = now.astimezone(ZoneInfo(zone))
+        day = local.date()
         if not manual and (
-            now.hour < _DAILY_HOUR_UTC or (self.checked_day is not None and day <= self.checked_day)
+            local.hour < _DAILY_HOUR or (self.checked_day is not None and day <= self.checked_day)
         ):
             return None
         active = self._active_run()
@@ -106,7 +122,7 @@ class IdeaGeneration:
         previous_day = self.checked_day
         if not manual:
             self.checked_day = max(self.checked_day or day, day)
-        job = self._job(manual)
+        job = self._job(manual, now, zone)
         if job is None:
             # Nothing to suggest yet is not a failure: give the day back, so
             # an owner who writes memory later still gets today's ideas.
@@ -124,10 +140,12 @@ class IdeaGeneration:
         active = self._active_run()
         if active is not None or self.launcher.provider is None:
             return active
-        job = self._job(True)
+        zone = self.zone()
+        job = self._job(True, now, zone)
         if job is None:
             return None
-        _ = await asyncio.to_thread(self.store.reserve, now.astimezone(UTC).date(), True)
+        day = now.astimezone(ZoneInfo(zone)).date()
+        _ = await asyncio.to_thread(self.store.reserve, day, True)
         # Another refresh or the daily check may have started a job meanwhile.
         active = self._active_run()
         if active is not None:
@@ -140,6 +158,11 @@ class IdeaGeneration:
         try:
             self.start(now, False)
         except Exception as error:
+            # UTC, because an unreadable zone is one of the failures.
+            day = now.astimezone(UTC).date()
+            if self.warned_day == day:
+                return
+            self.warned_day = day
             # exc_info keeps the failing path in the traceback.
             _LOG.warning(
                 "idea_daily_unavailable",

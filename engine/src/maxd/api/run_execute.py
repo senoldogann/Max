@@ -6,28 +6,35 @@ import sqlite3
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt, build_system_prompt
+from maxd.agent.local_time import LocalTimeUnavailable, system_locale
+from maxd.agent.prompt import (
+    build_system_prompt,
+    context_block,
+    current_time_line,
+    with_current_time,
+)
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import SYSTEM_PROMPT
 from maxd.providers.base import (
     ChatMessage,
     Done,
     Error,
     McpConnection,
     Provider,
+    ProviderPrompt,
     RunEvent,
     StreamEvent,
     TextDelta,
 )
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
-from maxd.settings import ProviderName, Settings
+from maxd.settings import Settings
 from maxd.store import Run, RunStore
 
 if TYPE_CHECKING:
@@ -53,28 +60,39 @@ class RunToolAccess:
 
 @dataclass(frozen=True, slots=True)
 class RunPlan:
-    """What one run sends its provider, which tools it may reach, and which events it keeps."""
+    """What one run sends its provider, which tools it may reach, and which events it keeps.
 
-    history: list[ChatMessage]
-    system_prompt: Callable[[], str]
+    ``prompt`` is built when the provider call starts, not when the run is
+    queued, so a queued chat reads the files and the clock at its turn.
+    """
+
+    prompt: Callable[[], ProviderPrompt]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
     finish_private_reply: Callable[[], str] | None = None
 
 
-def owner_system_prompt(data_dir: Path, provider: ProviderName) -> str:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs."""
-    contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-    return build_system_prompt(base_system_prompt(provider), contents.soul, contents.memory)
+def owner_prompt(
+    data_dir: Path,
+    base: str,
+    now: Callable[[], datetime],
+    zone: Callable[[], str],
+    history: list[ChatMessage],
+) -> ProviderPrompt:
+    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
 
-
-def tool_free_owner_prompt(data_dir: Path) -> str:
-    """The owner prompt for a run without tool access; it promises no tool.
-
-    Read per run, like ``owner_system_prompt``.
+    ``base`` is the provider's base prompt, or ``TOOL_FREE_BASE_PROMPT``
+    for a run without tool access. ``zone`` names the IANA zone the run
+    reads the owner's time in: the Mac's own for a chat, the schedule's
+    for a scheduled run. The day goes into the system prompt and the hour
+    and minute into the latest user turn, so the system prompt stays the
+    same all day.
     """
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-    return build_system_prompt(TOOL_FREE_BASE_PROMPT, contents.soul, contents.memory)
+    moment, place = now(), zone()
+    context = context_block(moment, place, system_locale())
+    system = build_system_prompt(base, contents.soul, contents.memory, context)
+    return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
 
 
 def interrupt_crashed_run(database_path: Path, run_id: str) -> None:
@@ -106,10 +124,6 @@ def interrupt_crashed_run(database_path: Path, run_id: str) -> None:
 def keep_event(event: StreamEvent) -> StreamEvent | None:
     """A chat or scheduled run records every provider event as it came."""
     return event
-
-
-def tidy_system_prompt() -> str:
-    return SYSTEM_PROMPT
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +165,8 @@ async def _stream_run(
 ) -> _Outcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
-    events = provider.stream(plan.history, plan.system_prompt(), mcp)
+    prompt = plan.prompt()
+    events = provider.stream(prompt.history, prompt.system, mcp)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
@@ -219,6 +234,10 @@ async def execute_run(
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = _Outcome(Error("malformed", str(error)), "")
+        except LocalTimeUnavailable as error:
+            # Its message says how to fix the zone; it holds no prompt data.
+            logger.warning("run_local_time_unavailable", extra={"run_id": run.run_id})
+            outcome = _Outcome(Error("unavailable", str(error)), "")
         except Exception as error:
             # Provider failures may include prompt data or credentials in their text.
             kind = type(error).__name__

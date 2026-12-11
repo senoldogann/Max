@@ -25,6 +25,7 @@ from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import PushEnvironment, Settings
 from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
@@ -149,6 +150,7 @@ def _build(
         RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=True),
         broker,
         RUN_LIMITS,
+        SystemClock().now,
     )
     return _PushFixture(settings, devices, schedules, sender, notifier, broker, launcher, device_id)
 
@@ -222,6 +224,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
             RunToolAccess("http://127.0.0.1:1/mcp", run_tokens, web_search=True),
             broker,
             RUN_LIMITS,
+            SystemClock().now,
         )
         schedule = schedules.create(
             ScheduleSpec(prompt=_PROMPT, kind="once", run_at=_DUE, approval_mode="ask_risky"), _NOW

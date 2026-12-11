@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from fastapi import FastAPI
 
 from maxd import __version__
+from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
@@ -141,6 +142,7 @@ def _build_launcher(
     mcp: LocalMcp | None,
     broker: ApprovalBroker | None,
     browser: BrowserService,
+    clock: SystemClock,
 ) -> tuple[ApprovalBroker, RunLauncher]:
     access = (
         RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens, web_search=True)
@@ -157,6 +159,7 @@ def _build_launcher(
         access,
         approval_broker,
         RUN_LIMITS,
+        clock.now,
         browser,
     )
     return approval_broker, launcher
@@ -183,10 +186,16 @@ def _build_parts(
         confirm_seconds=settings.pairing_confirm_seconds,
     )
     sessions = DeviceSessions(token_store, clock.now)
-    approval_broker, launcher = _build_launcher(settings, provider, mcp, broker, browser)
+    approval_broker, launcher = _build_launcher(settings, provider, mcp, broker, browser, clock)
     goals = GoalStore(settings.database_path)
     ideas = IdeaGeneration(
-        IdeaStore(settings.data_dir / "ideas.json"), files, goals, launcher, clock
+        IdeaStore(settings.data_dir / "ideas.json"),
+        files,
+        goals,
+        launcher,
+        clock,
+        system_zone,
+        system_locale,
     )
     if memory is not None:
         _start_memory_maintenance(settings, launcher, memory)

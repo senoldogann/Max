@@ -33,6 +33,7 @@ from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from support.gates import FullAutoGate
+from support.turns import owner_text
 
 _PAGE = """<!doctype html><h1>Max fixture heading</h1>
 <button onclick="document.querySelector('h1').textContent='Max fixture clicked'">Change</button>"""
@@ -241,7 +242,7 @@ class _McpProvider:
             await session.initialize()
             result = await session.call_tool("echo_context", {"run_id": "untrusted"})
         assert not result.isError
-        await self.results.put((messages[-1].text, mcp, _text(result)))
+        await self.results.put((owner_text(messages[-1]), mcp, _text(result)))
         await self.finish.wait()
         yield Done()
 

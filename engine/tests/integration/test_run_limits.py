@@ -28,10 +28,12 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from support.turns import owner_text
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -76,7 +78,7 @@ class _Provider:
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        prompt = messages[-1].text
+        prompt = owner_text(messages[-1])
         self.started.append(prompt)
         yield TextDelta("working")
         if prompt.startswith("wait"):
@@ -95,6 +97,7 @@ def _launcher(
         RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
         ApprovalBroker(ApprovalStore(settings.database_path), 60),
         limits,
+        SystemClock().now,
         tabs,
     )
 

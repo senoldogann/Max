@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from pydantic import UUID4, BaseModel, Field
 
 from maxd import __version__
+from maxd.agent.local_time import system_zone
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
@@ -159,7 +160,12 @@ def register_routes(
     register_approvals(protected, parts.approval_broker)
     register_goals(protected, parts.goals)
     register_schedules(
-        protected, parts.schedules, parts.schedules_changed, parts.clock, settings.provider
+        protected,
+        parts.schedules,
+        parts.schedules_changed,
+        parts.clock,
+        settings.provider,
+        system_zone,
     )
     register_activity(protected, ActivityStore(settings.database_path))
     register_feed(protected, settings.database_path)

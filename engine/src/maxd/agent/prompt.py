@@ -1,12 +1,18 @@
-"""Max's system prompt: the base prompt plus SOUL.md and MEMORY.md.
+"""Max's system prompt: the base prompt, SOUL.md, MEMORY.md and the owner's local day.
 
 The two files are read from the data dir on every run (see
 :mod:`maxd.memory.files`) and joined here, a pure function, so an edit the
 owner makes while maxd runs takes effect on the next run. The base prompt
 depends on the provider only in how Max searches the web; a run without
 tool access gets ``TOOL_FREE_BASE_PROMPT`` instead, which promises no tool.
+The context block comes last and changes once a day; the time of day goes
+into the latest user turn, so the system prompt stays cacheable.
 """
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from maxd.providers.base import ChatMessage
 from maxd.settings import ProviderName
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
@@ -91,10 +97,80 @@ def base_system_prompt(provider: ProviderName) -> str:
             return _BASE + _SEARCH_IN_BROWSER
 
 
-def build_system_prompt(base: str, soul: str, memory: str) -> str:
-    """Join the base prompt with the soul and memory sections, in that order."""
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+
+def _local(now: datetime, zone: str) -> datetime:
+    """``now``, an aware instant, read in the IANA zone ``zone``."""
+    if now.utcoffset() is None:
+        raise ValueError("local time needs an aware datetime")
+    return now.astimezone(ZoneInfo(zone))
+
+
+def context_block(now: datetime, zone: str, locale: str) -> str:
+    """The owner's local date, weekday, IANA time zone and locale.
+
+    No hour or minute: the block is part of the system prompt, which must
+    stay identical across a day's runs so the provider's prompt cache holds.
+    The time of day travels in the latest user turn instead
+    (:func:`with_current_time`). The offset follows DST, so it changes on
+    the two days a year the clocks do. Names are English, whatever the
+    Mac's language, because the rest of the prompt is.
+    """
+    local = _local(now, zone)
+    offset = local.strftime("%z")
+    return (
+        "<context>\n"
+        f"Today: {_WEEKDAYS[local.weekday()]}, {local.day} {_MONTHS[local.month - 1]} "
+        f"{local.year} ({local.date().isoformat()})\n"
+        f"Time zone: {zone} (UTC{offset[:3]}:{offset[3:]})\n"
+        f"Locale: {locale}\n"
+        "A [Current time: HH:MM] line at the start of the owner's latest message is the\n"
+        "local time it was sent. Read dates and times the owner gives, such as\n"
+        '"tomorrow at 8", in this time zone unless they name another.\n'
+        "</context>"
+    )
+
+
+def current_time_line(now: datetime, zone: str) -> str:
+    """The owner's local hour and minute, as the latest user turn carries it."""
+    return f"[Current time: {_local(now, zone):%H:%M}]"
+
+
+def with_current_time(history: list[ChatMessage], line: str) -> list[ChatMessage]:
+    """``history`` with ``line`` before the text of its latest user turn.
+
+    Only what the provider receives changes; the stored message keeps the
+    owner's own text. A run always ends its history with the owner's turn,
+    so a history without one is refused.
+    """
+    for index in range(len(history) - 1, -1, -1):
+        turn = history[index]
+        if turn.role == "user":
+            timed = ChatMessage(turn.role, f"{line}\n{turn.text}")
+            return [*history[:index], timed, *history[index + 1 :]]
+    raise ValueError("A run's history has no user turn to carry the current time.")
+
+
+def build_system_prompt(base: str, soul: str, memory: str, context: str) -> str:
+    """Join the base prompt, the soul and memory sections and the context block, in order."""
     return (
         f"{base.rstrip()}\n\n"
         f"<soul>\n{soul.strip()}\n</soul>\n\n"
-        f"<memory>\n{memory.strip()}\n</memory>\n"
+        f"<memory>\n{memory.strip()}\n</memory>\n\n"
+        f"{context.strip()}\n"
     )

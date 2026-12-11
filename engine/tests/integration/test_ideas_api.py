@@ -116,8 +116,16 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert client.post(dismiss).status_code == 404
         assert client.get("/v1/ideas").json() == first[1:]
 
+        # The next batch proposes the dismissed idea again: it stays away.
+        fake.reply = json.dumps(_BATCH)
+        _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
+        assert client.get("/v1/ideas").json() == first[1:]
 
-def test_accept_dispatches_once_with_safe_permissions(tmp_path: Path) -> None:
+
+def test_accept_dispatches_once_with_safe_permissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
     settings = Settings(data_dir=tmp_path)
     fake = FakeIdeas()
     app = create_app(settings, fake)
@@ -148,11 +156,33 @@ def test_accept_dispatches_once_with_safe_permissions(tmp_path: Path) -> None:
         assert accepted.status_code == 200 and accepted.json()["kind"] == "schedule"
         schedule = client.get(f"/v1/schedules/{accepted.json()['schedule_id']}").json()
         assert schedule["cron"] == second["cron"]
+        # The cron was asked for in the owner's zone, and is saved in it.
+        assert "Time zone: Asia/Tokyo (UTC+09:00)" in fake.calls[0][1]
+        assert schedule["timezone"] == "Asia/Tokyo"
         assert schedule["prompt"] == second["prompt"]
         assert schedule["enabled"] is False
         assert schedule["approval_mode"] == "ask_risky"
         assert client.post(second_path).status_code == 404
         assert len(client.get("/v1/ideas").json()) == 1
+
+
+def test_refresh_with_an_unreadable_zone_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Mars/Olympus")
+    settings = Settings(data_dir=tmp_path)
+    fake = FakeIdeas()
+    app = create_app(settings, fake)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        refused = client.post("/v1/ideas/refresh")
+        assert refused.status_code == 503
+        assert "Mars/Olympus" in refused.json()["detail"]
+    assert fake.calls == []
 
 
 def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Path) -> None:

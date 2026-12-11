@@ -9,12 +9,14 @@ from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
+    Field,
     StrictBool,
     StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
 )
+from pydantic.config import JsonDict
 from pydantic_core import PydanticCustomError
 
 from maxd.schedules.slots import valid_cron
@@ -86,13 +88,26 @@ def _require_date(value: object) -> object:
     return value
 
 
+def _server_fills_zone(schema: JsonDict) -> None:
+    """Keep ``Etc/UTC`` out of the API schema: in a request the server, not
+    this in-process default, picks the zone a body leaves out."""
+    _ = schema.pop("default", None)
+
+
 class ScheduleSpec(_Model):
     goal_id: Line | None = None
     prompt: Prompt
     kind: ScheduleKind
     cron: Cron | None = None
     run_at: AwareDatetime | None = None
-    timezone: Zone = "Etc/UTC"
+    timezone: Zone = Field(
+        default="Etc/UTC",
+        description=(
+            "The IANA zone the cron runs in and a scheduled run reads the owner's time in. "
+            "When a create request omits it, the server fills in the Mac's zone."
+        ),
+        json_schema_extra=_server_fills_zone,
+    )
     needs_desktop: StrictBool = False
     approval_mode: ApprovalMode = "ask_risky"
     provider: ProviderName = "claude-subscription"
