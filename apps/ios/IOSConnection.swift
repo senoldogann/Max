@@ -19,7 +19,10 @@ enum IOSConnection {
     case unpaired
     /// maxd did not answer, but the chat can still open on its cached history.
     case offline(ChatSession, String)
-    case unavailable(String)
+    /// Unavailable with its reason and, when a connection attempt decided
+    /// it, that attempt's transition, so the screen can offer pairing
+    /// again for a rejected token without comparing localized strings.
+    case unavailable(String, ConnectionAttemptTransition?)
 
     /// The paired connection when a token is stored, else the Simulator's
     /// local connection, else unpaired. In the Simulator a missing token
@@ -52,7 +55,7 @@ enum IOSConnection {
             } catch LocalDeviceTokenError.missingFile {
                 return .unpaired
             } catch {
-                return .unavailable(error.localizedDescription)
+                return .unavailable(error.localizedDescription, nil)
             }
         #else
             return .unpaired
@@ -79,15 +82,27 @@ enum IOSConnection {
         switch self {
         case .connected, .unpaired:
             return nil
-        case .offline(_, let reason), .unavailable(let reason):
+        case .offline(_, let reason), .unavailable(let reason, _):
             return reason
         }
     }
+
+    /// Whether the unavailable screen offers pairing again: only when the
+    /// transition that made the app unavailable was a rejected token.
+    var offersRepairing: Bool {
+        guard case .unavailable(_, let transition?) = self else {
+            return false
+        }
+        return unavailableOffersRepairing(transition: transition)
+    }
 }
 
-/// One centered line with the reason there is no connection, under a plug icon.
+/// One centered line with the reason there is no connection, under a plug
+/// icon. When maxd rejected the token, a "Pair again" button sits centered
+/// under the message; `onPairAgain` is nil for every other reason.
 struct IOSUnavailableView: View {
     let reason: String
+    let onPairAgain: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -100,10 +115,25 @@ struct IOSUnavailableView: View {
                 .accessibilityHidden(true)
             MaxTheme.verbatim(reason, style: .body, color: .textSecondary)
                 .multilineTextAlignment(.center)
+            if let onPairAgain {
+                Button(action: onPairAgain) {
+                    MaxTheme.text("Pair again", style: .body)
+                        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                        .padding(.vertical, 10)
+                        .background(
+                            MaxTheme.ColorToken.surfaceMuted.color, in: Capsule()
+                        )
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
-        .accessibilityElement(children: .combine)
+        // With the button, the children stay separate so VoiceOver reaches
+        // it as a button named by its title; without it, icon and reason
+        // read as one element.
+        .accessibilityElement(children: onPairAgain == nil ? .combine : .contain)
     }
 }

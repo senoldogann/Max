@@ -105,6 +105,16 @@ public func resolveConnectionAttempt(
     }
 }
 
+/// Whether the unavailable screen for one connection attempt transition
+/// offers pairing again. Only a rejected token does: the stored pairing is
+/// dead, so clearing it and pairing again is the way back. Every other
+/// transition either opens the chat or is a failure pairing cannot fix.
+public func unavailableOffersRepairing(
+    transition: ConnectionAttemptTransition
+) -> Bool {
+    transition == .unavailableTokenRejected
+}
+
 /// The outcome of a failed connection attempt, from its error: a transport
 /// failure is a connection error, a 401 is a rejected token, any other
 /// HTTP answer keeps its status code, and the rest is an other error.

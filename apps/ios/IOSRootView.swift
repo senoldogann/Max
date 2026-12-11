@@ -192,27 +192,43 @@ struct IOSRootView: View {
                         }
                     }
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .feed:
             if let feedSession {
                 FeedScreen(session: feedSession, onOpenConversation: openConversation)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .ideas:
             if let ideasSession {
                 IdeasScreen(session: ideasSession, onAccepted: openAcceptedIdea)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .goals:
             if let goalsSession {
                 MaxKit.GoalsScreen(session: goalsSession)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         }
+    }
+
+    /// Why there is no connection, with the "Pair again" button when maxd
+    /// rejected the token.
+    private var unavailableView: some View {
+        IOSUnavailableView(
+            reason: connection.unavailableReason ?? "",
+            onPairAgain: connection.offersRepairing ? pairAgain : nil
+        )
+    }
+
+    /// Clears the dead pairing and hands the app back to the pairing
+    /// screen. No confirmation: the token is already rejected.
+    private func pairAgain() {
+        PairedDeviceStore.clear()
+        onUnpaired()
     }
 
     // MARK: - Drawer
@@ -326,5 +342,8 @@ struct IOSRootView: View {
 }
 
 #Preview {
-    IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."), onUnpaired: {})
+    IOSRootView(
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
+        onUnpaired: {}
+    )
 }

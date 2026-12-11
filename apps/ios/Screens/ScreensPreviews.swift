@@ -48,7 +48,7 @@ private struct DrawerViewPreview: View {
 #Preview("Profile, light") {
     ProfileSheet(
         avatarState: .sleeping,
-        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         initialSegment: .activity,
         onOpenConversation: { _ in }
@@ -58,7 +58,7 @@ private struct DrawerViewPreview: View {
 #Preview("Profile, dark") {
     ProfileSheet(
         avatarState: .sleeping,
-        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         initialSegment: .activity,
         onOpenConversation: { _ in }
@@ -68,14 +68,14 @@ private struct DrawerViewPreview: View {
 
 #Preview("Settings, light") {
     SettingsSheet(
-        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         onUnpaired: {}
     )
 }
 
 #Preview("Settings, dark") {
     SettingsSheet(
-        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         onUnpaired: {}
     )
         .preferredColorScheme(.dark)
