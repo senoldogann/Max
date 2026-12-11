@@ -118,7 +118,9 @@ onboarding below it are built.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
   `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
-  `pairing_pending` snapshots for the prompt. `POST /v1/pairing/exchange` is available on both
+  `pairing_pending` snapshots for the prompt. Each pending offer and each listed device carries
+  `proof_key`, true when the device enrolled a proof key, so the owner sees before approving whether
+  that device will later be able to loosen permissions; the key itself is never sent. `POST /v1/pairing/exchange` is available on both
   listeners. It rate-limits attempts before parsing, caps requests at 4 KiB, and returns a pending credential. It cannot call the API
   until approved; denial or two minutes without approval revokes it. `GET /v1/devices` lists active
   devices. `DELETE /v1/devices/{id}` removes a paired device from the Mac, or from the device itself,

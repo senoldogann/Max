@@ -14,8 +14,11 @@ from maxd.store.db import connect, initialize_database
 
 type DeviceKind = Literal["local", "paired"]
 type Revocation = Literal["revoked", "not_found", "forbidden", "local"]
-type _DeviceRow = tuple[int, str, DeviceKind, str, float | None, str | None, int]
-_COLUMNS = "id, name, kind, created_at, pending_until, tailscale_login, name_set_by_owner"
+type _DeviceRow = tuple[int, str, DeviceKind, str, float | None, str | None, int, int]
+_COLUMNS = (
+    "id, name, kind, created_at, pending_until, tailscale_login, name_set_by_owner,"
+    " proof_public_key IS NOT NULL"
+)
 PAIR_APPROVAL_SECONDS = 120
 
 
@@ -41,11 +44,12 @@ class Device:
     pending_until: float | None
     tailscale_login: str | None
     name_set_by_owner: bool
+    proof_key: bool
 
 
 def _device(row: _DeviceRow) -> Device:
-    key, name, kind, created, pending, login, owner_named = row
-    return Device(key, name, kind, created, pending, login, bool(owner_named))
+    key, name, kind, created, pending, login, owner_named, proof = row
+    return Device(key, name, kind, created, pending, login, bool(owner_named), bool(proof))
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,15 +105,17 @@ class DeviceTokenStore:
         candidate = hash_token(token)
         with closing(connect(self.database_path)) as db:
             rows = cast(
-                "list[tuple[int, str, DeviceKind, str, float | None, str | None, int, str]]",
+                "list[tuple[int, str, DeviceKind, str, float | None, str | None, int, int, str]]",
                 db.execute(
                     f"SELECT {_COLUMNS}, token_hash FROM devices WHERE revoked_at IS NULL"
                 ).fetchall(),
             )
         matched: Device | None = None
-        for key, name, kind, created, pending, login, owner_named, stored in rows:
+        for key, name, kind, created, pending, login, owner_named, proof, stored in rows:
             if hmac.compare_digest(stored, candidate):
-                matched = Device(key, name, kind, created, pending, login, bool(owner_named))
+                matched = Device(
+                    key, name, kind, created, pending, login, bool(owner_named), bool(proof)
+                )
         return matched
 
     def verify(self, token: str) -> bool:

@@ -10,6 +10,8 @@ from typing import cast
 
 import httpx
 import uvicorn
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import FastAPI
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -19,6 +21,7 @@ from maxd.api.listeners import Listeners
 from maxd.providers.base import TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store.device_proof import encode_base64url
 from maxd.store.local_token import ensure_local_token
 
 
@@ -144,6 +147,54 @@ def test_mac_receives_a_pending_pairing_snapshot(tmp_path: Path) -> None:
                             assert "Visible phone" in line
                             assert reply.json()["token"] not in line
                             assert code not in line
+                            return
+                    raise AssertionError("Pending device did not reach the Mac stream")
+
+    asyncio.run(check())
+
+
+def test_pending_stream_carries_proof_key(tmp_path: Path) -> None:
+    """The pairing events stream tells the Mac whether the pending device
+    enrolled a proof key, without sending the key itself."""
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    file = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
+    private = ec.generate_private_key(ec.SECP256R1())
+    der = private.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    key_text = encode_base64url(der)
+
+    async def check() -> None:
+        async with _serve(app) as (mac_url, phone_url):
+            auth = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
+            async with (
+                httpx.AsyncClient(base_url=mac_url, headers=auth, trust_env=False) as mac,
+                httpx.AsyncClient(base_url=phone_url, trust_env=False) as phone,
+                mac.stream("GET", "/v1/pairing/events") as events,
+            ):
+                assert events.status_code == 200
+                lines = events.aiter_lines()
+                async with asyncio.timeout(3):
+                    async for line in lines:
+                        if line.startswith("data:"):
+                            assert line == "data: []"
+                            break
+                    issued = await mac.post("/v1/pairing")
+                    code = issued.json()["code"]
+                    reply = await phone.post(
+                        "/v1/pairing/exchange",
+                        json={
+                            "code": code,
+                            "device_name": "Keyed phone",
+                            "proof_public_key": key_text,
+                        },
+                    )
+                    assert reply.status_code == 200
+                    async for line in lines:
+                        if line.startswith("data:"):
+                            assert "Keyed phone" in line
+                            assert '"proof_key": true' in line
+                            assert key_text not in line
+                            assert reply.json()["token"] not in line
                             return
                     raise AssertionError("Pending device did not reach the Mac stream")
 
