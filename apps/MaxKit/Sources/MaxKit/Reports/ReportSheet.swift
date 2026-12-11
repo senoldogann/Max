@@ -74,7 +74,7 @@ public struct ReportSheet: View {
                 .padding(.bottom, MaxTheme.Spacing.screenMargin)
             }
             .scrollIndicators(.hidden)
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
             sendButton
                 .padding(MaxTheme.Spacing.screenMargin)
         }
