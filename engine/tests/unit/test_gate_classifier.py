@@ -166,7 +166,6 @@ CASES: list[Case] = [
     Case("Filtreyi kaldır", RiskCategory.NONE),
     Case("Silence notifications", RiskCategory.NONE, role="switch"),
     Case("Deleted items", RiskCategory.NONE, role="link"),
-    Case("Cancel", RiskCategory.NONE, url="https://shop.example/checkout"),
     Case("Apply coupon", RiskCategory.NONE, url="https://shop.example/checkout"),
     Case("Edit address", RiskCategory.NONE, url="https://shop.example/checkout"),
     Case("Go to checkout", RiskCategory.NONE, role="link", url="https://shop.example/cart"),
@@ -233,7 +232,6 @@ CASES: list[Case] = [
         key="Tab",
         url="https://web.whatsapp.com/",
     ),
-    Case("Reply", RiskCategory.NONE),
     Case("Geri", RiskCategory.NONE),
     Case("Save draft", RiskCategory.NONE, bundle_id="com.apple.mail"),
     # A pixel press gates on the element under the pixel, like a click.

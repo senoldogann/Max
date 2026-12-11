@@ -6,29 +6,40 @@ import sqlite3
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt, build_system_prompt
+from maxd.agent.local_time import LocalTimeUnavailable, system_locale
+from maxd.agent.prompt import (
+    build_system_prompt,
+    context_block,
+    current_time_line,
+    with_current_time,
+    with_scheduled_frame,
+)
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import SYSTEM_PROMPT
 from maxd.providers.base import (
     ChatMessage,
     Done,
     Error,
     McpConnection,
     Provider,
+    ProviderPrompt,
     RunEvent,
     StreamEvent,
     TextDelta,
 )
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
-from maxd.settings import ProviderName, Settings
+from maxd.schedules.rules import counts_toward_schedule_failure
+from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -38,43 +49,78 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class RunToolAccess:
+    """A run's tool endpoint; ``web_search`` says whether it offers the provider's search.
+
+    The search is offered per run, from the permission policy when the run
+    starts: Web browsing on Block turns it off, and an unreadable policy
+    fails closed. A Block set later in the run cannot reach a CLI that is
+    already running; Max's own browser tools still refuse at once.
+    """
+
     url: str
     tokens: RunTokens
     web_search: bool
+    policy: PolicyStore
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
+        web_search = self.web_search and self._search_allowed(run)
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, web_search=self.web_search)
+            yield McpConnection(self.url, token, web_search=web_search)
         finally:
             self.tokens.revoke(token)
+
+    def _search_allowed(self, run: RunContext) -> bool:
+        try:
+            return allows_web_search(self.policy.read(), run.approval_mode)
+        except PolicyCorruptError as error:
+            logger.warning(
+                "web_search_off_policy_unreadable",
+                extra={"run_id": run.run_id, "error": str(error)},
+            )
+            return False
 
 
 @dataclass(frozen=True, slots=True)
 class RunPlan:
-    """What one run sends its provider, which tools it may reach, and which events it keeps."""
+    """What one run sends its provider, which tools it may reach, and which events it keeps.
 
-    history: list[ChatMessage]
-    system_prompt: Callable[[], str]
+    ``prompt`` is built when the provider call starts, not when the run is
+    queued, so a queued chat reads the files and the clock at its turn.
+    """
+
+    prompt: Callable[[], ProviderPrompt]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
     finish_private_reply: Callable[[], str] | None = None
 
 
-def owner_system_prompt(data_dir: Path, provider: ProviderName) -> str:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs."""
-    contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-    return build_system_prompt(base_system_prompt(provider), contents.soul, contents.memory)
+def owner_prompt(
+    data_dir: Path,
+    base: str,
+    now: Callable[[], datetime],
+    zone: Callable[[], str],
+    history: list[ChatMessage],
+    scheduled: bool = False,
+) -> ProviderPrompt:
+    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
 
-
-def tool_free_owner_prompt(data_dir: Path) -> str:
-    """The owner prompt for a run without tool access; it promises no tool.
-
-    Read per run, like ``owner_system_prompt``.
+    ``base`` is the provider's base prompt, or ``TOOL_FREE_BASE_PROMPT``
+    for a run without tool access. ``zone`` names the IANA zone the run
+    reads the owner's time in: the Mac's own for a chat, the schedule's
+    for a scheduled run. The day goes into the system prompt and the hour
+    and minute into the latest user turn, so the system prompt stays the
+    same all day. A scheduled run also carries the firing frame in that
+    turn; neither line is stored in the conversation.
     """
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-    return build_system_prompt(TOOL_FREE_BASE_PROMPT, contents.soul, contents.memory)
+    moment, place = now(), zone()
+    context = context_block(moment, place, system_locale())
+    system = build_system_prompt(base, contents, context)
+    if scheduled:
+        history = with_scheduled_frame(history)
+    return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
 
 
 def interrupt_crashed_run(database_path: Path, run_id: str) -> None:
@@ -106,10 +152,6 @@ def interrupt_crashed_run(database_path: Path, run_id: str) -> None:
 def keep_event(event: StreamEvent) -> StreamEvent | None:
     """A chat or scheduled run records every provider event as it came."""
     return event
-
-
-def tidy_system_prompt() -> str:
-    return SYSTEM_PROMPT
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +193,8 @@ async def _stream_run(
 ) -> _Outcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
-    events = provider.stream(plan.history, plan.system_prompt(), mcp)
+    prompt = plan.prompt()
+    events = provider.stream(prompt.history, prompt.system, mcp)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
@@ -196,6 +239,36 @@ def finish_existing_run(path: Path, run: Run, event: Error | Done, reply: str) -
     return RunStore(path).finish_existing_run(run, event, reply)
 
 
+def record_schedule_outcome(
+    database_path: Path, record: Run, event: Done | Error, desktop_failure: bool
+) -> int | None:
+    """Feed a scheduled run's outcome to its failure streak.
+
+    Returns the streak after a counted failure, else None. Counting
+    happens whether or not pushes are configured: the streak, and
+    switching off at its limit, are the schedule's own rule, not a
+    side effect of having an APNs key. A store failure is logged
+    and never touches the run's own outcome.
+    """
+    if record.schedule_id is None:
+        return None
+    try:
+        schedules = ScheduleStore(database_path)
+        if isinstance(event, Done):
+            schedules.record_success(record.schedule_id)
+            return None
+        if desktop_failure or not counts_toward_schedule_failure(event.code):
+            return None
+        return schedules.record_failure(record.schedule_id)
+    except Exception as error:
+        logger.warning(
+            "schedule_failure_record_failed",
+            extra={"schedule_id": record.schedule_id, "error": type(error).__name__},
+            exc_info=True,
+        )
+        return None
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -219,6 +292,10 @@ async def execute_run(
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = _Outcome(Error("malformed", str(error)), "")
+        except LocalTimeUnavailable as error:
+            # Its message says how to fix the zone; it holds no prompt data.
+            logger.warning("run_local_time_unavailable", extra={"run_id": run.run_id})
+            outcome = _Outcome(Error("unavailable", str(error)), "")
         except Exception as error:
             # Provider failures may include prompt data or credentials in their text.
             kind = type(error).__name__
@@ -237,13 +314,23 @@ async def execute_run(
     )
     if not finalized:
         return
+    desktop_failure = failure is not None and failure.desktop
+    schedule_failures = await asyncio.to_thread(
+        record_schedule_outcome,
+        settings.database_path,
+        record,
+        outcome.event,
+        desktop_failure,
+    )
     if notify is not None:
         event = outcome.event
         try:
-            if isinstance(event, Error) and failure is not None and failure.desktop:
+            if isinstance(event, Error) and desktop_failure:
                 await notify.desktop_blocked(record, event.message, owner_visible)
             else:
-                await notify.run_ended(record, event, outcome.reply, owner_visible)
+                await notify.run_ended(
+                    record, event, outcome.reply, owner_visible, schedule_failures
+                )
         except Exception as error:
             # Nothing about a push may touch the run's own outcome.
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)

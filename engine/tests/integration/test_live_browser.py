@@ -24,7 +24,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.api import create_app, create_app_with_browser
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.live import BrowserLiveHub, FrameType, StreamKind, decode_frame
 from maxd.live import browser as live_browser
 from maxd.live.browser import BrowserIdle
@@ -159,7 +159,9 @@ async def wait_capture_stopped(hub: BrowserLiveHub) -> None:
 def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        None,
+        HANDOFF_KEEP_SECONDS,
     )
     app = create_app_with_browser(settings, None, browser)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
@@ -217,7 +219,9 @@ def test_lifespan_closes_hub_before_browser(
 ) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        None,
+        HANDOFF_KEEP_SECONDS,
     )
     app = create_app_with_browser(settings, None, browser)
     hub = cast(BrowserLiveHub, app.state.live_browser)
@@ -237,7 +241,9 @@ def test_lifespan_closes_hub_before_browser(
 
 
 def _test_browser(tmp_path: Path) -> BrowserService:
-    return BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+    return BrowserService(
+        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
+    )
 
 
 @pytest.mark.parametrize("reopen", [False, True])
@@ -254,7 +260,7 @@ def test_live_recovers_after_its_page_closes(
         hub = BrowserLiveHub(browser.session)
         try:
             assert not (await tools.navigate(run_context, {"url": url})).is_error
-            first = await hub.subscribe(640, 400)
+            first = await hub.subscribe(640, 400, None)
             assert (
                 decode_frame(_frame_bytes(await asyncio.wait_for(first.get(), 4))).stream
                 is StreamKind.BROWSER
@@ -265,7 +271,7 @@ def test_live_recovers_after_its_page_closes(
             await page.close()
             if reopen:
                 await hub.unsubscribe(first)
-                watcher = await hub.subscribe(640, 400)
+                watcher = await hub.subscribe(640, 400, None)
             else:
                 watcher = first
             # The original CDP handle cannot produce a frame for the new page.

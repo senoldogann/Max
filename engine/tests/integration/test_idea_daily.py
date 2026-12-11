@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -23,11 +24,13 @@ from maxd.store.goals import GoalStore
 
 class _Provider:
     count = 0
+    system_prompt = ""
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
         self.count += 1
+        self.system_prompt = system_prompt
         assert mcp is None
         yield TextDelta(
             '[{"kind":"chat","title":"One","why":"Useful.","prompt":"One"},'
@@ -41,7 +44,7 @@ def _ready() -> None:
     raise AssertionError("an ideas run must not check desktop access")
 
 
-def _generation(settings: Settings, provider: _Provider) -> IdeaGeneration:
+def _generation(settings: Settings, provider: _Provider, zone: str) -> IdeaGeneration:
     files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
     RunStore(settings.database_path).initialize()
@@ -50,15 +53,43 @@ def _generation(settings: Settings, provider: _Provider) -> IdeaGeneration:
         IdeaStore(settings.data_dir / "ideas.json"),
         files,
         GoalStore(settings.database_path),
-        RunLauncher(settings, provider, _ready, None, broker, RUN_LIMITS),
+        RunLauncher(settings, provider, _ready, None, broker, RUN_LIMITS, SystemClock().now, None),
         SystemClock(),
+        partial(str, zone),
+        partial(str, "tr-TR"),
     )
+
+
+def test_daily_runs_at_nine_in_the_owner_zone(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    provider = _Provider()
+    generation = _generation(settings, provider, "Europe/Istanbul")
+    _ = (tmp_path / "MEMORY.md").write_text("The owner hosts a book club.", encoding="utf-8")
+    nine_in_istanbul = datetime(2026, 12, 10, 6, tzinfo=UTC)
+
+    async def check() -> None:
+        assert generation.start(nine_in_istanbul - timedelta(seconds=1), False) is None
+        key = generation.start(nine_in_istanbul, False)
+        assert key is not None
+        await asyncio.gather(*generation.launcher.tasks)
+        assert generation.checked_day == datetime(2026, 12, 10).date()
+        # 23:30 UTC is already 11 December, 02:30, in Istanbul: before nine.
+        assert generation.start(datetime(2026, 12, 10, 23, 30, tzinfo=UTC), False) is None
+        assert generation.start(datetime(2026, 12, 11, 6, tzinfo=UTC), False) is not None
+        await asyncio.gather(*generation.launcher.tasks)
+
+    asyncio.run(check())
+    assert provider.count == 2
+    assert "Time zone: Europe/Istanbul (UTC+03:00)" in provider.system_prompt
+    assert "Locale: tr-TR" in provider.system_prompt
+    assert "in the owner's local time\nzone named in <context>" in provider.system_prompt
+    assert {idea.timezone for idea in generation.store.list_open()} == {"Europe/Istanbul"}
 
 
 def test_daily_uses_one_persisted_slot(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     provider = _Provider()
-    generation = _generation(settings, provider)
+    generation = _generation(settings, provider, "Etc/UTC")
     now = datetime(2026, 12, 10, 9, tzinfo=UTC)
 
     async def check() -> None:
@@ -72,7 +103,7 @@ def test_daily_uses_one_persisted_slot(tmp_path: Path) -> None:
         assert run is not None and run.status == "done"
         assert len(generation.store.list_open()) == 3
         assert generation.start(now + timedelta(hours=1), False) is None
-        restarted = _generation(settings, provider)
+        restarted = _generation(settings, provider, "Etc/UTC")
         assert restarted.start(now + timedelta(hours=2), False) is None
         assert provider.count == 1
         assert restarted.start(now + timedelta(days=1), False) is not None
@@ -87,7 +118,7 @@ def test_a_failed_daily_attempt_is_not_retried_every_tick(
 ) -> None:
     settings = Settings(data_dir=tmp_path)
     provider = _Provider()
-    generation = _generation(settings, provider)
+    generation = _generation(settings, provider, "Etc/UTC")
     memory = tmp_path / "MEMORY.md"
     memory.unlink()
     memory.mkdir()  # Every read fails with its path in the message.

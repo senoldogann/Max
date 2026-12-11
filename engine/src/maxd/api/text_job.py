@@ -5,7 +5,14 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from maxd.providers.base import StreamEvent, TextDelta, ToolCall, Usage
+from maxd.providers.base import (
+    ChatMessage,
+    ProviderPrompt,
+    StreamEvent,
+    TextDelta,
+    ToolCall,
+    Usage,
+)
 from maxd.store.conversations import EngineTitleKind
 
 _MAX_OUTPUT = 65_536
@@ -19,8 +26,9 @@ class TextJob:
     data: str
     commit: Callable[[str], str]
 
-    def instructions(self) -> str:
-        return self.system_prompt
+    def prompt(self) -> ProviderPrompt:
+        """The job's data as the one user turn, under its own system prompt."""
+        return ProviderPrompt([ChatMessage("user", self.data)], self.system_prompt)
 
 
 class TextJobInvalid(ValueError):

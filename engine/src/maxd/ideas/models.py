@@ -12,7 +12,8 @@ from pydantic import (
     TypeAdapter,
 )
 
-from maxd.schedules.models import Cron, Prompt
+from maxd.schedules.models import Cron, Prompt, Zone
+from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
 
@@ -25,6 +26,8 @@ def _one_line(value: str) -> str:
 def _cron(value: str) -> str:
     if not valid_cron(value):
         raise ValueError("Use a five-field cron expression.")
+    if not cron_respects_min_gap(value):
+        raise ValueError("Schedule at least 15 minutes between runs.")
     return " ".join(value.split())
 
 
@@ -72,7 +75,11 @@ class StoredIdea(BaseModel):
     id: str
     created_at: datetime
     spec: IdeaSpec
+    #: The IANA zone the model was told to write the cron in; accepting the
+    #: idea saves its schedule in this zone. Ideas stored before the zone was
+    #: kept were asked for UTC crons, so a missing zone reads as UTC.
+    timezone: Zone = "Etc/UTC"
 
     @classmethod
-    def new(cls, key: str, now: datetime, spec: IdeaSpec) -> "StoredIdea":
-        return cls(id=key, created_at=now.astimezone(UTC), spec=spec)
+    def new(cls, key: str, now: datetime, spec: IdeaSpec, zone: str) -> "StoredIdea":
+        return cls(id=key, created_at=now.astimezone(UTC), spec=spec, timezone=zone)

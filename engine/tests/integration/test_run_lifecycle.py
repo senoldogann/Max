@@ -36,6 +36,7 @@ from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, T
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ApprovalMode, ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
@@ -145,7 +146,8 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             assert result.is_error
             assert "This run has ended" in result.text
             assert "Steps completed: 1" in result.text
-            assert driver.applied == ["click"]
+            # Focus goes back even though the run stopped mid-batch.
+            assert driver.applied == ["click", "restore_focus"]
             # A fresh check for the stopped run is refused outright.
             decision = await gate.check(
                 run, "desktop_act", ToolTarget("", "click", "AXButton", "Save")
@@ -219,7 +221,14 @@ def test_a_failing_history_build_marks_the_scheduled_run_error(
         RunStore(settings.database_path).initialize()
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
         launcher = RunLauncher(
-            settings, _IdleProvider(), _desktop_ready, None, broker, _limits(60, 60)
+            settings,
+            _IdleProvider(),
+            _desktop_ready,
+            None,
+            broker,
+            _limits(60, 60),
+            SystemClock().now,
+            None,
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
@@ -285,9 +294,16 @@ def _launcher(
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
         limits,
+        SystemClock().now,
+        None,
     )
 
 
@@ -369,9 +385,16 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             settings,
             provider,
             _desktop_ready,
-            RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+            RunToolAccess(
+                "http://127.0.0.1:1/mcp",
+                tokens,
+                web_search=True,
+                policy=PolicyStore(settings.database_path),
+            ),
             broker,
             _limits(60, 0.2),
+            SystemClock().now,
+            None,
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(

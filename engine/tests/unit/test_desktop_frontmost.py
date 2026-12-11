@@ -20,6 +20,8 @@ class _App:
         self.bundle = bundle
         self.pid = pid
         self.activated = False
+        #: The window server an activation shows up in, if any.
+        self.screen: _Frontmost | None = None
 
     def bundleIdentifier(self) -> str:
         return self.bundle
@@ -32,6 +34,8 @@ class _App:
 
     def activateWithOptions_(self, options: int) -> bool:
         self.activated = True
+        if self.screen is not None:
+            self.screen.front = self
         return True
 
 
@@ -149,6 +153,7 @@ def test_identify_and_focus_use_the_live_front_app(monkeypatch: pytest.MonkeyPat
     with pytest.raises(DesktopError, match="Choose one running Mac app"):
         driver.focus("test.later")
     later = _App("test.later", pid=8)
+    later.screen = frontmost
     workspace.apps = [later]
     driver.focus("test.later")
     assert later.activated

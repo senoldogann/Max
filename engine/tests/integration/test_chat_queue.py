@@ -13,6 +13,7 @@ from maxd.api import create_app
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, Message, RunStore, connect
+from support.turns import owner_text
 
 
 class HeldReply:
@@ -25,14 +26,14 @@ class HeldReply:
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        self.histories.append([item.text for item in messages])
-        if messages[-1].text == "first":
+        self.histories.append([owner_text(item) for item in messages])
+        if owner_text(messages[-1]) == "first":
             self.first_started.set()
             await self.finish_first.wait()
             if self.fail_first:
                 yield Error("quota", "test quota")
                 return
-        yield TextDelta(f"reply to {messages[-1].text}")
+        yield TextDelta(f"reply to {owner_text(messages[-1])}")
         yield Done()
 
 

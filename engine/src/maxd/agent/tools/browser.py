@@ -10,11 +10,12 @@ from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity
+from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
+from maxd.agent.tools.targets import RISKY_BATCH, classifier_target, risky_batch
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckRefusedError,
@@ -26,8 +27,11 @@ from maxd.browser.driver import (
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
+from maxd.local_network import is_engine_url
 
 _LOG = logging.getLogger(__name__)
+
+_ENGINE_PAGE = "Max does not open or read its own engine's pages."
 
 
 class _NoArguments(BaseModel):
@@ -161,11 +165,14 @@ class BrowserTools:
             return ToolResult(
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
-        async with self._browser.actions:
+        if is_engine_url(url, self._browser.engine_ports):
+            # Hard deny before the gate: no policy choice or approval opens it.
+            return ToolResult(_ENGINE_PAGE, True)
+        async with self._browser.actions(run.run_id):
             view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             if view.epoch != previous_epoch:
                 return _changed()
             try:
@@ -207,15 +214,20 @@ class BrowserTools:
         read: Callable[[BrowserView], Awaitable[str]],
     ) -> ToolResult:
         """Read the current page through the gate, the way browser_look always has."""
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
             try:
                 url = await view.current_url()
+                served_locally = await view.served_locally()
             except BrowserDriverError:
                 url = None  # The lazy browser has not started yet.
-        decision = await self._gate.check(run, tool, ToolTarget(url or "about:blank", "look"))
-        async with self._browser.actions:
+                served_locally = False
+        if url is not None and is_engine_url(url, self._browser.engine_ports):
+            return ToolResult(_ENGINE_PAGE, True)
+        target = ToolTarget(url or "about:blank", "look", local_network=served_locally)
+        decision = await self._gate.check(run, tool, target)
+        async with self._browser.actions(run.run_id):
             if view.epoch != previous_epoch:
                 return _changed()
             try:
@@ -265,8 +277,6 @@ class BrowserTools:
                     fields=live.fields,
                 )
             )
-        if risky_batch("browser_act", targets):
-            return ToolResult(RISKY_BATCH, True)
         return _Plan(view.epoch, tuple(targets), tuple(identities))
 
     async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -276,22 +286,30 @@ class BrowserTools:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
         view = self._browser.view(run.run_id)
         try:
-            async with self._browser.actions:
+            async with self._browser.actions(run.run_id):
                 planned = await self._plan(view, steps)
             if isinstance(planned, ToolResult):
                 return planned
+            if risky_batch(self._gate, run, "browser_act", planned.targets):
+                return ToolResult(RISKY_BATCH, True)
             decisions: list[GateDecision] = []
             for target in planned.targets:
                 decision = await self._gate.check(run, "browser_act", target)
                 if denied := decision.refusal("Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
-            async with self._browser.actions:
+            # A step the gate passed as a commit may have its own confirm()
+            # accepted; every other dialog is dismissed.
+            commits = [
+                classify(classifier_target("browser_act", target)).risky
+                for target in planned.targets
+            ]
+            async with self._browser.actions(run.run_id):
                 if view.epoch != planned.epoch:
                     return _changed()
                 return _result(
                     await view.act_checked(
-                        steps, planned.identities, [item.live for item in decisions]
+                        steps, planned.identities, [item.live for item in decisions], commits
                     )
                 )
         except BrowserDriverError as error:
@@ -305,7 +323,7 @@ class BrowserTools:
         """The checks on the page the model last saw, read under the actions
         lock; a page that moved on since then is reported as changed."""
         try:
-            async with self._browser.actions:
+            async with self._browser.actions(view.run_id):
                 if view.epoch != epoch:
                     return _changed()
                 await self._browser.session()
@@ -327,7 +345,7 @@ class BrowserTools:
         except ValidationError:
             return ToolResult("Give browser_check a timeout in seconds.", True)
         view = self._browser.view(run.run_id)
-        async with self._browser.actions:
+        async with self._browser.actions(run.run_id):
             previous_epoch = view.epoch
             url = view.issued_url()
         if url == "about:blank":
@@ -350,7 +368,7 @@ class BrowserTools:
             authorized = (front.kind, front.role)
             live = decision.live
         try:
-            async with self._browser.actions:
+            async with self._browser.actions(run.run_id):
                 if view.epoch != previous_epoch or await view.current_url() != url:
                     return _changed()
                 outcome = await view.check(timeout_s, authorized, live)

@@ -13,8 +13,9 @@ logger = logging.getLogger(__name__)
 HANDOFF_KEEP_SECONDS = 600.0
 
 #: Whole-service shutdown budget (task 198). Runs are cancelled before this
-#: in the lifespan, so the actions lock should already be free; the bound
-#: only guards against a wedged action or session close holding exit open.
+#: in the lifespan, so no run should still hold its actions lock; close does
+#: not wait for them, and the bound only guards against a wedged session
+#: close holding exit open.
 CLOSE_TIMEOUT_SECONDS = 7.0
 
 
@@ -22,17 +23,32 @@ class BrowserService:
     def __init__(
         self,
         config: BrowserConfig,
-        session: ChromeSession | None = None,
-        handoff_keep_seconds: float = HANDOFF_KEEP_SECONDS,
+        session: ChromeSession | None,
+        handoff_keep_seconds: float,
     ) -> None:
-        self.actions = asyncio.Lock()
         self._lifecycle = asyncio.Lock()
+        self._run_locks: dict[str, asyncio.Lock] = {}
         self._session = session if session is not None else ChromeSession(config)
         self._views: dict[str, BrowserView] = {}
         self._keep: dict[str, asyncio.Task[None]] = {}
         self._held: set[str] = set()
         self._handoff_keep_seconds = handoff_keep_seconds
         self._closed = False
+        #: maxd's own ports: the browser tools never open a local page on them.
+        self.engine_ports = config.engine_ports
+
+    def actions(self, run_id: str) -> asyncio.Lock:
+        """The lock for this run's page work.
+
+        Each run has its own page, so each run has its own lock: a run in a
+        long check (up to two minutes) does not hold another run's browser
+        tools. Profile-level work (launch, close) stays on ``_lifecycle``.
+        """
+        lock = self._run_locks.get(run_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._run_locks[run_id] = lock
+        return lock
 
     async def session(self) -> ChromeSession:
         async with self._lifecycle:
@@ -101,6 +117,7 @@ class BrowserService:
 
     def _forget_run(self, run_id: str) -> None:
         self._views.pop(run_id, None)
+        self._run_locks.pop(run_id, None)
         self._held.discard(run_id)
         keep = self._keep.pop(run_id, None)
         if keep is not None:
@@ -108,15 +125,15 @@ class BrowserService:
 
     async def close(self) -> None:
         try:
-            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
-                async with self.actions, self._lifecycle:
-                    self._closed = True
-                    for task in tuple(self._keep.values()):
-                        task.cancel()
-                    self._keep.clear()
-                    self._held.clear()
-                    self._views.clear()
-                    await self._session.close()
+            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
+                self._closed = True
+                for task in tuple(self._keep.values()):
+                    task.cancel()
+                self._keep.clear()
+                self._held.clear()
+                self._views.clear()
+                self._run_locks.clear()
+                await self._session.close()
         except TimeoutError:
             self._closed = True
             logger.warning(

@@ -46,7 +46,7 @@ def test_migration_15_backfills_folded_search_and_indexes(
     monkeypatch.setattr(db, "MIGRATIONS", shipped)
     db.initialize_database(path)
 
-    assert _version(path) == 15
+    assert _version(path) == len(shipped)  # migration 15 plus any since
     with sqlite3.connect(path) as connection:
         indexes = {
             row[0]

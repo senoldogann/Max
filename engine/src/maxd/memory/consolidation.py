@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
     MemoryChangedError,
+    MemoryFile,
     MemoryFiles,
     normalize_trailing_newline,
 )
@@ -38,7 +39,10 @@ SYSTEM_PROMPT = (
     "Do not quote it in your response."
 )
 COOLDOWN = timedelta(minutes=10)
+#: Private copies kept per file in ``BACKUP_DIR_NAME`` under the data dir.
 BACKUP_LIMIT = 10
+BACKUP_DIR_NAME = "memory-backups"
+_BACKUP_STEM: dict[MemoryFile, str] = {"soul": "SOUL", "memory": "MEMORY"}
 
 _LOG = logging.getLogger(__name__)
 
@@ -74,20 +78,37 @@ def tidy_event(event: StreamEvent) -> StreamEvent | None:
     return event
 
 
-def back_up(directory: Path, snapshot: bytes, now: datetime) -> None:
+def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -> None:
+    """Keep a private copy of one file's ``snapshot``; only the latest
+    ``BACKUP_LIMIT`` copies of that file stay.
+
+    A snapshot equal to the newest copy is not copied again, so repeated
+    writes cannot rotate distinct older copies out with duplicates. Two
+    copies in the same microsecond take the next free name, so a quick second
+    write is never refused for its backup's name.
+    """
     directory.mkdir(mode=0o700, exist_ok=True)
-    stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-    destination = directory / f"MEMORY-{stamp}.md"
-    descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    stem = _BACKUP_STEM[file]
+    existing = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
+    if existing and existing[-1].read_bytes() == snapshot:
+        return
+    stamp = now.astimezone(UTC)
+    while True:
+        destination = directory / f"{stem}-{stamp.strftime('%Y%m%dT%H%M%S.%fZ')}.md"
+        try:
+            descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            break
+        except FileExistsError:
+            stamp += timedelta(microseconds=1)
     try:
-        with os.fdopen(descriptor, "wb") as file:
-            _ = file.write(snapshot)
-            file.flush()
-            os.fsync(file.fileno())
+        with os.fdopen(descriptor, "wb") as handle:
+            _ = handle.write(snapshot)
+            handle.flush()
+            os.fsync(handle.fileno())
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
-    backups = sorted(directory.glob("MEMORY-????????T??????.??????Z.md"))
+    backups = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
     for old in backups[:-BACKUP_LIMIT]:
         old.unlink()
 
@@ -163,7 +184,7 @@ class MemoryConsolidation:
             snapshot = self._files.snapshot("memory").data
             if len(snapshot) <= MEMORY_BUDGET_BYTES:
                 return
-            back_up(self._data_dir / "memory-backups", snapshot, now)
+            back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
             self._snapshot = snapshot
             self._wrote = False
             task = launch(snapshot.decode("utf-8"))
@@ -188,6 +209,10 @@ class MemoryConsolidation:
         except PolicyCorruptError:
             return True
         return effective_result("memory", policy.choice_for("memory"), "full_auto") == "block"
+
+    def snapshot_text(self) -> str | None:
+        """The MEMORY.md text the tidy run in flight rewrites, or None when none is."""
+        return self._snapshot.decode("utf-8") if self._snapshot is not None else None
 
     def rewrite(self, content: str) -> str | None:
         """Replace MEMORY.md once per tidy run; return why not, or None when written."""

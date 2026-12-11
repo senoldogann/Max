@@ -61,14 +61,42 @@ public final class SchedulesSession {
 
     /// Creates a schedule. Returns true when it was created and the sheet
     /// can close; maxd's refusal (its 422 detail) lands in `sheetFailure`.
+    /// A schedule born in Full Auto is signed first (task 215), like the
+    /// mode switch; Ask Risky sends no proof.
     public func create(_ spec: ScheduleSpec) async -> Bool {
         sheetFailure = nil
         do {
-            let created = try await client.createSchedule(spec)
+            let created: Schedule
+            if spec.approvalMode == .fullAuto {
+                created = try await proofFlow.loosening(
+                    target: .newSchedule(
+                        prompt: spec.prompt, cron: spec.cron, timezone: spec.timezone,
+                        approvalMode: spec.approvalMode.rawValue
+                    ),
+                    purpose: .scheduleCreate,
+                    old: "none",
+                    new: spec.approvalMode.rawValue,
+                    revision: nil,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Create this schedule to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.createSchedule(spec, proof: proof)
+                    }
+                )
+            } else {
+                created = try await client.createSchedule(spec, proof: nil)
+            }
             schedules.insert(created, at: 0)
             return true
         } catch {
-            sheetFailure = scheduleErrorMessage(for: error)
+            sheetFailure =
+                error is DeviceProofFailure
+                ? looseningFailureText(for: error, locale: .current)
+                : scheduleErrorMessage(for: error)
             return false
         }
     }

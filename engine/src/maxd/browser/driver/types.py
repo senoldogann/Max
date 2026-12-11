@@ -56,6 +56,8 @@ class BrowserConfig:
     viewport_height: int = 800
     navigation_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
+    #: maxd's own listening ports; the browser never opens a local page on them.
+    engine_ports: frozenset[int] = frozenset()
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -65,7 +67,11 @@ class BrowserConfig:
         a Chrome window would cover the app the UI tests drive (the Mac live
         panel starts the browser as soon as it opens).
         """
-        return cls(profile_dir=settings.chrome_profile_dir, headless=settings.test_mode)
+        return cls(
+            profile_dir=settings.chrome_profile_dir,
+            headless=settings.test_mode,
+            engine_ports=frozenset({settings.port, settings.tailnet_port}),
+        )
 
 
 @dataclass(frozen=True)
@@ -78,7 +84,7 @@ class ElementRef:
 
 @dataclass(frozen=True)
 class RawSnapshot:
-    """The raw AI aria snapshot, document title and viewport it was read at.
+    """The raw AI aria snapshot, document title, viewport and server it was read at.
 
     The pure snapshot pipeline (task #11) consumes ``text``; the driver does
     not prune or rewrite it.
@@ -91,6 +97,8 @@ class RawSnapshot:
     viewport_height: int
     scroll_x: int
     scroll_y: int
+    #: The IP address the document was served from, when the driver saw it.
+    served_from: str | None = None
 
 
 @dataclass(frozen=True)

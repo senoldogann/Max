@@ -35,7 +35,7 @@ class _FakeContext:
         self.closed = False
 
     async def grant_permissions(self, permissions: list[str]) -> None:
-        assert permissions == ["clipboard-read", "clipboard-write"]
+        raise AssertionError("no page may get clipboard or other permissions")
 
     async def close(self) -> None:
         self.closed = True

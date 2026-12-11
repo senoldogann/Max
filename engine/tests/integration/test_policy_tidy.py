@@ -25,7 +25,7 @@ from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
@@ -73,8 +73,10 @@ class _Setup:
         self.policy = PolicyStore(self.settings.database_path)
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
-        self.memory = MemoryTools(self.files, FullAutoGate())
-        browser = BrowserService(BrowserConfig.from_settings(self.settings))
+        self.memory = MemoryTools(self.files, FullAutoGate(), tmp_path / "memory-backups")
+        browser = BrowserService(
+            BrowserConfig.from_settings(self.settings), None, HANDOFF_KEEP_SECONDS
+        )
         self.broker = ApprovalBroker(ApprovalStore(self.settings.database_path), timeout)
         self.consolidation = MemoryConsolidation(tmp_path, self.files, self.policy, COOLDOWN)
         self.memory.on_memory_change(self.consolidation.changed)
@@ -118,7 +120,11 @@ class _Setup:
 
         result = await self.memory.memory_write(
             RunContext("owner", "full_auto", None),
-            {"file": "memory", "content": "a" * (MEMORY_BUDGET_BYTES + 100)},
+            {
+                "file": "memory",
+                "revision": self.files.snapshot("memory").revision,
+                "content": "a" * (MEMORY_BUDGET_BYTES + 100),
+            },
         )
         assert not result.is_error
 
@@ -131,7 +137,9 @@ def test_memory_block_skips_the_tidy_before_backup_or_dispatch(tmp_path: Path) -
             await setup.write_over_budget()
             await asyncio.sleep(0.1)
             assert not setup.app.state.run_tasks
-            assert not (tmp_path / "memory-backups").exists()
+            # Only the agent write's own copy: the tidy never backed up.
+            [backup] = (tmp_path / "memory-backups").glob("MEMORY-*.md")
+            assert len(backup.read_bytes()) <= MEMORY_BUDGET_BYTES
             assert len((tmp_path / "MEMORY.md").read_bytes()) > MEMORY_BUDGET_BYTES
 
     asyncio.run(scenario())
@@ -185,7 +193,7 @@ def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
             devices = DeviceTokenStore(setup.settings.database_path)
             device_id = devices.device_id(devices.create_device_token("mac"))
             assert device_id is not None
-            assert setup.broker.decide(card.id, True, device_id) is not None
+            assert setup.broker.decide(card.id, True, device_id, None) is not None
             await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), 10)
             assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidy fact\n"
             [result] = setup.provider.results

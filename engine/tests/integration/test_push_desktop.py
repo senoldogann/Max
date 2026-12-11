@@ -26,10 +26,12 @@ from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -123,9 +125,16 @@ def _build(
         settings,
         _FinishingProvider(event),
         desktop,
-        RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            RunTokens(),
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
         RUN_LIMITS,
+        SystemClock().now,
+        None,
     )
     return _Fixture(settings, sender, notifier, launcher, schedules)
 

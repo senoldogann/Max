@@ -89,6 +89,15 @@ def test_openapi_has_named_response_schemas(tmp_path: Path) -> None:
     assert "name" in properties
 
 
+def test_openapi_says_the_server_fills_in_a_schedule_zone(tmp_path: Path) -> None:
+    schemas = _as_object(_child(_openapi(tmp_path)["components"], "schemas"))
+    # The create body is ScheduleCreate since task 215 (it carries the
+    # proof beside the spec); it inherits the timezone field.
+    zone = _as_object(_child(_child(schemas["ScheduleCreate"], "properties"), "timezone"))
+    assert "default" not in zone
+    assert "the server fills in the Mac's zone" in _as_string(zone["description"])
+
+
 def test_openapi_sse_route_references_event_union(tmp_path: Path) -> None:
     schema = _openapi(tmp_path)
     operation = _as_object(_child(_child(schema["paths"], "/v1/runs/{run_id}/events"), "get"))

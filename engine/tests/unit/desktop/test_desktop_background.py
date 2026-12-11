@@ -16,10 +16,13 @@ from maxd.desktop.view import AxNode
 
 
 class _App:
-    def __init__(self, bundle: str, pid: int = 7) -> None:
+    def __init__(self, bundle: str, pid: int = 7, activates: bool = True) -> None:
         self.bundle = bundle
         self.pid = pid
+        self.activates = activates
         self.activated = 0
+        #: Where an accepted activation shows up; ``None`` means it never does.
+        self.screen: _Frontmost | None = None
 
     def bundleIdentifier(self) -> str:
         return self.bundle
@@ -32,7 +35,9 @@ class _App:
 
     def activateWithOptions_(self, options: int) -> bool:
         self.activated += 1
-        return True
+        if self.activates and self.screen is not None:
+            self.screen.activate(self)
+        return self.activates
 
 
 class _Workspace:
@@ -52,11 +57,29 @@ class _WorkspaceClass:
 
 
 class _Frontmost:
+    """The window server: an activation shows up only after ``lag`` reads."""
+
     def __init__(self, front: _App | None) -> None:
         self.front = front
+        self.lag = 0
+        self._pending: _App | None = None
+        self._reads_left = 0
+
+    def activate(self, app: _App) -> None:
+        self._pending, self._reads_left = app, self.lag
 
     def frontmost_app(self) -> _App | None:
+        if self._pending is not None:
+            if self._reads_left == 0:
+                self.front, self._pending = self._pending, None
+            else:
+                self._reads_left -= 1
         return self.front
+
+
+def _on_screen(frontmost: _Frontmost, *apps: _App) -> None:
+    for app in apps:
+        app.screen = frontmost
 
 
 def _driver(monkeypatch: pytest.MonkeyPatch, apps: list[_App], front: _App | None) -> MacDriver:
@@ -123,13 +146,34 @@ def test_a_focus_step_puts_the_owners_app_back(monkeypatch: pytest.MonkeyPatch) 
         driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
     )
 
+    _on_screen(frontmost, editor, other)
+    # macOS shows the activation a few reads later, not at once.
+    frontmost.lag = 3
+
     driver.focus("test.other")
     assert other.activated == 1
-    frontmost.front = other
+    assert frontmost.front is other
     assert driver.restore_focus() == "test.editor"
+    assert frontmost.front is editor
     assert editor.activated == 1
     # A restored focus is remembered once, not on every later batch.
     assert driver.restore_focus() is None
+
+
+def test_a_restore_that_cannot_activate_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    editor, other = _App("test.editor", pid=7, activates=False), _App("test.other", pid=9)
+    frontmost = _Frontmost(editor)
+    driver = MacDriver()
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+    )
+
+    _on_screen(frontmost, editor, other)
+
+    driver.focus("test.other")
+    with pytest.raises(DesktopError, match="could not be brought back"):
+        driver.restore_focus()
+    assert editor.activated == 1
 
 
 def test_focus_stays_where_the_owner_put_it(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -146,8 +190,48 @@ def test_focus_stays_where_the_owner_put_it(monkeypatch: pytest.MonkeyPatch) -> 
         lambda: (None, None, None, _WorkspaceClass([other]), frontmost),
     )
 
+    _on_screen(frontmost, other)
+
     driver.focus("test.other")
     # The owner switched to another app before the batch ended.
     frontmost.front = third
     assert driver.restore_focus() is None
     assert editor.activated == 0
+
+
+def test_a_focus_macos_never_shows_fails_and_restores_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
+    # The activation call returns success, but the owner's app stays in front.
+    frontmost = _Frontmost(editor)
+    driver = MacDriver()
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+    )
+    monkeypatch.setattr("maxd.desktop.mac.FOCUS_SETTLE_SECONDS", 0.05)
+    monkeypatch.setattr("maxd.desktop.mac.FOCUS_POLL_SECONDS", 0.005)
+
+    with pytest.raises(DesktopError, match=r"test\.other did not come to the front"):
+        driver.focus("test.other")
+    assert other.activated == 1
+    # Nothing moved, so nothing is put back and no focus is claimed.
+    assert driver.restore_focus() is None
+    assert editor.activated == 0
+
+
+def test_a_restore_macos_never_shows_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
+    frontmost = _Frontmost(editor)
+    driver = MacDriver()
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+    )
+    monkeypatch.setattr("maxd.desktop.mac.FOCUS_SETTLE_SECONDS", 0.05)
+    monkeypatch.setattr("maxd.desktop.mac.FOCUS_POLL_SECONDS", 0.005)
+    _on_screen(frontmost, other)  # the owner's app accepts activation but never shows
+
+    driver.focus("test.other")
+    with pytest.raises(DesktopError, match="could not be brought back"):
+        driver.restore_focus()
+    assert editor.activated == 1

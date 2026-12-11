@@ -35,6 +35,7 @@ from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.activity import ActivityStore
@@ -136,9 +137,16 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
         RUN_LIMITS,
+        SystemClock().now,
+        None,
     )
     device_store = DeviceTokenStore(settings.database_path)
     device_id = device_store.device_id(device_store.create_device_token("fixture phone"))
@@ -216,7 +224,7 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             )
             assert waiting.approval_id == pending.id
 
-            decided = scheduled.broker.decide(pending.id, True, scheduled.device_id)
+            decided = scheduled.broker.decide(pending.id, True, scheduled.device_id, None)
             assert decided is not None and decided.status == "allowed"
 
             result = await scheduled.provider.results.get()
@@ -250,7 +258,7 @@ def test_a_denied_scheduled_approval_stops_the_run_without_the_action(tmp_path: 
         async with _scheduled_run(Settings(data_dir=tmp_path), 3) as scheduled:
             await _wait_started(scheduled.provider)
             pending = await _wait_pending(scheduled.approvals, scheduled.run_id)
-            decided = scheduled.broker.decide(pending.id, False, scheduled.device_id)
+            decided = scheduled.broker.decide(pending.id, False, scheduled.device_id, None)
             assert decided is not None and decided.status == "denied"
 
             result = await scheduled.provider.results.get()

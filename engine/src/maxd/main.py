@@ -28,12 +28,12 @@ from maxd.api.app import (
 from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
+from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
 from maxd.notify.service import build_notifier
 from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -102,7 +102,7 @@ async def _serve(settings: Settings, app: FastAPI) -> None:
 async def _run_scripted(settings: Settings, config: ScriptedConfig) -> None:
     # Test mode only (settings refuse it otherwise): replay the script,
     # with approval steps asked through the real gate and broker.
-    browser = BrowserService(BrowserConfig.from_settings(settings))
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
     broker = ApprovalBroker(
         ApprovalStore(settings.database_path), settings.approval_timeout_seconds
     )
@@ -137,7 +137,7 @@ def _tool_registry(
 
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
-    browser = BrowserService(BrowserConfig.from_settings(settings))
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
     desktop = DesktopService(MacDriver())
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     tokens = RunTokens()
@@ -146,7 +146,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
         consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
-        memory_tools = MemoryTools(memory_files, gate)
+        memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
         registry = _tool_registry(settings, browser, desktop, gate, memory_tools)
         mcp = LocalMcp(browser, registry, tokens)
@@ -172,6 +172,8 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             ScheduleStore(settings.database_path),
             broker,
         )
+        if notifier is not None:
+            memory_tools.on_soul_change(notifier.soul_changed)
         try:
             await _serve(settings, app)
         finally:

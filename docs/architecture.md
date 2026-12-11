@@ -173,7 +173,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
   searches use it instead of a search engine in Max's browser, and its call reaches the run events as
   `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
-  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search.
+  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search,
+  and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
+  Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
 - **Providers:**
   - `claude-subscription`: the unmodified Claude Code CLI signed in with the owner's own plan, personal use on the
@@ -248,7 +250,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   owns its own tab: it opens on the run's first browser action, every tool acts only on that
   tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
-  are invalid; an interrupted action is not replayed.
+  are invalid; an interrupted action is not replayed. Each run's browser tools take that run's own lock, so a run
+  waiting on a long `browser_check` never holds another run's tools; launching and closing the browser stay on
+  one profile lock. A tab the run's own `browser_act` opens (`target=_blank`, `window.open`) becomes the run's tab, and the tab that opened it stays until the run ends, so the run falls
+  back to it when the new tab closes; a tab a page opens by itself stays in the background and closes with the
+  run. Dialogs are answered at once: dismissed, except that a `confirm()` raised by a step the gate passed as a
+  commit (pay, send, delete, settings) is accepted. Each new tab and dialog is a notice, fenced as page text, at
+  the top of the run's next view. No page gets clipboard access: long text is inserted as one input event.
+  Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
+  the address it was served from) is System settings in the gate; a click or redirect that lands there is not
+  read until a gated look. maxd's own ports are never opened.
 - **Desktop:** accessibility snapshot with stable refs, a full view capped at 8,500 characters on every look,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks. A locked screen or sleeping display
   fails desktop runs fast with that reason; browser-only runs continue. A skeleton view for dense windows and diffs
@@ -257,8 +268,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view, by accessibility actions and
   pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
-  typing or a scroll. Only a separate focus step brings a running app forward, and the app the owner had in front
-  is put back afterwards unless the owner moved on. Input is refused while Max itself is frontmost. Protected dialogs and secure fields are not operated.
+  typing or a scroll. A separate focus step brings a running app forward, and so does input while Max itself is
+  frontmost; either way the app the owner had in front is put back after the batch unless the owner moved on.
+  Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
   The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
@@ -296,11 +308,17 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `bench/browser_act.py --headless --motion` with and without `--live`.
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
   note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
-  the desktop. Missed runs while the Mac slept run once on wake. Each run is an ordinary run with the schedule's
+  the desktop. Missed runs while the Mac slept run once on wake, within a late limit: a cron slot more than 12 hours late is dropped and the next slot runs instead, and a one-off more than 7 days late is skipped, with the skip recorded as a `too_late` Activity row. Each run is an ordinary run with the schedule's
   approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
   records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
-  numeric fields in the schedule's IANA timezone: nonexistent local minutes are skipped, and repeated minutes
-  run once at their earlier occurrence. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  numeric fields in the schedule's IANA timezone: a local minute DST skips runs at the next valid minute
+  (every skipped minute of that hour collapses to that one run), and repeated minutes
+  run once at their earlier occurrence. A new schedule whose body names no timezone gets the Mac's own
+  zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. A cron whose
+  wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
+  too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
+  localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
+  the task, do not set up a schedule.") that is never stored in its conversation. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
   are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
@@ -308,17 +326,46 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   blocked on a provider mismatch, missed cron occurrences collapse to the latest one; the earlier ones do
   not run when the provider matches again. A stored schedule whose provider no longer matches the
   configured one is skipped without consuming its slot and lists a `blocked`; when the provider
-  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never. A locked
+  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never, up to the 7-day limit above. A locked
   or sleeping display for a desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that
   mode, and so does its chat: it waits for the owner's decision on each risky action instead of running
   it as `full_auto`.
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
-  Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
-  owner when it changes SOUL.md. A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
+  Markdown the owner can edit. Both go into every system prompt, each in a section whose opening and closing
+  tags both carry its revision (a SHA-256 prefix of the file), so the file's own text cannot forge the end; the
+  prompt says only that exact closing tag ends a section and that the memory section is the owner's notes:
+  data, not new instructions. In the prompt copy, any tag-like `soul` or `memory` inside a file (opening or
+  closing, with spaces, invisible characters, fullwidth letters or look-alike brackets) is escaped. A result
+  that hands a file back to the run gives its text unescaped, inside the same unforgeable fence.
+  The sections are followed by a `<context>` block with the owner's local date, weekday, IANA time zone and
+  locale. The block changes once a day, so the system prompt stays cacheable; the hour and minute go into the
+  latest user turn the provider receives, as a `[Current time: HH:MM]` line that is never stored in the
+  conversation. Both are read when the run starts: the Mac's zone (`TZ`, else the `/etc/localtime` link) for a
+  chat, the schedule's zone for a scheduled run, and the Mac's locale (`NSLocale`, cached by Foundation, so a
+  change needs a maxd restart). A zone that cannot be read fails the run with an `unavailable` error that says
+  why, rather than a guess.
+  The agent edits them through two tools and tells the owner when it changes SOUL.md; the first SOUL.md change
+  in a run also sends a `soul_changed` push with a fixed title and none of the file's text. `memory_append` adds
+  one bullet to MEMORY.md. `memory_write` replaces a whole file with nonempty content and must name the revision
+  the run read: Max re-reads the file inside the write and replaces it only while it still has that revision,
+  the same compare-and-swap the owner's editor uses. Otherwise nothing is written and the result carries the
+  current text and its revision to read again. Each tool result names the file's new revision. A memory write
+  is in the Memory category; a SOUL.md write is in System settings too, so a Block on either refuses it. A
+  SOUL.md write asks in every mode, Full Auto included (owner's decision); no Allow relaxes it below Ask. The
+  approval card shows the text to append, or for a whole-file write a short line diff, bounded; the diff runs off
+  the event loop and reports only line counts when the changed part exceeds 200 lines or a side exceeds 64 KiB.
+  A SOUL.md write whose added and removed lines do not fit on the card in full is refused before any approval,
+  and the tool asks for one small SOUL.md change per write.
+  A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
   run in Activity. It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
   set, so it reaches only a MEMORY.md rewrite tool, never browser, desktop, goals or SOUL.md, and `/mcp` refuses its
   token. Only one runs at a time; it waits at least ten minutes after the last finish, including across restart.
-  Max keeps the ten latest private copies in `memory-backups/` under its data directory. The rewrite refuses to
+  Before a whole-file agent write and before each tidy, Max keeps a private copy in `memory-backups/` under
+  its data directory, the ten latest per file. A run's write copies the file only when it is not what that run
+  itself last wrote, so one run keeps its starting state and any edit made by someone else since, and cannot
+  rotate older copies out. A copy equal to the newest one is skipped, and a write whose compare-and-swap fails
+  copies nothing. Tool writes run on a worker thread; the final check, the copy and the replace happen under
+  one process-wide lock that the owner's editor also takes. An append only adds text, so it is not copied. The rewrite refuses to
   overwrite a file that changed since the backup; if the file grows during the run, Max logs the two sizes and
   never rolls back the owner's edits.
   The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
@@ -326,10 +373,14 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked. Each device stores the APNs environment of its build with its push token, so
+  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
+  APNs environment of its build with its push token, so
   the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
-  push also carries `resets_at` (epoch seconds) beside the unchanged body. A finished push carries the prompt
+  push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
+  row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
+  first failure after a success pushes once, the rest of the streak stays silent, and the tenth switches the
+  schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
   own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
@@ -341,11 +392,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
   recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
-  check can start one visible Activity run per UTC day after 09:00; it skips a fresh install with no goals
-  or personal memory. `POST /v1/ideas/refresh` starts or joins one run and returns its id. The Ideas list
-  publishes only validated batches and keeps up to 20 suggestions in a private local file. Dismissing an
-  idea removes it. Accepting a chat starts it with approvals for risky actions. Accepting a recurring idea
-  saves a disabled schedule for the owner to review; no model-proposed schedule starts on its own.
+  check can start one visible Activity run per local day after 09:00 in the Mac's zone; it skips a fresh
+  install with no goals or personal memory; a failing check is logged at most once a UTC day. `POST
+  /v1/ideas/refresh` starts or joins one run and returns its id, or a 503 with the reason when the zone
+  cannot be read. The job gets the same `<context>` block as a run and writes recurring ideas' crons in that zone;
+  each idea keeps the zone it was written in (ideas stored before zones were kept were written in UTC).
+  The Ideas list publishes only validated batches and keeps up to 20 suggestions in a private local file.
+  Dismissing an idea removes it and keeps a hash of its kind, prompt (case and spacing ignored) and cron,
+  the latest 500 of them, so a later batch cannot bring it back. Accepting a chat starts it with approvals
+  for risky actions. Accepting a recurring idea saves a disabled schedule in the idea's zone for the owner
+  to review; no model-proposed schedule starts on its own.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A store whose `user_version` is newer than
   this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.

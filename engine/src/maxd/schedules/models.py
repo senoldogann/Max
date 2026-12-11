@@ -1,5 +1,7 @@
 """Validated, named wire models shared by REST and the store."""
 
+import hashlib
+import json
 from datetime import UTC, datetime
 from typing import Annotated, Literal, LiteralString, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -9,14 +11,17 @@ from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
+    Field,
     StrictBool,
     StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
 )
+from pydantic.config import JsonDict
 from pydantic_core import PydanticCustomError
 
+from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
 type GoalStatus = Literal["tracking", "active", "done"]
@@ -39,6 +44,15 @@ Line = Annotated[
 Progress = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=300, pattern=r"^[^\r\n]*$")
 ]
+#: Unicode White_Space, the set ``strip_whitespace`` trims (pydantic-core
+#: trims with Rust's ``str::trim``). The canonical create spec trims the
+#: prompt with exactly this set, not ``str.strip()``, which also strips
+#: U+001C..U+001F: the signed prompt is then the stored one. MaxKit
+#: trims with the same list (``scheduleSpecWhitespace``).
+SPEC_WHITESPACE = (
+    "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+    "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
 Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8192)]
 Cron = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Zone = Annotated[str, StringConstraints(min_length=1, max_length=100)]
@@ -86,13 +100,26 @@ def _require_date(value: object) -> object:
     return value
 
 
+def _server_fills_zone(schema: JsonDict) -> None:
+    """Keep ``Etc/UTC`` out of the API schema: in a request the server, not
+    this in-process default, picks the zone a body leaves out."""
+    _ = schema.pop("default", None)
+
+
 class ScheduleSpec(_Model):
     goal_id: Line | None = None
     prompt: Prompt
     kind: ScheduleKind
     cron: Cron | None = None
     run_at: AwareDatetime | None = None
-    timezone: Zone = "Etc/UTC"
+    timezone: Zone = Field(
+        default="Etc/UTC",
+        description=(
+            "The IANA zone the cron runs in and a scheduled run reads the owner's time in. "
+            "When a create request omits it, the server fills in the Mac's zone."
+        ),
+        json_schema_extra=_server_fills_zone,
+    )
     needs_desktop: StrictBool = False
     approval_mode: ApprovalMode = "ask_risky"
     provider: ProviderName = "claude-subscription"
@@ -115,6 +142,13 @@ class ScheduleSpec(_Model):
             return None
         if not valid_cron(value):
             raise ValueError("Use a valid five-field cron expression.")
+        if not cron_respects_min_gap(value):
+            # The type is the wire code the apps localize; the message
+            # is the English a developer reads in the 422.
+            raise PydanticCustomError(
+                "cron_too_frequent",
+                "Schedule at least 15 minutes between runs.",
+            )
         return " ".join(value.split())
 
     @field_validator("timezone")
@@ -161,6 +195,52 @@ class ProofBody(_Model):
     signature: str
 
 
+def schedule_create_canonical_spec(
+    prompt: str, cron: str | None, timezone: str, approval_mode: ApprovalMode
+) -> str:
+    """The canonical spec a Full Auto create signature binds (task 215).
+
+    Sorted-key JSON with no spaces, UTF-8, of exactly the prompt, the
+    cron (null for a one-off), the timezone and the approval mode, so a
+    signature captured for one schedule cannot create a different one
+    before its challenge is consumed. The prompt is trimmed and the
+    cron's whitespace collapsed, matching how ``ScheduleSpec`` stores
+    them. MaxKit builds the same string in
+    ``scheduleCreateCanonicalSpec``; both sides pin one test vector.
+    """
+    spec = {
+        "approval_mode": approval_mode,
+        "cron": " ".join(cron.split()) if cron is not None else None,
+        "prompt": prompt.strip(SPEC_WHITESPACE),
+        "timezone": timezone,
+    }
+    return json.dumps(spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def schedule_create_proof_target(
+    prompt: str, cron: str | None, timezone: str, approval_mode: ApprovalMode
+) -> str:
+    """The proof target for creating a schedule: ``schedule:new:<sha256>``.
+
+    The hash is over ``schedule_create_canonical_spec``; the rest of the
+    signed bytes stay old ``none``, new ``full_auto``, purpose
+    ``schedule_create`` (``docs/device-proof.md`` section 4).
+    """
+    canonical = schedule_create_canonical_spec(prompt, cron, timezone, approval_mode)
+    return f"schedule:new:{hashlib.sha256(canonical.encode()).hexdigest()}"
+
+
+class ScheduleCreate(ScheduleSpec):
+    """The create body: a Full Auto schedule carries a device proof.
+
+    Creating in ``full_auto`` is a loosening (``docs/device-proof.md``
+    section 4): the proof rides beside the spec, never inside the
+    stored row, so ``ScheduleOut`` does not carry it back.
+    """
+
+    proof: ProofBody | None = None
+
+
 class SchedulePatch(_Model):
     goal_id: Line | None = None
     prompt: Prompt | None = None
@@ -192,6 +272,9 @@ class ScheduleOut(ScheduleSpec):
     id: str
     last_slot: AwareDatetime | None
     created_at: AwareDatetime
+    #: Failures in a row since the last success or switch-on. At
+    #: ``MAX_CONSECUTIVE_SCHEDULE_FAILURES`` the schedule turns off.
+    consecutive_failures: int = Field(default=0, ge=0)
     #: Why this schedule cannot run on the configured provider, computed at
     #: read time by the API; never stored. Null when it can run.
     blocked: ScheduleBlocked | None = None

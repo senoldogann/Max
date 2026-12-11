@@ -1,6 +1,7 @@
 """A run without tool access (OpenCode Go) is never told to use tools (task 204)."""
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -11,9 +12,11 @@ from maxd.api.run_limits import RUN_LIMITS
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import PolicyStore
 
 
 def _desktop_ready() -> None:
@@ -39,7 +42,9 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
 
     async def scenario() -> None:
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
-        launcher = RunLauncher(settings, provider, _desktop_ready, access, broker, RUN_LIMITS)
+        launcher = RunLauncher(
+            settings, provider, _desktop_ready, access, broker, RUN_LIMITS, SystemClock().now, None
+        )
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None
         async with asyncio.timeout(5):
@@ -57,11 +62,20 @@ def test_a_run_without_tools_gets_the_tool_free_prompt(tmp_path: Path) -> None:
     assert prompt.startswith(TOOL_FREE_BASE_PROMPT.rstrip())
     assert "memory_append" not in prompt
     assert "browser_check" not in prompt
-    assert "<soul>" in prompt and "<memory>" in prompt
+    assert "<soul revision=" in prompt and "<memory revision=" in prompt
+    # It gets the owner's day and zone too, but no per-minute text.
+    assert "<context>\nToday: " in prompt and "\nTime zone: " in prompt
+    assert re.search(r"\[Current time: \d\d:\d\d\]", prompt) is None
+    assert prompt.rstrip().endswith("</context>")
 
 
 def test_a_run_with_tools_keeps_the_tool_instructions(tmp_path: Path) -> None:
-    access = RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=False)
+    access = RunToolAccess(
+        "http://127.0.0.1:1/mcp",
+        RunTokens(),
+        web_search=False,
+        policy=PolicyStore(tmp_path / "maxd.sqlite3"),
+    )
     prompt = _chat_prompt(tmp_path, access)
     assert "memory_append" in prompt
     assert "duckduckgo" in prompt

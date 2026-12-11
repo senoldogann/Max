@@ -24,7 +24,8 @@ public func hexPushToken(_ token: Data) -> String {
 ///
 /// The keys are the contract with maxd's push builder (task 85), fixed by
 /// the lead in the post office decision on payload keys: every payload carries `kind`
-/// (`approval`, `run_finished` or `run_blocked`) at the top level, next to
+/// (`approval`, `run_finished`, `run_blocked`, `run_failed` or
+/// `schedule_disabled`) at the top level, next to
 /// `aps`; an approval also carries a string `approval_id` and `summary`,
 /// and its `aps.category` is `APPROVAL`; the run kinds carry a string
 /// `run_id`. Decoding lives here alone, so a key change on the engine
@@ -33,10 +34,14 @@ public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
     case runFinished
     case runBlocked
+    /// A scheduled run's first failure after a success.
+    case runFailed
+    /// Ten failures in a row switched the schedule off.
+    case scheduleDisabled
 }
 
 /// Decodes a notification's user info into its kind, or nil when the
-/// payload is not one of maxd's three pushes. `kind` is always present in
+/// payload is not one of maxd's pushes. `kind` is always present in
 /// the contract, so a payload with the `APPROVAL` category but no `kind`
 /// is nil, not an approval. An approval without a string id is not
 /// actionable and decodes to nil: approval ids are strings everywhere
@@ -47,6 +52,10 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return .runFinished
     case "run_blocked":
         return .runBlocked
+    case "run_failed":
+        return .runFailed
+    case "schedule_disabled":
+        return .scheduleDisabled
     case "approval":
         return approvalKind(userInfo: userInfo)
     default:

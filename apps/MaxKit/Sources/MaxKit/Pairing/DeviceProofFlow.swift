@@ -1,5 +1,13 @@
 import Foundation
 
+/// The biometric prompt's reason for approving (task 215). Only an
+/// allow ever prompts: denying tightens and needs no proof.
+public func approvalDecisionReason() -> String {
+    String(
+        localized: LocalizedStringResource("Approve this action", bundle: .module)
+    )
+}
+
 /// Whether switching an approval mode loosens it: only Ask Risky to
 /// Full Auto does (`docs/device-proof.md` section 4). Tightening, and a
 /// mode that stays, never need a proof.
@@ -85,6 +93,36 @@ public struct DeviceProofFlow: Sendable {
         } catch let error as MaxClientError {
             throw Self.mapped(error, hasLocalKey: hasLocalKey())
         }
+    }
+
+    /// Decides one approval, signing an allow only when maxd asks.
+    /// Denying tightens and never needs proof, so it sends once with
+    /// none and never prompts. An allow from a device with no enrolled
+    /// key also decides by bearer alone, so its first send carries no
+    /// proof and no prompt; a 403 `needs_device_proof` means this
+    /// device has a key, and the allow is signed and resent through
+    /// `loosening` (task 215).
+    public func deciding<T>(
+        approvalID: String,
+        allow: Bool,
+        reason: String,
+        send: @Sendable (DeviceProof?) async throws -> T
+    ) async throws -> T {
+        guard allow else { return try await send(nil) }
+        do {
+            return try await send(nil)
+        } catch let error as MaxClientError {
+            guard Self.isNeedsDeviceProof(error) else { throw error }
+        }
+        return try await loosening(
+            target: .approval(id: approvalID),
+            purpose: .approvalDecision,
+            old: "pending",
+            new: "allowed",
+            revision: nil,
+            reason: reason,
+            send: { proof in try await send(proof) }
+        )
     }
 
     /// One challenge, one prompt, one send.
