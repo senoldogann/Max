@@ -2150,6 +2150,102 @@
           }
         }
       }
+    },
+    "Couldn’t load the feed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load the feed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akış yüklenemedi"
+          }
+        }
+      }
+    },
+    "Nothing finished yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing finished yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz biten iş yok"
+          }
+        }
+      }
+    },
+    "When a schedule runs, its result shows up here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When a schedule runs, its result shows up here."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir zamanlama çalıştığında sonucu burada görünür."
+          }
+        }
+      }
+    },
+    "Couldn’t load ideas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load ideas"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fikirler yüklenemedi"
+          }
+        }
+      }
+    },
+    "No ideas yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ideas yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz fikir yok"
+          }
+        }
+      }
+    },
+    "Max suggests ideas from your goals. Click New ideas to get some now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max suggests ideas from your goals. Click New ideas to get some now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, hedeflerine göre fikir önerir. Hemen almak için Yeni fikirler’e tıkla."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

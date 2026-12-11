@@ -28,8 +28,8 @@ enum E2EHarness {
         static let activity = "Etkinlik"
         /// Activity toolbar button, MaxKit "Refresh".
         static let refresh = "Yenile"
-        /// Activity empty state, MaxKit "Nothing yet. Ask Max something.".
-        static let activityEmpty = "Henüz bir şey yok. Max'e bir şey sor."
+        /// Activity empty state title, MaxKit "No activity yet".
+        static let activityEmpty = "Henüz etkinlik yok"
         /// Approvals panel section for pending approvals, "Waiting for you".
         static let waitingForYou = "Seni bekliyor"
         /// Approvals panel allow button, "Allow".

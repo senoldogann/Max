@@ -20,6 +20,15 @@ final class MaxClientErrorTests: XCTestCase {
         XCTAssertFalse(isConnectionError(MaxClientError.http(statusCode: 500, body: "boom")))
     }
 
+    /// Tailscale serve answers 502 or 504 itself while maxd is down, so the
+    /// phone must treat those as a lost connection and go offline.
+    func testConnectionErrorForProxyAnswers() {
+        XCTAssertTrue(isConnectionError(MaxClientError.http(statusCode: 502, body: "")))
+        XCTAssertTrue(isConnectionError(MaxClientError.http(statusCode: 504, body: "")))
+        XCTAssertFalse(isConnectionError(MaxClientError.http(statusCode: 503, body: "")))
+        XCTAssertFalse(isConnectionError(MaxClientError.http(statusCode: 401, body: "")))
+    }
+
     func testNotConnectionErrorForDecodingFailure() {
         XCTAssertFalse(isConnectionError(MaxClientError.decodingFailed(detail: "bad json", codingPath: "", typeName: "")))
     }

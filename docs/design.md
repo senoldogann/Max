@@ -21,7 +21,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | assistant bubble, selected tab capsule, search field |
 | `textPrimary` | `#111111` | `#F5F5F5` | titles, body |
 | `textSecondary` | `#6B6B70` | `#9A9AA0` | subtitles, timestamps |
-| `textTertiary` | `#A1A1A6` | `#6B6B70` | placeholders, section headers |
+| `textTertiary` | `#A1A1A6` | `#6B6B70` | placeholders and disabled controls only, never text the owner must read |
 | `userBubble` | `#111111` | `#F5F5F5` | owner's chat bubble in the default ink chat theme (inverted text) |
 | `separator` | `#E6E6E8` | `#2C2C2E` | list dividers |
 | `controlStroke` | `#C7C7CC` | `#48484A` | unchecked checkbox and other control outlines |
@@ -78,7 +78,7 @@ same text styles, which resolve to the smaller Mac sizes.
 | `body` | 17 regular (`.body`) | chat bubbles, settings rows |
 | `rowSubtitle` | 15 regular (`.subheadline`), `textSecondary` | goal progress line, activity detail |
 | `caption` | 13 regular (`.footnote`), `textSecondary` | timestamps, "Every day 10:16" |
-| `sectionHeader` | 13 medium (`.footnote`), uppercase, tracking +0.5, `textTertiary` | "TABS", "CHANNELS" |
+| `sectionHeader` | 13 medium (`.footnote`), uppercase, tracking +0.5, `textSecondary` | "TABS", "CHANNELS" |
 | `cardTitle` | 22 bold (`.title2`), white | "SOUL", "MEMORY" |
 | `cardMeta` | 12 regular SF Mono (`.caption`), uppercase, tracking +1.5, white 70% | card subtitle and date |
 | `code` | 15 regular SF Mono (`.subheadline`) | inline code in chat |
@@ -194,6 +194,18 @@ Line height: system default; chat bubbles use 1.3x.
   capsule on the right; an italic `textSecondary` "About this file" note above the rendered Markdown.
 - **Dark sheets** (e.g. feed instructions editor) use `surface` dark tokens with two equal capsule buttons
   (Cancel, Save) below the card.
+- **States** (`MaxStateView`, `MaxInlineError` in MaxKit; every screen on both platforms uses them):
+  - A full-area state (nothing to show yet, or a load that failed with nothing on screen) sits 48 pt below the
+    screen title, centered, at most 320 pt wide: a 56 pt `surfaceMuted` circle with a 24 pt `textSecondary` icon,
+    16 pt, the title in `rowTitle` (no period), 6 pt, one or two sentences in `rowSubtitle` `textSecondary`, and at
+    most one action 20 pt below as a 44 pt `surfaceMuted` capsule with a `namePill` label. While the action runs,
+    a spinner replaces its label and the button is disabled. Empty states use the screen's own icon; failures use
+    `circle-alert`.
+  - A failure that keeps rows on screen is one `MaxInlineError` directly under the screen title: a 16 pt
+    `destructive` `circle-alert`, the sentence in `caption` `textSecondary`, and a "Try again" text button 44 pt
+    tall, on a `surfaceMuted` rounded rectangle. Never at the bottom of a long list.
+  - The words come from `ownerFacingErrorText(for:)`: what happened and what to do, never a process name, a status
+    code or a response body. Error text is never `destructive`; red is only for the glyph and destructive actions.
 
 ## macOS
 

@@ -103,7 +103,8 @@ public func chatStatusLine(for transcript: ChatTranscript, locale: Locale) -> Ch
             needsApproval: true
         )
     }
-    guard let tool = transcript.activeToolName, let kind = actionKind(forTool: tool),
+    guard transcript.isRunning, let tool = transcript.activeToolName,
+        let kind = actionKind(forTool: tool),
         let text = liveActionText(for: kind, host: transcript.browserHost, locale: locale)
     else { return nil }
     return ChatStatusLine(text: text, needsApproval: false)

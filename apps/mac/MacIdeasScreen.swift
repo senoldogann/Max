@@ -36,6 +36,10 @@ struct MacIdeasScreen: View {
                 if savedScheduleNote {
                     savedNotice
                 }
+                if let failure = session.failure, !session.ideas.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                        .padding(.bottom, MaxTheme.Spacing.listRowVertical)
+                }
                 content
             }
             .padding(MaxTheme.Spacing.screenMargin)
@@ -76,13 +80,15 @@ struct MacIdeasScreen: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(Text("Loading ideas"))
         } else if let failure = session.failure, session.ideas.isEmpty {
-            MacListFailure(text: failure) {
-                Task { await session.load() }
-            }
+            MaxStateView(
+                icon: .alert, title: "Couldn’t load ideas", failure: failure, action: retry
+            )
         } else if session.ideas.isEmpty && session.hasLoaded {
-            MaxTheme.text("Max suggests work here from your goals.", style: .rowSubtitle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+            MaxStateView(
+                icon: .ideas, title: "No ideas yet",
+                message: "Max suggests ideas from your goals. Click New ideas to get some now.",
+                action: nil
+            )
         } else {
             ForEach(session.ideas) { idea in
                 MacIdeaRow(
@@ -94,10 +100,12 @@ struct MacIdeasScreen: View {
                 )
                 Divider().overlay(MaxTheme.ColorToken.separator.color)
             }
-            if let failure = session.failure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
-            }
+        }
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: "Try again", isRunning: session.isLoading) {
+            Task { await session.load() }
         }
     }
 

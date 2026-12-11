@@ -74,3 +74,18 @@ final class OwnerFacingErrorTests: XCTestCase {
         }
     }
 }
+
+/// Text styles the owner must read clear 4.5:1 on the background, in both
+/// appearances; `textTertiary` is for placeholders only.
+final class ReadableTextStyleTests: XCTestCase {
+    func testEveryTextStyleOnTheBackgroundIsReadable() {
+        let background = MaxTheme.ColorToken.background.pair
+        for style in MaxTheme.TextStyle.allCases where style.colorToken != .cardText {
+            let pair = style.colorToken.pair
+            XCTAssertGreaterThanOrEqual(
+                MaxContrast.ratio(pair.light, background.light), 4.5, "\(style) light")
+            XCTAssertGreaterThanOrEqual(
+                MaxContrast.ratio(pair.dark, background.dark), 4.5, "\(style) dark")
+        }
+    }
+}

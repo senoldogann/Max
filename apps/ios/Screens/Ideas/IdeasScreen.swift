@@ -18,6 +18,9 @@ struct IdeasScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 header
+                if let failure = session.failure, !session.ideas.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                }
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,18 +65,14 @@ struct IdeasScreen: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel("Loading ideas")
         } else if let failure = session.failure, session.ideas.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                MaxTheme.verbatim(failure, style: .body, color: .destructive)
-                    .textSelection(.enabled)
-                Button("Try again") {
-                    Task { await session.load() }
-                }
-            }
+            MaxStateView(
+                icon: .alert, title: "Couldn’t load ideas", failure: failure, action: retry
+            )
         } else if session.ideas.isEmpty {
-            MaxTheme.text(
-                "Max suggests work here from your goals.",
-                style: .rowSubtitle,
-                color: .textSecondary
+            MaxStateView(
+                icon: .ideas, title: "No ideas yet",
+                message: "Max suggests ideas from your goals. Tap New ideas to get some now.",
+                action: nil
             )
         } else {
             VStack(spacing: 0) {
@@ -89,10 +88,12 @@ struct IdeasScreen: View {
                     }
                 }
             }
-            if let failure = session.failure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
-            }
+        }
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: "Try again", isRunning: session.isLoading) {
+            Task { await session.load() }
         }
     }
 

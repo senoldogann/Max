@@ -172,6 +172,14 @@ final class ChatLiveBrowserTests: XCTestCase {
         )
     }
 
+    /// A run cut off by a lost connection stops running but keeps its last
+    /// tool; the line must not keep saying Max is browsing while offline.
+    func testStatusLineIsEmptyOnceTheRunStops() {
+        var transcript = browsingRun()
+        transcript.isRunning = false
+        XCTAssertNil(chatStatusLine(for: transcript, locale: english))
+    }
+
     func testStatusLineIsEmptyForAnUnknownTool() {
         var transcript = startingRun(with: "Go", at: now, in: .idle(messages: []))
         transcript = applying(
