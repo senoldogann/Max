@@ -19,6 +19,7 @@ from maxd.api.memory import register_memory
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permissions
+from maxd.api.policy import register_policy
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -36,6 +37,7 @@ from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.chat_queue import MessageIDConflict
+from maxd.store.policy import PolicyStore
 
 API_VERSION = 2
 
@@ -148,6 +150,7 @@ def register_routes(
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files)
     register_permissions(protected)
+    register_policy(protected, PolicyStore(settings.database_path))
     register_push_token(protected, parts.token_store)
     register_reports(protected, settings)
 
