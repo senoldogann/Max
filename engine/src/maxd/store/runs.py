@@ -203,6 +203,25 @@ class RunStore:
         notify_run_changed(self.database_path, run_id)
         return event_id
 
+    def record_prompt_version(self, run_id: str, version: int) -> None:
+        """Record the system prompt version a run was built with."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("UPDATE runs SET prompt_version = ? WHERE id = ?", (version, run_id))
+
+    def prompt_version(self, run_id: str) -> int | None:
+        """The system prompt version a run was built with; ``None`` when it
+        was not built with Max's system prompt, or ran before versions."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            row = cast(
+                "tuple[int | None] | None",
+                connection.execute(
+                    "SELECT prompt_version FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
+        return None if row is None else row[0]
+
     def list_events(self, run_id: str, after_id: int) -> list[RunEvent]:
         """List a run's events with id above ``after_id``, in id order."""
         self.initialize()

@@ -7,6 +7,10 @@ depends on the provider only in how Max searches the web; a run without
 tool access gets ``TOOL_FREE_BASE_PROMPT`` instead, which promises no tool.
 The context block comes last and changes once a day; the time of day goes
 into the latest user turn, so the system prompt stays cacheable.
+
+``PROMPT_VERSION`` names the text of every template here; a chat or
+scheduled run records the version it was built with. A unit test hashes
+the templates and fails when the text changes but the version does not.
 """
 
 import re
@@ -17,6 +21,11 @@ from zoneinfo import ZoneInfo
 from maxd.memory.files import MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.settings import ProviderName
+
+#: The version of the prompt templates in this module. Bump it in the same
+#: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
+#: the hash of each version's text and fails when the two drift apart.
+PROMPT_VERSION = 1
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -58,6 +67,10 @@ How you work:
 - End with a result. Offer at most one next step, never a menu of options.
 - Write only your final answer: no narration before or between tool calls.
 - When the owner tells you a lasting fact or preference, save it with memory_append without asking.
+- Own your mistakes. When the owner corrects you ("that's wrong", "no, I meant ...", "yanlış",
+  "hayır, şunu demek istedim") or a run fails because of your own mistake, save one short lesson
+  with memory_append: what went wrong and what to do instead, with no secrets in it.
+  Lessons go to MEMORY.md only, never SOUL.md. Then say so in one line of your reply.
 - A human check ("I'm not a robot", a checkbox, Turnstile, "Press & Hold") is
   part of the work, not a reason to stop or to ask. Call `browser_check` first,
   before any screenshot, and press it like a person would, then carry on; the owner has told you

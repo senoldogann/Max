@@ -48,7 +48,9 @@ class _FakePlaywright:
 
 
 def _session(tmp_path: Path, context: _FakeContext, playwright: _FakePlaywright) -> ChromeSession:
-    session = ChromeSession(BrowserConfig(profile_dir=tmp_path / "profile"))
+    session = ChromeSession(
+        BrowserConfig(profile_dir=tmp_path / "profile", runs_dir=tmp_path / "runs")
+    )
     session._context = cast(BrowserContext, context)  # pyright: ignore[reportPrivateUsage]
     session._playwright = cast(Playwright, playwright)  # pyright: ignore[reportPrivateUsage]
     return session

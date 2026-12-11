@@ -57,6 +57,8 @@ Decisions worth knowing:
   not web browsing: the host is local by its URL, or the driver saw the
   page served from a local address. maxd's own ports are refused before
   the gate (see ``maxd.local_network``).
+- Giving a page a file is a send unless the run downloaded that file
+  itself; the file's name never changes that.
 - Typing pauses only into a card, CVC or IBAN field itself; filling the
   e-mail or address fields of the same form does not. A typed newline
   pauses where Return commits: it runs the line in a terminal and sends in
@@ -154,11 +156,7 @@ _PIXEL_PRESS_ACTIONS = frozenset({"click", "click at", "drag at"})
 
 
 def _verdict(category: RiskCategory) -> RiskVerdict:
-    return RiskVerdict(
-        risky=category is not RiskCategory.NONE,
-        category=category,
-        reason=_REASONS[category],
-    )
+    return RiskVerdict(category is not RiskCategory.NONE, category, _REASONS[category])
 
 
 def _bundle(target: GateTarget) -> str:
@@ -371,6 +369,8 @@ def _category(target: GateTarget) -> RiskCategory:
     name = fold(target.element_name)
     if _opens_local_page(target, action):
         return RiskCategory.SYSTEM_SETTINGS
+    if action in v.UPLOAD_ACTIONS:  # by where the files come from, never their names
+        return RiskCategory.SEND
     if action in v.PASSIVE_ACTIONS:
         return RiskCategory.NONE
     if action in v.TYPING_ACTIONS:

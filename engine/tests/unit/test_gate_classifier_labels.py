@@ -143,6 +143,51 @@ STAY_NONE: list[Case] = [
     Case("run-on-web", "Run", _NONE, url="https://docs.example/playground"),
 ]
 
+# An upload is judged by where its files come from, never by their names.
+_CHOOSER = "file chooser"
+_UPLOAD_TOOL = "browser_upload"
+UPLOADS: list[Case] = [
+    Case(
+        "upload-other-file",
+        "/Users/o/photo.jpg",
+        _SEND,
+        action="upload",
+        role=_CHOOSER,
+        tool=_UPLOAD_TOOL,
+    ),
+    Case(
+        "upload-other-delete-name",
+        "/Users/o/sil.txt",
+        _SEND,
+        action="upload",
+        role=_CHOOSER,
+        tool=_UPLOAD_TOOL,
+    ),
+    Case(
+        "upload-run-file-send-name",
+        "Send now.pdf",
+        _NONE,
+        action="upload_run_file",
+        role=_CHOOSER,
+        tool=_UPLOAD_TOOL,
+    ),
+    Case(
+        "upload-run-file-at-checkout",
+        "Pay now.pdf",
+        _NONE,
+        action="upload_run_file",
+        url=_CHECKOUT,
+        fields=_CARD,
+        role=_CHOOSER,
+        tool=_UPLOAD_TOOL,
+    ),
+]
+
+
+@pytest.mark.parametrize("case", UPLOADS, ids=lambda case: case.probe)
+def test_an_upload_is_a_send_unless_the_run_downloaded_the_file(case: Case) -> None:
+    assert classify(case.target()).category is case.expected
+
 
 @pytest.mark.parametrize("case", [*RISKY, *STAY_NONE], ids=lambda case: case.probe)
 def test_classify_does_not_trust_labels(case: Case) -> None:

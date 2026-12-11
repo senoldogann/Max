@@ -4,6 +4,8 @@ import asyncio
 import logging
 import os
 import shutil
+import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -43,6 +45,7 @@ from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
+from maxd.store.db import MIGRATIONS
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.policy import PolicyStore
@@ -127,7 +130,7 @@ def _tool_registry(
     memory_tools: MemoryTools,
 ) -> ToolRegistry:
     return (
-        controlled_tools(browser, desktop, gate)
+        controlled_tools(browser, desktop, gate, home=Path.home())
         .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
         .combined(memory_tools.registry())
         .combined(PresentItems().registry())
@@ -215,8 +218,21 @@ def report_settings(settings: Settings) -> None:
     )
 
 
-def main() -> None:
-    """Run the engine daemon."""
+SCHEMA_VERSION_FLAG = "--schema-version"
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Run the engine daemon, or print the store schema version this build knows.
+
+    ``maxd --schema-version`` prints the ``PRAGMA user_version`` this build migrates a
+    store to and exits without reading settings or touching the data directory. The
+    Mac installer runs it on a staged engine so it never installs one older than the
+    database.
+    """
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments == [SCHEMA_VERSION_FLAG]:
+        print(len(MIGRATIONS))
+        return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
     report_settings(settings)

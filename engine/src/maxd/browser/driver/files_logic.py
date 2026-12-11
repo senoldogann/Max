@@ -1,0 +1,95 @@
+"""Pure: names, sizes and notices for a run's downloads and file choosers (task 257).
+
+A download's name comes from the page, so it is cut to one safe file name
+before it touches the run's folder, and every notice that quotes it is read
+inside the untrusted fence like the rest of the page's words.
+"""
+
+import re
+
+#: The largest download Max keeps; a larger one is cancelled.
+MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+#: Longest file name Max writes, in characters (APFS allows 255 bytes).
+_NAME_CHARS = 120
+_UNSAFE = re.compile(r"[\x00-\x1f\x7f/\\:]")
+_RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def is_safe_run_id(run_id: str) -> bool:
+    """Whether a run id can name a folder on its own (no separators, no dots)."""
+    return _RUN_ID.fullmatch(run_id) is not None
+
+
+def safe_file_name(suggested: str) -> str:
+    """One file name from a page's suggestion: no folders, no hidden or control names."""
+    last = re.split(r"[/\\]", suggested)[-1]
+    cleaned = _UNSAFE.sub("_", last).strip().lstrip(".").strip()
+    if not cleaned:
+        return "download"
+    if len(cleaned) <= _NAME_CHARS:
+        return cleaned
+    stem, dot, extension = cleaned.rpartition(".")
+    if dot and stem and len(extension) <= 16:
+        return stem[: _NAME_CHARS - len(extension) - 1] + "." + extension
+    return cleaned[:_NAME_CHARS]
+
+
+def unique_name(name: str, taken: frozenset[str]) -> str:
+    """``name``, or ``name (n)`` before its extension, whichever is not taken yet."""
+    if name not in taken:
+        return name
+    stem, dot, extension = name.rpartition(".")
+    if not dot or not stem:
+        stem, extension = name, ""
+    suffix = f".{extension}" if extension else ""
+    number = 1
+    while f"{stem} ({number}){suffix}" in taken:
+        number += 1
+    return f"{stem} ({number}){suffix}"
+
+
+def format_size(size: int) -> str:
+    """A byte count as people read it: 512 bytes, 1.5 KB, 12.0 MB."""
+    if size < 1024:
+        return f"{size} byte" + ("" if size == 1 else "s")
+    value = float(size)
+    for unit in ("KB", "MB", "GB"):
+        value /= 1024
+        if value < 1024 or unit == "GB":
+            return f"{value:.1f} {unit}"
+    raise AssertionError("unreachable")
+
+
+def over_cap(received: int, total: int, cap: int) -> bool:
+    """Whether a download has passed, or announced it will pass, ``cap`` bytes."""
+    return received > cap or total > cap
+
+
+def saved_notice(name: str, size: int) -> str:
+    return (
+        f'The page downloaded a file: "{name}" ({format_size(size)}). Max saved it in this '
+        "run's downloads folder and did not open it."
+    )
+
+
+def too_large_notice(name: str, cap: int) -> str:
+    return (
+        f'The page started a download, "{name}", larger than {format_size(cap)}. '
+        "Max cancelled it and kept nothing."
+    )
+
+
+def failed_notice(name: str, reason: str) -> str:
+    return f'The download of "{name}" did not finish: {reason}. Max kept nothing.'
+
+
+def still_downloading_notice(name: str) -> str:
+    return f'The download of "{name}" is still in progress. Max reports it here once it ends.'
+
+
+def chooser_notice(multiple: bool) -> str:
+    count = "one or more files" if multiple else "one file"
+    return (
+        f"The page opened a file chooser for {count}. Answer it with browser_upload, or "
+        "leave it; Max chose nothing yet."
+    )

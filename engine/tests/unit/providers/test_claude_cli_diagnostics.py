@@ -90,7 +90,7 @@ class _BrokenBrowser(BrowserService):
 def test_browser_failure_logs_action_and_trace_without_typed_values(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    browser = _BrokenBrowser(BrowserConfig(tmp_path), None, HANDOFF_KEEP_SECONDS)
+    browser = _BrokenBrowser(BrowserConfig(tmp_path, tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS)
     result = asyncio.run(
         BrowserTools(browser, FullAutoGate())
         .registry()

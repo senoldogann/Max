@@ -257,16 +257,6 @@
         }
       }
     },
-    "Accept" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kabul et"
-          }
-        }
-      }
-    },
     "Activity" : {
       "localizations" : {
         "en" : {
@@ -1033,6 +1023,16 @@
         }
       }
     },
+    "Opens the chat with this idea" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu fikirle sohbeti açar"
+          }
+        }
+      }
+    },
     "Pair" : {
       "localizations" : {
         "en" : {
@@ -1781,22 +1781,6 @@
         }
       }
     },
-    "Added to Schedules, paused until you turn it on." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Added to Schedules, paused until you turn it on."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlamalara eklendi. Sen açana kadar duraklatılmış kalır."
-          }
-        }
-      }
-    },
     "Go to Schedules" : {
       "localizations" : {
         "en" : {
@@ -2473,6 +2457,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarih bilinmiyor"
+          }
+        }
+      }
+    },
+    "This copy of Max is older than your data, so Max kept the engine that was running. Install the latest Max to update." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This copy of Max is older than your data, so Max kept the version that was running. Install the latest Max to update."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Max kopyası verilerinden daha eski, bu yüzden Max çalışan sürümü korudu. Güncellemek için Max’in en son sürümünü yükle."
+          }
+        }
+      }
+    },
+    "Max could not read its database, so it kept the engine that was running. Open the logs before trying again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t read its database, so it kept the version that was running. Open the logs before trying again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max veritabanını okuyamadı, bu yüzden çalışan sürümü korudu. Tekrar denemeden önce günlüklere bak."
           }
         }
       }

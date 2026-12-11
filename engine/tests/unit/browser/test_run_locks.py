@@ -35,7 +35,9 @@ class _FakeSession:
 
 
 def _service() -> BrowserService:
-    config = BrowserConfig(profile_dir=Path("/tmp/max-test-profile"))
+    config = BrowserConfig(
+        profile_dir=Path("/tmp/max-test-profile"), runs_dir=Path("/tmp/max-test-runs")
+    )
     fake = cast(ChromeSession, _FakeSession())
     return BrowserService(config, fake, HANDOFF_KEEP_SECONDS)
 

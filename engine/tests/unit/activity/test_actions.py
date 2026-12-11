@@ -21,6 +21,8 @@ EXPECTED_TOOLS = {
     "browser_find",
     "browser_act",
     "browser_check",
+    "browser_screenshot",
+    "browser_upload",
     "desktop_look",
     "desktop_act",
     "goal_list",

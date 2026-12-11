@@ -65,9 +65,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   pinned Python before stopping the old engine; the marketing version alone never decides. An install from
   before build ids holds its marketing version in that receipt, so it updates once. It atomically switches
   trees, keeps the previous engine until loopback health and the authenticated `GET /v1/version` report
-  that build, and restores it if startup fails. Restarting Max resumes
-  verification after an interrupted switch. The installer does not rewrite user data or roll back database
-  migrations. A symlinked development engine and the existing Login Items approval are never overwritten.
+  that build, and restores it if startup fails. Before it stops the running engine it runs
+  `maxd --schema-version` in the prepared environment and reads the database's `PRAGMA user_version`
+  through a read-only SQLite connection; an engine that knows fewer migrations than the database is refused
+  (`Install refused: engine schema N is older than database schema M` in `engine-install.log`), the running
+  engine is left alone, and later launches of the same app re-check that receipt without preparing again.
+  Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
+  database version with the old engine stopped) and removes it once the health verdict is in. Restarting
+  Max resumes verification after an interrupted switch, and discards a marker whose switch never happened.
+  The installer does not rewrite user data or roll back database migrations, except as described under
+  Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
@@ -245,8 +252,17 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
   unfinished; an unfinished check leaves the tab open (up to ten minutes past the run's end) and returns a cropped image
   for the owner. The document title is labeled separately from visible headings, inside the same untrusted
-  view and budget. There is no screenshot tool: the only image a browser tool returns is `browser_check`'s
-  cropped image of an unfinished check. The tools and live view share one session and profile, but every run
+  view and budget. Two browser tools return an image: `browser_check`'s cropped JPEG of an unfinished
+  check, and `browser_screenshot`, a PNG of the run's tab's viewport, read through the gate like a look
+  and saved as `<data_dir>/runs/<run_id>/screenshots/screenshot-<n>.png`. A download a run's tab starts
+  (a click, or an address that serves a file) is copied to `<data_dir>/runs/<run_id>/downloads` under a
+  safe, unique name, and the next result names it with its size; it is never opened. Chrome's download
+  progress cancels one past 200 MB mid-transfer, and nothing of it is kept. Actions and navigations wait
+  up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
+  the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
+  current tab. Files from the run's own downloads folder go as web browsing; any other file is a Send,
+  one absolute path per call, shown in full on the approval card. Chat attachments do not exist in the
+  engine yet. The tools and live view share one session and profile, but every run
   owns its own tab: it opens on the run's first browser action, every tool acts only on that
   tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
@@ -293,10 +309,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `{"control":"agent","run_id":…}` to hand it back; the host answers `{"control":holder,"run_id":…}` with who
   holds the run now. The run is the owner's while any connection holds it, and a connection that closes hands
   back every run it held. While the owner holds a run, its input tools (`browser_navigate`, `browser_act`,
-  `browser_check`, `desktop_act`) are refused with `error [owner_has_control]`, never queued; looks still work.
-  The check runs before the tool, again after the gate answers, and before each step's input. After a hand-back,
-  `browser_act` and `desktop_act` on a view of that surface taken before it (even one taken while the owner held
-  control) are refused with `error [view_before_release]` until the run looks again. The state is per run, in
+  `browser_check`, `browser_upload`, `desktop_act`) are refused with `error [owner_has_control]`, never queued;
+  looks (including `browser_screenshot`) still work. The check runs before the tool, again after the gate
+  answers, and before each step's input. After a hand-back, `browser_act`, `browser_upload` (the pending chooser
+  may be one the owner opened) and `desktop_act` on a view of that surface taken before it (even one taken
+  while the owner held control) are refused with `error [view_before_release]` until the run looks again; a
+  `browser_screenshot` counts as a look. The state is per run, in
   memory, and dropped when the run ends; it does not stop another run from using the desktop.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
@@ -355,7 +373,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   why, rather than a guess.
   The agent edits them through two tools and tells the owner when it changes SOUL.md; the first SOUL.md change
   in a run also sends a `soul_changed` push with a fixed title and none of the file's text. `memory_append` adds
-  one bullet to MEMORY.md. `memory_write` replaces a whole file with nonempty content and must name the revision
+  one bullet to MEMORY.md. When the owner corrects Max, or a run fails through Max's own mistake, the prompt has
+  Max append one short lesson to MEMORY.md (never SOUL.md) and say so in one line of its reply. `memory_write` replaces a whole file with nonempty content and must name the revision
   the run read: Max re-reads the file inside the write and replaces it only while it still has that revision,
   the same compare-and-swap the owner's editor uses. Otherwise nothing is written and the result carries the
   current text and its revision to read again. Each tool result names the file's new revision. A memory write
@@ -411,8 +430,19 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   the latest 500 of them, so a later batch cannot bring it back. Accepting a chat starts it with approvals
   for risky actions. Accepting a recurring idea saves a disabled schedule in the idea's zone for the owner
   to review; no model-proposed schedule starts on its own.
+  One idea is built in: a morning summary schedule at 08:30 in the Mac's zone, in Turkish for a Turkish locale and
+  English otherwise. The scheduler heartbeat offers it at most once a local day, with no provider, goals or memory
+  needed, unless it is open, was dismissed in either language, or a schedule is already a morning summary (the
+  starter itself, or a daily cron at a 05:00–11:59 hour whose prompt asks for a summary, brief or digest).
+  Accepting it is like any recurring idea: a disabled `ask_risky` schedule. An accepted starter counts as
+  dismissed, so it is never offered again, even after the owner deletes its schedule.
+  The apps do not accept: tapping an idea, the built-in one included, puts its title and why in the chat
+  composer for the owner to edit and send, and dismisses the idea so it is not offered again.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
-  Migrations keyed by `PRAGMA user_version`. No ORM. A store whose `user_version` is newer than
+  Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
+  `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas
+  runs use their own prompts and record none. A unit test hashes the prompt templates and fails when their text
+  changes without a new version. A store whose `user_version` is newer than
   this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.
 
 ## Operations
@@ -471,12 +501,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Database migrations add tables, columns or indexes and keep existing data. A migration that must change a
   constraint rebuilds its table in SQLite's documented order and copies every row (the approvals rebuild for
   permission categories is the only one so far). An older maxd refuses a newer `user_version` (see Store), so
-  an engine rolled back across a migration starts only after the owner restores the backup below. A change that
-  drops or rewrites stored data needs a separate owner-approved plan.
+  the installer never installs one, and an engine rolled back across a migration starts only once the backup
+  below is restored. A change that drops or rewrites stored data needs a separate owner-approved plan.
   Before a new engine starts, Max stops the agent and copies maxd.sqlite3 and any WAL/SHM sidecars to
   `backups/maxd-<previous engine build id>.sqlite3` and matching sidecar names in its data directory.
-  The three latest backups are kept. The installer never writes the live database; if health fails, Max
-  rolls back only the engine and shows the backup path. Restoring database data is the owner's choice.
+  The three latest backups are kept. If health fails, Max rolls back the engine and shows the backup path.
+  It writes the live database only when the install marker shows the failed engine migrated it past the version
+  recorded before the switch, which the restored engine would refuse at every start: with MaxAgent stopped,
+  the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and the
+  backup is copied back. Without a marker (a switch begun by an older app) the database is left alone and
+  restoring it remains the owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

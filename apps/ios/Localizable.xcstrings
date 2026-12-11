@@ -659,6 +659,16 @@
         }
       }
     },
+    "Opens the chat with this idea" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu fikirle sohbeti açar"
+          }
+        }
+      }
+    },
     "Pair again" : {
       "localizations" : {
         "en" : {
@@ -1473,38 +1483,6 @@
         }
       }
     },
-    "Start" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Başlat"
-          }
-        }
-      }
-    },
-    "Add schedule" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add schedule"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlama ekle"
-          }
-        }
-      }
-    },
     "Hide" : {
       "localizations" : {
         "en" : {
@@ -1533,22 +1511,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeni fikirler hazırlanıyor…"
-          }
-        }
-      }
-    },
-    "It’s saved paused, so you can review it before it runs." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It’s saved paused, so you can review it before it runs."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Duraklatılmış olarak kaydedilir; çalışmadan önce gözden geçirebilirsin."
           }
         }
       }

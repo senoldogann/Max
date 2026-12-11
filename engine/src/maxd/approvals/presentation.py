@@ -102,6 +102,22 @@ def _browser(
     )
 
 
+def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """Giving a page's file chooser files: the card names every file in full."""
+    host = punycode_host(target.url)
+    return ApprovalPresentation(
+        "browser_use_control",
+        ApprovalTitleArgs(site=host),
+        _site_icon(host),
+        _rows(
+            _row("Site", host),
+            _row("Action", "upload"),
+            _row("Files", _excerpt(target.name or "")),
+            _category(category),
+        ),
+    )
+
+
 def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> ApprovalPresentation:
     bundle = clean_label(target.app_bundle_id, 160)
     name = clean_label(target.name, 100)
@@ -219,8 +235,10 @@ def approval_presentation(
     match tool:
         case "browser_navigate":
             return _browser(category, target, "browser_open_site")
-        case "browser_look" | "browser_find":
+        case "browser_look" | "browser_find" | "browser_screenshot":
             return _browser(category, target, "browser_read_site")
+        case "browser_upload":
+            return _upload(category, target)
         case "browser_act":
             # Acting on a form's fields submits it; any other act uses the
             # resolved control. The detail rows name the action either way.

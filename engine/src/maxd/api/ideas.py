@@ -11,6 +11,7 @@ from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.responses import CreatedRun
 from maxd.ideas.models import StoredIdea
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName as EngineProviderName
@@ -125,7 +126,7 @@ def register_ideas(
     router: APIRouter, ideas: IdeaGeneration, schedules: ScheduleStore, changed: asyncio.Event
 ) -> None:
     async def take(idea_id: str) -> StoredIdea:
-        idea = await _off_loop(lambda: ideas.store.take(idea_id))
+        idea = await _off_loop(lambda: ideas.store.take(idea_id, MORNING_SUMMARY_VARIANTS))
         if idea is None:
             raise HTTPException(404, detail="Idea not found.")
         return idea
