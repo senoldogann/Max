@@ -143,6 +143,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   - Default: `claude-subscription` (owner's decision); each schedule can pin its own. No other providers until
     the owner asks.
 - **Approval gate:** two modes per conversation and per schedule. `full_auto` never asks (owner's decision).
+  For the proposed API 3 policy, the owner decided on 2026-12-11 that explicit Ask and Block also apply in Full
+  Auto. This is not active in API 2; see [Permissions](permissions.md) for the rollout.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text, OCR
