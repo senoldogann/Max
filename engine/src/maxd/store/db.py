@@ -264,6 +264,14 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
     CREATE INDEX run_events_run_id ON run_events(run_id, id);
     """,
+    # Approval decisions record how they were decided (task 215): a
+    # decision signed with the device proof, or one a bearer alone
+    # made on a device with no proof key. Additive; old rows keep
+    # NULL, which reads as "not recorded".
+    """
+    ALTER TABLE approvals ADD COLUMN decided_credential_kind TEXT
+        CHECK (decided_credential_kind IN ('bearer', 'device_proof'));
+    """,
 )
 
 #: The migration that added the folded search columns migrate() backfills.

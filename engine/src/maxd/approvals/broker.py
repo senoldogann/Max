@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from maxd.approvals.types import Approval, ApprovalCategory, ApprovalRequest, ApprovalResolution
 from maxd.store.approvals import ApprovalStore
+from maxd.store.device_proof import DeviceProof
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -62,7 +63,13 @@ class ApprovalBroker:
         finally:
             self._pending.pop(approval.id, None)
 
-    def decide(self, approval_id: str, allow: bool, device_id: int) -> Approval | None:
+    def decide(
+        self,
+        approval_id: str,
+        allow: bool,
+        device_id: int,
+        proof: DeviceProof | None,
+    ) -> Approval | None:
         pending = self._pending.get(approval_id)
         if pending is None or pending.waiter.done():
             return None
@@ -70,7 +77,7 @@ class ApprovalBroker:
             self.store.expire(approval_id)
             pending.waiter.set_result("expired")
             return None
-        decision = self.store.decide(approval_id, allow, device_id)
+        decision = self.store.decide(approval_id, allow, device_id, proof)
         if decision is not None:
             pending.waiter.set_result("allowed" if allow else "denied")
         return decision

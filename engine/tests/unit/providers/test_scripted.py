@@ -137,7 +137,7 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent
     if allow is not None:
         pending = await _wait_pending(fixture.approvals)
         assert pending.run_id == run.id
-        decided = fixture.broker.decide(pending.id, allow, device_id)
+        decided = fixture.broker.decide(pending.id, allow, device_id, None)
         assert decided is not None
         assert decided.status == ("allowed" if allow else "denied")
     async with asyncio.timeout(5):

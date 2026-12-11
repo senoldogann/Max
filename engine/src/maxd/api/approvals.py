@@ -1,5 +1,6 @@
 """Device-authenticated inspection and decisions on pending approvals."""
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,7 +13,12 @@ from maxd.approvals.types import (
     ApprovalIcon,
     ApprovalStatus,
     ApprovalTitleKey,
+    DecidedCredentialKind,
 )
+from maxd.schedules.models import ProofBody
+from maxd.store.device_proof import DeviceProof, DeviceProofError
+
+_LOG = logging.getLogger(__name__)
 
 
 class ApprovalDetailOut(BaseModel):
@@ -48,6 +54,10 @@ class ApprovalOut(BaseModel):
     created_at: str
     decided_at: str | None
     decided_by_device: int | None
+    #: How the decision was made (task 215): ``device_proof`` when the
+    #: deciding device signed it, ``bearer`` when its token alone did.
+    #: Null on rows decided before it was recorded.
+    decided_credential_kind: DecidedCredentialKind | None = None
     #: The run's conversation and its display title, and the schedule when
     #: the run came from one, so the apps can say which chat or scheduled
     #: job an approval belongs to. Null on rows decided before the list
@@ -68,6 +78,10 @@ class DecisionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     allow: StrictBool
+    #: The device proof an allow carries when the deciding device has
+    #: an enrolled proof key (task 215). A deny never needs one, and a
+    #: device with no key sends none either way.
+    proof: ProofBody | None = None
 
 
 class ApprovalFilter(BaseModel):
@@ -92,7 +106,27 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
         body: DecisionBody,
         device_id: Annotated[int, Depends(require_device_token)],
     ) -> ApprovalOut:
-        decided = broker.decide(approval_id, body.allow, device_id)
+        proof = (
+            DeviceProof(device_id, body.proof.challenge_id, body.proof.signature)
+            if body.proof is not None
+            else None
+        )
+        try:
+            decided = broker.decide(approval_id, body.allow, device_id, proof)
+        except DeviceProofError as error:
+            # Every proof failure answers the same 403; the reason goes
+            # only to the structured log, never to the client.
+            _LOG.info(
+                "approval_decision_proof_rejected",
+                extra={"approval_id": approval_id, "device_id": device_id, "reason": str(error)},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "needs_device_proof",
+                    "error": "Approving this action needs proof on this device.",
+                },
+            ) from None
         if decided is None:
             raise HTTPException(409, detail="This approval is no longer pending.")
         return ApprovalOut.model_validate(decided)

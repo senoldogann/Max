@@ -15,6 +15,27 @@ private struct RenameConversationRequest: Encodable {
 
 private struct ApprovalDecisionRequest: Encodable {
     var allow: Bool
+    /// Nil sends no field at all: a device with no proof key decides
+    /// by bearer, and maxd asks for proof only when it has one.
+    var proof: DeviceProof?
+}
+
+/// The create body: the spec's own fields with the device `proof`
+/// beside them (task 215). Nil sends no field, which is every Ask
+/// Risky create.
+private struct ScheduleCreateRequest: Encodable {
+    var spec: ScheduleSpec
+    var proof: DeviceProof?
+
+    private enum ProofKey: String, CodingKey {
+        case proof
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try spec.encode(to: encoder)
+        var container = encoder.container(keyedBy: ProofKey.self)
+        try container.encodeIfPresent(proof, forKey: .proof)
+    }
 }
 
 private struct ApprovalModeRequest: Encodable {
@@ -197,13 +218,18 @@ public actor MaxClient {
         )
     }
 
-    /// Allows or denies one pending approval. maxd answers 409 when the
-    /// approval is no longer pending or its run has ended.
-    public func decideApproval(id: String, allow: Bool) async throws -> Approval {
+    /// Allows or denies one pending approval, carrying the device
+    /// `proof` when maxd requires one (task 215). maxd answers 403
+    /// `needs_device_proof` when this device has a proof key and the
+    /// proof is missing or invalid, and 409 when the approval is no
+    /// longer pending or its run has ended.
+    public func decideApproval(
+        id: String, allow: Bool, proof: DeviceProof?
+    ) async throws -> Approval {
         try await perform(
             .post,
             path: "v1/approvals/\(id)/decision",
-            body: ApprovalDecisionRequest(allow: allow)
+            body: ApprovalDecisionRequest(allow: allow, proof: proof)
         )
     }
 
@@ -231,8 +257,15 @@ public actor MaxClient {
         try await perform(.get, path: "v1/schedules")
     }
 
-    public func createSchedule(_ spec: ScheduleSpec) async throws -> Schedule {
-        try await perform(.post, path: "v1/schedules", body: spec)
+    /// Creates a schedule. One born in Full Auto carries the device
+    /// `proof` beside the spec (task 215); maxd answers 403
+    /// `needs_device_proof` for a Full Auto create without a valid one.
+    public func createSchedule(
+        _ spec: ScheduleSpec, proof: DeviceProof?
+    ) async throws -> Schedule {
+        try await perform(
+            .post, path: "v1/schedules", body: ScheduleCreateRequest(spec: spec, proof: proof)
+        )
     }
 
     public func updateSchedule(id: String, _ patch: SchedulePatch) async throws -> Schedule {

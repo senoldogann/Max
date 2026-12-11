@@ -84,7 +84,7 @@ async def _open_approved(
             await asyncio.sleep(0.01)
     [approval] = pending
     assert approval.category == "system_settings"
-    assert fixture.broker.decide(approval.id, True, fixture.device_id) is not None
+    assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
     return await opening
 
 
