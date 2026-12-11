@@ -294,7 +294,14 @@ class RunStore:
         notify_run_changed(self.database_path, run_id)
         return True
 
-    def finish_existing_run(self, run: Run, event: Error | Done, reply: str) -> bool:
+    def finish_existing_run(
+        self,
+        run: Run,
+        event: Error | Done,
+        reply: str,
+        items_json: str | None = None,
+        items_schema: int | None = None,
+    ) -> bool:
         """Commit the reply, terminal event and status as one outcome.
 
         The scheduled/private counterpart of the chat path's atomic
@@ -319,8 +326,19 @@ class RunStore:
                 folded, turkish = search_keys(reply)
                 connection.execute(
                     "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                    " search_text, search_text_tr) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?)",
-                    (uuid.uuid4().hex, run.conversation_id, reply, now, run.id, folded, turkish),
+                    " search_text, search_text_tr, items_json, items_schema)"
+                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        uuid.uuid4().hex,
+                        run.conversation_id,
+                        reply,
+                        now,
+                        run.id,
+                        folded,
+                        turkish,
+                        items_json,
+                        items_schema,
+                    ),
                 )
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",

@@ -4,6 +4,9 @@ import SwiftUI
 /// stretching short bubbles; the Mac has a second cap for reading comfortably.
 struct ChatBubbleLane: Layout {
     let trailing: Bool
+    /// A bubble that carries cards takes the whole column: the cards need the
+    /// width, and docs/rich-replies.md settles it that way.
+    var fullWidth: Bool = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let content = subviews.first else { return .zero }
@@ -24,6 +27,9 @@ struct ChatBubbleLane: Layout {
 
     private func contentProposal(_ availableWidth: CGFloat?) -> ProposedViewSize {
         let cap: CGFloat = 520
+        if fullWidth {
+            return ProposedViewSize(width: availableWidth ?? cap, height: nil)
+        }
         return ProposedViewSize(width: min((availableWidth ?? cap / 0.88) * 0.88, cap), height: nil)
     }
 }

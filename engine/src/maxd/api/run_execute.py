@@ -34,6 +34,7 @@ from maxd.providers.base import (
     StreamEvent,
     TextDelta,
 )
+from maxd.rich_items import CardsItem, stored_reply
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.settings import Settings
@@ -158,6 +159,7 @@ def keep_event(event: StreamEvent) -> StreamEvent | None:
 class _Outcome:
     event: Done | Error
     reply: str = ""
+    items: tuple[CardsItem, ...] = ()
 
 
 async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
@@ -204,7 +206,7 @@ async def _stream_run(
         async for event in stream:
             if isinstance(event, Done):
                 reply = plan.finish_private_reply() if plan.finish_private_reply else "".join(text)
-                return _Outcome(event, reply)
+                return _Outcome(event, reply, run.activity.items())
             if isinstance(event, Error):
                 if plan.finish_private_reply is not None:
                     event = Error(event.code, "The provider could not complete this job.")
@@ -226,17 +228,25 @@ class StartFailure:
     desktop: bool
 
 
-type FinalizeRun = Callable[[Path, Run, Error | Done, str], bool]
+type FinalizeRun = Callable[[Path, Run, Error | Done, str, str | None, int | None], bool]
 
 
-def finish_existing_run(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
+def finish_existing_run(
+    path: Path,
+    run: Run,
+    event: Error | Done,
+    reply: str,
+    items_json: str | None = None,
+    items_schema: int | None = None,
+) -> bool:
     """Finish the scheduled/private path in one guarded transaction.
 
-    The reply, the terminal event and the status commit together (the
-    reply linked to the run), mirroring the chat path, so a crash between
-    them cannot leave a second terminal event for recovery to add.
+    The reply, its typed items, the terminal event and the status commit
+    together (the reply linked to the run), mirroring the chat path, so a
+    crash between them cannot leave a second terminal event for recovery to
+    add.
     """
-    return RunStore(path).finish_existing_run(run, event, reply)
+    return RunStore(path).finish_existing_run(run, event, reply, items_json, items_schema)
 
 
 def record_schedule_outcome(
@@ -308,9 +318,16 @@ async def execute_run(
             outcome = _Outcome(Error("transient", "provider failed"), "")
         finally:
             broker.end_run(run.run_id)
+    reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     # Never publish a terminal event while its tool token is still authorized.
     finalized = await asyncio.to_thread(
-        finalize, settings.database_path, record, outcome.event, outcome.reply
+        finalize,
+        settings.database_path,
+        record,
+        outcome.event,
+        reply,
+        items_json,
+        items_schema,
     )
     if not finalized:
         return
