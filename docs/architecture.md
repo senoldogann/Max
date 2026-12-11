@@ -256,7 +256,10 @@ onboarding below it are built.
   run once at their earlier occurrence. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
-  are stored together before the model is invoked. A stored schedule whose provider no longer matches the
+  are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
+  that run then fails the slot does not fire again: a scheduled run starts at most once. While a schedule is
+  blocked on a provider mismatch, missed cron occurrences collapse to the latest one; the earlier ones do
+  not run when the provider matches again. A stored schedule whose provider no longer matches the
   configured one is skipped without consuming its slot and lists a `blocked`; when the provider
   matches again the skipped slot runs at the next tick, so a one-off runs late rather than never. A locked
   or sleeping display for a desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that

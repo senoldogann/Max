@@ -256,3 +256,90 @@ def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
         _ = create_app_with_maintenance(
             settings, WaitingProvider(), mcp, broker, MemoryMaintenance(consolidation, shared)
         )
+
+
+def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        from datetime import UTC, datetime, timedelta
+
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        consolidation = MemoryConsolidation(tmp_path, files, cooldown=timedelta(seconds=0.05))
+        launched: list[str] = []
+
+        def launch(snapshot: str) -> asyncio.Task[None]:
+            launched.append(snapshot)
+            return asyncio.create_task(asyncio.sleep(0))
+
+        # Last finish is now, so the change lands inside the cooldown.
+        consolidation.start_with(launch, datetime.now(UTC))
+        consolidation.changed(17000)
+        assert launched == []
+        async with asyncio.timeout(2):
+            while not launched:
+                await asyncio.sleep(0.01)
+        assert len(launched) == 1
+
+    asyncio.run(scenario())
+
+
+def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        from datetime import timedelta
+
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        consolidation = MemoryConsolidation(tmp_path, files, cooldown=timedelta(seconds=0.05))
+        attempts = 0
+
+        def launch(_snapshot: str) -> asyncio.Task[None]:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RuntimeError("fixture launch failure")
+            (tmp_path / "MEMORY.md").write_text("small", encoding="utf-8")
+            return asyncio.create_task(asyncio.sleep(0))
+
+        consolidation.start_with(launch, None)
+        consolidation.changed(17000)
+        assert attempts == 1
+        # The failed launch recorded a finish, so an immediate change does
+        # not retry inside the cooldown.
+        consolidation.changed(17000)
+        assert attempts == 1
+        async with asyncio.timeout(2):
+            while attempts < 2:
+                await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+
+
+def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        from datetime import timedelta
+
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        consolidation = MemoryConsolidation(tmp_path, files, cooldown=timedelta(seconds=0.05))
+        launched = 0
+
+        def launch(_snapshot: str) -> asyncio.Task[None]:
+            nonlocal launched
+            launched += 1
+            if launched == 2:
+                (tmp_path / "MEMORY.md").write_text("small", encoding="utf-8")
+            return asyncio.create_task(asyncio.sleep(0))
+
+        consolidation.start_with(launch, None)
+        consolidation.changed(17000)
+        assert launched == 1
+        async with asyncio.timeout(2):
+            while launched < 2:
+                await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())

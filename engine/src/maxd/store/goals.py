@@ -1,5 +1,6 @@
 """Transactional goal and schedule persistence in the existing SQLite store."""
 
+import logging
 import sqlite3
 from collections.abc import Generator
 from contextlib import closing, contextmanager
@@ -17,6 +18,10 @@ from maxd.schedules.models import (
     ScheduleSpec,
 )
 from maxd.store.db import connect
+
+_LOG = logging.getLogger(__name__)
+#: Schedule ids already logged as invalid, so a bad row logs once per process.
+_INVALID_LOGGED: set[str] = set()
 
 
 class GoalInUseError(Exception):
@@ -38,6 +43,27 @@ def schedule_from_row(row: sqlite3.Row | None) -> ScheduleOut | None:
     data["needs_desktop"] = bool(data["needs_desktop"])
     data["enabled"] = bool(data["enabled"])
     return ScheduleOut.model_validate(data)
+
+
+def _valid_schedule(row: sqlite3.Row | None) -> ScheduleOut | None:
+    """One stored schedule, or None when the row no longer validates.
+
+    A row written by an older build (bad cron, timezone or provider) is
+    skipped and logged once per schedule id instead of failing every read:
+    the scheduler keeps firing the rest and the list endpoint leaves the
+    row out rather than answering 500.
+    """
+    try:
+        return schedule_from_row(row)
+    except Exception as error:
+        schedule_id = str(row["id"]) if row is not None else ""
+        if schedule_id not in _INVALID_LOGGED:
+            _INVALID_LOGGED.add(schedule_id)
+            _LOG.error(
+                "schedule_row_invalid",
+                extra={"schedule_id": schedule_id, "error_type": type(error).__name__},
+            )
+        return None
 
 
 def _required[T](value: T | None) -> T:
@@ -131,12 +157,12 @@ class ScheduleStore:
                     "SELECT * FROM schedules WHERE goal_id=? ORDER BY created_at DESC, id DESC",
                     (goal_id,),
                 )
-            return [_required(schedule_from_row(row)) for row in rows]
+            return [schedule for row in rows if (schedule := _valid_schedule(row)) is not None]
 
     def get(self, schedule_id: str) -> ScheduleOut | None:
         with _connection(self.database_path) as db:
             row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
-            return schedule_from_row(row)
+            return _valid_schedule(row)
 
     def create(self, spec: ScheduleSpec, now: datetime) -> ScheduleOut:
         spec.require_future_run_at(now)
@@ -163,7 +189,7 @@ class ScheduleStore:
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
-            prior = schedule_from_row(row)
+            prior = _valid_schedule(row)
             if prior is None:
                 return None
             before = prior.model_dump(include=set(ScheduleSpec.model_fields))

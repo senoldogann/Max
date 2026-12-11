@@ -108,18 +108,23 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
 
 
 def latest_finished_for_prompt(path: Path, title: str, prompt: str) -> datetime | None:
-    """Find the last finish of the dedicated conversation used for memory maintenance."""
+    """Find the last finish of a memory tidy run, for the cooldown across restart.
+
+    Tidy conversations carry the stable ``title_kind = 'memory_tidy'``
+    marker, so the match does not depend on the title or prompt wording:
+    rewording them cannot skip the gap, and an owner chat with the same
+    words cannot impose one. ``title`` and ``prompt`` are kept only so the
+    existing call site does not change; they are not matched on.
+    """
+    del title, prompt
     with closing(connect(path)) as db:
         row = cast(
             tuple[str | None] | None,
             db.execute(
                 "SELECT MAX(r.finished_at) FROM runs r"
                 " JOIN conversations c ON c.id = r.conversation_id"
-                " WHERE c.title = ? AND r.schedule_id IS NULL AND EXISTS ("
-                " SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user'"
-                " AND m.id = (SELECT u.id FROM messages u WHERE u.conversation_id = c.id"
-                " AND u.role = 'user' ORDER BY u.rowid LIMIT 1) AND m.text = ?)",
-                (title, prompt),
+                " WHERE c.title_kind = 'memory_tidy' AND r.schedule_id IS NULL"
+                " AND r.finished_at IS NOT NULL"
             ).fetchone(),
         )
     stamp = row[0] if row is not None else None
