@@ -121,7 +121,7 @@ def test_activity_names_each_run_by_what_was_asked(tmp_path: Path) -> None:
         created = client.post("/v1/conversations", json={})
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
-        run_ids = []
+        run_ids: list[str] = []
         for text in ("browse the news", "browse the weather"):
             posted = client.post(
                 f"/v1/conversations/{conversation_id}/messages", json={"text": text}
