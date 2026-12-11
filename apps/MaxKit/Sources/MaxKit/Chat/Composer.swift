@@ -80,17 +80,7 @@ public struct Composer: View {
         .padding(.trailing, 2)
         .padding(.vertical, 2)
         .frame(minHeight: MaxTheme.Spacing.minTouchTarget + 4)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .shadow(
-            color: .black.opacity(MaxTheme.Shadow.circleOpacity),
-            radius: MaxTheme.Shadow.circleRadius,
-            y: MaxTheme.Shadow.circleY
-        )
+        .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
     }
 
     /// Sends only when the draft has content.

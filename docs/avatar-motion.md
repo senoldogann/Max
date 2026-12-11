@@ -14,7 +14,8 @@ Engine events & subsystems: `docs/architecture.md`
 | Profile sheet avatar | `animations/<state>/<state>-square.mp4` | Reflects live `maxd` state in real time. |
 | macOS 26 sidebar / inspector header | `animations/<state>/<state>-square.mp4` | Same state reducer as iOS via `MaxKit`. |
 | App Icon (iOS & macOS) | `avatar/max-avatar-1024.png` | Static 1024×1024 master; never animate the app icon. |
-| Marketing / docs / high-res static fallback | `avatar/max-avatar-master.jpg` | 2K original Pebble keyframe; also used as instant placeholder before `AVPlayer` first frame renders. |
+| Marketing / docs / high-res static fallback | `avatar/max-avatar-master.jpg` | 2K original Pebble keyframe. |
+| In-app still (under the video, Reduce Motion, background) | `avatar/max-avatar-still-384.jpg` | The idle clip's first frame at 384 px, framed like every clip so the still never pops in at another size; enough for the largest (112 pt) avatar at 3x. The apps never decode the 2K master. |
 | macOS menu bar item | Outline status glyph + accent dot | Do not run video in the 22 pt menu bar; map state accent token (`statusGreen`, `statusBlue`, `badgeYellow`, `destructive`) to the status dot. |
 
 ## 2. The 15 avatar states
@@ -72,9 +73,9 @@ Multiple signals can be true at once (for example, a scheduled run hits the appr
 ## 4. Anti-flicker & playback rules
 
 - **Minimum dwell time (`1.2 s`):** When switching between continuous tool states (e.g. `searching` → `thinking` → `browser_use`), hold the current clip for at least `1.2 s` unless preempted by a higher-priority state (`ask_risky`, `voice_live`, `blocked`, `goal_achieved`, `completed`). This prevents rapid tool loops from causing visual jitter.
-- **Crossfade (`200 ms`):** Preload the next `AVPlayerItem` and crossfade opacity over `0.2 s` (`easeInOut`) while keeping the static `max-avatar-master.jpg` underneath so a frame never flashes blank.
+- **Crossfade (`200 ms`):** Preload the next `AVPlayerItem` and crossfade opacity over `0.2 s` (`easeInOut`) while keeping the static `max-avatar-still-384.jpg` underneath so a frame never flashes blank.
 - **Audio session safety:** All `*-square.mp4` clips have no audio track, and the player should still set `isMuted = true` and `preventsDisplaySleepDuringVideoPlayback = false` so background music, podcasts, and voice dictation are never interrupted.
-- **Power efficiency:** Pause playback automatically when the app enters the background (`scenePhase != .active`) or when `accessibilityReduceMotion` is enabled (fall back to `max-avatar-master.jpg` + subtle color dot from `docs/design.md`).
+- **Power efficiency:** Pause playback automatically when the app enters the background (`scenePhase != .active`) or when `accessibilityReduceMotion` is enabled (fall back to `max-avatar-still-384.jpg` + subtle color dot from `docs/design.md`).
 - **Dark mode framing:** Clips have a `#FAFAFA` studio backdrop. In Dark Mode (`#000000`), render the 80 pt circle with a subtle `1 pt` `separator` (`#2C2C2E`) ring so Pebble reads like a crisp luminous portrait badge.
 
 ## 5. Adding or swapping clips later

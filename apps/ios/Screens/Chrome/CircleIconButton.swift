@@ -3,7 +3,8 @@ import MaxKit
 
 /// A round surface button with one outline icon, for the screen chrome and the sheets.
 ///
-/// The circle is one layer: a `surface` fill, a hairline `separator` border and a soft shadow.
+/// The circle is one layer: a `surface` fill, a hairline `separator` border and a soft shadow
+/// cast by the circle itself, never by the icon on it.
 /// No material, so no system glass capsule can show a second ring behind it.
 struct CircleIconButton: View {
 
@@ -22,15 +23,7 @@ struct CircleIconButton: View {
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: diameter, height: diameter)
-                .background(MaxTheme.ColorToken.surface.color, in: Circle())
-                .overlay {
-                    Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-                }
-                .shadow(
-                    color: .black.opacity(MaxTheme.Shadow.circleOpacity),
-                    radius: MaxTheme.Shadow.circleRadius,
-                    y: MaxTheme.Shadow.circleY
-                )
+                .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
         }
         .buttonStyle(.plain)
         .frame(minWidth: MaxTheme.Spacing.minTouchTarget, minHeight: MaxTheme.Spacing.minTouchTarget)

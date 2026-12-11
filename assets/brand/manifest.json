@@ -5,6 +5,7 @@
   "docs": "docs/avatar-motion.md",
   "avatar": {
     "master": "avatar/max-avatar-master.jpg",
+    "still_384": "avatar/max-avatar-still-384.jpg",
     "app_icon_1024": "avatar/max-avatar-1024.png"
   },
   "states": {

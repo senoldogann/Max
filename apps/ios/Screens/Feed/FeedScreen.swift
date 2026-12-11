@@ -20,12 +20,14 @@ struct FeedScreen: View {
             }
             content
         }
-        .task { await session.load() }
+        .task { await session.loadIfStale(now: .now) }
     }
 
     @ViewBuilder
     private var content: some View {
-        if session.isLoading && !session.hasLoaded {
+        // `hasLoaded` first: once loaded, a refresh's `isLoading` is never
+        // read, so it cannot redraw the rows twice.
+        if !session.hasLoaded && session.isLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel("Loading the feed")
@@ -39,7 +41,7 @@ struct FeedScreen: View {
                 message: "When a schedule runs, its result shows up here.", action: nil
             )
         } else {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(session.items) { item in
                     FeedRow(
                         row: feedRowModel(item, now: .now, calendar: .current, locale: .current),

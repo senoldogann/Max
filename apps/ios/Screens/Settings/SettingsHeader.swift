@@ -83,15 +83,7 @@ private struct SettingsHeaderCircle: View {
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .background(MaxTheme.ColorToken.groupedSurface.color, in: Circle())
-                .overlay {
-                    Circle().strokeBorder(MaxTheme.ColorToken.groupedSeparator.color, lineWidth: 1)
-                }
-                .shadow(
-                    color: .black.opacity(MaxTheme.Shadow.circleOpacity),
-                    radius: MaxTheme.Shadow.circleRadius,
-                    y: MaxTheme.Shadow.circleY
-                )
+                .maxRaisedSurface(Circle(), fill: .groupedSurface, border: .groupedSeparator)
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())

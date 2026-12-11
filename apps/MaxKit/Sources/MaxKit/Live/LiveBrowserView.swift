@@ -13,11 +13,16 @@ public func liveFrameAgeText(captureDate: Date, now: Date, locale: Locale) -> St
 
 /// Decodes a JPEG payload into a `CGImage` off the main actor. Returns nil
 /// when the payload is not a decodable image.
+///
+/// The pixels are decoded here, not at draw time: without
+/// `kCGImageSourceShouldCacheImmediately` ImageIO hands back a lazy image
+/// that the main thread decodes the first time it draws the frame.
 private func decodeJPEG(_ data: Data) -> CGImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
         return nil
     }
-    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+    return CGImageSourceCreateImageAtIndex(source, 0, options)
 }
 
 /// How many views own a live stream: the chat card, the full sheet, or both.

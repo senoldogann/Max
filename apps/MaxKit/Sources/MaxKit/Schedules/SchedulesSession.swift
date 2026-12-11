@@ -17,6 +17,10 @@ public final class SchedulesSession {
     /// so a refused create does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
 
+    /// When the last fetch succeeded; a failed one leaves it, so the next
+    /// appearance tries again. Not observed: no view reads it.
+    @ObservationIgnored private var loadedAt: Date?
+
     private let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
@@ -38,10 +42,21 @@ public final class SchedulesSession {
             async let loadedGoals = client.listGoals()
             schedules = try await loadedSchedules
             goals = try await loadedGoals
+            loadedAt = .now
         } catch {
             failure = scheduleErrorMessage(for: error)
         }
         isLoading = false
+    }
+
+    /// Loads when the screen appears, unless the last load is younger than
+    /// `screenFreshnessInterval`: switching back to the screen shows the
+    /// rows already there instead of fetching and rebuilding them.
+    public func loadIfStale(now: Date) async {
+        guard needsReloadOnAppear(
+            loadedAt: loadedAt, now: now, maxAge: screenFreshnessInterval
+        ) else { return }
+        await load()
     }
 
     /// Creates a schedule. Returns true when it was created and the sheet

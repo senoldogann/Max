@@ -19,6 +19,10 @@ public final class GoalsSession {
     /// so the screen behind never changes because a sheet could not save.
     public private(set) var editorFailure: String?
 
+    /// When the last fetch succeeded; a failed one leaves it, so the next
+    /// appearance tries again. Not observed: no view reads it.
+    @ObservationIgnored private var loadedAt: Date?
+
     private let client: MaxClient
 
     public init(client: MaxClient) {
@@ -46,10 +50,21 @@ public final class GoalsSession {
         actionFailure = nil
         do {
             goals = try await client.listGoals()
+            loadedAt = .now
         } catch {
             failure = ownerFacingErrorText(for: error)
         }
         isLoading = false
+    }
+
+    /// Loads when the screen appears, unless the last load is younger than
+    /// `screenFreshnessInterval`: switching back to the screen shows the
+    /// rows already there instead of fetching and rebuilding them.
+    public func loadIfStale(now: Date) async {
+        guard needsReloadOnAppear(
+            loadedAt: loadedAt, now: now, maxAge: screenFreshnessInterval
+        ) else { return }
+        await load()
     }
 
     /// Flips a goal between done and active through `updateGoal`.
