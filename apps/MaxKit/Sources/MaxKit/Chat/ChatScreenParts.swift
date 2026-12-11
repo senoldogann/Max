@@ -91,10 +91,15 @@ struct ChatEmptyState: View {
 /// Three dots pulsing big to small in turn while Max works or a reply is
 /// being collected, in a bubble as tall as a one-line reply. Reduce Motion
 /// keeps the static dots.
+///
+/// The pulse is one repeating animation started when the dots appear: the
+/// render loop interpolates it, so no body runs per frame while Max works.
 struct TypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// One body line, so the dots' bubble matches a one-line reply.
     @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
+    /// Turns on once the dots appear; the repeating animation carries the rest.
+    @State private var pulsing = false
 
     var body: some View {
         ChatBubbleLane(trailing: false) {
@@ -111,34 +116,29 @@ struct TypingDots: View {
                 in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
             )
         }
+        .onAppear { pulsing = true }
     }
 
+    /// Small and faint to full and back on a 0.9 s cycle, each dot 0.15 s
+    /// after the one before it. The animation is scoped to the dot's scale
+    /// and opacity, so it never moves the bubble.
     @ViewBuilder
     private func dot(_ index: Int) -> some View {
+        let circle = Circle()
+            .fill(MaxTheme.ColorToken.textSecondary.color)
+            .frame(width: 7, height: 7)
         if reduceMotion {
-            circle(scale: 1, opacity: 1)
+            circle
         } else {
-            TimelineView(.animation) { context in
-                let pulse = Self.pulse(at: context.date, index: index)
-                circle(scale: 0.55 + 0.45 * pulse, opacity: 0.4 + 0.6 * pulse)
+            circle.animation(Self.pulse(index)) { content in
+                content
+                    .scaleEffect(pulsing ? 1 : 0.55)
+                    .opacity(pulsing ? 1 : 0.4)
             }
         }
     }
 
-    private func circle(scale: CGFloat, opacity: Double) -> some View {
-        Circle()
-            .fill(MaxTheme.ColorToken.textSecondary.color)
-            .frame(width: 7, height: 7)
-            .scaleEffect(scale)
-            .opacity(opacity)
-    }
-
-    /// 1 at the dot's turn, 0 half a cycle later; each dot starts 0.15 s
-    /// after the one before it, on a 0.9 s cycle.
-    private static func pulse(at date: Date, index: Int) -> Double {
-        let cycle = 0.9
-        let local = (date.timeIntervalSinceReferenceDate - Double(index) * 0.15)
-            .truncatingRemainder(dividingBy: cycle)
-        return 0.5 + 0.5 * cos(2 * Double.pi * local / cycle)
+    private static func pulse(_ index: Int) -> Animation {
+        .easeInOut(duration: 0.45).repeatForever(autoreverses: true).delay(Double(index) * 0.15)
     }
 }

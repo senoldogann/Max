@@ -61,11 +61,7 @@ func uuid(fromHex hex: String) throws -> UUID {
 }
 
 func isoDate(_ text: String) throws -> Date {
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let whole = ISO8601DateFormatter()
-    whole.formatOptions = [.withInternetDateTime]
-    guard let date = fractional.date(from: text) ?? whole.date(from: text) else {
+    guard let date = parseISO8601Date(text) else {
         throw ChatMappingError.invalidDate(text)
     }
     return date

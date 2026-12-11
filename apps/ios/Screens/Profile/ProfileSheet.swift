@@ -9,7 +9,6 @@ import MaxKit
 /// the sheet's scroll view.
 struct ProfileSheet: View {
 
-    let avatarState: AvatarState
     let connection: IOSConnection
     let chatSession: ChatSession?
     /// Opens one conversation from an activity row: the sheet closes first, so
@@ -27,14 +26,12 @@ struct ProfileSheet: View {
     @State private var approvalsSession: ApprovalsSession?
 
     init(
-        avatarState: AvatarState,
         connection: IOSConnection,
         chatSession: ChatSession?,
         initialSegment: ProfileSegmentedBar.Segment,
         onOpenConversation: @escaping (String) -> Void,
         unavailableButton: IOSUnavailableButton?
     ) {
-        self.avatarState = avatarState
         self.connection = connection
         self.chatSession = chatSession
         self.onOpenConversation = onOpenConversation
@@ -114,7 +111,7 @@ struct ProfileSheet: View {
     }
 
     private var avatar: some View {
-        AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
+        ProfileSheetAvatar(chatSession: chatSession)
     }
 
     /// A short status only: the green bolt and "Connected", or a muted plug
@@ -228,5 +225,15 @@ struct ProfileSheet: View {
         case .offline(_, let reason), .unavailable(let reason, _):
             return reason
         }
+    }
+}
+
+/// The profile's avatar, following the open chat's run. The transcript is
+/// read here, so a run moving on redraws the avatar, not the sheet.
+private struct ProfileSheetAvatar: View {
+    let chatSession: ChatSession?
+
+    var body: some View {
+        AvatarView(state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize) { _ in }
     }
 }

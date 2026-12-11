@@ -211,10 +211,9 @@ public func defaultOnceRunAt(now: Date, calendar: Calendar) -> Date {
 
 /// One-off dates for the wire: ISO 8601 with the timezone's UTC offset.
 public func scheduleRunAtString(_ date: Date, timeZone: TimeZone) -> String {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime]
-    formatter.timeZone = timeZone
-    return formatter.string(from: date)
+    date.formatted(
+        Date.ISO8601FormatStyle(timeSeparator: .colon, timeZoneSeparator: .colon, timeZone: timeZone)
+    )
 }
 
 /// The message a schedule screen shows when a schedule call fails.
@@ -240,14 +239,8 @@ private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Loca
     if let timeZone = TimeZone(identifier: schedule.timezone) {
         calendar.timeZone = timeZone
     }
-    let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.timeZone = calendar.timeZone
-    formatter.locale = locale
-    formatter.dateFormat = "d MMM yyyy"
-    let dateText = formatter.string(from: date)
-    formatter.dateFormat = "HH:mm"
-    let timeText = formatter.string(from: date)
+    let dateText = date.formatted(dayMonthYearStyle(calendar: calendar, locale: locale))
+    let timeText = date.formatted(hourMinuteStyle(calendar: calendar, locale: locale))
     return String(
         localized: LocalizedStringResource(
             "Once · \(dateText) at \(timeText)", locale: locale, bundle: .module
@@ -257,11 +250,5 @@ private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Loca
 
 /// Parses an ISO 8601 date-time, with or without fractional seconds.
 private func parseISO8601(_ string: String) -> Date? {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = formatter.date(from: string) {
-        return date
-    }
-    formatter.formatOptions = [.withInternetDateTime]
-    return formatter.date(from: string)
+    parseISO8601Date(string)
 }

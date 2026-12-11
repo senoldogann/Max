@@ -78,19 +78,6 @@ struct IOSRootView: View {
         }
     }
 
-    /// The chat session's live state, sleeping without a connection.
-    private var avatarState: AvatarState {
-        chatSession?.avatarState ?? .sleeping
-    }
-
-    /// The status inside the chrome's name pill: "Not connected" while the
-    /// app has no live connection, else what the open chat's run is doing.
-    private var statusLine: ChatStatusLine? {
-        guard connection.isConnected else { return notConnectedStatusLine }
-        guard let chatSession else { return nil }
-        return chatStatusLine(for: chatSession.transcript, locale: .current)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             if push.showsExplanation {
@@ -125,7 +112,6 @@ struct IOSRootView: View {
         }
         .modifier(IOSDiagnosticsHooks(selection: selection))
         .modifier(IOSRootSheets(
-            avatarState: avatarState,
             connection: connection,
             chatSession: chatSession,
             profileSheetSegment: $profileSheetSegment,
@@ -212,8 +198,8 @@ struct IOSRootView: View {
         NavigationStack {
             content(for: destination)
                 .mainScreenChrome(
-                    avatarState: avatarState,
-                    statusLine: statusLine,
+                    chatSession: chatSession,
+                    isConnected: connection.isConnected,
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
                     onMenu: openDrawer,

@@ -296,22 +296,12 @@ extension ReportEvent: Codable {
     /// One UTC stamp as the engine requires it: ISO 8601 with fractional
     /// seconds and a `Z`, never a local offset.
     private static func stamp(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.string(from: date)
+        iso8601UTCString(date)
     }
 
     /// The date of one stamp, with or without fractional seconds.
     private static func date(_ stamp: String) throws -> Date {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: stamp) {
-            return date
-        }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = plain.date(from: stamp) else {
+        guard let date = parseISO8601Date(stamp) else {
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
                     codingPath: [], debugDescription: "report event time is not ISO 8601 UTC"

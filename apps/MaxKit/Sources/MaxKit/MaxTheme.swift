@@ -12,7 +12,7 @@ import UIKit
 public enum MaxTheme {
 
     /// A light and dark hex value for one token.
-    public struct ColorPair: Sendable, Equatable {
+    public struct ColorPair: Sendable, Hashable {
         public let light: String
         public let dark: String
 
@@ -384,35 +384,3 @@ public enum MaxContrast {
 /// `role: .destructive` does not tint a bordered button on the Mac, so a view that must look
 /// destructive passes this token to `.tint`. It is the design's `destructive` token, never a raw color.
 public let destructiveButtonTint = MaxTheme.ColorToken.destructive
-
-extension Color {
-    /// A dynamic color from a light and dark pair.
-    public init(pair: MaxTheme.ColorPair) {
-        #if os(macOS)
-        self.init(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(hex: isDark ? pair.dark : pair.light)
-        })
-        #else
-        self.init(uiColor: UIColor { traits in
-            UIColor(hex: traits.userInterfaceStyle == .dark ? pair.dark : pair.light)
-        })
-        #endif
-    }
-}
-
-#if os(macOS)
-extension NSColor {
-    convenience init(hex: String) {
-        let rgb = MaxHex.components(hex)
-        self.init(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
-    }
-}
-#else
-extension UIColor {
-    convenience init(hex: String) {
-        let rgb = MaxHex.components(hex)
-        self.init(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
-    }
-}
-#endif

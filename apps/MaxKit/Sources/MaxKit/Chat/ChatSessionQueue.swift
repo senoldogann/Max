@@ -214,6 +214,7 @@ extension ChatSession {
 
     func detachReply() {
         replyGeneration = UUID()
+        pendingReply = .empty
         replyTask?.cancel()
         replyTask = nil
     }
@@ -240,12 +241,13 @@ extension ChatSession {
 
     private func followReply(_ runID: String, in id: String, generation: UUID) async {
         speechBuffer = ""
+        pendingReply = .empty
         let language = spokenRuns.removeValue(forKey: runID)
         var startedSpeech = false
         do {
             for try await event in client.events(runID: runID) {
                 guard conversationID == id, replyGeneration == generation else { return }
-                transcript = applying(event, at: .now, to: transcript)
+                receive(event)
                 if let language {
                     if !startedSpeech {
                         startedSpeech = true
@@ -256,6 +258,7 @@ extension ChatSession {
             }
         } catch {
             guard conversationID == id, replyGeneration == generation, !Task.isCancelled else { return }
+            publishPendingReply()
             if language != nil { stopSpeaking() }
             if isConnectionError(error) {
                 // Let the version watch recover from stored state on reconnect.
@@ -265,7 +268,31 @@ extension ChatSession {
                 transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
             }
         }
+        publishPendingReply()
         writeCache()
+    }
+
+    /// Folds one run event into the transcript. The transcript is assigned
+    /// only when the fold changed it, so a delta for the hidden reply
+    /// segment re-renders nothing.
+    func receive(_ event: RunEvent) {
+        let step = streaming(
+            event, at: .now, into: transcript, pending: pendingReply, locale: .current
+        )
+        pendingReply = step.pending
+        if step.transcript != transcript {
+            transcript = step.transcript
+        }
+    }
+
+    /// Puts the held-back reply text into the transcript, for a stream that
+    /// stopped without an event completing the segment.
+    func publishPendingReply() {
+        let published = publishingPendingReply(pendingReply, in: transcript)
+        pendingReply = .empty
+        if published != transcript {
+            transcript = published
+        }
     }
 }
 

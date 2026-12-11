@@ -48,7 +48,6 @@ private struct DrawerViewPreview: View {
 
 #Preview("Profile, light") {
     ProfileSheet(
-        avatarState: .sleeping,
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         initialSegment: .activity,
@@ -59,7 +58,6 @@ private struct DrawerViewPreview: View {
 
 #Preview("Profile, dark") {
     ProfileSheet(
-        avatarState: .sleeping,
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         initialSegment: .activity,
