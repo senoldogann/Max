@@ -91,7 +91,7 @@ def owner_prompt(
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
     moment, place = now(), zone()
     context = context_block(moment, place, system_locale())
-    system = build_system_prompt(base, contents.soul, contents.memory, context)
+    system = build_system_prompt(base, contents, context)
     return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
 
 

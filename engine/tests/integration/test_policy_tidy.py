@@ -73,7 +73,7 @@ class _Setup:
         self.policy = PolicyStore(self.settings.database_path)
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
-        self.memory = MemoryTools(self.files, FullAutoGate())
+        self.memory = MemoryTools(self.files, FullAutoGate(), tmp_path / "memory-backups")
         browser = BrowserService(
             BrowserConfig.from_settings(self.settings), None, HANDOFF_KEEP_SECONDS
         )
@@ -120,7 +120,11 @@ class _Setup:
 
         result = await self.memory.memory_write(
             RunContext("owner", "full_auto", None),
-            {"file": "memory", "content": "a" * (MEMORY_BUDGET_BYTES + 100)},
+            {
+                "file": "memory",
+                "revision": self.files.snapshot("memory").revision,
+                "content": "a" * (MEMORY_BUDGET_BYTES + 100),
+            },
         )
         assert not result.is_error
 
@@ -133,7 +137,9 @@ def test_memory_block_skips_the_tidy_before_backup_or_dispatch(tmp_path: Path) -
             await setup.write_over_budget()
             await asyncio.sleep(0.1)
             assert not setup.app.state.run_tasks
-            assert not (tmp_path / "memory-backups").exists()
+            # Only the agent write's own copy: the tidy never backed up.
+            [backup] = (tmp_path / "memory-backups").glob("MEMORY-*.md")
+            assert len(backup.read_bytes()) <= MEMORY_BUDGET_BYTES
             assert len((tmp_path / "MEMORY.md").read_bytes()) > MEMORY_BUDGET_BYTES
 
     asyncio.run(scenario())

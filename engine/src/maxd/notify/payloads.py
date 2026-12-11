@@ -1,4 +1,4 @@
-"""APNs payloads for the three pushes Max sends; pure, so no key or network."""
+"""APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
 
@@ -20,11 +20,15 @@ BLOCKED_TITLE_KEY = "Max is blocked"
 #: of a finished run with no reply left. Both resolve on the phone.
 SCHEDULED_TITLE_KEY = "Scheduled work"
 FINISHED_BODY_KEY = "Finished."
+#: The fixed title of the push that says a run changed SOUL.md. It never
+#: carries the file's text.
+SOUL_CHANGED_TITLE_KEY = "Max changed its SOUL.md"
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
 KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
+KIND_SOUL_CHANGED = "soul_changed"
 
 
 def cut_on_word(text: str, limit: int) -> str:
@@ -103,6 +107,12 @@ def blocked_payload(run_id: str, message: str, resets_at: int | None) -> JsonObj
     if resets_at is not None:
         payload["resets_at"] = resets_at
     return payload
+
+
+def soul_changed_payload(run_id: str) -> JsonObject:
+    """A run changed SOUL.md: a fixed title only, never the file's text."""
+    alert: JsonObject = {"title-loc-key": SOUL_CHANGED_TITLE_KEY}
+    return {"aps": _aps(alert, None), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
 
 
 def payload_size(payload: JsonObject) -> int:

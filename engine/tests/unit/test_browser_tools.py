@@ -1,6 +1,7 @@
 """Unit tests for the browser tool descriptions, gate path, and closed-page hint."""
 
 import asyncio
+from pathlib import Path
 from typing import cast
 
 from playwright.async_api import Error as PlaywrightError
@@ -108,7 +109,7 @@ def test_the_descriptions_say_how_to_work_the_run_tab() -> None:
     assert "absolute URLs" in specs["browser_find"]
     assert "one at a time" in specs["browser_act"]
 
-    memory = MemoryTools(cast(MemoryFiles, object()), FullAutoGate())
+    memory = MemoryTools(cast(MemoryFiles, object()), FullAutoGate(), Path("unused"))
     descriptions = {spec.name: spec.description for spec in memory.registry().specs}
     assert descriptions["memory_append"].startswith("Save one lasting fact or preference")
     assert "never store secrets" in descriptions["memory_append"]

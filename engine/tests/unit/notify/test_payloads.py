@@ -11,6 +11,7 @@ from maxd.notify.payloads import (
     cut_on_word,
     finished_payload,
     payload_size,
+    soul_changed_payload,
 )
 
 
@@ -110,4 +111,14 @@ def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
     payload = blocked_payload("run-1", "The five-hour limit is used up.", 1796883000)
     assert payload["resets_at"] == 1796883000
     assert _alert(payload)["body"] == "The five-hour limit is used up."
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
+    payload = soul_changed_payload("run-1")
+    assert payload == {
+        "aps": {"alert": {"title-loc-key": "Max changed its SOUL.md"}, "sound": "default"},
+        "kind": "soul_changed",
+        "run_id": "run-1",
+    }
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES

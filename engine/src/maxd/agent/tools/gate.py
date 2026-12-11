@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.memory.diff import LineChange, LineCounts
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,8 @@ class ToolTarget:
     key: str | None = None
     text: str | None = field(default=None, repr=False)
     fields: tuple[str, ...] = ()
+    #: What a whole-file memory write changes, for the card.
+    change: LineChange | LineCounts | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

@@ -33,7 +33,7 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
+from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
 from maxd.notify.service import build_notifier
 from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -146,7 +146,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
         consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
-        memory_tools = MemoryTools(memory_files, gate)
+        memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
         registry = _tool_registry(settings, browser, desktop, gate, memory_tools)
         mcp = LocalMcp(browser, registry, tokens)
@@ -172,6 +172,8 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             ScheduleStore(settings.database_path),
             broker,
         )
+        if notifier is not None:
+            memory_tools.on_soul_change(notifier.soul_changed)
         try:
             await _serve(settings, app)
         finally:
