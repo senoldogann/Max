@@ -24,6 +24,10 @@ struct MacFeedScreen: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 MaxTheme.text("Feed", style: .screenTitle)
                     .padding(.bottom, MaxTheme.Spacing.sectionGap)
+                if let failure = session.failure, !session.items.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                        .padding(.bottom, MaxTheme.Spacing.listRowVertical)
+                }
                 content
             }
             .padding(MaxTheme.Spacing.screenMargin)
@@ -50,13 +54,14 @@ struct MacFeedScreen: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(Text("Loading feed"))
         } else if let failure = session.failure, session.items.isEmpty {
-            MacListFailure(text: failure) {
-                Task { await session.load() }
-            }
+            MaxStateView(
+                icon: .alert, title: "Couldn’t load the feed", failure: failure, action: retry
+            )
         } else if session.items.isEmpty && session.hasLoaded {
-            MaxTheme.text("Finished scheduled work shows up here.", style: .rowSubtitle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+            MaxStateView(
+                icon: .feed, title: "Nothing finished yet",
+                message: "When a schedule runs, its result shows up here.", action: nil
+            )
         } else {
             ForEach(session.items) { item in
                 let row = feedRowModel(item, now: .now, calendar: calendar, locale: locale)
@@ -65,26 +70,13 @@ struct MacFeedScreen: View {
                 }
                 Divider().overlay(MaxTheme.ColorToken.separator.color)
             }
-            if let failure = session.failure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
-            }
         }
     }
-}
 
-/// A list screen's failure with nothing to show: the message and Try again.
-struct MacListFailure: View {
-    let text: String
-    let onRetry: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MaxTheme.verbatim(text, style: .body, color: .destructive)
-                .textSelection(.enabled)
-            Button("Try again", action: onRetry)
+    private var retry: MaxStateAction {
+        MaxStateAction(title: "Try again", isRunning: session.isLoading) {
+            Task { await session.load() }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

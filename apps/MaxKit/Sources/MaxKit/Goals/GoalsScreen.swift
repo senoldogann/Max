@@ -19,12 +19,19 @@ public struct GoalsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 MaxTheme.text(localized("Goals"), style: .screenTitle)
+                if let failure = session.failure, !session.goals.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                }
                 content
             }
-            .padding(MaxTheme.Spacing.screenMargin)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, MaxTheme.Spacing.sectionGap)
         }
+        .scrollIndicators(.hidden)
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .refreshable { await session.load() }
         .task { await session.load() }
         .sheet(item: $creatingCategory) { category in
             CreateGoalSheet(session: session, category: category)
@@ -65,15 +72,10 @@ public struct GoalsScreen: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel(Text(localized("Loading goals")))
         } else if let failure = session.failure, session.goals.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                MaxTheme.verbatim(failure, style: .body, color: .destructive)
-                    .textSelection(.enabled)
-                Button {
-                    Task { await session.load() }
-                } label: {
-                    Text("Try again", bundle: .module)
-                }
-            }
+            MaxStateView(
+                icon: .alert, title: localized("Couldn’t load goals"), failure: failure,
+                action: retry
+            )
         } else {
             ForEach(session.sections) { section in
                 sectionView(section)
@@ -83,10 +85,12 @@ public struct GoalsScreen: View {
                 .frame(height: 1)
                 .accessibilityHidden(true)
             createSection
-            if let failure = session.failure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
-            }
+        }
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+            Task { await session.load() }
         }
     }
 

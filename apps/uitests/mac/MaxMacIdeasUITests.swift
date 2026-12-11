@@ -30,10 +30,10 @@ final class MaxMacIdeasUITests: XCTestCase {
         static let dismiss = "Kapat"
         /// Failure retry button, MaxKit "Try again".
         static let tryAgain = "Tekrar dene"
-        /// Ideas empty state, "Max suggests work here from your goals.".
-        static let ideasEmpty = "Max hedeflerine göre burada iş önerir."
-        /// Feed empty state, "Finished scheduled work shows up here.".
-        static let feedEmpty = "Biten zamanlanmış işler burada görünür."
+        /// Ideas empty state title, "No ideas yet".
+        static let ideasEmpty = "Henüz fikir yok"
+        /// Feed empty state title, "Nothing finished yet".
+        static let feedEmpty = "Henüz biten iş yok"
         /// Sidebar schedules destination, "Schedules".
         static let schedules = "Zamanlamalar"
         /// Schedules create row, MaxKit "Create a schedule".

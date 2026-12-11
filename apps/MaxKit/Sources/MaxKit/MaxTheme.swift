@@ -111,8 +111,7 @@ public enum MaxTheme {
 
         public var colorToken: ColorToken {
             switch self {
-            case .rowSubtitle, .caption: return .textSecondary
-            case .sectionHeader: return .textTertiary
+            case .rowSubtitle, .caption, .sectionHeader: return .textSecondary
             case .cardTitle, .cardMeta: return .cardText
             default: return .textPrimary
             }

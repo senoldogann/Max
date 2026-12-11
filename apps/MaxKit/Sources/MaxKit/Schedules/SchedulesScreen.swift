@@ -34,12 +34,20 @@ public struct SchedulesScreen: View {
                 if title == .shown {
                     MaxTheme.text(localized("Schedules"), style: .screenTitle)
                 }
+                if let failure = session.failure, !session.schedules.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                }
                 content
             }
-            .padding(MaxTheme.Spacing.screenMargin)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.top, title == .shown ? 0 : MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, MaxTheme.Spacing.sectionGap)
         }
+        .scrollIndicators(.hidden)
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .refreshable { await session.load() }
         .task { await session.load() }
         .sheet(isPresented: $showCreate, onDismiss: session.clearSheetFailure) {
             CreateScheduleSheet(session: session)
@@ -77,15 +85,10 @@ public struct SchedulesScreen: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel(Text(localized("Loading schedules")))
         } else if let failure = session.failure, session.schedules.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                MaxTheme.verbatim(failure, style: .body, color: .destructive)
-                    .textSelection(.enabled)
-                Button {
-                    Task { await session.load() }
-                } label: {
-                    Text("Try again", bundle: .module)
-                }
-            }
+            MaxStateView(
+                icon: .alert, title: localized("Couldn’t load schedules"), failure: failure,
+                action: retry
+            )
         } else {
             VStack(spacing: 0) {
                 ForEach(session.schedules) { schedule in
@@ -106,10 +109,12 @@ public struct SchedulesScreen: View {
                 }
             }
             createRow
-            if let failure = session.failure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
-            }
+        }
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+            Task { await session.load() }
         }
     }
 

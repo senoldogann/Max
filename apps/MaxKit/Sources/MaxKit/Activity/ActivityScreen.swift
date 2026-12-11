@@ -24,16 +24,25 @@ public struct ActivityScreen: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if let errorText = session.errorText {
-                    errorLine(errorText)
-                }
                 if session.isLoading && !session.hasLoaded {
                     ProgressView()
                         .padding(.vertical, MaxTheme.Spacing.sectionGap)
                         .frame(maxWidth: .infinity)
+                } else if let errorText = session.errorText, session.items.isEmpty {
+                    MaxStateView(
+                        icon: .alert, title: localized("Couldn’t load activity"),
+                        failure: errorText, action: retry
+                    )
                 } else if session.items.isEmpty && session.hasLoaded {
-                    emptyLine
+                    MaxStateView(
+                        icon: .list, title: localized("No activity yet"),
+                        message: localized("What Max does shows up here."), action: nil
+                    )
                 } else {
+                    if let errorText = session.errorText {
+                        MaxInlineError(message: errorText, action: retry)
+                            .padding(.bottom, MaxTheme.Spacing.listRowVertical)
+                    }
                     ForEach(session.items) { item in
                         ActivityRow(
                             item: item,
@@ -77,17 +86,10 @@ public struct ActivityScreen: View {
         }
     }
 
-    private func errorLine(_ text: String) -> some View {
-        MaxTheme.verbatim(text, style: .caption, color: .destructive)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, MaxTheme.Spacing.listRowVertical)
-            .textSelection(.enabled)
-    }
-
-    private var emptyLine: some View {
-        MaxTheme.text(localized("Nothing yet. Ask Max something."), style: .rowSubtitle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+    private var retry: MaxStateAction {
+        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+            Task { await session.load() }
+        }
     }
 }
 

@@ -16,6 +16,9 @@ struct FeedScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 MaxTheme.text("Feed", style: .screenTitle)
+                if let failure = session.failure, !session.items.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                }
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,18 +39,13 @@ struct FeedScreen: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel("Loading the feed")
         } else if let failure = session.failure, session.items.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                MaxTheme.verbatim(failure, style: .body, color: .destructive)
-                    .textSelection(.enabled)
-                Button("Try again") {
-                    Task { await session.load() }
-                }
-            }
+            MaxStateView(
+                icon: .alert, title: "Couldn’t load the feed", failure: failure, action: retry
+            )
         } else if session.items.isEmpty {
-            MaxTheme.text(
-                "Finished scheduled work shows up here.",
-                style: .rowSubtitle,
-                color: .textSecondary
+            MaxStateView(
+                icon: .feed, title: "Nothing finished yet",
+                message: "When a schedule runs, its result shows up here.", action: nil
             )
         } else {
             VStack(spacing: 0) {
@@ -61,10 +59,12 @@ struct FeedScreen: View {
                     }
                 }
             }
-            if let failure = session.failure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
-                    .textSelection(.enabled)
-            }
+        }
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: "Try again", isRunning: session.isLoading) {
+            Task { await session.load() }
         }
     }
 }

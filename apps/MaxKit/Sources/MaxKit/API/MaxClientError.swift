@@ -176,12 +176,21 @@ extension MaxClientError: LocalizedError {
     }
 }
 
-/// Whether the error is a transport failure reaching maxd, such as a refused
-/// connection while maxd is stopped. HTTP and decoding failures are the engine
-/// answering, not a lost connection.
+/// Whether the error is a failure reaching maxd, such as a refused
+/// connection while maxd is stopped. A phone reaches maxd through
+/// Tailscale serve, which answers 502 or 504 itself when maxd is down, so
+/// those two count as a lost connection too. Other HTTP and decoding
+/// failures are the engine answering, not a lost connection.
 public func isConnectionError(_ error: Error) -> Bool {
-    if let clientError = error as? MaxClientError, case .tailnetUnreachable = clientError {
-        return true
+    if let clientError = error as? MaxClientError {
+        switch clientError {
+        case .tailnetUnreachable:
+            return true
+        case .http(let statusCode, _):
+            return statusCode == 502 || statusCode == 504
+        default:
+            return false
+        }
     }
     return error is URLError
 }
