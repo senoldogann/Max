@@ -21,7 +21,12 @@ final class EngineReconnectTests: XCTestCase {
         XCTAssertFalse(shouldReconnectAfterEngineInstall(from: restored, to: restored))
     }
 
-    func testDevelopmentEngineStillReconnects() {
-        XCTAssertTrue(shouldReconnectAfterEngineInstall(from: .idle, to: .development))
+    func testEngineFoundCurrentAtLaunchDoesNotReconnect() {
+        XCTAssertFalse(shouldReconnectAfterEngineInstall(from: .idle, to: .ready))
+        XCTAssertFalse(shouldReconnectAfterEngineInstall(from: .idle, to: .development))
+    }
+
+    func testEngineStartedAfterApprovalReconnects() {
+        XCTAssertTrue(shouldReconnectAfterEngineInstall(from: .awaitingApproval, to: .ready))
     }
 }

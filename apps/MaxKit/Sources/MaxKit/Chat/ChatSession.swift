@@ -5,7 +5,8 @@ import os
 /// One conversation with maxd: loads it, sends the owner's messages and streams the replies.
 ///
 /// A thin adapter: every change to the transcript goes through the pure functions in
-/// `ChatTranscript.swift`. The watch, dictation and approval methods live in
+/// `ChatTranscript.swift`. Starting and opening conversations, the watch,
+/// dictation and approval methods live in `ChatSessionOpen.swift`,
 /// `ChatSessionWatch.swift`, `ChatSessionDictation.swift` and
 /// `ChatSessionApprovals.swift`; the state they share is internal to MaxKit.
 @MainActor
@@ -131,126 +132,12 @@ public final class ChatSession {
         return model
     }
 
-    /// Connects and opens the owner's most recent chat, or an empty one with
-    /// no conversation behind it. A scheduled run's conversation never opens
-    /// here; it opens from Feed.
-    ///
-    /// When maxd is unreachable and a cache exists, the cached transcript shows
-    /// read-only instead, with the connection error still shown. With no cache,
-    /// the failure shows on the transcript as before. Any other failure is
-    /// maxd answering with an error, not a lost engine, so the chat is not
-    /// marked read-only for it.
-    public func start() async {
-        isLoading = true
-        defer { isLoading = false }
-        await loadPendingPosts()
-        let connection: ChatConnection
-        var openedApprovalMode: ApprovalMode?
-        do {
-            let info = try await client.serverInfo()
-            engineHasQueue = info.chatQueue == true
-            if let conversation = try await mainChatToOpen() {
-                let stored = try await client.messages(conversationID: conversation.id)
-                conversationID = conversation.id
-                openedApprovalMode = conversationApprovalMode(conversation)
-                connection = .connected(try stored.map(chatMessage(from:)))
-            } else {
-                conversationID = nil
-                openedApprovalMode = nil
-                connection = .connected([])
-            }
-        } catch {
-            if isConnectionError(error) {
-                connection = .unreachable(ownerFacingErrorText(for: error))
-            } else {
-                connection = .failed(ownerFacingErrorText(for: error))
-            }
-        }
-        connectionState = switch connection {
-        case .connected: .live
-        case .unreachable: .lost
-        case .failed: .live
-        }
-        let cache = loadCache()
-        switch resolveChatStart(connection: connection, cache: cache) {
-        case .live(let messages):
-            detachReply()
-            transcript = .idle(messages: messages)
-            restorePendingBubbles()
-            approvalMode = openedApprovalMode
-            approvalModeError = nil
-            isConnected = true
-            isReadOnly = false
-            cacheSavedAt = nil
-            lastConnectionError = nil
-            writeCache()
-        case .readOnly(let messages, let savedAt, let error):
-            if case .cache(let history) = cache { conversationID = history.conversationID }
-            // The read-only line under the composer says why; the
-            // transcript itself carries no second copy of the error.
-            transcript = .idle(messages: messages)
-            restorePendingBubbles()
-            approvalMode = nil
-            isConnected = false
-            isReadOnly = true
-            cacheSavedAt = savedAt
-            lastConnectionError = error
-        case .failed(let error):
-            transcript = failingRun(with: error, in: transcript)
-            approvalMode = nil
-            isConnected = false
-            isReadOnly = false
-            cacheSavedAt = nil
-            lastConnectionError = error
-        }
-        startWatching()
-        followQueuedReplies()
-        flushPendingPosts()
-    }
-
     /// The conversation the transcript shows, or nil before the first start.
     public var openConversationID: String? { conversationID }
 
     /// Whether the ask-first switch can change the mode: in a known
     /// conversation, or in a new chat that gets its conversation on the tap.
     public var canSetApprovalMode: Bool { approvalMode != nil || conversationID == nil }
-
-    /// Opens one conversation in place of the current one: loads its messages, replaces
-    /// the transcript and caches it. A load that fails keeps the current chat open and
-    /// shows the error on it. A connection failure marks the chat lost instead:
-    /// the engine is gone, and the watch takes over from here.
-    public func open(conversationID id: String) async {
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            let stored = try await client.messages(conversationID: id)
-            // The messages route carries no approval mode, so read it from the
-            // conversation list; a list that fails leaves the mode unknown
-            // instead of keeping the owner out of the chat they asked for.
-            let listed = try? await client.conversations(query: nil)
-            detachReply()
-            stopSpeaking()
-            conversationID = id
-            approvalMode = listed?.first(where: { $0.id == id }).flatMap(conversationApprovalMode)
-            approvalModeError = nil
-            transcript = .idle(messages: try stored.map(chatMessage(from:)))
-            restorePendingBubbles()
-            connectionState = .live
-            isConnected = true
-            isReadOnly = false
-            cacheSavedAt = nil
-            lastConnectionError = nil
-            writeCache()
-        } catch {
-            if isConnectionError(error) {
-                await applyConnectionSignal(.unreachable, error: error, saveCache: true)
-            }
-            transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
-        }
-        startWatching()
-        followQueuedReplies()
-        flushPendingPosts()
-    }
 
     /// Opens an empty chat with no conversation behind it. The conversation
     /// is created on the first send, so a chat the owner never sends in
@@ -274,18 +161,6 @@ public final class ChatSession {
         startWatching()
         followQueuedReplies()
         flushPendingPosts()
-    }
-
-    /// The cache on disk, as the start resolution reads it: none, a cache, or why
-    /// it could not be read.
-    private func loadCache() -> ChatCacheLoad {
-        guard let cacheStore else { return .none }
-        do {
-            guard let cache = try cacheStore.load() else { return .none }
-            return .cache(cache)
-        } catch {
-            return .failed(ownerFacingErrorText(for: error))
-        }
     }
 
     /// The text field's write: a change away from the dictated text clears the dictated flag.
@@ -352,15 +227,6 @@ public final class ChatSession {
         self.conversationID = conversation.id
         approvalMode = conversationApprovalMode(conversation)
         return conversation.id
-    }
-
-    /// The owner's chat with the newest activity, or nil when there is none
-    /// yet (only scheduled conversations, or none at all). Nil opens an
-    /// empty chat with no conversation behind it: the conversation is
-    /// created on the first send, so opening a new chat never leaves an
-    /// empty one behind.
-    private func mainChatToOpen() async throws -> ConversationOut? {
-        mainChatConversation(from: try await client.conversations(query: nil))
     }
 }
 

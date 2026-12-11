@@ -30,7 +30,10 @@ extension MaxClient {
     func perform<T: Decodable>(
         _ method: Method, path: String, query: [URLQueryItem]
     ) async throws -> T {
-        let request = try authorizedRequest(method: method, path: path, query: query)
+        var request = try authorizedRequest(method: method, path: path, query: query)
+        if method == .get {
+            request.timeoutInterval = Self.readTimeout
+        }
         return try await decode(try await send(request, path: path))
     }
 

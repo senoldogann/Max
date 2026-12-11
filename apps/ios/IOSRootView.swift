@@ -45,8 +45,12 @@ struct IOSRootView: View {
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
 
+    /// `sessions` are the ones `connection` runs, built by the caller once
+    /// per connection; this initializer only hands them to state, so a view
+    /// SwiftUI re-creates builds nothing.
     init(
         connection: IOSConnection,
+        sessions: IOSSessions,
         onUnpaired: @escaping () -> Void,
         push: PushRegistrar
     ) {
@@ -54,28 +58,11 @@ struct IOSRootView: View {
         _connection = State(initialValue: connection)
         _currentToken = State(initialValue: connection.token)
         self.onUnpaired = onUnpaired
-        switch connection {
-        case .connected(let client, _):
-            _chatSession = State(initialValue: ChatSession(
-                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
-            ))
-            _sideChatList = State(initialValue: SideChatList(client: client))
-            _goalsSession = State(initialValue: GoalsSession(client: client))
-            _feedSession = State(initialValue: FeedSession(client: client, limit: 50))
-            _ideasSession = State(initialValue: IdeasSession(client: client))
-        case .offline(let session, _):
-            _chatSession = State(initialValue: session)
-            _sideChatList = State(initialValue: nil)
-            _goalsSession = State(initialValue: nil)
-            _feedSession = State(initialValue: nil)
-            _ideasSession = State(initialValue: nil)
-        case .unpaired, .unavailable:
-            _chatSession = State(initialValue: nil)
-            _sideChatList = State(initialValue: nil)
-            _goalsSession = State(initialValue: nil)
-            _feedSession = State(initialValue: nil)
-            _ideasSession = State(initialValue: nil)
-        }
+        _chatSession = State(initialValue: sessions.chat)
+        _sideChatList = State(initialValue: sessions.sideChats)
+        _goalsSession = State(initialValue: sessions.goals)
+        _feedSession = State(initialValue: sessions.feed)
+        _ideasSession = State(initialValue: sessions.ideas)
     }
 
     var body: some View {
@@ -315,6 +302,7 @@ struct IOSRootView: View {
 #Preview {
     IOSRootView(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
+        sessions: .none,
         onUnpaired: {},
         push: PushRegistrar(defaults: .standard)
     )
