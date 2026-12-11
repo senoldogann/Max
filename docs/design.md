@@ -141,11 +141,13 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
     Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
     schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
-  - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running).
+  - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running). Menu rows: `app-window`
+    (Open Max), `panel-right` (Show live view).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
-    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`.
+    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`, `list-checks` (Mac
+    setup), `chevrons-up-down` (a choice row's pop-up on the phone).
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
@@ -257,7 +259,10 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   same header, titled like the row that opens it, with a full-width 52 pt Send capsule at the bottom.
   Appearance is the shared screen above: phone-shaped live preview (avatar at 60% of header size, two
   assistant and two owner bubbles, composer mock), a horizontal swatch row with a ring on the selected
-  swatch, avatar size and background, and System/Light/Dark checkmark rows.
+  swatch, an avatar size pop-up row and background swatches, and System/Light/Dark checkmark rows without icons.
+  Permissions lists the policy rows (category title over a one-line description, the choice in a pop-up), one
+  footer that explains Default, then the grants with a status word beside a colored dot (green granted,
+  destructive not granted, no dot when not asked).
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left (a "Done" capsule on the
   Mac), title centered in `sheetTitle`, an Edit capsule on the right; an italic `rowSubtitle` "About this file"
   note above the rendered Markdown. The editor page puts Cancel (`surfaceMuted`) and Save (`userBubble`)
@@ -303,10 +308,20 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
 
 Settings is a `Settings` scene with a
 sidebar of sections — Devices, Permissions and Appearance first, matching the iOS Settings list,
-then the Mac-only Dictation and Setup — Appearance is the shared screen, every other section a `Form(.grouped)`, opening on Devices. No 44 pt circles or 52 pt settings rows on the Mac; use standard toolbar buttons and list rows. A menu bar
-item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint
-(idle, working with a run count, or not running), "Open Max", "Show live view", and a destructive
-"Stop everything" that asks before it stops every run. The question is inline in the panel, not a sheet:
-no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
-its menu is open, so a closed menu sends no traffic. Before the first poll the status line says "Max" with a
-neutral glyph, because an unknown state is not "not running".
+then the Mac-only Dictation and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
+included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
+The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt
+circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's
+actions sit in a trailing `ellipsis` menu and in its context menu.
+
+The onboarding window is the same grouped form as Setup: background, macOS permissions and dictation, each
+grant with its status and "Open System Settings" only while it is missing. "Done" turns on once Accessibility
+and Screen Recording are granted; "Not now" only closes the window.
+
+A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
+and the words in `textPrimary` (idle, working with a task count, or not running), a warning row with "Fix" only
+while Max is not running in the background, "Open Max" and "Show live view" as Lucide menu rows, and a
+destructive "Stop everything" that asks before it stops every task. The question is inline in the panel, not a
+sheet: no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
+its menu is open, so a closed menu sends no traffic. Before the first poll, and again after the menu closes, the
+status line says "Max" with a neutral glyph, because an unknown state is not "not running".

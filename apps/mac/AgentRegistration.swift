@@ -48,8 +48,10 @@ final class AgentRegistration {
             try service.register()
             errorText = nil
         } catch {
+            // The system's reason ("Operation not permitted") is not for the
+            // owner; the sentence says what they can do.
             errorText = String(
-                localized: "Could not register the background agent. \(error.localizedDescription)"
+                localized: "Max couldn’t start in the background. Try again, or allow Max in System Settings → General → Login Items."
             )
         }
         refresh()

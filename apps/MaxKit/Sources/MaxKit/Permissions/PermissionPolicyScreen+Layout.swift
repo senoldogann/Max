@@ -1,0 +1,234 @@
+import SwiftUI
+
+/// The two layouts of the loaded Permissions screen. The phone uses the
+/// iOS settings look: grouped `surface` cards on `surfaceMuted`. The Mac
+/// uses a grouped form, so this pane looks like every other pane of the
+/// Settings window, with Mac-sized rows and native pop-up menus.
+extension PermissionPolicyScreen {
+
+    @ViewBuilder
+    func loadedLayout(_ policy: PermissionPolicy) -> some View {
+        #if os(macOS)
+        macLayout(policy)
+        #else
+        phoneLayout(policy)
+        #endif
+    }
+
+    private var policyHeader: String {
+        policySentence("What Max may do", locale: locale)
+    }
+
+    private var grantsHeader: String {
+        policySentence("Mac permissions", locale: locale)
+    }
+
+    // MARK: - Mac
+
+    #if os(macOS)
+    private func macLayout(_ policy: PermissionPolicy) -> some View {
+        Form {
+            Section {
+                ForEach(policyRowsInCatalogOrder(policy), id: \.id) { category in
+                    macPolicyRow(category, revision: policy.revision)
+                }
+            } header: {
+                Text(verbatim: policyHeader)
+            } footer: {
+                policyFooter
+            }
+            if let permissions {
+                Section {
+                    ForEach(policyGrantRows(permissions, surface: surface, appNames: appNames)) { row in
+                        macGrantRow(row)
+                    }
+                } header: {
+                    Text(verbatim: grantsHeader)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func macPolicyRow(_ category: PolicyCategory, revision: Int) -> some View {
+        HStack(spacing: 12) {
+            policyRowText(category)
+            Spacer(minLength: 12)
+            if changing == category.id {
+                ProgressView().controlSize(.small)
+            }
+            choiceMenuAccessibility(
+                Menu {
+                    choiceMenuItems(category, revision: revision)
+                } label: {
+                    Text(verbatim: policyChoiceLabel(category.choice, locale: locale))
+                }
+                .menuStyle(.button)
+                .fixedSize(),
+                category: category
+            )
+        }
+        // A container keeps the menu's own identifier; on macOS the row's
+        // identifier would otherwise replace it.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("policy-row-\(category.id.rawValue)")
+    }
+
+    private func macGrantRow(_ row: PermissionRow) -> some View {
+        HStack(spacing: 10) {
+            grantIcon(row.pane).view(size: 16)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
+            grantText(row)
+            Spacer(minLength: 12)
+            grantStatus(row)
+            if row.status != .granted, let url = row.pane.settingsURL {
+                Button(policySentence("Open System Settings", locale: locale)) {
+                    openURL(url)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel(
+                    String(
+                        format: policySentence("Open System Settings for %@", locale: locale),
+                        row.pane.label
+                    )
+                )
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+    #endif
+
+    // MARK: - Phone
+
+    #if os(iOS)
+    private func phoneLayout(_ policy: PermissionPolicy) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                phoneHeader(policyHeader)
+                let rows = policyRowsInCatalogOrder(policy)
+                phoneCard {
+                    ForEach(rows, id: \.id) { category in
+                        phonePolicyRow(category, revision: policy.revision)
+                        if category.id != rows.last?.id {
+                            phoneDivider
+                        }
+                    }
+                }
+                policyFooter
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                if let permissions {
+                    phoneGrants(permissions)
+                }
+            }
+            .padding(MaxTheme.Spacing.screenMargin)
+        }
+        .scrollIndicators(.hidden)
+        .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+    }
+
+    @ViewBuilder
+    private func phoneGrants(_ permissions: Permissions) -> some View {
+        phoneHeader(grantsHeader)
+            .padding(.top, 16)
+        let rows = policyGrantRows(permissions, surface: surface, appNames: appNames)
+        phoneCard {
+            ForEach(rows) { row in
+                phoneGrantRow(row)
+                if row.id != rows.last?.id {
+                    phoneDivider
+                }
+            }
+        }
+        MaxTheme.verbatim(
+            policySentence(
+                "Grants are changed on the Mac, in System Settings → Privacy & Security.",
+                locale: locale
+            ),
+            style: .caption
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+    }
+
+    private func phonePolicyRow(_ category: PolicyCategory, revision: Int) -> some View {
+        HStack(spacing: 12) {
+            policyRowText(category)
+            Spacer(minLength: 8)
+            choiceMenuAccessibility(
+                Menu {
+                    choiceMenuItems(category, revision: revision)
+                } label: {
+                    phoneMenuLabel(category)
+                }
+                .buttonStyle(.plain),
+                category: category
+            )
+        }
+        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.vertical, 8)
+        // A container keeps the menu's own identifier.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("policy-row-\(category.id.rawValue)")
+    }
+
+    /// The current choice and the up-down glyph of a pop-up, or a spinner
+    /// while a change to this row is on its way.
+    private func phoneMenuLabel(_ category: PolicyCategory) -> some View {
+        HStack(spacing: 4) {
+            MaxTheme.verbatim(
+                policyChoiceLabel(category.choice, locale: locale), style: .body,
+                color: .textSecondary
+            )
+            if changing == category.id {
+                ProgressView().controlSize(.small)
+            } else {
+                MaxIcon.chevronsUpDown.view(size: 16)
+                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+        .contentShape(Rectangle())
+    }
+
+    private func phoneGrantRow(_ row: PermissionRow) -> some View {
+        HStack(spacing: 12) {
+            grantIcon(row.pane).view(size: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .accessibilityHidden(true)
+            grantText(row)
+            Spacer(minLength: 8)
+            grantStatus(row)
+        }
+        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func phoneHeader(_ title: String) -> some View {
+        MaxTheme.verbatim(title, style: .sectionHeader)
+            .padding(.leading, MaxTheme.Spacing.screenMargin)
+    }
+
+    private func phoneCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            content()
+        }
+        .background(
+            MaxTheme.ColorToken.surface.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+        )
+    }
+
+    private var phoneDivider: some View {
+        Rectangle()
+            .fill(MaxTheme.ColorToken.separator.color)
+            .frame(height: 1)
+            .padding(.leading, MaxTheme.Spacing.screenMargin)
+    }
+    #endif
+}

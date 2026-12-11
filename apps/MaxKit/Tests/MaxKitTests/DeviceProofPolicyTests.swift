@@ -35,7 +35,7 @@ final class DeviceProofPolicyTests: XCTestCase {
             ["device-proof/v1\n7\npolicy:payment\nask\nallow\n3\npolicy\nnonce-1\n"]
         )
         let reasons = await stub.signedReasons
-        XCTAssertEqual(reasons, ["Change Payment from Ask to Allow"])
+        XCTAssertEqual(reasons, ["Change Payments from Ask to Allow"])
     }
 
     /// The policy route's 403 arrives typed as `.policy`, not as raw
@@ -118,19 +118,19 @@ final class DeviceProofPolicyTests: XCTestCase {
             policyLooseningPromptReason(
                 category: .payment, from: .ask, to: .allow, locale: english
             ),
-            "Change Payment from Ask to Allow"
+            "Change Payments from Ask to Allow"
         )
         XCTAssertEqual(
             policyLooseningPromptReason(
                 category: .payment, from: .ask, to: .allow, locale: turkish
             ),
-            "Ödeme yapma: Sor → İzin ver"
+            "Ödemeler: Sor → İzin ver"
         )
         XCTAssertEqual(
             policyLooseningPromptReason(
                 category: .delete, from: .block, to: .inherit, locale: english
             ),
-            "Change Delete from Block to Default"
+            "Change Deleting from Block to Default"
         )
     }
 
@@ -199,8 +199,7 @@ final class DeviceProofPolicyTests: XCTestCase {
     func testFootnoteNamesWhyLooseningIsDisabled() {
         XCTAssertEqual(
             policyLooseningFootnote(availability: .unenrolled, locale: english),
-            "This device can’t approve looser permissions yet. "
-                + "Remove it on your Mac, then pair it again."
+            "This device can’t approve looser permissions yet. Remove it on your Mac, then pair it again."
         )
         XCTAssertEqual(
             policyLooseningFootnote(availability: .touchIDUnavailable, locale: english),

@@ -1,3 +1,4 @@
+import AppKit
 import MaxKit
 import SwiftUI
 
@@ -6,184 +7,248 @@ import SwiftUI
 /// items, same order, same names, from `SettingsCatalog` — and the
 /// Mac-only built sections, Dictation and Setup, follow after a
 /// separator. Nothing unbuilt is listed.
+///
+/// Every pane is a grouped form; the pane's name is the window's title.
+/// Devices and Permissions share one client to Max on this Mac, read
+/// again whenever the window or the app comes forward, so a restarted
+/// engine with a new token never leaves the panes stuck.
 struct MacSettingsView: View {
+    let onboarding: OnboardingSession
+    let agent: AgentRegistration
+    let engineInstall: EngineInstallSession
+
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
-    @State private var selection: Pane = .devices
-    @State private var loading = false
-    @State private var issue: String?
-    @State private var client: MaxClient?
-
-    /// One sidebar section. The first three mirror the iOS Settings rows;
-    /// Dictation and Setup exist only on the Mac.
-    enum Pane: String, CaseIterable, Identifiable {
-        case devices
-        case permissions
-        case appearance
-        case dictation
-        case setup
-
-        var id: String { rawValue }
-
-        /// The iOS Settings row this section mirrors, when it has one.
-        var catalogItem: SettingsItem? {
-            switch self {
-            case .devices, .permissions, .appearance:
-                SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-            case .dictation, .setup:
-                nil
-            }
-        }
-
-        var title: String {
-            if let catalogItem {
-                return catalogItem.title
-            }
-            switch self {
-            case .dictation:
-                return String(localized: "Dictation")
-            case .setup:
-                return String(localized: "Setup")
-            case .devices, .permissions, .appearance:
-                return rawValue.capitalized
-            }
-        }
-
-        var icon: MaxIcon {
-            if let catalogItem {
-                return catalogItem.icon
-            }
-            switch self {
-            case .dictation:
-                return .microphone
-            case .setup:
-                return .settings
-            case .devices, .permissions, .appearance:
-                return .settings
-            }
-        }
-    }
+    @State private var selection: MacSettingsPane = .devices
+    @State private var connection: SettingsConnection = .connecting
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section {
-                    ForEach([Pane.devices, .permissions, .appearance]) { section in
-                        sidebarRow(section)
+                    ForEach([MacSettingsPane.devices, .permissions, .appearance]) { pane in
+                        sidebarRow(pane)
                     }
                 }
                 Section {
-                    ForEach([Pane.dictation, .setup]) { section in
-                        sidebarRow(section)
+                    ForEach([MacSettingsPane.dictation, .setup]) { pane in
+                        sidebarRow(pane)
                     }
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
-                .frame(minWidth: 475, idealWidth: 540)
+                .frame(minWidth: 500, idealWidth: 640)
+                .navigationTitle(selection.title)
         }
-        .frame(minWidth: 700, minHeight: 460)
-        .task { await refresh() }
+        .frame(minWidth: 720, idealWidth: 860, minHeight: 540, idealHeight: 640)
+        .onAppear { connection = readSettingsConnection(keeping: connection) }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+            connection = readSettingsConnection(keeping: connection)
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+        ) { _ in
+            connection = readSettingsConnection(keeping: connection)
+        }
     }
 
-    private func sidebarRow(_ section: Pane) -> some View {
+    private func sidebarRow(_ pane: MacSettingsPane) -> some View {
         Label {
-            Text(verbatim: section.title)
+            Text(verbatim: pane.title)
         } icon: {
-            section.icon.image
+            pane.icon.view(size: 16)
         }
-        .accessibilityIdentifier("settings-section-\(section.rawValue)")
-        .tag(section)
+        .accessibilityIdentifier("settings-section-\(pane.rawValue)")
+        .tag(pane)
     }
 
-    /// Appearance and Permissions are shared screens with the iPhone;
-    /// every other section is a grouped form.
     @ViewBuilder
     private var detail: some View {
-        if selection == .appearance {
-            AppearanceSettingsScreen()
-        } else if selection == .permissions {
-            permissionsDetail
-        } else {
-            Form {
-                detailSection
-            }
-            .formStyle(.grouped)
-        }
-    }
-
-    @ViewBuilder
-    private var detailSection: some View {
         switch selection {
         case .devices:
-            Section {
-                MacDevicesSection()
+            connected { client, token in
+                Form {
+                    MacDevicesSection(client: client)
+                        .id(token)
+                }
+                .formStyle(.grouped)
             }
         case .permissions:
-            EmptyView()
+            connected { client, token in
+                PermissionPolicyScreen(client: client, surface: .mac)
+                    .id(token)
+            }
         case .appearance:
-            EmptyView()
+            AppearanceSettingsScreen()
         case .dictation:
+            dictationPane
+        case .setup:
+            setupPane
+        }
+    }
+
+    /// A pane that needs Max on this Mac: its content once there is a
+    /// client, a spinner on the first frame, and the shared failure state
+    /// while Max has not written its token yet.
+    @ViewBuilder
+    private func connected<Content: View>(
+        @ViewBuilder content: (MaxClient, String) -> Content
+    ) -> some View {
+        switch connection {
+        case .connecting:
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .connected(let token, let client):
+            content(client, token)
+        case .failed(let message):
+            ScrollView {
+                MaxStateView(
+                    icon: .alert, title: "Max isn’t running", failure: message,
+                    action: MaxStateAction(
+                        title: "Try again", isRunning: false,
+                        perform: { connection = readSettingsConnection(keeping: connection) }
+                    )
+                )
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            }
+        }
+    }
+
+    // MARK: - Dictation
+
+    private var dictationPane: some View {
+        Form {
             Section {
                 Picker("Language", selection: $dictationLocale) {
-                    Text("Turkish").tag("tr-TR")
-                    Text("English").tag("en-US")
+                    Text(verbatim: dictationLanguageName(stored: "tr-TR")).tag("tr-TR")
+                    Text(verbatim: dictationLanguageName(stored: "en-US")).tag("en-US")
                 }
                 .pickerStyle(.segmented)
-                Text("Max turns your speech into text on this device.")
-                    .foregroundStyle(.secondary)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Text(verbatim: dictationModelStatusText(onboarding.modelState))
+                            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                        DictationInstallButton(session: onboarding)
+                    }
+                } label: {
+                    Text("Dictation model")
+                }
+                if onboarding.modelState == .downloading {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .accessibilityLabel("Downloading the dictation model")
+                }
+            } footer: {
+                MaxTheme.text("Max turns your speech into text on this device.", style: .caption)
             }
-        case .setup:
+        }
+        .formStyle(.grouped)
+        .task(id: dictationLocale) { await onboarding.refreshModelState() }
+    }
+
+    // MARK: - Setup
+
+    private var setupPane: some View {
+        Form {
+            SetupChecklist(session: onboarding, agent: agent, engineInstall: engineInstall)
             Section {
-                Text("The welcome window lists the grants Max needs and the dictation model.")
-                    .foregroundStyle(.secondary)
-                Button("Open onboarding") {
-                    openWindow(id: "onboarding")
-                }
-                .accessibilityHint("Opens the welcome window")
-            }
-        }
-    }
-
-    /// The shared Permissions screen once a client is connected; before
-    /// that, why not, with the Refresh that tries again.
-    @ViewBuilder
-    private var permissionsDetail: some View {
-        if let client {
-            PermissionPolicyScreen(client: client, surface: .mac)
-        } else {
-            Form {
-                Section {
-                    if let issue {
-                        Text(issue).foregroundStyle(.secondary)
-                    }
-                    Button("Refresh", systemImage: "arrow.clockwise") {
-                        Task { await refresh() }
-                    }
-                    .disabled(loading)
-                    if loading {
-                        ProgressView().accessibilityLabel("Checking permissions")
+                HStack {
+                    Spacer()
+                    Button("Show welcome window") {
+                        openWindow(id: "onboarding")
                     }
                 }
             }
-            .formStyle(.grouped)
+        }
+        .formStyle(.grouped)
+        .task(id: setupCanReadGrants(engineInstall.stage)) {
+            guard setupCanReadGrants(engineInstall.stage) else { return }
+            await onboarding.refresh()
+        }
+    }
+}
+
+/// One sidebar section. The first three mirror the iOS Settings rows;
+/// Dictation and Setup exist only on the Mac.
+enum MacSettingsPane: String, CaseIterable, Identifiable {
+    case devices
+    case permissions
+    case appearance
+    case dictation
+    case setup
+
+    var id: String { rawValue }
+
+    /// The iOS Settings row this section mirrors, when it has one.
+    var catalogItem: SettingsItem? {
+        switch self {
+        case .devices, .permissions, .appearance:
+            SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
+        case .dictation, .setup:
+            nil
         }
     }
 
-    private func refresh() async {
-        guard !loading else { return }
-        loading = true
-        defer { loading = false }
-        if client == nil {
-            if case .ready(_, _, _, _, let connected) = await MacConnection.connect() {
-                client = connected
-            }
+    var title: String {
+        if let catalogItem {
+            return catalogItem.title
         }
-        guard client != nil else {
-            issue = String(localized: "Couldn’t connect to Max. Open Max and try again.")
-            return
+        switch self {
+        case .dictation:
+            return String(localized: "Dictation")
+        case .setup:
+            return String(localized: "Setup")
+        case .devices, .permissions, .appearance:
+            return rawValue.capitalized
         }
-        issue = nil
+    }
+
+    var icon: MaxIcon {
+        if let catalogItem {
+            return catalogItem.icon
+        }
+        switch self {
+        case .dictation:
+            return .microphone
+        case .setup, .devices, .permissions, .appearance:
+            return .listChecks
+        }
+    }
+}
+
+/// The Settings window's way to Max on this Mac.
+enum SettingsConnection {
+    /// The first frame, before the token is read.
+    case connecting
+    /// A client with the token Max last wrote.
+    case connected(token: String, client: MaxClient)
+    /// No token yet: Max has not started.
+    case failed(String)
+}
+
+/// Reads Max's token again. The same token keeps the current client, so
+/// the panes keep their state; a new one makes a new client, and the
+/// panes reload with it.
+@MainActor
+func readSettingsConnection(keeping current: SettingsConnection) -> SettingsConnection {
+    guard let engineURL = MacConnection.engineURL else {
+        preconditionFailure("the engine URL literal is invalid")
+    }
+    do {
+        let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
+        if case .connected(let known, _) = current, known == token {
+            return current
+        }
+        let client = MaxClient(
+            baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared
+        )
+        return .connected(token: token, client: client)
+    } catch {
+        return .failed(localEngineErrorText(for: error))
     }
 }

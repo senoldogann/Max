@@ -17,15 +17,6 @@ public enum AppearanceChoice: String, CaseIterable, Codable, Sendable {
         case .dark: return String(localized: "Dark", bundle: .module)
         }
     }
-
-    /// The leading icon for this choice in the appearance settings.
-    public var icon: MaxIcon {
-        switch self {
-        case .system: return .monitor
-        case .light: return .sun
-        case .dark: return .moon
-        }
-    }
 }
 
 /// The color scheme a choice forces, or nil when Max follows the system.

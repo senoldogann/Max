@@ -1,0 +1,243 @@
+import MaxKit
+import SwiftUI
+
+/// What Max needs on this Mac, as the sections of a grouped form: running
+/// in the background, the macOS permissions, and the dictation model. The
+/// welcome window and Settings → Setup both show it, so the two always
+/// agree.
+///
+/// The grants are read only once the engine is ready: before that, maxd
+/// has no token to answer with, and its absence is not a failure.
+struct SetupChecklist: View {
+    let session: OnboardingSession
+    let agent: AgentRegistration
+    let engineInstall: EngineInstallSession
+    @Environment(\.openURL) private var openURL
+    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
+
+    var body: some View {
+        Section {
+            EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
+            agentRow
+        } header: {
+            Text("Background")
+        }
+        Section {
+            grants
+        } header: {
+            Text("macOS permissions")
+        }
+        Section {
+            dictationRow
+        } header: {
+            Text("Dictation")
+        }
+    }
+
+    // MARK: - Background agent
+
+    /// The agent's status as the row's title, what it means under it, and
+    /// the one way forward: approve it in Login Items, or start it here.
+    private var agentRow: some View {
+        HStack(spacing: 10) {
+            MaxIcon.circlePlay.view(size: 16)
+                .foregroundStyle(agent.status.glyphToken.color)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: agent.status.label)
+                MaxTheme.verbatim(agent.status.detail, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let errorText = agent.errorText {
+                    MaxTheme.verbatim(errorText, style: .caption, color: .textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 12)
+            agentControl
+        }
+    }
+
+    @ViewBuilder
+    private var agentControl: some View {
+        if agent.status.needsApproval {
+            Button("Open System Settings") {
+                agent.openLoginItemsSettings()
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Open System Settings for Login Items")
+        } else if agent.status.canRegister
+            && (engineInstall.isReady || engineInstall.stage == .awaitingApproval)
+        {
+            Button("Start") {
+                agent.register()
+                engineInstall.startIfNeeded(agent: agent)
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Start Max in the background")
+        }
+    }
+
+    // MARK: - Grants
+
+    @ViewBuilder
+    private var grants: some View {
+        if !setupCanReadGrants(engineInstall.stage) {
+            if setupIsWaitingForEngine(engineInstall.stage) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    MaxTheme.text("Getting Max ready…", style: .caption)
+                }
+            } else {
+                MaxTheme.text("Max shows these once it is running.", style: .caption)
+            }
+        } else if let errorText = session.errorText {
+            HStack(spacing: 10) {
+                MaxIcon.alert.view(size: 16)
+                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .accessibilityHidden(true)
+                MaxTheme.verbatim(errorText, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 12)
+                Button("Try again") {
+                    Task { await session.refresh() }
+                }
+                .controlSize(.small)
+                .accessibilityLabel("Try to read the grants again")
+            }
+        } else if session.isLoading && session.steps.isEmpty {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                MaxTheme.text("Checking the grants…", style: .caption)
+            }
+        } else {
+            ForEach(session.steps) { step in
+                grantRow(step)
+            }
+        }
+    }
+
+    private func grantRow(_ step: OnboardingStep) -> some View {
+        HStack(spacing: 10) {
+            setupGrantIcon(step.pane).view(size: 16)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                titleLine(step.title, requirement: step.requirement)
+                MaxTheme.verbatim(step.detail, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            PermissionStatusLabel(presentation: permissionStatusPresentation(for: step.status))
+            if step.status != .granted, let url = step.pane.settingsURL {
+                Button("Open System Settings") {
+                    openURL(url)
+                }
+                .controlSize(.small)
+                .accessibilityLabel("Open System Settings for \(step.pane.label)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// A row's title, with "Optional" after it when Done does not wait for it.
+    private func titleLine(_ title: String, requirement: OnboardingRequirement) -> some View {
+        HStack(spacing: 6) {
+            Text(verbatim: title)
+            if requirement == .optional {
+                MaxTheme.text("Optional", style: .caption)
+            }
+        }
+    }
+
+    // MARK: - Dictation model
+
+    private var dictationRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                MaxIcon.microphone.view(size: 16)
+                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    titleLine(String(localized: "Dictation model"), requirement: .optional)
+                    MaxTheme.verbatim(
+                        "\(dictationLanguageName(stored: dictationLocale)) · "
+                            + dictationModelStatusText(session.modelState),
+                        style: .caption
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 12)
+                DictationInstallButton(session: session)
+            }
+            if session.modelState == .downloading {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .accessibilityLabel("Downloading the dictation model")
+            }
+        }
+    }
+}
+
+/// "Install" while the model is missing, "Try again" after a failure.
+struct DictationInstallButton: View {
+    let session: OnboardingSession
+
+    var body: some View {
+        switch session.modelState {
+        case .missing:
+            Button("Install") {
+                Task { await session.installDictationModel() }
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Download the dictation model")
+        case .failed:
+            Button("Try again") {
+                Task { await session.installDictationModel() }
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Try the dictation model download again")
+        case .unknown, .installed, .downloading:
+            EmptyView()
+        }
+    }
+}
+
+/// True once an engine is serving: the installed one, a development one,
+/// or the previous one a failed update restored.
+func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
+    switch stage {
+    case .ready, .development, .restored: return true
+    case .idle, .preparing, .starting, .awaitingApproval, .failed: return false
+    }
+}
+
+/// True while the engine is still on its way, so the grants wait with a
+/// spinner; after a failed install the install row says what went wrong.
+func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
+    switch stage {
+    case .idle, .preparing, .starting, .awaitingApproval: return true
+    case .ready, .development, .restored, .failed: return false
+    }
+}
+
+/// The glyph of one grant, the same as in Settings → Permissions.
+func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
+    switch pane {
+    case .accessibility: return .hand
+    case .screenRecording: return .monitor
+    case .automation: return .zap
+    }
+}
+
+/// The agent glyph's color: green while Max runs in the background,
+/// yellow while it waits for the owner. The words stay `textPrimary`.
+extension AgentStatus {
+    var glyphToken: MaxTheme.ColorToken {
+        switch self {
+        case .enabled: return .statusGreen
+        case .requiresApproval, .notRegistered, .notFound: return .badgeYellow
+        }
+    }
+}

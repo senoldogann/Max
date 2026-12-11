@@ -2689,46 +2689,6 @@
         }
       }
     },
-    "Max is working (%lld runs)" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Max is working (%lld task)"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Max is working (%lld tasks)"
-                }
-              }
-            }
-          }
-        },
-        "tr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Max çalışıyor (%lld iş)"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Max çalışıyor (%lld iş)"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Max needs Screen Recording permission on the Mac. Open System Settings, then Privacy & Security, then Screen & System Audio Recording, allow Max, and try again." : {
       "localizations" : {
         "en" : {
@@ -2821,22 +2781,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mesaj"
-          }
-        }
-      }
-    },
-    "Missing" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Missing"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eksik"
           }
         }
       }
@@ -3501,46 +3445,6 @@
         }
       }
     },
-    "Stop %lld runs?" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Stop %lld task?"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Stop %lld tasks?"
-                }
-              }
-            }
-          }
-        },
-        "tr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld iş durdurulsun mu?"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld iş durdurulsun mu?"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Stop dictation" : {
       "localizations" : {
         "en" : {
@@ -3643,22 +3547,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac ekranı kilitli. Masaüstünü görmek için Mac’in kilidini aç."
-          }
-        }
-      }
-    },
-    "The on-device model for your dictation language." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The on-device model for your dictation language."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dikte dilin için cihaz içi model."
           }
         }
       }
@@ -4833,38 +4721,6 @@
         }
       }
     },
-    "Avatar size" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avatar size"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avatar boyutu"
-          }
-        }
-      }
-    },
-    "Avatar background" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avatar background"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avatar arka planı"
-          }
-        }
-      }
-    },
     "Mode" : {
       "localizations" : {
         "en" : {
@@ -5655,16 +5511,6 @@
         }
       }
     },
-    "Not found in this copy of Max" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu Max kopyasında bulunamadı"
-          }
-        }
-      }
-    },
     "Not started" : {
       "localizations" : {
         "tr" : {
@@ -5777,16 +5623,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zamanlanmış işler şimdilik sormadan çalışır."
-          }
-        }
-      }
-    },
-    "This copy of Max has no background agent to register." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu Max kopyasında kaydedilecek bir arka plan aracısı yok."
           }
         }
       }
@@ -6725,6 +6561,134 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kapat"
+          }
+        }
+      }
+    },
+    "Couldn’t load permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load permissions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzinler yüklenemedi"
+          }
+        }
+      }
+    },
+    "Size" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boyut"
+          }
+        }
+      }
+    },
+    "Background color" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background color"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan rengi"
+          }
+        }
+      }
+    },
+    "Max is working · %lld tasks" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Max is working · %lld task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Max is working · %lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Max çalışıyor · %lld iş"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Max çalışıyor · %lld iş"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Stop %lld tasks?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Stop %lld task?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Stop %lld tasks?"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld iş durdurulsun mu?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld iş durdurulsun mu?"
+                }
+              }
+            }
           }
         }
       }

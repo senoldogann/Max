@@ -1,46 +1,42 @@
 import Foundation
 
-/// The UserDefaults key that keeps the owner's "Later" answer for the onboarding window.
+/// The UserDefaults key that keeps the welcome window closed at launch.
+/// The app never sets it; UI tests pass `-onboardingDismissed YES` so the
+/// window stays out of their way.
 public let onboardingDismissedKey = "onboardingDismissed"
 
-/// Where one onboarding step stands.
-public enum OnboardingStepState: String, Equatable, Sendable {
-    case done
-    case missing
-    case notAsked = "not_asked"
-
-    /// The short status under a step's title, in the current locale.
-    public var label: String {
-        switch self {
-        case .done: return String(localized: "Done", bundle: .module)
-        case .missing: return String(localized: "Missing", bundle: .module)
-        case .notAsked: return String(localized: "Not asked", bundle: .module)
-        }
-    }
+/// Whether "Done" waits for a step. macOS lists an app under Automation
+/// only after Max first scripts it, so an Automation row cannot always be
+/// granted ahead of time; it is optional, as is the dictation model.
+public enum OnboardingRequirement: Equatable, Sendable {
+    case required
+    case optional
 }
 
-/// One row of the first-launch window: a grant maxd needs, or the dictation model.
+/// One grant row of the welcome window and of Settings → Setup.
 public struct OnboardingStep: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
     public let detail: String
-    public let state: OnboardingStepState
-    /// The System Settings pane for a grant; nil for the dictation model.
-    public let pane: PermissionPane?
+    public let status: PermissionState
+    /// The System Settings pane the row opens.
+    public let pane: PermissionPane
+    public let requirement: OnboardingRequirement
 
     public init(
-        id: String, title: String, detail: String, state: OnboardingStepState,
-        pane: PermissionPane?
+        id: String, title: String, detail: String, status: PermissionState,
+        pane: PermissionPane, requirement: OnboardingRequirement
     ) {
         self.id = id
         self.title = title
         self.detail = detail
-        self.state = state
+        self.status = status
         self.pane = pane
+        self.requirement = requirement
     }
 }
 
-/// Where the on-device dictation model stands, for the onboarding row.
+/// Where the on-device dictation model stands, for the dictation row.
 public enum DictationModelState: Equatable, Sendable {
     case unknown
     case installed
@@ -49,63 +45,29 @@ public enum DictationModelState: Equatable, Sendable {
     case failed(String)
 }
 
-/// One engine grant as a step state: granted is done, denied is missing, the rest is not asked.
-public func onboardingStepState(for permission: PermissionState) -> OnboardingStepState {
-    switch permission {
-    case .granted: return .done
-    case .denied: return .missing
-    case .notAsked: return .notAsked
-    }
-}
-
-/// The dictation step is done only when the model for the stored language is installed.
-public func dictationStepState(installed: Bool) -> OnboardingStepState {
-    installed ? .done : .missing
-}
-
-/// What one grant lets Max do. The owner reads this next to the grant's status.
-func onboardingDetail(for row: PermissionRow) -> String {
-    switch row.pane {
-    case .accessibility:
-        return String(localized: "Lets Max read and control other apps.", bundle: .module)
-    case .screenRecording:
-        return String(localized: "Lets Max see the screen for desktop work.", bundle: .module)
-    case .automation:
-        return String(localized: "Lets Max script this app.", bundle: .module)
-    }
-}
-
-/// The onboarding steps in order: Accessibility, Screen Recording, one Automation row per
-/// bundle the engine reports, then the dictation model for the stored language.
+/// The grant steps in order: Accessibility and Screen Recording, which
+/// Max needs, then one optional Automation row per app the engine reports.
 ///
-/// Pure: the app passes the engine's grants and whether the model is installed.
+/// Pure: the app passes the engine's grants and the app names it resolved.
 public func onboardingSteps(
-    permissions: Permissions, dictationModelInstalled: Bool
+    permissions: Permissions, appNames: [String: String]
 ) -> [OnboardingStep] {
-    let grants = permissionRows(permissions).map { row in
+    permissionRows(permissions, appNames: appNames).map { row in
         OnboardingStep(
             id: row.id,
             title: row.title,
-            detail: onboardingDetail(for: row),
-            state: onboardingStepState(for: row.status),
-            pane: row.pane
+            detail: permissionDetail(for: row.pane),
+            status: row.status,
+            pane: row.pane,
+            requirement: row.pane == .automation ? .optional : .required
         )
     }
-    let dictation = OnboardingStep(
-        id: "dictation-model",
-        title: String(localized: "Dictation model", bundle: .module),
-        detail: String(
-            localized: "The on-device model for your dictation language.", bundle: .module
-        ),
-        state: dictationStepState(installed: dictationModelInstalled),
-        pane: nil
-    )
-    return grants + [dictation]
 }
 
-/// True only when there is at least one step and every step is done.
+/// True when there is at least one step and every required one is granted.
 public func onboardingIsComplete(_ steps: [OnboardingStep]) -> Bool {
-    !steps.isEmpty && steps.allSatisfy { $0.state == .done }
+    !steps.isEmpty
+        && steps.filter { $0.requirement == .required }.allSatisfy { $0.status == .granted }
 }
 
 /// The status line for the dictation model row.

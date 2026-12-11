@@ -20,17 +20,18 @@ Full Auto and new schedules to Ask Risky. V1 does not add goal modes, exact-orig
 rules, form-submit rules, “Always allow this site,” or a policy audit log.
 
 Mac and iPhone show the same seven enforced rows. These IDs are the wire catalog, not
-labels. Files / Dosyalar, Messages / Mesajlar and Connectors / Bağlantılar show
-“Coming soon” / “Yakında”; they are grey, not tappable, and have no editable policy ID.
+labels. Areas without a policy ID (files, messages, connectors) are not shown until they
+have one. Each row shows its title, one line on what it covers, and its choice; one footer
+under the rows says what Default means in each chat mode.
 
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
 | `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation. The owner opening a browser is not an agent action. |
 | `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including the bounded nightly consolidation's rewrite. |
-| `payment` | Payment / Ödeme | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
-| `send` | Send / Gönderme | A resolved send or publish control or shortcut. Viewing and draft typing are not sending. |
-| `delete` | Delete / Silme | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
+| `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
+| `send` | Sending / Gönderim | A resolved send or publish control or shortcut. Viewing and draft typing are not sending. |
+| `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
 | `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also a SOUL.md write, which changes standing behavior. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
@@ -120,8 +121,10 @@ Warn when a Block conflicts with desktop schedules (“This schedule needs Mac c
 ## System grants and rollout
 
 `GET /v1/permissions` remains a read-only report of macOS grants, not engine policy.
-On iPhone show “Fix on your Mac” / “Mac’inde düzelt”; do not show the always-empty
-Automation row from `desktop/permissions.py`. When Mac control is Allow but
+On iPhone show each grant’s status only (the footer says grants change on the Mac); do
+not show the always-empty Automation row from `desktop/permissions.py`. The Mac names
+each Automation app (“Automation: Safari”) and offers System Settings only for a grant
+that is not given. When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /
 “Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
 device-proof failure must be readable in English and Turkish on both surfaces.

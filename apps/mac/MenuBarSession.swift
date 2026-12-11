@@ -6,7 +6,8 @@ import Observation
 /// the last stop.
 ///
 /// It keeps its own `MaxClient` so the menu works before, and without, the main
-/// window; a failed refresh reads as "Max is not running".
+/// window; a failed refresh reads as "Max is not running", which the status
+/// line already says, so the failure itself has no line of its own.
 @MainActor
 @Observable
 final class MenuBarSession {
@@ -14,7 +15,6 @@ final class MenuBarSession {
     private(set) var isConnected = false
     /// True once a poll has finished, so the menu tells "no answer yet" from "maxd is down".
     private(set) var hasPolled = false
-    private(set) var errorText: String?
     private(set) var isStopping = false
     private(set) var resultText: String?
 
@@ -25,27 +25,20 @@ final class MenuBarSession {
         menuBarStatus(hasPolled: hasPolled, isConnected: isConnected, activeRuns: runs)
     }
 
-    /// Reads the device token and makes the client, once.
-    func connect() async {
+    /// Reads the device token and makes the client, once. Without a token
+    /// maxd has not started yet, and the status says Max is not running.
+    func connect() {
         if client != nil { return }
-        guard let baseURL = MacConnection.engineURL else {
-            preconditionFailure("the engine URL literal is invalid")
-        }
         do {
-            let token = try LocalDeviceToken.read(
-                dataDirectory: LocalDeviceToken.defaultDataDirectory()
-            )
-            client = MaxClient(baseURL: baseURL, deviceToken: token, session: .shared, diagnostics: .shared)
-            errorText = nil
+            client = try MacConnection.localClient()
         } catch {
             isConnected = false
-            errorText = ownerFacingErrorText(for: error)
         }
     }
 
-    /// Reads the runs in flight. A failure keeps the menu usable and says why.
+    /// Reads the runs in flight. A failure keeps the menu usable.
     func refresh() async {
-        await connect()
+        connect()
         guard let client else {
             // No readable token, so no poll is possible: that is a real "not running".
             hasPolled = true
@@ -54,13 +47,21 @@ final class MenuBarSession {
         do {
             runs = try await client.listActiveRuns()
             isConnected = true
-            errorText = nil
         } catch {
             runs = []
             isConnected = false
-            errorText = ownerFacingErrorText(for: error)
+            // maxd may have restarted with a new token: read it on the next poll.
+            self.client = nil
         }
         hasPolled = true
+    }
+
+    /// Forgets the last poll when the menu closes: the bar glyph is only
+    /// refreshed while the menu is open, so a kept state would go stale.
+    func forgetStatus() {
+        hasPolled = false
+        runs = []
+        resultText = nil
     }
 
     /// Stops every run in flight, then reads the list again.
@@ -73,9 +74,9 @@ final class MenuBarSession {
             resultText =
                 stopped.isEmpty
                 ? String(localized: "Nothing was running.")
-                : String(localized: "Stopped \(stopped.count) runs.")
+                : String(localized: "Stopped \(stopped.count) tasks.")
         } catch {
-            resultText = ownerFacingErrorText(for: error)
+            resultText = localEngineErrorText(for: error)
         }
         isStopping = false
         await refresh()

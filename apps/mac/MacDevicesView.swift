@@ -1,58 +1,53 @@
 import AppKit
-import CoreImage
-import CoreImage.CIFilterBuiltins
 import MaxKit
 import SwiftUI
 
-/// Settings → Devices: every device that can use Max, with Revoke for the
-/// paired ones, and the sheet that pairs an iPhone by QR code.
+/// Settings → Devices: every device that can use Max, each with an
+/// options menu (Rename, and Revoke for the paired ones), and the button
+/// that opens the pairing sheet.
 ///
-/// The section connects on its own, like the permissions section above it,
-/// so Settings works whether or not the main window is open. Confirming a
-/// pending pairing belongs to `PairingNotifier`, which asks app-wide.
+/// The list loads when the pane appears and again whenever Max comes
+/// forward, so a phone paired or revoked elsewhere shows without a
+/// refresh button. Confirming a pending pairing belongs to
+/// `PairingNotifier`, which asks app-wide.
 struct MacDevicesSection: View {
-    @State private var session: DevicesSession?
-    @State private var issue: String?
+    @State private var session: DevicesSession
     @State private var showingPairing = false
     @State private var revoking: Device?
     @State private var renaming: Device?
     @State private var renameText = ""
 
+    init(client: MaxClient) {
+        _session = State(initialValue: DevicesSession(client: client))
+    }
+
     var body: some View {
-        Group {
-            if let session {
-                deviceRows(session)
-                if let errorText = session.errorText {
-                    MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
+        Section {
+            rows
+        } header: {
+            Text("Devices that can use Max")
+        } footer: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                MaxTheme.text(
+                    "Paired iPhones use Max from anywhere through Tailscale.", style: .caption
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 12)
+                Button("Pair an iPhone…") {
+                    showingPairing = true
                 }
-                HStack {
-                    Button("Pair an iPhone") {
-                        showingPairing = true
-                    }
-                    Button("Refresh", systemImage: "arrow.clockwise") {
-                        Task { await refresh(session) }
-                    }
-                    .disabled(session.isLoading)
-                    if session.isLoading {
-                        ProgressView().accessibilityLabel("Loading devices")
-                    }
-                }
-            } else if let issue {
-                MaxTheme.verbatim(issue, style: .caption, color: .destructive)
-                Button("Refresh", systemImage: "arrow.clockwise") {
-                    Task { await connect() }
-                }
-            } else {
-                ProgressView().accessibilityLabel("Loading devices")
             }
         }
-        .task { await connect() }
+        .task { await session.load() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+            Task { await session.load() }
+        }
         // The sheet reloads only every few seconds while open, so a device
         // approved just before Done would otherwise stay missing from the list.
         .sheet(isPresented: $showingPairing, onDismiss: reloadAfterPairing) {
-            if let session {
-                MacPairingSheet(session: session)
-            }
+            MacPairingSheet(session: session)
         }
         .confirmationDialog(
             revokeTitle,
@@ -61,7 +56,7 @@ struct MacDevicesSection: View {
             presenting: revoking
         ) { device in
             Button(role: .destructive) {
-                Task { await session?.revoke(id: device.id) }
+                Task { await session.revoke(id: device.id) }
             } label: {
                 Text("Revoke")
             }
@@ -76,7 +71,7 @@ struct MacDevicesSection: View {
             TextField(String(localized: "Device name"), text: $renameText)
             Button(String(localized: "Save")) {
                 if let device = renaming {
-                    Task { await session?.rename(id: device.id, name: renameText) }
+                    Task { await session.rename(id: device.id, name: renameText) }
                 }
             }
             .disabled(deviceRenameName(renameText) == nil)
@@ -84,72 +79,88 @@ struct MacDevicesSection: View {
         }
     }
 
-    private var renamePresented: Binding<Bool> {
-        Binding(
-            get: { renaming != nil },
-            set: { isPresented in
-                if !isPresented { renaming = nil }
-            }
-        )
-    }
-
     @ViewBuilder
-    private func deviceRows(_ session: DevicesSession) -> some View {
-        if session.hasLoaded && session.devices.isEmpty {
-            MaxTheme.text("No devices yet.", style: .rowSubtitle, color: .textSecondary)
+    private var rows: some View {
+        if !session.hasLoaded && session.errorText == nil {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                MaxTheme.text("Loading devices…", style: .caption)
+            }
+        } else if session.hasLoaded && session.devices.isEmpty {
+            MaxTheme.text("No devices yet.", style: .caption)
         }
         ForEach(session.devices) { device in
-            deviceRow(device, session: session)
+            deviceRow(device)
+        }
+        if let errorText = session.errorText {
+            HStack(spacing: 10) {
+                MaxIcon.alert.view(size: 16)
+                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .accessibilityHidden(true)
+                MaxTheme.verbatim(errorText, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 12)
+                Button("Try again") {
+                    Task { await session.load() }
+                }
+                .controlSize(.small)
+                .disabled(session.isLoading)
+            }
         }
     }
 
-    private func deviceRow(_ device: Device, session: DevicesSession) -> some View {
+    private func deviceRow(_ device: Device) -> some View {
         let row = deviceRowPresentation(
             for: device, now: .now, calendar: .current, locale: .current
         )
         return HStack(spacing: 10) {
-            row.icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 20, height: 20)
+            row.icon.view(size: 18)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 MaxTheme.verbatim(row.nameText, style: .body)
-                MaxTheme.verbatim(
-                    row.subtitleText(thisDeviceText: String(localized: "This device")),
-                    style: .caption,
-                    color: .textSecondary
-                )
+                MaxTheme.verbatim(macDeviceSubtitle(device: device, row: row), style: .caption)
             }
             .accessibilityElement(children: .combine)
-            Spacer()
-            if row.canRevoke {
-                Button("Revoke", role: .destructive) {
-                    revoking = device
-                }
-                .disabled(session.revokingIDs.contains(device.id))
-                .accessibilityLabel(
-                    Text(
-                        verbatim: String(
-                            format: String(localized: "Revoke %@"), device.name
-                        )
-                    )
-                )
+            Spacer(minLength: 12)
+            if session.revokingIDs.contains(device.id) {
+                ProgressView().controlSize(.small)
             }
+            Menu {
+                deviceActions(device, canRevoke: row.canRevoke)
+            } label: {
+                MaxIcon.more.view(size: 16)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .disabled(session.revokingIDs.contains(device.id))
+            .accessibilityLabel(
+                Text(verbatim: String(format: String(localized: "Options for %@"), device.name))
+            )
         }
         .contextMenu {
-            Button(String(localized: "Rename")) {
-                renameText = device.name
-                renaming = device
+            deviceActions(device, canRevoke: row.canRevoke)
+        }
+    }
+
+    /// Rename for every device; Revoke only for the paired ones.
+    @ViewBuilder
+    private func deviceActions(_ device: Device, canRevoke: Bool) -> some View {
+        Button("Rename…") {
+            renameText = device.name
+            renaming = device
+        }
+        if canRevoke {
+            Divider()
+            Button("Revoke…", role: .destructive) {
+                revoking = device
             }
         }
     }
 
     /// Reloads the list once the pairing sheet closes.
     private func reloadAfterPairing() {
-        guard let session else { return }
         Task { await session.load() }
     }
 
@@ -171,144 +182,25 @@ struct MacDevicesSection: View {
         )
     }
 
-    /// Connects with a fresh client, reading maxd's current token, and loads
-    /// the list.
-    private func connect() async {
-        issue = nil
-        if case .ready(_, _, _, _, let client) = await MacConnection.connect() {
-            let session = DevicesSession(client: client)
-            self.session = session
-            await session.load()
-        } else {
-            session = nil
-            issue = String(localized: "Couldn’t connect to Max. Open Max and try again.")
-        }
-    }
-
-    /// Reloads the list, and reconnects when that fails: maxd may have
-    /// restarted with a new token since this section connected.
-    private func refresh(_ session: DevicesSession) async {
-        await session.load()
-        if session.errorText != nil {
-            await connect()
-        }
+    private var renamePresented: Binding<Bool> {
+        Binding(
+            get: { renaming != nil },
+            set: { isPresented in
+                if !isPresented { renaming = nil }
+            }
+        )
     }
 }
 
-/// The pairing sheet: a QR code of the one-time code, its countdown, and a
-/// button for a fresh code. While it is open it reloads the device list
-/// every five seconds, so a phone the owner just paired appears behind it;
-/// the confirmation itself is `PairingNotifier`'s app-wide alert.
-private struct MacPairingSheet: View {
-    let session: DevicesSession
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 16) {
-            MaxTheme.text("Pair an iPhone", style: .sheetTitle)
-            content
-            HStack {
-                Button("New code") {
-                    Task { await session.createPairingCode() }
-                }
-                .disabled(session.isCreatingCode)
-                Button("Done") {
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(24)
-        .frame(minWidth: 340)
-        .task {
-            await session.createPairingCode()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                await session.load()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if let code = session.pairingCode {
-            if let url = code.url {
-                if let payload = pairingURL(url: url, code: code.code) {
-                    qrCode(payload: payload)
-                    MaxTheme.text(
-                        "Scan this code with Max on your iPhone.",
-                        style: .rowSubtitle,
-                        color: .textSecondary
-                    )
-                } else {
-                    MaxTheme.text(
-                        "Max returned an address that cannot be used for pairing.",
-                        style: .body,
-                        color: .destructive
-                    )
-                }
-            } else {
-                MaxTheme.text(
-                    "Set up Tailscale on this Mac first.",
-                    style: .body,
-                    color: .textSecondary
-                )
-            }
-            countdown(code)
-        } else if session.isCreatingCode {
-            ProgressView().accessibilityLabel("Creating a pairing code")
-        } else if let errorText = session.errorText {
-            MaxTheme.verbatim(errorText, style: .body, color: .destructive)
-        }
-    }
-
-    private func countdown(_ code: PairingCode) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let expiresAt = pairingCodeExpiryDate(code) {
-                MaxTheme.verbatim(
-                    pairingCountdownText(
-                        expiresAt: expiresAt, now: context.date, locale: .current
-                    ),
-                    style: .caption,
-                    color: pairingCodeIsExpired(code, now: context.date)
-                        ? .destructive : .textSecondary
-                )
-            }
-        }
-    }
-
-    private func qrCode(payload: String) -> some View {
-        Group {
-            if let image = qrImage(payload: payload) {
-                Image(nsImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 240, height: 240)
-                    .accessibilityLabel("Pairing QR code")
-            } else {
-                MaxTheme.text(
-                    "Max returned an address that cannot be used for pairing.",
-                    style: .body,
-                    color: .destructive
-                )
-            }
-        }
-        .padding(16)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card))
-    }
-
-    /// The QR code as a crisp bitmap: CoreImage generates it, nearest
-    /// neighbor scaling keeps the modules square at 240 pt.
-    private func qrImage(payload: String) -> NSImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(payload.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let representation = NSCIImageRep(ciImage: scaled)
-        let image = NSImage(size: representation.size)
-        image.addRepresentation(representation)
-        return image
+/// The line under a device's name on the Mac: "This Mac" for the Mac
+/// itself, whose last-seen time means nothing to the owner sitting at it;
+/// when a paired device was last seen, or that it never was.
+func macDeviceSubtitle(device: Device, row: DeviceRowPresentation) -> String {
+    switch device.kind {
+    case .local:
+        return row.kindText
+    case .paired:
+        guard device.lastSeenAt != nil else { return row.lastSeenText }
+        return String(localized: "Last seen \(row.lastSeenText)")
     }
 }

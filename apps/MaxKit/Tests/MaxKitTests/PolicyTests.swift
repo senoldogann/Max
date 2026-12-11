@@ -198,8 +198,20 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(policyChoiceLabel(.inherit, locale: turkish), "Varsayılan")
         XCTAssertEqual(policyChoiceLabel(.ask, locale: english), "Ask")
         XCTAssertEqual(policyChoiceLabel(.invalid, locale: turkish), "Engelle")
-        XCTAssertEqual(policyComingSoonLabel(locale: turkish), "Yakında")
-        XCTAssertEqual(upcomingPermissionTitle(.connectors, locale: turkish), "Bağlantılar")
+        // Nouns, so a title never reads as a command ("Silme" is also "Don't delete").
+        XCTAssertEqual(policyCategoryTitle(.send, locale: turkish), "Gönderim")
+        XCTAssertEqual(policyCategoryTitle(.delete, locale: turkish), "Silme işlemleri")
+        XCTAssertEqual(policyCategoryTitle(.payment, locale: english), "Payments")
+        XCTAssertEqual(
+            policyCategoryDetail(.send, locale: english), "Sending messages, emails or posts"
+        )
+        XCTAssertEqual(
+            policyCategoryDetail(.delete, locale: turkish), "Dosya, e-posta ya da kayıt silme"
+        )
+        XCTAssertNil(policyCategoryDetail(.unknown("future_area"), locale: english))
+        for id in PolicyCategoryID.catalogOrder {
+            XCTAssertNotNil(policyCategoryDetail(id, locale: turkish), "\(id) has no detail")
+        }
     }
 
     // MARK: - Helpers

@@ -1,10 +1,10 @@
 import XCTest
 
 /// Mac permission flow (task 161) against a real local maxd: Settings →
-/// Permissions lists the seven policy rows in catalog order and the three
-/// coming-soon rows, Send tightens from Default to Block, the engine's own
-/// policy shows send = block at revision 2, and the loosening choices are
-/// disabled with the footnote under the list.
+/// Permissions lists the seven policy rows in catalog order, Send tightens
+/// from Default to Block, the engine’s own policy shows send = block at
+/// revision 2, and the loosening choices are disabled with the footnote
+/// under the list.
 ///
 /// Guarded by `MAX_E2E_PERMISSIONS=1`: the policy is engine state, so the
 /// phase needs its own fresh maxd (revision 1). In the shared chat phase
@@ -19,7 +19,6 @@ final class MaxMacPermissionUITests: XCTestCase {
     func testTightenSendToBlock() async throws {
         let app = try launchPermissions()
         PermissionFlow.assertRows(in: app)
-        PermissionFlow.assertComingSoon(in: app)
 
         PermissionFlow.openMenu("send", choice: "inherit", in: app)
         PermissionFlow.choose("block", in: app)

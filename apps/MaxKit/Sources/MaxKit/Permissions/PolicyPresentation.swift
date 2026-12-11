@@ -103,34 +103,14 @@ public func policyLooseningPromptReason(
     )
 }
 
-/// What a Default row means now, when the two modes resolve it
-/// differently, e.g. "Asks in Ask Risky, allows in Full Auto". The words
-/// come from the `effective` values the engine sent, never computed here.
-/// Nil for a row that is not Default, or whose modes agree.
-public func policyDefaultHint(for category: PolicyCategory, locale: Locale) -> String? {
-    guard category.choice == .inherit,
-        category.effective.askRisky != category.effective.fullAuto
-    else { return nil }
-    let format = policySentence("%1$@ in Ask Risky, %2$@ in Full Auto", locale: locale)
-    return String(
-        format: format,
-        policyEffectVerb(category.effective.askRisky, locale: locale, capitalized: true),
-        policyEffectVerb(category.effective.fullAuto, locale: locale, capitalized: false)
+/// The one footer under the policy rows that says what Default means:
+/// it follows each chat's mode, which asks before the four risky kinds
+/// of action (`PolicyCategoryID.isRisky`) or allows everything.
+public func policyDefaultFootnote(locale: Locale) -> String {
+    policySentence(
+        "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting and changing system settings, and allows the rest. In “Full Auto”, it allows everything set to Default.",
+        locale: locale
     )
-}
-
-/// One effect as the verb of a Default hint: allows, asks or blocks.
-func policyEffectVerb(
-    _ effect: PolicyEffect, locale: Locale, capitalized: Bool
-) -> String {
-    switch (effect, capitalized) {
-    case (.allow, true): return policySentence("Allows", locale: locale)
-    case (.allow, false): return policySentence("allows", locale: locale)
-    case (.ask, true): return policySentence("Asks", locale: locale)
-    case (.ask, false): return policySentence("asks", locale: locale)
-    case (.block, true): return policySentence("Blocks", locale: locale)
-    case (.block, false): return policySentence("blocks", locale: locale)
-    }
 }
 
 /// The footnote under the policy list when a loosening choice is
@@ -187,7 +167,11 @@ public func policyShowsAccessibilityWarning(
 /// The macOS grant rows one surface shows. The phone never shows the
 /// Automation row, which is always empty there; the Mac shows them all.
 public func policyGrantRows(
-    _ permissions: Permissions, showsAutomation: Bool
+    _ permissions: Permissions, surface: PermissionPolicySurface, appNames: [String: String]
 ) -> [PermissionRow] {
-    permissionRows(permissions).filter { showsAutomation || $0.pane != .automation }
+    let rows = permissionRows(permissions, appNames: appNames)
+    switch surface {
+    case .mac: return rows
+    case .phone: return rows.filter { $0.pane != .automation }
+    }
 }

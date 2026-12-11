@@ -70,7 +70,16 @@ public struct PermissionRow: Identifiable, Equatable, Sendable {
     public let pane: PermissionPane
 }
 
-public func permissionRows(_ permissions: Permissions) -> [PermissionRow] {
+/// The grant rows in order: Accessibility, Screen Recording, then one
+/// Automation row per app the engine reports.
+///
+/// `appNames` maps a bundle ID to the app's name on this Mac (the Mac
+/// resolves it with `installedAppNames(bundleIDs:)`; the phone, which
+/// never shows Automation, passes an empty map). An app that is not
+/// installed keeps its bundle ID, the only name there is for it.
+public func permissionRows(
+    _ permissions: Permissions, appNames: [String: String]
+) -> [PermissionRow] {
     [
         PermissionRow(
             id: "accessibility", title: String(localized: "Accessibility", bundle: .module),
@@ -81,45 +90,60 @@ public func permissionRows(_ permissions: Permissions) -> [PermissionRow] {
             status: permissions.screenRecording, pane: .screenRecording
         ),
     ] + permissions.automation.map { item in
-        PermissionRow(
+        let name = appNames[item.bundleID] ?? item.bundleID
+        return PermissionRow(
             id: "automation:\(item.bundleID)",
-            title: String(localized: "Automation: \(item.bundleID)", bundle: .module),
+            title: String(localized: "Automation: \(name)", bundle: .module),
             status: item.status, pane: .automation
         )
     }
 }
 
-/// How one grant's status reads in a settings row: its text, the color
-/// token for that text (and the dot, when shown), and whether a dot shows.
-public struct PermissionStatusPresentation: Equatable, Sendable {
-    public let text: String
-    public let colorToken: MaxTheme.ColorToken
-    public let showsDot: Bool
-
-    public init(text: String, colorToken: MaxTheme.ColorToken, showsDot: Bool) {
-        self.text = text
-        self.colorToken = colorToken
-        self.showsDot = showsDot
+/// What one grant lets Max do: the line under the grant's title in
+/// Settings and in the welcome window.
+public func permissionDetail(for pane: PermissionPane) -> String {
+    switch pane {
+    case .accessibility:
+        return String(localized: "Lets Max read and control other apps.", bundle: .module)
+    case .screenRecording:
+        return String(localized: "Lets Max see the screen for desktop work.", bundle: .module)
+    case .automation:
+        return String(localized: "Lets Max script this app.", bundle: .module)
     }
 }
 
-/// The settings row's status for one grant. A grant the Mac has not been
-/// asked about yet reads as unknown from the phone.
+/// How one grant's status reads in a row: its words, always drawn in
+/// `textSecondary`, and the color of the dot before them, if any. The
+/// color sits in the dot, never in the words, so they stay readable.
+public struct PermissionStatusPresentation: Equatable, Sendable {
+    public let text: String
+    public let dot: MaxTheme.ColorToken?
+
+    public init(text: String, dot: MaxTheme.ColorToken?) {
+        self.text = text
+        self.dot = dot
+    }
+}
+
+/// The status of one grant, the same in Settings on both devices and in
+/// the welcome window: a green dot when granted, a red dot when refused,
+/// no dot while macOS has not asked yet. Only Automation can be unasked:
+/// macOS asks the first time Max scripts that app.
 public func permissionStatusPresentation(
     for state: PermissionState
 ) -> PermissionStatusPresentation {
     switch state {
     case .granted:
         return PermissionStatusPresentation(
-            text: String(localized: "Granted", bundle: .module), colorToken: .statusGreen, showsDot: true
+            text: String(localized: "Granted", bundle: .module), dot: .statusGreen
         )
     case .denied:
         return PermissionStatusPresentation(
-            text: String(localized: "Not granted", bundle: .module), colorToken: .textSecondary, showsDot: false
+            text: String(localized: "Not granted", bundle: .module), dot: .destructive
         )
     case .notAsked:
         return PermissionStatusPresentation(
-            text: String(localized: "Unknown", bundle: .module), colorToken: .textTertiary, showsDot: false
+            text: String(localized: "Not asked", bundle: .module), dot: nil
         )
     }
 }

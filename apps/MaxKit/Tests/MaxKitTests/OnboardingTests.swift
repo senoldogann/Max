@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MaxKit
 
-/// The pure onboarding rules: the step order, the grant states, the dictation model row
+/// The pure onboarding rules: the step order, what Done waits for, the dictation model row
 /// and the destructive tint the Mac buttons use.
 final class OnboardingTests: XCTestCase {
 
@@ -17,7 +17,7 @@ final class OnboardingTests: XCTestCase {
         )
     }
 
-    func testStepsAreAccessibilityScreenRecordingAutomationThenDictation() {
+    func testStepsAreAccessibilityScreenRecordingThenAutomation() {
         let steps = onboardingSteps(
             permissions: permissions(
                 accessibility: .granted,
@@ -27,7 +27,7 @@ final class OnboardingTests: XCTestCase {
                     .init(bundleID: "com.apple.Safari", status: .notAsked),
                 ]
             ),
-            dictationModelInstalled: false
+            appNames: ["com.apple.Terminal": "Terminal"]
         )
 
         XCTAssertEqual(
@@ -35,69 +35,51 @@ final class OnboardingTests: XCTestCase {
             [
                 String(localized: "Accessibility", bundle: .module),
                 String(localized: "Screen Recording", bundle: .module),
-                String(localized: "Automation: \("com.apple.Terminal")", bundle: .module),
+                String(localized: "Automation: \("Terminal")", bundle: .module),
                 String(localized: "Automation: \("com.apple.Safari")", bundle: .module),
-                String(localized: "Dictation model", bundle: .module),
             ]
         )
-        XCTAssertEqual(steps.map(\.state), [.done, .missing, .done, .notAsked, .missing])
-        XCTAssertEqual(steps.map(\.pane), [
-            .accessibility, .screenRecording, .automation, .automation, nil,
-        ])
+        XCTAssertEqual(steps.map(\.status), [.granted, .denied, .granted, .notAsked])
+        XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .automation, .automation])
+        XCTAssertEqual(
+            steps.map(\.requirement), [.required, .required, .optional, .optional]
+        )
+        XCTAssertEqual(steps[1].detail, permissionDetail(for: .screenRecording))
     }
 
-    func testEveryGrantStateMapsToAStepState() {
-        XCTAssertEqual(onboardingStepState(for: .granted), .done)
-        XCTAssertEqual(onboardingStepState(for: .denied), .missing)
-        XCTAssertEqual(onboardingStepState(for: .notAsked), .notAsked)
-        XCTAssertEqual(onboardingStepState(for: .granted).label, String(localized: "Done", bundle: .module))
-        XCTAssertEqual(onboardingStepState(for: .denied).label, String(localized: "Missing", bundle: .module))
-        XCTAssertEqual(onboardingStepState(for: .notAsked).label, String(localized: "Not asked", bundle: .module))
-    }
-
-    func testDictationStepDependsOnlyOnTheModel() {
-        XCTAssertEqual(dictationStepState(installed: true), .done)
-        XCTAssertEqual(dictationStepState(installed: false), .missing)
-    }
-
-    func testOnboardingIsCompleteOnlyWhenEveryStepIsDone() {
-        let allGranted = onboardingSteps(
-            permissions: permissions(accessibility: .granted, screenRecording: .granted),
-            dictationModelInstalled: true
+    /// Done waits only for the two grants Max needs: an Automation row
+    /// macOS has not asked about yet can never block it.
+    func testOnboardingIsCompleteWhenTheRequiredGrantsAreGranted() {
+        let unaskedAutomation = onboardingSteps(
+            permissions: permissions(
+                accessibility: .granted, screenRecording: .granted,
+                automation: [.init(bundleID: "com.apple.Safari", status: .notAsked)]
+            ),
+            appNames: [:]
         )
-        XCTAssertTrue(onboardingIsComplete(allGranted))
+        XCTAssertTrue(onboardingIsComplete(unaskedAutomation))
 
-        let modelMissing = onboardingSteps(
-            permissions: permissions(accessibility: .granted, screenRecording: .granted),
-            dictationModelInstalled: false
+        let screenMissing = onboardingSteps(
+            permissions: permissions(accessibility: .granted, screenRecording: .denied),
+            appNames: [:]
         )
-        XCTAssertFalse(onboardingIsComplete(modelMissing))
+        XCTAssertFalse(onboardingIsComplete(screenMissing))
 
-        let notAsked = onboardingSteps(
-            permissions: permissions(accessibility: .granted, screenRecording: .notAsked),
-            dictationModelInstalled: true
+        let accessibilityUnasked = onboardingSteps(
+            permissions: permissions(accessibility: .notAsked, screenRecording: .granted),
+            appNames: [:]
         )
-        XCTAssertFalse(onboardingIsComplete(notAsked))
+        XCTAssertFalse(onboardingIsComplete(accessibilityUnasked))
         XCTAssertFalse(onboardingIsComplete([]))
     }
 
     func testAutomationReportAddsOneRowPerBundleAndNoneWhenEmpty() {
         let withoutTargets = onboardingSteps(
             permissions: permissions(accessibility: .granted, screenRecording: .granted),
-            dictationModelInstalled: true
+            appNames: [:]
         )
-        XCTAssertEqual(withoutTargets.count, 3)
+        XCTAssertEqual(withoutTargets.count, 2)
         XCTAssertFalse(withoutTargets.contains { $0.pane == .automation })
-    }
-
-    func testTheDictationRowOpensNoSystemSettingsPane() {
-        let steps = onboardingSteps(
-            permissions: permissions(accessibility: .granted, screenRecording: .granted),
-            dictationModelInstalled: false
-        )
-        let dictation = steps.last
-        XCTAssertEqual(dictation?.id, "dictation-model")
-        XCTAssertNil(dictation?.pane)
     }
 
     // MARK: - Dictation model states
@@ -125,8 +107,6 @@ final class OnboardingTests: XCTestCase {
             englishString("Automation: \("com.apple.Terminal")"), "Automation: com.apple.Terminal"
         )
         XCTAssertEqual(englishString("Dictation model"), "Dictation model")
-        XCTAssertEqual(englishString("Done"), "Done")
-        XCTAssertEqual(englishString("Missing"), "Missing")
         XCTAssertEqual(englishString("Not asked"), "Not asked")
         XCTAssertEqual(englishString("Checking…"), "Checking…")
         XCTAssertEqual(englishString("Installed"), "Installed")

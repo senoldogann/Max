@@ -2,29 +2,29 @@ import Foundation
 import MaxKit
 import Observation
 
-/// The onboarding window's state: the grants maxd reports and the dictation model.
+/// The welcome window's state, shared with Settings → Setup and Dictation:
+/// the grants maxd reports and the dictation model.
 ///
-/// The steps are pure (`onboardingSteps`); this type only reads them from maxd and
-/// installs the model, so the window never invents a row.
+/// The steps are pure (`onboardingSteps`); this type only reads them from maxd,
+/// names the Automation apps and installs the model, so no window invents a row.
 @MainActor
 @Observable
 final class OnboardingSession {
     private(set) var permissions: Permissions?
+    private(set) var appNames: [String: String] = [:]
     private(set) var errorText: String?
     private(set) var isLoading = false
     private(set) var modelState = DictationModelState.unknown
 
     private var client: MaxClient?
 
-    /// The rows the window shows: none until maxd has answered.
+    /// The grant rows: none until maxd has answered.
     var steps: [OnboardingStep] {
         guard let permissions else { return [] }
-        return onboardingSteps(
-            permissions: permissions, dictationModelInstalled: modelState == .installed
-        )
+        return onboardingSteps(permissions: permissions, appNames: appNames)
     }
 
-    /// True only when every step is done, so "Done" stays off until the last grant.
+    /// True once the grants Max needs are given, so "Done" turns on.
     var isComplete: Bool {
         permissions != nil && onboardingIsComplete(steps)
     }
@@ -35,15 +35,17 @@ final class OnboardingSession {
         isLoading = true
         defer { isLoading = false }
         do {
-            if client == nil { client = try makeClient() }
+            if client == nil { client = try MacConnection.localClient() }
             guard let client else { return }
-            permissions = try await client.permissions()
+            let report = try await client.permissions()
+            appNames = installedAppNames(bundleIDs: report.automation.map(\.bundleID))
+            permissions = report
             errorText = nil
-            await readModelState()
+            await refreshModelState()
         } catch {
             permissions = nil
             client = nil
-            errorText = error.localizedDescription
+            errorText = localEngineErrorText(for: error)
         }
     }
 
@@ -58,11 +60,13 @@ final class OnboardingSession {
             try await DictationModel.install(locale: locale)
             modelState = .installed
         } catch {
-            modelState = .failed(error.localizedDescription)
+            modelState = .failed(dictationDownloadAdvice)
         }
     }
 
-    private func readModelState() async {
+    /// Reads whether the stored language's model is on this Mac, for when
+    /// the owner picks another language.
+    func refreshModelState() async {
         guard modelState != .downloading else { return }
         do {
             let locale = try dictationLocale(
@@ -71,16 +75,13 @@ final class OnboardingSession {
             let installed = await DictationModel.isInstalled(locale: locale)
             modelState = installed ? .installed : .missing
         } catch {
-            modelState = .failed(error.localizedDescription)
+            modelState = .failed(dictationDownloadAdvice)
         }
     }
 
-    /// The client over loopback with the token maxd wrote for this app.
-    private func makeClient() throws -> MaxClient {
-        guard let baseURL = MacConnection.engineURL else {
-            preconditionFailure("the engine URL literal is invalid")
-        }
-        let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
-        return MaxClient(baseURL: baseURL, deviceToken: token, session: .shared, diagnostics: .shared)
+    /// What the owner can do when the model cannot be read or fetched; the
+    /// system's own error text is not for the owner.
+    private var dictationDownloadAdvice: String {
+        String(localized: "Check your internet connection, then try again.")
     }
 }

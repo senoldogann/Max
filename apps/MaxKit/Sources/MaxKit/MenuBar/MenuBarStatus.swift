@@ -21,7 +21,7 @@ public enum MenuBarStatus: Equatable, Sendable {
         case .unknown: return "Max"
         case .idle: return String(localized: "Max is idle", bundle: .module)
         case .working(let count):
-            return String(localized: "Max is working (\(count) runs)", bundle: .module)
+            return String(localized: "Max is working · \(count) tasks", bundle: .module)
         case .notRunning: return String(localized: "Max is not running", bundle: .module)
         }
     }
@@ -35,7 +35,8 @@ public enum MenuBarStatus: Equatable, Sendable {
         }
     }
 
-    /// The tint of the glyph and of the status line.
+    /// The tint of the glyph. The status words stay `textPrimary`, so an
+    /// idle Max does not read as disabled.
     public var tint: MaxTheme.ColorToken {
         switch self {
         case .unknown: return .textTertiary
@@ -72,5 +73,5 @@ public func menuBarStatus(
 
 /// The question the inline confirmation asks before it stops every run.
 public func stopEverythingQuestion(count: Int) -> String {
-    String(localized: "Stop \(count) runs?", bundle: .module)
+    String(localized: "Stop \(count) tasks?", bundle: .module)
 }
