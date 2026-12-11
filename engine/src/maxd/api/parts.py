@@ -9,6 +9,7 @@ from maxd.api.run_launch import RunLauncher
 from maxd.approvals.broker import ApprovalBroker
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
+from maxd.live.handoff import OwnerControl
 from maxd.memory import MemoryFiles
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
@@ -37,3 +38,5 @@ class EngineParts:
     goals: GoalStore
     ideas: IdeaGeneration
     mcps: tuple[LocalMcp, ...]
+    #: Who holds control of each run; shared with the run's tools through the browser service.
+    owner_control: OwnerControl

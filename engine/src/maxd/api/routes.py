@@ -155,8 +155,8 @@ def register_routes(
     _register_message_route(protected, parts.launcher)
     register_run_events(protected, parts.run_store, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
-    register_live_route(app, parts.sessions, parts.live_hub, parts.desktop)
-    register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop)
+    register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
+    register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_approvals(protected, parts.approval_broker)
     register_goals(protected, parts.goals)
     register_schedules(
