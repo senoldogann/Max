@@ -1,8 +1,8 @@
 name: apps
 
 # Runs on every pull request so "build and test the apps" can be required on main:
-# when nothing under apps/ or assets/brand/ changed, the job is skipped, and a
-# skipped job passes.
+# when no app inputs changed, the jobs are skipped, and skipped jobs pass.
+# The UI suites launch maxd, so API and store changes are app inputs too.
 on:
   pull_request:
   push:
@@ -27,7 +27,7 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ .github/workflows/apps.yml .github/scripts/
+        run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ .github/workflows/apps.yml .github/scripts/
 
   maxkit:
     name: MaxKit tests

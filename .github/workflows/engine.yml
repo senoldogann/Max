@@ -1,7 +1,7 @@
 name: engine
 
 # Runs on every pull request so the "engine" check can be required on main: when
-# nothing under engine/ changed, the job is skipped, and a skipped job passes.
+# no engine inputs changed, the jobs are skipped, and skipped jobs pass.
 on:
   pull_request:
   push:
@@ -26,7 +26,7 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: .github/scripts/changed.sh "$BASE" engine engine/ .github/workflows/engine.yml .github/scripts/
+        run: .github/scripts/changed.sh "$BASE" engine engine/ defaults/ .github/workflows/engine.yml .github/scripts/
 
   engine:
     needs: changes
@@ -46,3 +46,23 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run basedpyright
       - run: uv run pytest
+
+  engine-mac:
+    name: engine tests (mac)
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Run macOS engine tests without live capture
+        env:
+          MAX_RUN_DESKTOP_LIVE: "0"
+        run: uv run pytest -m "mac and not live" -rs
