@@ -2476,6 +2476,38 @@
           }
         }
       }
+    },
+    "This copy of Max is older than your data, so Max kept the engine that was running. Install the latest Max to update." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This copy of Max is older than your data, so Max kept the version that was running. Install the latest Max to update."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Max kopyası verilerinden daha eski, bu yüzden Max çalışan sürümü korudu. Güncellemek için Max’in en son sürümünü yükle."
+          }
+        }
+      }
+    },
+    "Max could not read its database, so it kept the engine that was running. Open the logs before trying again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t read its database, so it kept the version that was running. Open the logs before trying again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max veritabanını okuyamadı, bu yüzden çalışan sürümü korudu. Tekrar denemeden önce günlüklere bak."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
