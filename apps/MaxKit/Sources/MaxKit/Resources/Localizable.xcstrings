@@ -639,6 +639,70 @@
         }
       }
     },
+    "Timed out: the job took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the job took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: iş çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: the memory tidy run took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the memory tidy run took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: hafıza düzenleme işi çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: the reply took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the reply took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: yanıt çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: this took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: this took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: bu iş çok uzun sürdü."
+          }
+        }
+      }
+    },
     "Timed out: the scheduled run took too long." : {
       "localizations" : {
         "en" : {

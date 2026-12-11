@@ -41,7 +41,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     let cards = cardLists(from: message)
     // An unknown kind has no words of its own, so the stored text reads
     // instead of an empty line.
-    let kindText = message.textKind?.text(locale: locale).flatMap { $0.isEmpty ? nil : $0 }
+    let kindText = (message.textKind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
     let storedText = kindText ?? message.text
     let text = cards.isEmpty ? storedText : textWithoutCardFallback(storedText, cardLists: cards)
     var mapped = ChatMessage(

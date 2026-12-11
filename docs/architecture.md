@@ -93,8 +93,11 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **API:** FastAPI. Except for health and pairing exchange, requests carry a device token. Loopback is not
   exempt, because `tailscale serve` delivers phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
-  OpenAPI schema can be written offline (`engine/scripts/generate_openapi.py`), but no generation step feeds
-  the apps: the MaxKit models are hand-written and mirror the wire shapes by hand, and generating them from
+  OpenAPI schema is committed as `engine/openapi.json`, the accepted API contract: a test fails when the
+  schema the engine generates (`engine/scripts/generate_openapi.py`) drifts from it, and a breaking removal
+  (path, field or enum value) against the previous committed schema passes only when
+  `engine/accepted-breaking-changes.md` lists it with a reason; regenerating alone does not accept it.
+  No generation step feeds the apps: the MaxKit models are hand-written and mirror the wire shapes by hand, and generating them from
   the schema is planned, not built. The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules. A

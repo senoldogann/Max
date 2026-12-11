@@ -7,7 +7,7 @@ import Foundation
 /// that carries it, and encodes back as its original raw value, never
 /// the literal string "unknown". Conforming types only map their known
 /// values; the wire form comes from here.
-public protocol OpenEnum: Codable, Equatable, Sendable {
+public protocol OpenEnum: Codable, Hashable, Sendable {
     /// The known case for a raw value, or `.unknown` for anything else.
     init(rawValue: String)
 
