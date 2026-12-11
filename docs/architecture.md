@@ -65,9 +65,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   pinned Python before stopping the old engine; the marketing version alone never decides. An install from
   before build ids holds its marketing version in that receipt, so it updates once. It atomically switches
   trees, keeps the previous engine until loopback health and the authenticated `GET /v1/version` report
-  that build, and restores it if startup fails. Restarting Max resumes
-  verification after an interrupted switch. The installer does not rewrite user data or roll back database
-  migrations. A symlinked development engine and the existing Login Items approval are never overwritten.
+  that build, and restores it if startup fails. Before it stops the running engine it runs
+  `maxd --schema-version` in the prepared environment and reads the database's `PRAGMA user_version`
+  through a read-only SQLite connection; an engine that knows fewer migrations than the database is refused
+  (`Install refused: engine schema N is older than database schema M` in `engine-install.log`), the running
+  engine is left alone, and later launches of the same app re-check that receipt without preparing again.
+  Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
+  database version with the old engine stopped) and removes it once the health verdict is in. Restarting
+  Max resumes verification after an interrupted switch, and discards a marker whose switch never happened.
+  The installer does not rewrite user data or roll back database migrations, except as described under
+  Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
@@ -492,12 +499,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Database migrations add tables, columns or indexes and keep existing data. A migration that must change a
   constraint rebuilds its table in SQLite's documented order and copies every row (the approvals rebuild for
   permission categories is the only one so far). An older maxd refuses a newer `user_version` (see Store), so
-  an engine rolled back across a migration starts only after the owner restores the backup below. A change that
-  drops or rewrites stored data needs a separate owner-approved plan.
+  the installer never installs one, and an engine rolled back across a migration starts only once the backup
+  below is restored. A change that drops or rewrites stored data needs a separate owner-approved plan.
   Before a new engine starts, Max stops the agent and copies maxd.sqlite3 and any WAL/SHM sidecars to
   `backups/maxd-<previous engine build id>.sqlite3` and matching sidecar names in its data directory.
-  The three latest backups are kept. The installer never writes the live database; if health fails, Max
-  rolls back only the engine and shows the backup path. Restoring database data is the owner's choice.
+  The three latest backups are kept. If health fails, Max rolls back the engine and shows the backup path.
+  It writes the live database only when the install marker shows the failed engine migrated it past the version
+  recorded before the switch, which the restored engine would refuse at every start: with MaxAgent stopped,
+  the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and the
+  backup is copied back. Without a marker (a switch begun by an older app) the database is left alone and
+  restoring it remains the owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.
