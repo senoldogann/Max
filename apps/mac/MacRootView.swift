@@ -87,6 +87,7 @@ struct MacRootView: View {
                 openApprovalsPanel(approvalID: nil)
             }
         }
+        .modifier(MacScreenDiagnostics(selection: selection))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)

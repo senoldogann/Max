@@ -1,3 +1,4 @@
+import AppKit
 import MaxKit
 import SwiftUI
 
@@ -35,6 +36,13 @@ struct MaxMacApp: App {
             )
                 .modifier(OnboardingLauncher(session: onboardingSession))
                 .preferredColorScheme(colorScheme(for: appearance))
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: NSApplication.willTerminateNotification
+                    )
+                ) { _ in
+                    DiagnosticsLog.shared.writeSnapshotAndWait(timeout: .seconds(2))
+                }
         }
         .defaultSize(width: 1100, height: 720)
 

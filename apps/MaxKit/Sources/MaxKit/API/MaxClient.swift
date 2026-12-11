@@ -50,14 +50,21 @@ public actor MaxClient {
     let deviceToken: String
     let session: URLSession
     let decoder = JSONDecoder()
+    /// The diagnostics trail every call records into. The apps pass the
+    /// shared log; tests pass one of their own, so a test trail never
+    /// mixes with the app's.
+    public nonisolated let diagnostics: DiagnosticsLog
 
     /// Maximum number of times the event stream is (re)opened.
     public static let maxEventAttempts = 5
 
-    public init(baseURL: URL, deviceToken: String, session: URLSession) {
+    public init(
+        baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog
+    ) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
         self.session = session
+        self.diagnostics = diagnostics
     }
 
     /// Reuses the existing device-authenticated browser stream for an explicit chat view.

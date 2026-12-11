@@ -81,6 +81,6 @@ final class OnboardingSession {
             preconditionFailure("the engine URL literal is invalid")
         }
         let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
-        return MaxClient(baseURL: baseURL, deviceToken: token, session: .shared)
+        return MaxClient(baseURL: baseURL, deviceToken: token, session: .shared, diagnostics: .shared)
     }
 }

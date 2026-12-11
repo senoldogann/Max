@@ -33,3 +33,27 @@ enum Destination: String, CaseIterable, Identifiable {
         DrawerTab(id: rawValue, title: title, icon: icon)
     }
 }
+
+/// The diagnostics hooks of the iOS root: a `screen` event on every tab
+/// change, and the snapshot write when the scene goes to the background,
+/// so the trail survives the system killing the app there.
+struct IOSDiagnosticsHooks: ViewModifier {
+    let selection: Destination
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: selection) { _, destination in
+                Task {
+                    await DiagnosticsLog.shared.record(
+                        .screen(at: .now, screen: destination.rawValue)
+                    )
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    Task { await DiagnosticsLog.shared.writeSnapshot() }
+                }
+            }
+    }
+}

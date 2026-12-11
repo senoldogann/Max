@@ -41,3 +41,20 @@ enum Destination: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// The diagnostics hook of the Mac root: a `screen` event on every
+/// sidebar destination change.
+struct MacScreenDiagnostics: ViewModifier {
+    let selection: Destination?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: selection) { _, destination in
+            guard let destination else { return }
+            Task {
+                await DiagnosticsLog.shared.record(
+                    .screen(at: .now, screen: destination.rawValue)
+                )
+            }
+        }
+    }
+}
