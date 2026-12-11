@@ -16,6 +16,7 @@ public enum ReportConnection: String, Codable, Equatable, Sendable {
         case .live: self = .live
         case .lost: self = .lost
         case .staleToken: self = .staleToken
+        case .updateNeeded: self = .needsUpdate
         }
     }
 }

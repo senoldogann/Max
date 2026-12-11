@@ -231,6 +231,10 @@ struct MacRootView: View {
                         switchToOffline(session: session)
                     case .staleToken:
                         Task { await connect() }
+                    case .updateNeeded:
+                        // Re-probing lands on the needs-update screen the
+                        // version gate shows, naming the side to update.
+                        Task { await connect() }
                     case .live:
                         break
                     }
@@ -318,6 +322,7 @@ struct MacRootView: View {
             }
             .onChange(of: session.connectionState) { _, state in
                 if state == .staleToken { Task { await connect() } }
+                if case .updateNeeded = state { Task { await connect() } }
             }
     }
 

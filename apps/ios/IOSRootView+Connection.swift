@@ -133,8 +133,9 @@ extension IOSRootView {
 
     /// Drops every session and shows the reason there is no connection,
     /// keeping the transition that decided it so a rejected token can
-    /// offer pairing again.
-    private func becomeUnavailable(
+    /// offer pairing again. Internal: the root view's connection-state
+    /// handler routes a mid-session update-needed here too.
+    func becomeUnavailable(
         reason: String, transition: ConnectionAttemptTransition?
     ) {
         chatSession?.stopWatching()

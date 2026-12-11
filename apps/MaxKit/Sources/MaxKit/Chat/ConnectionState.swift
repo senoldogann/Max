@@ -15,6 +15,11 @@ public enum ChatConnectionState: Equatable, Sendable {
     /// needed: the app reconnects with the token maxd last wrote instead
     /// of polling with one maxd no longer accepts.
     case staleToken
+    /// maxd now speaks another API version, or refused this build's
+    /// version with 426 mid-session: the same update-needed state the
+    /// version gate shows at connect, naming the side to update. The
+    /// roots leave the chat for that state; nothing retries into it.
+    case updateNeeded(UpdateSide)
 }
 
 /// What one probe of maxd found.
@@ -28,6 +33,9 @@ public enum ConnectionSignal: Equatable, Sendable {
     case unreachable
     /// maxd answered 401: it is up, but this token is no longer accepted.
     case unauthorized
+    /// maxd's API version no longer matches this build's, or it answered
+    /// 426: the side that must update.
+    case updateNeeded(UpdateSide)
 }
 
 /// The connection state after one signal, as a pure function of the state
@@ -48,11 +56,10 @@ public func resolveConnectionTransition(
         return .live
     case (_, .unauthorized):
         return .staleToken
-    case (.live, .unreachable):
-        return .lost
-    case (.lost, .unreachable):
-        return .lost
-    case (.staleToken, .unreachable):
+    case (_, .updateNeeded(let side)):
+        return .updateNeeded(side)
+    case (.live, .unreachable), (.lost, .unreachable),
+        (.staleToken, .unreachable), (.updateNeeded, .unreachable):
         return .lost
     }
 }
@@ -69,6 +76,9 @@ public enum ConnectionAttemptOutcome: Equatable, Sendable {
     case connectionError
     /// maxd answered 401: it is up, but this token is no longer accepted.
     case tokenRejected
+    /// maxd answered 426: it no longer speaks this build's API version,
+    /// so this app must update.
+    case updateNeeded
     /// maxd answered another HTTP error.
     case httpError(statusCode: Int)
     /// The attempt failed some other way, such as an undecodable answer.
@@ -101,6 +111,8 @@ public func resolveConnectionAttempt(
         return .openOffline
     case .tokenRejected:
         return .unavailableTokenRejected
+    case .updateNeeded:
+        return .unavailableUpdateNeeded(.app)
     case .httpError(let statusCode):
         return .unavailableHTTPError(statusCode: statusCode)
     case .otherError:
@@ -142,16 +154,28 @@ public func unavailableAction(
 }
 
 /// The outcome of a failed connection attempt, from its error: a transport
-/// failure is a connection error, a 401 is a rejected token, any other
-/// HTTP answer keeps its status code, and the rest is an other error.
+/// failure is a connection error, a 401 is a rejected token, a 426 is an
+/// app update, any other HTTP answer keeps its status code, and the rest
+/// is an other error.
 public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutcome {
     if isConnectionError(error) {
         return .connectionError
     }
-    if let clientError = error as? MaxClientError,
-        case .http(let statusCode, _) = clientError
-    {
-        return statusCode == 401 ? .tokenRejected : .httpError(statusCode: statusCode)
+    if let clientError = error as? MaxClientError {
+        switch clientError {
+        case .updateNeeded:
+            return .updateNeeded
+        case .http(let statusCode, _):
+            if statusCode == 401 {
+                return .tokenRejected
+            }
+            if statusCode == 426 {
+                return .updateNeeded
+            }
+            return .httpError(statusCode: statusCode)
+        default:
+            return .otherError
+        }
     }
     return .otherError
 }

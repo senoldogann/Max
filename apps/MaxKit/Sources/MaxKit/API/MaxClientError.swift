@@ -4,6 +4,11 @@ import Foundation
 /// response body so callers can show the engine's own reason.
 public enum MaxClientError: Error, Equatable {
     case http(statusCode: Int, body: String)
+    /// The engine answered 426: it no longer speaks this build's API
+    /// version, so this app must update. The same state the version gate
+    /// shows at connect; never retried, since the answer cannot change
+    /// until the app does. `body` is the engine's own detail.
+    case updateNeeded(body: String)
     case invalidResponse
     /// The request URL for a route could not be built, so the call never left the app.
     case invalidURL(path: String)
@@ -70,6 +75,18 @@ public struct PolicyFailure: Error, Equatable, Sendable {
 }
 
 extension MaxClientError {
+    /// The error for one non-success HTTP answer: a 426 is the engine
+    /// refusing this build's API version, which is its own update-needed
+    /// state, not a plain HTTP failure. Every transport path (REST, the
+    /// event stream, the live view) builds its error here, so no path can
+    /// surface a 426 as a retryable or generic failure.
+    static func httpError(statusCode: Int, body: String) -> MaxClientError {
+        if statusCode == 426 {
+            return .updateNeeded(body: body)
+        }
+        return .http(statusCode: statusCode, body: body)
+    }
+
     /// The decoding failure for one response body, keeping the field
     /// that failed instead of only the decoder's message.
     init(decoding error: Error) {
@@ -129,6 +146,8 @@ extension MaxClientError: LocalizedError {
         switch self {
         case .http(let statusCode, let body):
             return String(localized: "maxd returned HTTP \(statusCode): \(body)", bundle: .module)
+        case .updateNeeded:
+            return updateNeededMessage(side: .app)
         case .invalidResponse:
             return String(localized: "maxd returned a response that was not HTTP", bundle: .module)
         case .invalidURL(let path):

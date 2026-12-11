@@ -135,6 +135,12 @@ private func memoryGoalTitleText(
 
 private func genericTitleText(category: ApprovalCategory, locale: Locale) -> String {
     switch category {
+    case .webBrowsing:
+        return titleText("Allow Max to browse the web?", locale: locale)
+    case .desktopControl:
+        return titleText("Allow Max to control this Mac?", locale: locale)
+    case .memory:
+        return titleText("Allow Max to edit its memory?", locale: locale)
     case .payment:
         return titleText("Allow Max to make this payment?", locale: locale)
     case .send:

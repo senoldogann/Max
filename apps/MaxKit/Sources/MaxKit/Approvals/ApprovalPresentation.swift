@@ -18,6 +18,9 @@ public struct ApprovalRowPresentation: Equatable, Sendable {
 /// An unknown category has no glyph of its own, so it reads as neutral.
 public func approvalCategoryIcon(_ category: ApprovalCategory) -> MaxIcon {
     switch category {
+    case .webBrowsing: return .globe
+    case .desktopControl: return .monitor
+    case .memory: return .fileText
     case .payment: return .wallet
     case .send: return .send
     case .delete: return .fileText
@@ -168,4 +171,52 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     }
     guard let key else { return label }
     return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+}
+
+/// The categories of one approval as one caption line for the lists, in
+/// the engine's catalog order: every category the approval covers, never
+/// only the most specific one.
+public func approvalCategoryLine(
+    _ categories: [ApprovalCategory], locale: Locale
+) -> String {
+    categories.map { $0.label(locale: locale) }.joined(separator: " · ")
+}
+
+/// The detail rows the approval card draws: one Category row per category
+/// the approval covers, with the engine's detail rows around them.
+///
+/// The engine's own single Category detail row is replaced by the full
+/// set at its position, so no category is shown twice and none is
+/// dropped; with no detail rows, or none of them a Category row, the
+/// category rows stand first. An older engine that sent one category
+/// reads exactly as before.
+public func approvalCardRows(
+    categories: [ApprovalCategory],
+    details: [ApprovalDetail],
+    locale: Locale
+) -> [ApprovalDetailRow] {
+    let categoryRows = categories.map { category in
+        ApprovalDetailRow(
+            label: String(
+                localized: LocalizedStringResource("Category", locale: locale, bundle: .module)
+            ),
+            value: category.label(locale: locale)
+        )
+    }
+    var rows: [ApprovalDetailRow] = []
+    var placedCategories = false
+    for detail in details {
+        if detail.label == "Category" {
+            if !placedCategories {
+                rows.append(contentsOf: categoryRows)
+                placedCategories = true
+            }
+        } else {
+            rows.append(contentsOf: approvalDetailRows([detail], locale: locale))
+        }
+    }
+    if !placedCategories {
+        rows.insert(contentsOf: categoryRows, at: 0)
+    }
+    return rows
 }

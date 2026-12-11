@@ -79,7 +79,7 @@ final class ChatComponentsTests: XCTestCase {
         )
         XCTAssertTrue(showsChatTypingIndicator(tool))
         XCTAssertFalse(showsChatTypingIndicator(applying(.done, at: now, to: started)))
-        let waiting = requestingApproval(ApprovalRequestedEvent(id: "one", category: .send, summary: "Send"), in: started)
+        let waiting = requestingApproval(ApprovalRequestedEvent(id: "one", category: .send, categories: [.send], summary: "Send"), in: started)
         XCTAssertFalse(showsChatTypingIndicator(waiting))
     }
 

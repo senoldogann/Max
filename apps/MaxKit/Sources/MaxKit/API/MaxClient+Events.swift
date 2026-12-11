@@ -72,7 +72,8 @@ extension MaxClient {
         switch error {
         case .http(let statusCode, _): return statusCode >= 500
         case .invalidResponse, .streamEndedEarly: return true
-        case .invalidURL, .decodingFailed, .policy: return false
+        // A 426 cannot succeed on a retry: the app must update first.
+        case .invalidURL, .decodingFailed, .policy, .updateNeeded: return false
         }
     }
 
@@ -83,10 +84,14 @@ extension MaxClient {
         lastEventID: inout String?,
         continuation: AsyncThrowingStream<RunEvent, Error>.Continuation
     ) async throws -> Bool {
-        let url = baseURL.appendingPathComponent("v1/runs/\(runID)/events")
-            .appending(queryItems: [URLQueryItem(name: "include_started", value: "true")])
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
+        // Built by the same request builder as every REST call, so the
+        // stream carries the device token and the API version header a
+        // protected route requires; only the Accept differs.
+        var request = try authorizedRequest(
+            method: .get,
+            path: "v1/runs/\(runID)/events",
+            query: [URLQueryItem(name: "include_started", value: "true")]
+        )
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         if let lastEventID {
             request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID")
@@ -100,7 +105,7 @@ extension MaxClient {
             for try await byte in bytes {
                 body.append(byte)
             }
-            throw MaxClientError.http(
+            throw MaxClientError.httpError(
                 statusCode: http.statusCode,
                 body: String(decoding: body, as: UTF8.self)
             )
@@ -171,6 +176,7 @@ extension MaxClient {
             case .invalidURL: return "invalid_url"
             case .streamEndedEarly: return "stream_ended_early"
             case .policy(let failure): return "policy_\(failure.code)"
+            case .updateNeeded: return "http_426"
             }
         }
         if let urlError = error as? URLError {

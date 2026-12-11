@@ -148,7 +148,15 @@ public actor LiveClient {
         continuation: AsyncThrowingStream<LiveStreamEvent, Error>.Continuation
     ) async throws {
         let url = baseURL.appendingPathComponent("v1/live")
-        let socket = session.webSocketTask(with: url)
+        // The upgrade is a protected device route like the REST calls, so
+        // it carries the API version header; the token still travels as
+        // the first message, as browsers cannot set headers.
+        var request = URLRequest(url: url)
+        request.setValue(
+            ClientVersion.current.apiHeaderValue,
+            forHTTPHeaderField: ClientVersion.apiHeaderField
+        )
+        let socket = session.webSocketTask(with: request)
         task = socket
         socket.resume()
         defer {
@@ -166,6 +174,9 @@ public actor LiveClient {
                 : .watchBrowser(maxWidth: maxWidth, maxHeight: maxHeight)
             try await send(watch, on: socket)
         } catch {
+            if Self.refusedForUpdate(socket) {
+                throw MaxClientError.updateNeeded(body: "")
+            }
             if socket.closeCode.rawValue == 4401 {
                 throw LiveClientError.unauthorized
             }
@@ -177,6 +188,9 @@ public actor LiveClient {
                 message = try await socket.receive()
             } catch {
                 if Task.isCancelled { throw error }
+                if Self.refusedForUpdate(socket) {
+                    throw MaxClientError.updateNeeded(body: "")
+                }
                 switch socket.closeCode {
                 case .invalid: throw error
                 case .normalClosure:
@@ -201,6 +215,26 @@ public actor LiveClient {
         }
     }
 
+    /// Whether the engine refused this build's API version: an HTTP 426 on
+    /// the upgrade, or a close with code 4426. The engine cannot answer
+    /// 426 on the live-view WebSocket, so on a version mismatch it sends
+    /// an `api_version_mismatch` message and closes with 4426 before
+    /// reading the token; whichever of the two the client sees first is
+    /// the same update-needed state the version gate shows, not a
+    /// live-view failure, so the stream throws
+    /// `MaxClientError.updateNeeded` and the owner reads the update
+    /// sentence instead of a socket error.
+    private static func refusedForUpdate(_ socket: URLSessionWebSocketTask) -> Bool {
+        (socket.response as? HTTPURLResponse)?.statusCode == 426
+            || isVersionMismatchClose(code: socket.closeCode.rawValue)
+    }
+
+    /// Whether a close code is the engine's API-version refusal (4426),
+    /// the WebSocket counterpart of an HTTP 426.
+    static func isVersionMismatchClose(code: Int) -> Bool {
+        code == 4426
+    }
+
     /// The idle state in a `{"browser_idle": ...}` message, or nil when
     /// the text is not one. Checked before the error path: an idle message
     /// carries no `error` key, so it is not an error.
@@ -212,15 +246,26 @@ public actor LiveClient {
     }
 
     private func handleTextMessage(_ text: String) throws {
+        throw Self.error(forTextMessage: text)
+    }
+
+    /// The error one text message means. An `api_version_mismatch`
+    /// message is the engine refusing this build's API version before
+    /// the 4426 close, so it maps to the same update-needed state as
+    /// an HTTP 426, never a coded live-view failure.
+    static func error(forTextMessage text: String) -> Error {
         guard let data = text.data(using: .utf8),
             let error = try? JSONDecoder().decode(ErrorMessage.self, from: data)
         else {
-            throw LiveClientError.invalidMessage(text)
+            return LiveClientError.invalidMessage(text)
+        }
+        if error.code == "api_version_mismatch" {
+            return MaxClientError.updateNeeded(body: error.error)
         }
         if let code = error.code {
-            throw LiveClientError.codedError(code: code, message: error.error)
+            return LiveClientError.codedError(code: code, message: error.error)
         }
-        throw LiveClientError.serverError(error.error)
+        return LiveClientError.serverError(error.error)
     }
 
     private func send(

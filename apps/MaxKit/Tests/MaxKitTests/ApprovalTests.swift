@@ -15,7 +15,7 @@ final class ApprovalTests: XCTestCase {
         _ id: String, in transcript: ChatTranscript
     ) -> ChatTranscript {
         applying(
-            .approvalRequested(ApprovalRequestedEvent(id: id, category: .send, summary: "Send the reply to Acme")),
+            .approvalRequested(ApprovalRequestedEvent(id: id, category: .send, categories: [.send], summary: "Send the reply to Acme")),
             at: now,
             to: transcript
         )
@@ -183,6 +183,101 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(approval.details?.last?.sensitive, true)
     }
 
+    /// Every category an approval covers decodes from the approvals list,
+    /// in the engine's order, with the single category the most specific.
+    func testApprovalDecodesEveryCategory() throws {
+        let approval = try JSONDecoder().decode(
+            Approval.self,
+            from: Data(
+                #"{"id":"a5","run_id":"r1","tool":"browser_act","category":"send","categories":["web_browsing","desktop_control","send"],"summary":"Send","status":"pending","created_at":"2026-12-10T04:31:00+00:00","decided_at":null,"decided_by_device":null}"#
+                    .utf8
+            )
+        )
+        XCTAssertEqual(approval.category, .send)
+        XCTAssertEqual(approval.categories, [.webBrowsing, .desktopControl, .send])
+        XCTAssertEqual(
+            approvalCategoryLine(approval.categories, locale: Locale(identifier: "en_US")),
+            "Web browsing · Mac control · Send"
+        )
+        XCTAssertEqual(
+            approvalCategoryLine(approval.categories, locale: Locale(identifier: "tr")),
+            "Web’de gezinme · Mac’i kontrol etme · Gönder"
+        )
+
+        let decoded = try JSONDecoder().decode(
+            Approval.self, from: JSONEncoder().encode(approval)
+        )
+        XCTAssertEqual(decoded.categories, approval.categories)
+    }
+
+    /// An older engine sent no categories array, and an empty one covers
+    /// nothing: both read as the single category, never fewer than today.
+    func testApprovalWithoutCategoriesReadsAsTheSingleCategory() throws {
+        for extra in ["", #","categories":[]"#] {
+            let approval = try JSONDecoder().decode(
+                Approval.self,
+                from: Data(
+                    "{\"id\":\"a6\",\"run_id\":\"r1\",\"tool\":\"memory_write\",\"category\":\"memory\"\(extra),\"summary\":\"Remember\",\"status\":\"pending\",\"created_at\":\"2026-12-10T04:31:00+00:00\",\"decided_at\":null,\"decided_by_device\":null}"
+                        .utf8
+                )
+            )
+            XCTAssertEqual(approval.categories, [.memory])
+        }
+    }
+
+    /// An unknown value in the array decodes as `.unknown` and round-trips,
+    /// instead of dropping the whole approvals list.
+    func testUnknownCategoryInTheArrayDecodesAndRoundTrips() throws {
+        let approval = try JSONDecoder().decode(
+            Approval.self,
+            from: Data(
+                #"{"id":"a7","run_id":"r1","tool":"teleport","category":"send","categories":["desktop_control","teleport","send"],"summary":"Send","status":"pending","created_at":"2026-12-10T04:31:00+00:00","decided_at":null,"decided_by_device":null}"#
+                    .utf8
+            )
+        )
+        XCTAssertEqual(
+            approval.categories, [.desktopControl, .unknown(raw: "teleport"), .send]
+        )
+        let decoded = try JSONDecoder().decode(
+            Approval.self, from: JSONEncoder().encode(approval)
+        )
+        XCTAssertEqual(decoded.categories, approval.categories)
+    }
+
+    /// The card shows one Category row per covered category: the engine's
+    /// single Category detail row is replaced by the full set at its
+    /// position, and with no details the category rows stand alone.
+    func testCardRowsShowEveryCategory() {
+        let categories: [ApprovalCategory] = [.desktopControl, .send]
+        let english = Locale(identifier: "en_US")
+
+        let withDetails = approvalCardRows(
+            categories: categories,
+            details: [
+                ApprovalDetail(label: "App", value: "Mail"),
+                ApprovalDetail(label: "Category", value: "Send"),
+                ApprovalDetail(label: "Button", value: "Send now"),
+            ],
+            locale: english
+        )
+        XCTAssertEqual(
+            withDetails.map(\.label),
+            ["App", "Category", "Category", "Button"]
+        )
+        XCTAssertEqual(
+            withDetails.map(\.value),
+            ["Mail", "Mac control", "Send", "Send now"]
+        )
+
+        let bare = approvalCardRows(categories: categories, details: [], locale: english)
+        XCTAssertEqual(bare.map(\.label), ["Category", "Category"])
+        XCTAssertEqual(bare.map(\.value), ["Mac control", "Send"])
+
+        let single = approvalCardRows(categories: [.send], details: [], locale: english)
+        XCTAssertEqual(single.count, 1)
+        XCTAssertEqual(single[0].value, "Send")
+    }
+
     func testUnknownApprovalIconDecodesAsGeneric() throws {
         let icon = try JSONDecoder().decode(ApprovalIcon.self, from: Data(#""hologram""#.utf8))
         XCTAssertEqual(icon, .generic)
@@ -246,7 +341,8 @@ final class ApprovalTests: XCTestCase {
         let transcript = applying(
             .approvalRequested(
                 ApprovalRequestedEvent(
-                    id: "a1", category: .payment, summary: "Payment",
+                    id: "a1", category: .payment, categories: [.webBrowsing, .payment],
+                    summary: "Payment",
                     titleKey: .browserSubmitForm,
                     titleArgs: ApprovalTitleArgs(site: "shop.example", control: "Pay now"),
                     icon: .browser,
@@ -256,6 +352,7 @@ final class ApprovalTests: XCTestCase {
             at: now,
             to: running()
         )
+        XCTAssertEqual(transcript.approvals[0].categories, [.webBrowsing, .payment])
         XCTAssertEqual(transcript.approvals[0].titleKey, .browserSubmitForm)
         XCTAssertEqual(transcript.approvals[0].titleArgs.control, "Pay now")
         XCTAssertEqual(transcript.approvals[0].icon, .browser)
@@ -357,6 +454,7 @@ final class ApprovalTests: XCTestCase {
     ) -> Approval {
         Approval(
             id: id, runID: "r1", tool: "send_message", category: category,
+            categories: [category],
             summary: "Send the reply to Acme", status: status,
             createdAt: createdAt, decidedAt: decidedAt, decidedByDevice: nil,
             conversationTitle: conversationTitle, scheduleID: scheduleID
@@ -371,6 +469,15 @@ final class ApprovalTests: XCTestCase {
     }
 
     func testCategoryLabels() {
+        XCTAssertEqual(
+            ApprovalCategory.webBrowsing.label,
+            String(localized: "Web browsing", bundle: .module)
+        )
+        XCTAssertEqual(
+            ApprovalCategory.desktopControl.label,
+            String(localized: "Mac control", bundle: .module)
+        )
+        XCTAssertEqual(ApprovalCategory.memory.label, String(localized: "Memory", bundle: .module))
         XCTAssertEqual(ApprovalCategory.payment.label, String(localized: "Payment", bundle: .module))
         XCTAssertEqual(ApprovalCategory.send.label, String(localized: "Send", bundle: .module))
         XCTAssertEqual(ApprovalCategory.delete.label, String(localized: "Delete", bundle: .module))
@@ -406,6 +513,9 @@ final class ApprovalTests: XCTestCase {
     /// en_US: the labels above compare against the catalog in the
     /// machine's locale, so this test pins the keys' English values.
     func testCategoryLabelsAreEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Web browsing"), "Web browsing")
+        XCTAssertEqual(englishString("Mac control"), "Mac control")
+        XCTAssertEqual(englishString("Memory"), "Memory")
         XCTAssertEqual(englishString("Payment"), "Payment")
         XCTAssertEqual(englishString("Send"), "Send")
         XCTAssertEqual(englishString("Delete"), "Delete")
@@ -415,6 +525,18 @@ final class ApprovalTests: XCTestCase {
 
     private static let decidedJSON =
         #"{"id":"a1","run_id":"r1","tool":"send_message","category":"send","summary":"Send the reply to Acme","status":"allowed","created_at":"2026-12-10T04:30:00+00:00","decided_at":"2026-12-10T04:30:05+00:00","decided_by_device":3}"#
+
+    /// The new category labels' Turkish copy, resolved from the catalog:
+    /// the words `docs/permissions.md` gives the permission rows.
+    func testCategoryLabelsInTurkish() {
+        let turkish = Locale(identifier: "tr")
+        func string(_ key: String.LocalizationValue) -> String {
+            String(localized: LocalizedStringResource(key, locale: turkish, bundle: .module))
+        }
+        XCTAssertEqual(string("Web browsing"), "Web’de gezinme")
+        XCTAssertEqual(string("Mac control"), "Mac’i kontrol etme")
+        XCTAssertEqual(string("Category"), "Kategori")
+    }
 
     /// The status texts' English copy, pinned in en_US.
     func testStatusTextsAreEnglishInEnglishLocale() {
