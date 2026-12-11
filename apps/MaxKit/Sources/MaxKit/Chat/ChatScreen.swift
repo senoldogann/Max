@@ -13,6 +13,8 @@ public struct ChatScreen: View {
     @Bindable private var session: ChatSession
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
+    /// The open drawer hides the composer; it keeps its place so the transcript never moves.
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
     @State private var transcriptViewportHeight: CGFloat = 0
     /// The topmost visible row: the scroll position's identity, so a
     /// re-layout (an appearance change) keeps that row in view.
@@ -169,6 +171,8 @@ public struct ChatScreen: View {
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
+                    .opacity(isBehindDrawer ? 0 : 1)
+                    .accessibilityHidden(isBehindDrawer)
             }
             // A bubble popping in, the dots starting, the card showing or an approval
             // appearing all scroll to the one last item, so a bubble that pops in above

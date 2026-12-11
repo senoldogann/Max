@@ -6,16 +6,9 @@ import SwiftUI
 /// reach it says so and keeps search and compose waiting.
 extension IOSRootView {
 
-    /// A light dim over the live screen. The drawer slides over the screen, so the screen
-    /// stays visible at the right edge and never turns into a grey blur.
+    /// The dim over the live screen, which also closes the drawer on a tap.
     var drawerScrim: some View {
-        Color.black
-            .opacity(MaxTheme.Shadow.scrimOpacity)
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture(perform: closeDrawer)
-            .accessibilityLabel("Close the menu")
-            .transition(.opacity)
+        DrawerScrim(onClose: closeDrawer)
     }
 
     func drawer(width: CGFloat) -> some View {
@@ -89,5 +82,26 @@ extension IOSRootView {
 
     func closeDrawer() {
         isDrawerPresented = false
+    }
+}
+
+/// A black dim over the live screen while the drawer is open, light in light mode and strong in
+/// dark mode, so the pushed-aside screen reads as inactive in both. The screen stays visible at
+/// the right edge and never turns into a grey blur. It is the accessible "Close the menu" button.
+struct DrawerScrim: View {
+    let onClose: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Color.black
+            .opacity(DrawerLayout.scrimOpacity(for: colorScheme))
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onClose)
+            .accessibilityElement()
+            .accessibilityLabel("Close the menu")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(perform: onClose)
+            .transition(.opacity)
     }
 }

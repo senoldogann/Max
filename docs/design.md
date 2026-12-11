@@ -37,6 +37,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `groupedSurface` | `#FFFFFF` | `#2C2C2E` | grouped settings cards, lighter than their page in dark mode too |
 | `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
 | `destructiveText` | `#C8333A` | `#FF6369` | destructive words the owner reads, such as "Unpair this iPhone" (4.5:1 on grouped cards) |
+| `scrim` | black at 16% | black at 50% | the dim over the live screen while the drawer is open (`Shadow.scrimOpacityLight` / `Dark`) |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
@@ -218,7 +219,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   a new conversation, shows it in Chat and closes the drawer. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
   The drawer covers 84% of the screen and the live screen slides right by that width, keeps a 24 pt corner radius,
-  and only takes a light scrim (black at 16%) — never a grey blur.
+  and takes a black scrim (`scrim`: 16% in light mode, 50% in dark mode, where a light dim is lost on the black
+  chat) — never a grey blur. While the drawer is open the live screen's floating chrome (the top circles, the
+  avatar and its pill, the composer) fades out, so only the dimmed content strip shows; tapping it closes the
+  drawer, and VoiceOver reads it as the "Close the menu" button.
 - **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot), titles in `textPrimary`;
   rows = square checkbox (24 pt, radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis-vertical`
   (20 pt, `textSecondary`); the checkbox and the menu each answer to a 44 pt square without moving off the margins.

@@ -144,6 +144,7 @@ struct IOSRootView: View {
             .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.size.width }, action: { width in
                 containerWidth = width
             })
+            .environment(\.maxIsBehindDrawer, isDrawerPresented)
             .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
