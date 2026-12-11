@@ -309,6 +309,8 @@ struct IOSRootView: View {
             openConversation(conversationID)
         case .schedule:
             profileSheetSegment = .schedules
+        case .unknown:
+            break
         }
     }
 }

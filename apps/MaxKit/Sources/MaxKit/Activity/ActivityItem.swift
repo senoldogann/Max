@@ -1,59 +1,5 @@
 import Foundation
 
-/// What Max did, as `GET /v1/activity` names it. Mirrors the engine's `ActivityKind`.
-public enum ActivityKind: String, Codable, CaseIterable, Sendable {
-    case chat
-    case scheduled
-    case interrupted
-    case failed
-}
-
-/// The glyph the engine gives an activity item. Mirrors the engine's `ActivityIcon`.
-public enum ActivityIcon: String, Codable, CaseIterable, Sendable {
-    case chat
-    case clock
-    case alert
-}
-
-/// What state a row is in: waiting for the owner's decision, or the run's
-/// outcome once it ends. Mirrors the engine's `ActivityState`.
-public enum ActivityState: String, Codable, CaseIterable, Sendable {
-    case waiting
-    case finished
-    case failed
-    case interrupted
-}
-
-/// The catalog table the action words live in: `ActivityActions.xcstrings`,
-/// so the Activity strings stay together instead of spreading through the
-/// shared `Localizable.xcstrings`.
-let activityActionsTable = "ActivityActions"
-
-/// What Max did in one run, as `GET /v1/activity` names it. Mirrors the
-/// engine's `ActivityActionKind`.
-///
-/// The set is closed: the engine never sends a tool id, so a row can show
-/// words in every language instead of code. A kind this app does not know
-/// fails decoding, the same way the other closed sets do.
-public enum ActivityActionKind: String, Codable, CaseIterable, Sendable {
-    case browsedWeb = "browsed_web"
-    case usedMac = "used_mac"
-    case readGoals = "read_goals"
-    case updatedGoals = "updated_goals"
-    case updatedMemory = "updated_memory"
-    case replied
-}
-
-/// What a row's title is: the run's prompt, or one of the engine's own
-/// fallbacks. Mirrors the engine's `ActivityTitleKind`.
-public enum ActivityTitleKind: String, Codable, CaseIterable, Sendable {
-    case prompt
-    case scheduled
-    case chat
-    case restarted
-    case memoryTidy = "memory_tidy"
-}
-
 /// Why an activity row could not be read.
 public enum ActivityMappingError: Error, Equatable {
     case unknownKind(String)
@@ -96,8 +42,8 @@ extension ActivityMappingError: LocalizedError {
 /// One activity timeline row: what Max did in one finished run.
 ///
 /// Mirrors the engine's `ActivityItemOut` exactly. The wire names are snake case,
-/// and a kind, icon, state or title kind this app does not know fails decoding with
-/// `ActivityMappingError` instead of falling back to a guess. `approvalID`
+/// and a kind, icon, state, title kind or action this app does not know
+/// decodes as `.unknown` instead of failing the whole list. `approvalID`
 /// names the approval a waiting run asked for, so the row can open it; every
 /// other row carries nil, and an older maxd sends no key at all. `state`
 /// says what the row is, so a waiting row is told from a finished one of
@@ -179,22 +125,10 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
 extension ActivityItem: Decodable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let rawKind = try container.decode(String.self, forKey: .kind)
-        guard let kind = ActivityKind(rawValue: rawKind) else {
-            throw ActivityMappingError.unknownKind(rawKind)
-        }
-        let rawIcon = try container.decode(String.self, forKey: .icon)
-        guard let icon = ActivityIcon(rawValue: rawIcon) else {
-            throw ActivityMappingError.unknownIcon(rawIcon)
-        }
-        let rawState = try container.decode(String.self, forKey: .state)
-        guard let state = ActivityState(rawValue: rawState) else {
-            throw ActivityMappingError.unknownState(rawState)
-        }
-        let rawTitleKind = try container.decode(String.self, forKey: .titleKind)
-        guard let titleKind = ActivityTitleKind(rawValue: rawTitleKind) else {
-            throw ActivityMappingError.unknownTitleKind(rawTitleKind)
-        }
+        let kind = try container.decode(ActivityKind.self, forKey: .kind)
+        let icon = try container.decode(ActivityIcon.self, forKey: .icon)
+        let state = try container.decode(ActivityState.self, forKey: .state)
+        let titleKind = try container.decode(ActivityTitleKind.self, forKey: .titleKind)
         let id = try container.decode(String.self, forKey: .id)
         let approvalSummary = try container.decodeIfPresent(String.self, forKey: .approvalSummary)
         if state == .waiting && approvalSummary == nil {
@@ -225,12 +159,7 @@ extension ActivityItem: Decodable {
         errorCode = try container.decodeIfPresent(RunErrorCode.self, forKey: .errorCode)
         errorDetail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
         let rawActions = try container.decodeIfPresent([String].self, forKey: .actions) ?? []
-        actions = try rawActions.map { rawAction in
-            guard let action = ActivityActionKind(rawValue: rawAction) else {
-                throw ActivityMappingError.unknownAction(rawAction)
-            }
-            return action
-        }
+        actions = rawActions.map(ActivityActionKind.init(rawValue:))
         conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle)
         isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
     }
@@ -269,6 +198,8 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
         )
     case .memoryTidy:
         return String(localized: LocalizedStringResource("Tidy up memory", locale: locale, bundle: .module))
+    case .unknown:
+        return item.title
     }
 }
 
@@ -306,6 +237,7 @@ public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> 
     case .updatedGoals: return word("Updated your goals")
     case .updatedMemory: return word("Updated its memory")
     case .replied: return word("Replied")
+    case .unknown: return word("Unknown")
     }
 }
 
@@ -347,6 +279,8 @@ private func activityOriginText(for item: ActivityItem, locale: Locale) -> Strin
             return nil
         }
         return title
+    case .unknown:
+        return nil
     }
 }
 

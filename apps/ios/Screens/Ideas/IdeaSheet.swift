@@ -2,11 +2,13 @@ import SwiftUI
 import MaxKit
 
 /// The label of the button that accepts an idea: a chat idea starts a
-/// chat, a schedule idea adds a schedule that waits paused for review.
+/// chat, a schedule idea adds a schedule that waits paused for review, and
+/// a kind this build does not know starts whatever the engine creates.
 func ideaAcceptTitle(_ kind: IdeaKind) -> LocalizedStringResource {
     switch kind {
     case .chat: return "Start"
     case .schedule: return "Add schedule"
+    case .unknown: return "Start"
     }
 }
 

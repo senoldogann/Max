@@ -136,6 +136,8 @@ struct MacIdeasScreen: View {
                 onOpenConversation(conversationID)
             case .schedule:
                 savedScheduleNote = true
+            case .unknown:
+                break
             }
         }
     }

@@ -11,8 +11,36 @@ public struct ActiveRun: Identifiable, Equatable, Sendable, Decodable {
     public var createdAt: String
     public var status: Status?
 
-    public enum Status: String, Decodable, Equatable, Sendable {
+    /// The state of one unfinished run, as `GET /v1/runs/active` names it.
+    ///
+    /// An unknown status from a newer engine decodes as `.unknown`
+    /// instead of dropping the run from the list.
+    public enum Status: OpenEnum {
         case queued, running
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "queued": self = .queued
+            case "running": self = .running
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        /// The wire value, so an unknown status round-trips unchanged.
+        public var rawValue: String {
+            switch self {
+            case .queued: return "queued"
+            case .running: return "running"
+            case .unknown(let raw): return raw
+            }
+        }
+
+        /// Whether the engine sent a status this build does not know yet.
+        public var isUnknown: Bool {
+            if case .unknown = self { return true }
+            return false
+        }
     }
 
     public init(id: String, conversationID: String, scheduleID: String?, createdAt: String) {

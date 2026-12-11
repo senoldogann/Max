@@ -147,6 +147,8 @@ public struct ApprovalCard: View {
             MaxTheme.text(localized("Denied"), style: .caption, color: .textSecondary)
         case .expired:
             MaxTheme.text(localized("Expired"), style: .caption, color: .textSecondary)
+        case .unknown:
+            MaxTheme.text(localized("Unknown"), style: .caption, color: .textSecondary)
         }
     }
 }

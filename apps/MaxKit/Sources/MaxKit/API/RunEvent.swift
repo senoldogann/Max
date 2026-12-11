@@ -1,0 +1,122 @@
+import Foundation
+
+/// One run event payload, decoded on its `type` field.
+///
+/// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
+/// `approval_requested` and `approval_resolved`. An unknown event type
+/// throws, so the stream can skip it; an unknown approval category or
+/// resolution decodes as `.unknown` instead of failing.
+public enum RunEvent: Equatable, Sendable {
+    case started
+    case textDelta(String)
+    case toolCall(id: String, name: String, argumentsJSON: String?)
+    case usage(inputTokens: Int?, outputTokens: Int?)
+    case done
+    case error(code: RunErrorCode, message: String, detail: RunErrorDetail?)
+    case approvalRequested(ApprovalRequestedEvent)
+    case approvalResolved(id: String, status: ApprovalResolution)
+}
+
+extension RunEvent {
+    /// Whether the event ends the run: no more events follow `done` or `error`.
+    public var isTerminal: Bool {
+        switch self {
+        case .done, .error: return true
+        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
+        }
+    }
+}
+
+/// Thrown when a run event payload does not match the published schema.
+public enum RunEventDecodingError: Error, Equatable {
+    case unknownType(String)
+    case unknownApprovalResolution(String)
+    case missingField(String)
+}
+
+extension RunEvent: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case type
+        case text
+        case id
+        case name
+        case argumentsJSON = "arguments_json"
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case code
+        case message
+        case errorDetail = "error_detail"
+        case approvalID = "approval_id"
+        case category
+        case categories
+        case summary
+        case titleKey = "title_key"
+        case titleArgs = "title_args"
+        case icon
+        case details
+        case status
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(String.self, forKey: .type)
+        switch type {
+        case "started":
+            self = .started
+        case "text_delta":
+            let text = try container.decode(String.self, forKey: .text)
+            self = .textDelta(text)
+        case "tool_call":
+            let id = try container.decode(String.self, forKey: .id)
+            let name = try container.decode(String.self, forKey: .name)
+            let argumentsJSON = try container.decodeIfPresent(String.self, forKey: .argumentsJSON)
+            self = .toolCall(id: id, name: name, argumentsJSON: argumentsJSON)
+        case "usage":
+            let input = try container.decodeIfPresent(Int.self, forKey: .inputTokens)
+            let output = try container.decodeIfPresent(Int.self, forKey: .outputTokens)
+            self = .usage(inputTokens: input, outputTokens: output)
+        case "done":
+            self = .done
+        case "error":
+            let code = try container.decode(RunErrorCode.self, forKey: .code)
+            let message = try container.decode(String.self, forKey: .message)
+            let detail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+            self = .error(code: code, message: message, detail: detail)
+        case "approval_requested":
+            let id = try container.decode(String.self, forKey: .approvalID)
+            let raw = try container.decode(String.self, forKey: .category)
+            let category = ApprovalCategory(rawValue: raw)
+            // Every category the approval covers; absent or empty from an
+            // older engine reads as the single category. An unknown value
+            // decodes as `.unknown`, like the single category.
+            let categories = try container.decodeIfPresent(
+                [ApprovalCategory].self, forKey: .categories
+            )
+            let summary = try container.decode(String.self, forKey: .summary)
+            self = .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: id,
+                    category: category,
+                    categories: categories.flatMap { $0.isEmpty ? nil : $0 } ?? [category],
+                    summary: summary,
+                    titleKey: try container.decodeIfPresent(
+                        ApprovalTitleKey.self, forKey: .titleKey
+                    ),
+                    titleArgs: try container.decodeIfPresent(
+                        ApprovalTitleArgs.self, forKey: .titleArgs
+                    ) ?? ApprovalTitleArgs(),
+                    icon: try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon),
+                    details: try container.decodeIfPresent(
+                        [ApprovalDetail].self, forKey: .details
+                    ) ?? []
+                )
+            )
+        case "approval_resolved":
+            let id = try container.decode(String.self, forKey: .approvalID)
+            let raw = try container.decode(String.self, forKey: .status)
+            self = .approvalResolved(id: id, status: ApprovalResolution(rawValue: raw))
+        default:
+            throw RunEventDecodingError.unknownType(type)
+        }
+    }
+}

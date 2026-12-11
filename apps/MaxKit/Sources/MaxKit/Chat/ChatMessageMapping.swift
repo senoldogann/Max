@@ -35,7 +35,10 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     // Cards are drawn only from the envelope this build knows; anything else
     // (or a newer schema) leaves the reply as its text, which says it all.
     let cards = cardLists(from: message)
-    let storedText = message.textKind?.text(locale: locale) ?? message.text
+    // An unknown kind has no words of its own, so the stored text reads
+    // instead of an empty line.
+    let kindText = message.textKind?.text(locale: locale).flatMap { $0.isEmpty ? nil : $0 }
+    let storedText = kindText ?? message.text
     let text = cards.isEmpty ? storedText : textWithoutCardFallback(storedText, cardLists: cards)
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),

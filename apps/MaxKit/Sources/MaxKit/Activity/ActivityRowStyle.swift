@@ -22,7 +22,8 @@ public struct ActivityRowStyle: Equatable, Sendable {
 ///
 /// A chat is neutral ink on the muted circle, scheduled work is blue, and
 /// anything that ended badly is destructive; the colored kinds sit on a
-/// 15% circle of their own color.
+/// 15% circle of their own color. A kind this build does not know reads
+/// as a chat: neutral, never alarming.
 public func activityRowStyle(for kind: ActivityKind) -> ActivityRowStyle {
     switch kind {
     case .chat:
@@ -31,6 +32,8 @@ public func activityRowStyle(for kind: ActivityKind) -> ActivityRowStyle {
         return ActivityRowStyle(icon: .clockThree, tint: .statusBlue, fill: .statusBlue, fillOpacity: 0.15)
     case .interrupted, .failed:
         return ActivityRowStyle(icon: .alert, tint: .destructive, fill: .destructive, fillOpacity: 0.15)
+    case .unknown:
+        return ActivityRowStyle(icon: .chat, tint: .textPrimary, fill: .surfaceMuted, fillOpacity: 1)
     }
 }
 

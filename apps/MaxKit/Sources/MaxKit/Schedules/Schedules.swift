@@ -126,11 +126,13 @@ public struct SchedulePatch: Codable, Equatable, Sendable {
 }
 
 /// The glyph for a schedule's kind, per `docs/design.md`: recurring is the
-/// clock, one-off is the calendar (the row adds its yellow clock badge).
+/// clock, one-off is the calendar (the row adds its yellow clock badge), and
+/// a kind this build does not know reads as the clock.
 public func scheduleGlyph(_ schedule: Schedule) -> MaxIcon {
     switch schedule.kind {
     case .cron: return .clockThree
     case .once: return .calendar
+    case .unknown: return .clockThree
     }
 }
 
@@ -159,7 +161,7 @@ public func scheduleProviderName(_ id: String) -> String {
     case .claudeSubscription: return "Claude"
     case .claudeAPI: return "Claude API"
     case .opencodeGo: return "OpenCode Go"
-    case nil: return id
+    case .unknown: return id
     }
 }
 
@@ -179,6 +181,8 @@ public func scheduleSubtitle(
         when = cronSubtitle(schedule.cron, locale: locale)
     case .once:
         when = onceSubtitle(schedule, calendar: calendar, locale: locale)
+    case .unknown:
+        when = cronSubtitle(schedule.cron, locale: locale)
     }
     guard let goalID = schedule.goalID,
         let goal = goals.first(where: { $0.id == goalID })

@@ -1,9 +1,10 @@
 import Foundation
 
-/// The closed set of glyphs an approval card may carry, mirroring the
-/// engine's `ApprovalIcon`. An unknown kind from a newer engine decodes as
-/// generic instead of failing the whole approval.
-public enum ApprovalIcon: String, Equatable, Sendable {
+/// The glyphs an approval card may carry, mirroring the engine's
+/// `ApprovalIcon`. An unknown kind from a newer engine decodes as
+/// `.unknown` instead of failing the whole approval, and reads as the
+/// generic glyph.
+public enum ApprovalIcon: OpenEnum {
     case browser
     case desktop
     case mail
@@ -12,49 +13,105 @@ public enum ApprovalIcon: String, Equatable, Sendable {
     case goal
     case settings
     case generic
-}
+    case unknown(String)
 
-extension ApprovalIcon: Codable {
-    public init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = ApprovalIcon(rawValue: raw) ?? .generic
+    public init(rawValue: String) {
+        switch rawValue {
+        case "browser": self = .browser
+        case "desktop": self = .desktop
+        case "mail": self = .mail
+        case "github": self = .github
+        case "memory": self = .memory
+        case "goal": self = .goal
+        case "settings": self = .settings
+        case "generic": self = .generic
+        default: self = .unknown(rawValue)
+        }
     }
 
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
+    /// The wire value, so an unknown kind round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .browser: return "browser"
+        case .desktop: return "desktop"
+        case .mail: return "mail"
+        case .github: return "github"
+        case .memory: return "memory"
+        case .goal: return "goal"
+        case .settings: return "settings"
+        case .generic: return "generic"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a kind this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
     }
 }
 
-/// The closed set of card-title kinds, mirroring the engine's
-/// `ApprovalTitleKey`. The engine sends the kind plus typed arguments and
-/// the card words the question through the catalog, so the headline is in
-/// the owner's language. An unknown kind from a newer engine decodes as
-/// generic instead of failing the whole approval.
-public enum ApprovalTitleKey: String, Equatable, Sendable {
-    case browserOpenSite = "browser_open_site"
-    case browserReadSite = "browser_read_site"
-    case browserUseControl = "browser_use_control"
-    case browserSubmitForm = "browser_submit_form"
-    case desktopReadApp = "desktop_read_app"
-    case desktopControlApp = "desktop_control_app"
-    case settingsChange = "settings_change"
-    case memoryAppend = "memory_append"
-    case memoryEdit = "memory_edit"
-    case goalRead = "goal_read"
-    case goalUpdate = "goal_update"
+/// The card-title kinds, mirroring the engine's `ApprovalTitleKey`.
+/// The engine sends the kind plus typed arguments and the card words
+/// the question through the catalog, so the headline is in the owner's
+/// language. An unknown kind from a newer engine decodes as `.unknown`
+/// instead of failing the whole approval, and reads as the generic title.
+public enum ApprovalTitleKey: OpenEnum {
+    case browserOpenSite
+    case browserReadSite
+    case browserUseControl
+    case browserSubmitForm
+    case desktopReadApp
+    case desktopControlApp
+    case settingsChange
+    case memoryAppend
+    case memoryEdit
+    case goalRead
+    case goalUpdate
     case generic
-}
+    case unknown(String)
 
-extension ApprovalTitleKey: Codable {
-    public init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = ApprovalTitleKey(rawValue: raw) ?? .generic
+    public init(rawValue: String) {
+        switch rawValue {
+        case "browser_open_site": self = .browserOpenSite
+        case "browser_read_site": self = .browserReadSite
+        case "browser_use_control": self = .browserUseControl
+        case "browser_submit_form": self = .browserSubmitForm
+        case "desktop_read_app": self = .desktopReadApp
+        case "desktop_control_app": self = .desktopControlApp
+        case "settings_change": self = .settingsChange
+        case "memory_append": self = .memoryAppend
+        case "memory_edit": self = .memoryEdit
+        case "goal_read": self = .goalRead
+        case "goal_update": self = .goalUpdate
+        case "generic": self = .generic
+        default: self = .unknown(rawValue)
+        }
     }
 
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
+    /// The wire value, so an unknown kind round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .browserOpenSite: return "browser_open_site"
+        case .browserReadSite: return "browser_read_site"
+        case .browserUseControl: return "browser_use_control"
+        case .browserSubmitForm: return "browser_submit_form"
+        case .desktopReadApp: return "desktop_read_app"
+        case .desktopControlApp: return "desktop_control_app"
+        case .settingsChange: return "settings_change"
+        case .memoryAppend: return "memory_append"
+        case .memoryEdit: return "memory_edit"
+        case .goalRead: return "goal_read"
+        case .goalUpdate: return "goal_update"
+        case .generic: return "generic"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a kind this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
     }
 }
 

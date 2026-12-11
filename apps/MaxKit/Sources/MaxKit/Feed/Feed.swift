@@ -2,17 +2,73 @@ import Foundation
 
 /// How one finished scheduled run ended, as `GET /v1/feed` names it.
 /// Mirrors the engine's `FeedStatus`.
-public enum FeedStatus: String, Codable, CaseIterable, Sendable {
+///
+/// An unknown status from a newer engine decodes as `.unknown` instead
+/// of failing the whole feed, so the row still shows its summary.
+public enum FeedStatus: OpenEnum {
     case done
     case failed
     case interrupted
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "done": self = .done
+        case "failed": self = .failed
+        case "interrupted": self = .interrupted
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown status round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .done: return "done"
+        case .failed: return "failed"
+        case .interrupted: return "interrupted"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a status this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 }
 
 /// What a feed row's title is: the run's prompt, or the engine's own
 /// fallback when no prompt is left. Mirrors the engine's `FeedTitleKind`.
-public enum FeedTitleKind: String, Codable, CaseIterable, Sendable {
+///
+/// An unknown kind from a newer engine decodes as `.unknown` instead
+/// of failing the whole feed, so the row still shows its title.
+public enum FeedTitleKind: OpenEnum {
     case prompt
     case scheduled
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "prompt": self = .prompt
+        case "scheduled": self = .scheduled
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown kind round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .prompt: return "prompt"
+        case .scheduled: return "scheduled"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a kind this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 }
 
 /// Why one feed row could not be read.
@@ -37,9 +93,9 @@ extension FeedMappingError: LocalizedError {
 
 /// One finished scheduled run, as returned by `GET /v1/feed`.
 ///
-/// The wire names are snake case, and a status or title kind this app does
-/// not know fails decoding with `FeedMappingError` instead of falling back
-/// to a guess. `titleKind` says what `title` is: the run's prompt, or the
+/// The wire names are snake case. A status or title kind this app does
+/// not know decodes as `.unknown` instead of failing the whole feed.
+/// `titleKind` says what `title` is: the run's prompt, or the
 /// engine's own fallback, so the row can format the fallback from the
 /// catalog instead of showing the English text the engine kept for older
 /// clients.
@@ -92,14 +148,8 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
 extension FeedItem: Decodable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let rawStatus = try container.decode(String.self, forKey: .status)
-        guard let status = FeedStatus(rawValue: rawStatus) else {
-            throw FeedMappingError.unknownStatus(rawStatus)
-        }
-        let rawTitleKind = try container.decode(String.self, forKey: .titleKind)
-        guard let titleKind = FeedTitleKind(rawValue: rawTitleKind) else {
-            throw FeedMappingError.unknownTitleKind(rawTitleKind)
-        }
+        let status = try container.decode(FeedStatus.self, forKey: .status)
+        let titleKind = try container.decode(FeedTitleKind.self, forKey: .titleKind)
         let rawFinishedAt = try container.decode(String.self, forKey: .finishedAt)
         let finishedAt: Date
         do {
@@ -123,12 +173,14 @@ extension FeedItem: Decodable {
 }
 
 /// The tint of a feed row's schedule glyph: done is green, failed is
-/// destructive and interrupted is the badge yellow.
+/// destructive, interrupted is the badge yellow, and a status this build
+/// does not know is neutral.
 public func feedStatusTint(_ status: FeedStatus) -> MaxTheme.ColorToken {
     switch status {
     case .done: return .statusGreen
     case .failed: return .destructive
     case .interrupted: return .badgeYellow
+    case .unknown: return .textSecondary
     }
 }
 
@@ -173,12 +225,16 @@ public func feedTitleText(for item: FeedItem, locale: Locale) -> String {
         return item.title
     case .scheduled:
         return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+    case .unknown:
+        return item.title
     }
 }
 
 /// Finished replies are owner content; failed runs use the same copy as Chat and Activity.
+/// A status this build does not know shows the engine's summary as it arrived.
 public func feedSummaryText(for item: FeedItem, locale: Locale) -> String {
     guard item.status != .done else { return item.summary }
+    if case .unknown = item.status { return item.summary }
     let code = item.errorCode ?? (item.status == .interrupted ? .interrupted : .unavailable)
     return runErrorText(
         for: MessageFailureOut(code: code, message: item.summary, errorDetail: item.errorDetail),
