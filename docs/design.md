@@ -136,9 +136,10 @@ Line height: system default; chat bubbles use 1.3x.
   an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
   the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
   edge with the platform soft scroll-edge effect, so rows fade instead of cutting off under it. The two circles are
-  44 pt, and every touch target is at least 44 pt. Under the name pill, one short status line says
-  what Max is doing, in words from the closed action kinds ("youtube.com'da geziniyor", "Onay gerekiyor" in the
-  approval accent); when idle, nothing shows. On the Mac the line sits under the sidebar avatar instead, until the
+  44 pt, and every touch target is at least 44 pt. Under the name pill, one short status line in its own `surface`
+  capsule (so it stays readable over the content scrolling under the chrome) says what Max is doing, in words from
+  the closed action kinds ("youtube.com'da geziniyor", "Onay gerekiyor" in the approval accent); when idle, nothing
+  shows. On the Mac the line sits under the sidebar avatar instead, until the
   Mac redesign places it for good.
 - **Chat:** assistant messages are left-aligned `surfaceMuted` bubbles without avatars; owner messages are
   right-aligned `userBubble` bubbles. Date separators are centered `caption`. Composer is a capsule with `plus` on
