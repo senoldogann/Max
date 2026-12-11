@@ -1,5 +1,16 @@
 import Foundation
 
+/// Decodes one SSE frame into the event the chat stream yields, or nil
+/// when the frame's type is unknown and the frame is skipped. A known type
+/// with a broken body still throws, as does a frame with no type at all.
+func decodeRunEventFrame(_ frame: SSEFrame, decoder: JSONDecoder) throws -> RunEvent? {
+    do {
+        return try decoder.decode(RunEvent.self, from: Data(frame.data.utf8))
+    } catch RunEventDecodingError.unknownType {
+        return nil
+    }
+}
+
 extension MaxClient {
     // MARK: - Run events (SSE)
 
@@ -108,7 +119,10 @@ extension MaxClient {
             line.removeAll(keepingCapacity: true)
             for frame in frames {
                 let event = try await decodeEvent(frame)
+                // The resume cursor advances past a skipped frame too, so a
+                // reconnect never replays the unknown event type.
                 lastEventID = frame.id ?? lastEventID
+                guard let event else { continue }
                 continuation.yield(event)
                 if event.isTerminal {
                     await diagnostics.record(
@@ -122,9 +136,12 @@ extension MaxClient {
         return false
     }
 
-    private func decodeEvent(_ frame: SSEFrame) async throws -> RunEvent {
+    /// A frame with an unknown event type decodes to nil and is skipped
+    /// without a decode failure; anything else that does not decode
+    /// still ends the stream as before.
+    private func decodeEvent(_ frame: SSEFrame) async throws -> RunEvent? {
         do {
-            return try decoder.decode(RunEvent.self, from: Data(frame.data.utf8))
+            return try decodeRunEventFrame(frame, decoder: decoder)
         } catch {
             let failure = MaxClientError(decoding: error)
             await diagnostics.record(

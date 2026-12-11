@@ -3,6 +3,9 @@ import SwiftUI
 /// The card Max shows in the chat before a risky action: the category, what
 /// it wants to do, and Allow and Deny while the decision is the owner's.
 ///
+/// An unknown category is a neutral card with only Deny enabled: this build
+/// cannot describe the action, so it never offers to allow it.
+///
 /// The summary is untrusted text, so it is shown verbatim, never as Markdown
 /// or links.
 public struct ApprovalCard: View {
@@ -32,12 +35,18 @@ public struct ApprovalCard: View {
         HStack(alignment: .top, spacing: 12) {
             ChatCardIcon(icon: categoryIcon)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(localized("Allow Max to continue?"), style: .rowTitle)
+                MaxTheme.text(localized(cardTitle), style: .rowTitle)
                 MaxTheme.verbatim(approval.summary, style: .rowSubtitle)
                     .textSelection(.enabled)
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// An unknown category asks for a decision this build cannot describe,
+    /// so the card reads as a neutral approval request, never as an allow.
+    private var cardTitle: String.LocalizationValue {
+        approval.category.isUnknown ? "Approval needed" : "Allow Max to continue?"
     }
 
     private var categoryIcon: MaxIcon {
@@ -60,8 +69,15 @@ public struct ApprovalCard: View {
         switch approval.status {
         case .pending:
             VStack(alignment: .leading, spacing: 8) {
+                if approval.category.isUnknown {
+                    MaxTheme.text(
+                        localized("Max asks about an action this app does not know yet; update this app to allow it."),
+                        style: .caption, color: .textSecondary
+                    )
+                }
                 VStack(spacing: 4) {
                     ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
+                        .disabled(approval.isDeciding || approval.category.isUnknown)
                     Button {
                         onDecide(false)
                     } label: {
@@ -70,8 +86,8 @@ public struct ApprovalCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(approval.isDeciding)
                 }
-                .disabled(approval.isDeciding)
                 if let error = approval.decisionError {
                     MaxTheme.verbatim(error, style: .caption, color: .destructive)
                         .textSelection(.enabled)

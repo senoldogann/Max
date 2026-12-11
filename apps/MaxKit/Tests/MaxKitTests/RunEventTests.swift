@@ -73,11 +73,12 @@ final class RunEventTests: XCTestCase {
         XCTAssertEqual(events.map(\.isTerminal), [false, false, true])
     }
 
-    func testUnknownApprovalCategoryThrows() {
-        let wire = #"{"type":"approval_requested","approval_id":"a1","category":"none","summary":"Change"}"#
-        XCTAssertThrowsError(try decode(wire)) { error in
-            XCTAssertEqual(error as? RunEventDecodingError, .unknownApprovalCategory("none"))
-        }
+    func testUnknownApprovalCategoryDecodes() throws {
+        let event = try decode(#"{"type":"approval_requested","approval_id":"a1","category":"none","summary":"Change"}"#)
+        XCTAssertEqual(
+            event,
+            .approvalRequested(id: "a1", category: .unknown(raw: "none"), summary: "Change")
+        )
     }
 
     func testUnknownApprovalResolutionThrows() {
@@ -87,10 +88,42 @@ final class RunEventTests: XCTestCase {
         }
     }
 
-    func testUnknownTypeThrows() {
-        XCTAssertThrowsError(try decode(#"{"type":"heartbeat"}"#)) { error in
-            XCTAssertEqual(error as? RunEventDecodingError, .unknownType("heartbeat"))
+    /// An unknown event type is skipped while the resume cursor still
+    /// advances past it, so the stream survives a newer engine's event.
+    func testUnknownTypeIsSkippedAndTheResumeCursorStillAdvances() throws {
+        var parser = SSEParser()
+        let frames = parser.feed(Data((
+            """
+            id: 8
+            event: heartbeat
+            data: {"type":"heartbeat"}
+
+            id: 9
+            event: text_delta
+            data: {"type":"text_delta","text":"Hello"}
+
+            id: 10
+            event: done
+            data: {"type":"done"}
+
+            """ + "\n").utf8
+        ))
+        XCTAssertEqual(frames.map(\.id), ["8", "9", "10"])
+        var lastEventID: String?
+        var events: [RunEvent] = []
+        for frame in frames {
+            let event = try decodeRunEventFrame(frame, decoder: JSONDecoder())
+            lastEventID = frame.id ?? lastEventID
+            if let event { events.append(event) }
         }
+        XCTAssertEqual(events, [.textDelta("Hello"), .done])
+        XCTAssertEqual(lastEventID, "10")
+    }
+
+    /// A known type with a broken body still fails instead of being skipped.
+    func testKnownTypeWithBrokenBodyStillFails() {
+        let frame = SSEFrame(id: "11", event: "text_delta", data: #"{"type":"text_delta"}"#)
+        XCTAssertThrowsError(try decodeRunEventFrame(frame, decoder: JSONDecoder()))
     }
 
     func testModelsMirrorOpenAPI() throws {

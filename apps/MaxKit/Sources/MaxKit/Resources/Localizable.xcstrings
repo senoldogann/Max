@@ -81,6 +81,22 @@
         }
       }
     },
+    "Max asks about an action this app does not know yet; update this app to allow it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max asks about an action this app does not know yet; update this app to allow it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, bu uygulamanın henüz bilmediği bir işlem için onay istiyor; izin vermek için bu uygulamayı güncelle."
+          }
+        }
+      }
+    },
     "Max could not start this run." : {
       "localizations" : {
         "en" : {

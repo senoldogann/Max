@@ -15,12 +15,14 @@ public struct ApprovalRowPresentation: Equatable, Sendable {
 }
 
 /// The glyph of one risky-action category, shared by the chat card and the lists.
+/// An unknown category has no glyph of its own, so it reads as neutral.
 public func approvalCategoryIcon(_ category: ApprovalCategory) -> MaxIcon {
     switch category {
     case .payment: return .wallet
     case .send: return .send
     case .delete: return .fileText
     case .systemSettings: return .settings
+    case .unknown: return .more
     }
 }
 
