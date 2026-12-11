@@ -278,6 +278,7 @@ def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -
         assert environment == "sandbox"
         assert _alert(payload)["title"] == _PROMPT
         assert _alert(payload)["body"] == "Checked the inbox: 3 new messages."
+        assert cast(JsonObject, payload["aps"])["category"] == "RUN_FINISHED"
         assert payload["run_id"] == run_id
         assert isinstance(payload["conversation_id"], str)
 
@@ -309,6 +310,7 @@ def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: P
         [_, _, _, payload] = fixture.sender.sent[0]
         assert _alert(payload)["title-loc-key"] == "Max is blocked"
         assert _alert(payload)["body"] == "The five-hour limit is used up."
+        assert cast(JsonObject, payload["aps"])["category"] == "RUN_BLOCKED"
         assert payload["run_id"] == run_id
         assert payload["resets_at"] == 1796883000
 
