@@ -17,8 +17,12 @@ struct PermissionsSettingsView: View {
     var body: some View {
         content
             .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
-            .navigationTitle("Permissions")
-            .navigationBarTitleDisplayMode(.inline)
+            .settingsHeader(
+                title: String(localized: "Permissions"),
+                buttonIcon: .back,
+                buttonLabel: String(localized: "Back"),
+                buttonEdge: .leading
+            )
             .task { await load() }
     }
 
