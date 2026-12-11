@@ -73,6 +73,18 @@ def test_frontmost_pid_takes_the_first_layer_zero_window() -> None:
     assert frontmost_pid([{_LAYER: 0}], _LAYER, _PID) is None
     assert frontmost_pid([{_LAYER: 0, _PID: 0}], _LAYER, _PID) is None
     assert frontmost_pid([{_LAYER: 0, _PID: "42"}], _LAYER, _PID) is None
+    assert frontmost_pid([{_LAYER: 0, _PID: True}], _LAYER, _PID) is None
+
+
+class _BridgedInt(int):
+    """Stands in for PyObjC's OC_PythonLong, an int subclass."""
+
+
+def test_frontmost_pid_accepts_bridged_numbers() -> None:
+    windows = [{_LAYER: _BridgedInt(0), _PID: _BridgedInt(42)}]
+    pid = frontmost_pid(windows, _LAYER, _PID)
+    assert pid == 42
+    assert type(pid) is int
 
 
 def test_frontmost_app_reads_the_window_list_live() -> None:

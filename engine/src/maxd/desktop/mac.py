@@ -77,7 +77,10 @@ def frontmost_pid(
     for window in windows:
         if window.get(layer_key) == 0:
             pid = window.get(pid_key)
-            return pid if type(pid) is int and pid > 0 else None
+            # PyObjC hands numbers back as int subclasses (OC_PythonLong).
+            if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+                return None
+            return int(pid)
     return None
 
 
