@@ -37,7 +37,10 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "desktop_look": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
+    "goal_create": "updated_goals",
     "goal_update_progress": "updated_goals",
+    "schedule_list": "read_goals",
+    "schedule_create": "updated_goals",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
     # Cards are part of the answer itself, so a run that shows them replied.

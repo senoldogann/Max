@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 
 from maxd import main as main_module
-from maxd.main import ClaudeConfig, OpenCodeGoConfig, provider_config
+from maxd.main import ClaudeConfig, OpenCodeGoConfig, ScriptedConfig, provider_config
 from maxd.providers.base import Error, Provider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import SecretReadError, Secrets
@@ -28,6 +28,27 @@ def test_go_selects_configured_model() -> None:
     assert Settings.from_env({"MAX_PROVIDER": "opencode-go"}).opencode_go_model == (
         DEFAULT_OPENCODE_GO_MODEL
     )
+
+
+def test_only_claude_subscription_selects_the_claude_tool_registry(tmp_path: Path) -> None:
+    # _tool_registry (and its schedule_create provider pin) is reached
+    # only through _run_claude, which only ClaudeConfig selects.
+    script = tmp_path / "script.json"
+    script.write_text("[]", encoding="utf-8")
+    cases = [
+        ({"MAX_DATA_DIR": str(tmp_path)}, ClaudeConfig),
+        ({"MAX_PROVIDER": "opencode-go"}, OpenCodeGoConfig),
+        (
+            {
+                "MAX_PROVIDER": "scripted",
+                "MAX_TEST_MODE": "1",
+                "MAX_SCRIPTED_PROVIDER_FILE": str(script),
+            },
+            ScriptedConfig,
+        ),
+    ]
+    for env, expected in cases:
+        assert isinstance(provider_config(Settings.from_env(env)), expected)
 
 
 def test_bad_provider_reports_allowed_values_without_echoing_input() -> None:
