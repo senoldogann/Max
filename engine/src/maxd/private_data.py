@@ -1,0 +1,45 @@
+"""Private modes for the data dir and the files that hold the owner's data.
+
+The data dir holds the store, SOUL.md and MEMORY.md. It is created 0700 and
+those files are kept 0600; existing installs are tightened on start, so a
+dir or file created by an older maxd with wider modes does not stay wide.
+"""
+
+import stat
+from pathlib import Path
+
+DATA_DIR_MODE = 0o700
+PRIVATE_FILE_MODE = 0o600
+
+# The store plus its SQLite sidecars, and the owner's two memory files.
+PRIVATE_FILE_NAMES = (
+    "maxd.sqlite3",
+    "maxd.sqlite3-journal",
+    "maxd.sqlite3-wal",
+    "maxd.sqlite3-shm",
+    "SOUL.md",
+    "MEMORY.md",
+)
+
+
+def ensure_private_data_dir(data_dir: Path) -> None:
+    """Create ``data_dir`` 0700 when missing and tighten an existing one."""
+    data_dir.mkdir(mode=DATA_DIR_MODE, parents=True, exist_ok=True)
+    data_dir.chmod(DATA_DIR_MODE)
+
+
+def tighten_private_files(data_dir: Path) -> None:
+    """Set every private file that exists in ``data_dir`` to 0600.
+
+    Symlinks are left alone: chmod would follow one out of the data dir.
+    """
+    for name in PRIVATE_FILE_NAMES:
+        path = data_dir / name
+        if path.is_symlink():
+            continue
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(mode):
+            path.chmod(PRIVATE_FILE_MODE)

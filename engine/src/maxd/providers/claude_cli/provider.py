@@ -10,6 +10,7 @@ import asyncio
 import logging
 import os
 import re
+import tempfile
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, suppress
 from pathlib import Path
@@ -62,6 +63,24 @@ def _diagnostic(text: str, mcp: McpConnection | None) -> str:
     return _BEARER.sub(r"\1[redacted]", _redact_local_token(text, mcp))
 
 
+def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
+    """The system prompt in a 0600 temp file in the data dir, for one run.
+
+    It carries SOUL and MEMORY, so it never goes on argv; the caller deletes
+    the file when the run ends.
+    """
+    handle, name = tempfile.mkstemp(dir=directory, prefix=".system-prompt-", suffix=".txt")
+    path = Path(name)
+    try:
+        os.fchmod(handle, 0o600)
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(system_prompt)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
+
+
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt and no built-in tools."""
 
@@ -74,23 +93,28 @@ class ClaudeSubscriptionProvider:
     ) -> AsyncIterator[StreamEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
         prompt: str = build_prompt(messages)
-        command = build_command(self._executable, system_prompt, mcp.url if mcp else None)
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=self._cwd,
-            env=_child_env(mcp),
-            limit=_LINE_LIMIT_BYTES,
-        )
-        logger.info("claude_run_started", extra={"pid": process.pid, "turns": len(messages)})
+        # cwd is the data dir: the prompt file lives there, private, for the run.
+        prompt_file = _write_system_prompt_file(self._cwd, system_prompt)
         try:
-            async with aclosing(self._events(process, prompt, mcp)) as events:
-                async for event in events:
-                    yield event
+            command = build_command(self._executable, prompt_file, mcp.url if mcp else None)
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=self._cwd,
+                env=_child_env(mcp),
+                limit=_LINE_LIMIT_BYTES,
+            )
+            logger.info("claude_run_started", extra={"pid": process.pid, "turns": len(messages)})
+            try:
+                async with aclosing(self._events(process, prompt, mcp)) as events:
+                    async for event in events:
+                        yield event
+            finally:
+                await _stop(process)
         finally:
-            await _stop(process)
+            prompt_file.unlink(missing_ok=True)
 
     async def _events(
         self, process: asyncio.subprocess.Process, prompt: str, mcp: McpConnection | None

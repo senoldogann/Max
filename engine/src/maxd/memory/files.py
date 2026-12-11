@@ -10,7 +10,6 @@ reads a half-written SOUL.md or MEMORY.md.
 import logging
 import os
 import shutil
-import stat
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,6 +17,8 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Literal
+
+from maxd.private_data import PRIVATE_FILE_MODE, ensure_private_data_dir
 
 logger = logging.getLogger(__name__)
 
@@ -93,17 +94,20 @@ class MemoryFiles:
         """Copy each template into the data dir only when the file is missing.
 
         A missing template is a startup error naming its path; there is no
-        fallback content. Existing files are the owner's and stay untouched.
+        fallback content. Existing files keep the owner's content; their mode
+        is tightened to 0600 either way.
         """
         for name in _FILE_NAMES:
             template = self._templates_dir / name
             if not template.is_file():
                 raise FileNotFoundError(f"memory template is missing: {template}")
-        self._data_dir.mkdir(parents=True, exist_ok=True)
+        ensure_private_data_dir(self._data_dir)
         for name in _FILE_NAMES:
             target = self._data_dir / name
             if not target.exists():
                 shutil.copyfile(self._templates_dir / name, target)
+            if not target.is_symlink():
+                target.chmod(PRIVATE_FILE_MODE)
 
     def read(self) -> MemoryContents:
         """Read both files from disk, warning when MEMORY.md is over budget."""
@@ -155,7 +159,7 @@ class MemoryFiles:
     def _write_atomically(
         self, path: Path, content: str, before_replace: Callable[[], None] | None
     ) -> int:
-        self._data_dir.mkdir(parents=True, exist_ok=True)
+        ensure_private_data_dir(self._data_dir)
         descriptor, temp_name = tempfile.mkstemp(
             dir=self._data_dir, prefix=f".{path.name}.", suffix=".tmp"
         )
@@ -165,8 +169,7 @@ class MemoryFiles:
                 _ = handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())
-            if path.exists():
-                temp_path.chmod(stat.S_IMODE(path.stat().st_mode))
+            temp_path.chmod(PRIVATE_FILE_MODE)
             if before_replace is not None:
                 before_replace()
             os.replace(temp_path, path)

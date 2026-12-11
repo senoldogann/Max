@@ -54,6 +54,7 @@ from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import PROMPT, TITLE, MemoryConsolidation
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
+from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
@@ -69,9 +70,12 @@ logger = logging.getLogger(__name__)
 
 API_VERSION = 2
 
+# One message is at most this many characters; over it the route answers 422.
+MAX_MESSAGE_TEXT_LENGTH = 100_000
+
 
 class MessageText(BaseModel):
-    text: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
 
 
 class CreateMessageBody(MessageText):
@@ -215,6 +219,7 @@ def _create_app(
 
     # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
+    ensure_private_data_dir(settings.data_dir)
     files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
     token_store = DeviceTokenStore(settings.database_path)
@@ -223,6 +228,7 @@ def _create_app(
     conversation_store.initialize()
     run_store = RunStore(settings.database_path)
     run_store.initialize()
+    tighten_private_files(settings.data_dir)
     # A crash leaves runs in flight; end them before this process serves a
     # request or the scheduler starts, so no client waits on an event that
     # will never arrive.

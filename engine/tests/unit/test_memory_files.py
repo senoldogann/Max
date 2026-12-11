@@ -1,6 +1,7 @@
 """Unit tests for seeding and reading SOUL.md and MEMORY.md."""
 
 import logging
+import stat
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,9 @@ def test_ensure_seeded_copies_missing_files_and_never_overwrites(tmp_path: Path)
     data_dir = tmp_path / "data"
     files = MemoryFiles(data_dir, _templates(tmp_path))
     files.ensure_seeded()
+    assert stat.S_IMODE(data_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE((data_dir / "SOUL.md").stat().st_mode) == 0o600
+    assert stat.S_IMODE((data_dir / "MEMORY.md").stat().st_mode) == 0o600
     assert (data_dir / "SOUL.md").read_text(encoding="utf-8") == "template soul\n"
     assert (data_dir / "MEMORY.md").read_text(encoding="utf-8") == "template memory\n"
 
@@ -90,7 +94,9 @@ def test_write_and_append_replace_files_without_temp_leftovers(tmp_path: Path) -
     files = MemoryFiles(data_dir, _templates(tmp_path))
     files.ensure_seeded()
 
+    (data_dir / "SOUL.md").chmod(0o644)
     assert files.write("soul", "New soul") == len("New soul\n")
+    assert stat.S_IMODE((data_dir / "SOUL.md").stat().st_mode) == 0o600
     assert (data_dir / "SOUL.md").read_text(encoding="utf-8") == "New soul\n"
     byte_count = files.append_memory("Likes tea.")
     assert byte_count == len("template memory\n- Likes tea.\n")

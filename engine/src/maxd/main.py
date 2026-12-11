@@ -35,6 +35,7 @@ from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation
 from maxd.notify.service import build_notifier
+from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.scripted import ScriptedProvider, load_script
@@ -190,7 +191,7 @@ def main() -> None:
     settings = Settings.load()
     configure_logging(logging.INFO, settings.log_dir)
     report_settings(settings)
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    ensure_private_data_dir(settings.data_dir)
     token_store = DeviceTokenStore(settings.database_path)
     try:
         token_store.initialize()
@@ -208,6 +209,7 @@ def main() -> None:
         raise SystemExit(1) from error
     token_file = ensure_local_token(token_store, settings.data_dir)
     token_store.set_local_name(computer_name())
+    tighten_private_files(settings.data_dir)
     logger.info(
         "maxd_starting",
         extra={
