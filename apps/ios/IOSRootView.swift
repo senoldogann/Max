@@ -117,6 +117,9 @@ struct IOSRootView: View {
         ))
         .onChange(of: scenePhase) { _, phase in
             chatSession?.setForegroundActive(phase == .active)
+            if phase == .active {
+                retryTailnetOnForeground()
+            }
         }
         .modifier(IOSDiagnosticsHooks(selection: selection))
         .modifier(IOSRootSheets(

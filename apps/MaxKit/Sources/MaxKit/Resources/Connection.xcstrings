@@ -1,0 +1,38 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Can't reach your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't reach your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'ine ulaşılamıyor"
+          }
+        }
+      }
+    },
+    "Make sure Tailscale is on on this iPhone, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make sure Tailscale is on on this iPhone, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone'da Tailscale'in açık olduğundan emin ol, sonra yeniden dene."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

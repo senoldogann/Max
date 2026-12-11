@@ -183,31 +183,51 @@ struct ProfileSheet: View {
                 )
                 .task { await activitySession.load() }
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
+                IOSUnavailableView(
+                    title: connection.unavailableTitle,
+                    reason: connection.unavailableReason ?? "",
+                    button: unavailableButton
+                )
             }
         case .schedules:
             if let schedulesSession {
                 SchedulesScreen(embeddedSession: schedulesSession)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
+                IOSUnavailableView(
+                    title: connection.unavailableTitle,
+                    reason: connection.unavailableReason ?? "",
+                    button: unavailableButton
+                )
             }
         case .approvals:
             if let approvalsSession, let chatSession {
                 ApprovalsSegment(session: approvalsSession, chatSession: chatSession)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
+                IOSUnavailableView(
+                    title: connection.unavailableTitle,
+                    reason: connection.unavailableReason ?? "",
+                    button: unavailableButton
+                )
             }
         case .liveView:
             if case .connected(let client, _) = connection {
                 LiveViewSegment(client: client)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
+                IOSUnavailableView(
+                    title: connection.unavailableTitle,
+                    reason: connection.unavailableReason ?? "",
+                    button: unavailableButton
+                )
             }
         case .soulAndMemory:
             if case .connected(let client, _) = connection {
                 SoulAndMemorySegment(client: client)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
+                IOSUnavailableView(
+                    title: connection.unavailableTitle,
+                    reason: connection.unavailableReason ?? "",
+                    button: unavailableButton
+                )
             }
         }
     }

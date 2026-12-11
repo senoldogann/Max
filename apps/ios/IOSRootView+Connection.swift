@@ -41,7 +41,8 @@ extension IOSRootView {
                         transition: transition
                     )
                     return
-                case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded:
+                case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+                    .unavailableTailnet:
                     becomeUnavailable(
                         reason: error.localizedDescription, transition: transition
                     )
@@ -56,6 +57,17 @@ extension IOSRootView {
             Task { await reportCenter.flush(client: client) }
         }
         await chatSession?.start()
+    }
+
+    /// Retries once when the app comes back to the foreground in the
+    /// tailnet-unreachable state, so turning Tailscale on and switching
+    /// back to the app is enough. It runs one attempt per activation and
+    /// schedules nothing: a device still without Tailscale stays on the
+    /// same screen, and the reconnect gate keeps a parallel attempt from
+    /// starting.
+    func retryTailnetOnForeground() {
+        guard case .unavailable(_, .unavailableTailnet) = connection else { return }
+        Task { await reconnect(trigger: .engineBack) }
     }
 
     /// Reconnects after the engine came back or the token was rejected. A

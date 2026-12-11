@@ -71,7 +71,7 @@ extension MaxClient {
     private static func isRetryable(_ error: MaxClientError) -> Bool {
         switch error {
         case .http(let statusCode, _): return statusCode >= 500
-        case .invalidResponse, .streamEndedEarly: return true
+        case .invalidResponse, .streamEndedEarly, .tailnetUnreachable: return true
         // A 426 cannot succeed on a retry: the app must update first.
         case .invalidURL, .decodingFailed, .policy, .updateNeeded: return false
         }
@@ -177,6 +177,7 @@ extension MaxClient {
             case .streamEndedEarly: return "stream_ended_early"
             case .policy(let failure): return "policy_\(failure.code)"
             case .updateNeeded: return "http_426"
+            case .tailnetUnreachable: return "tailnet_unreachable"
             }
         }
         if let urlError = error as? URLError {
