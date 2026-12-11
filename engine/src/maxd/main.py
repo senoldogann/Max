@@ -7,12 +7,14 @@ import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 import httpx
 from fastapi import FastAPI
 
+from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.goals import GoalTools
@@ -132,7 +134,21 @@ def _tool_registry(
 ) -> ToolRegistry:
     return (
         controlled_tools(browser, desktop, gate, home=Path.home())
-        .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
+        .combined(
+            GoalTools(
+                GoalStore(settings.database_path),
+                gate,
+                ScheduleStore(settings.database_path),
+                # Only claude-subscription reaches this registry:
+                # provider_config (above) sends opencode-go and
+                # scripted to their own runners, and _run_claude is
+                # the sole _tool_registry caller. A schedule created
+                # here is pinned to that provider.
+                provider="claude-subscription",
+                owner_zone=system_zone,
+                now=lambda: datetime.now(UTC),
+            ).registry()
+        )
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(PresentItems().registry())
