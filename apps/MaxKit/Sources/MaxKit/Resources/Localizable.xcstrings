@@ -3012,7 +3012,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bellek"
+            "value" : "Hafıza"
           }
         }
       }
@@ -3608,7 +3608,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bellek kaydediliyor"
+            "value" : "Hafıza kaydediliyor"
           }
         }
       }
@@ -4074,7 +4074,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Belleği düzenle"
+            "value" : "Hafızayı düzenle"
           }
         }
       }

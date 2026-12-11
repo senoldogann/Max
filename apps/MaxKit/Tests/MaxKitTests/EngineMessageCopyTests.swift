@@ -23,7 +23,7 @@ final class EngineMessageCopyTests: XCTestCase {
     func testTidyPromptStaysShortAndCacheKeepsItsUntranslatedSource() throws {
         let wire = try message(role: "user", text: "Long internal instructions.", kind: "memory_tidy_prompt")
         let first = try chatMessage(from: wire, locale: tr)
-        XCTAssertEqual(first.text, "Belleği düzenle")
+        XCTAssertEqual(first.text, "Hafızayı düzenle")
         let cache = ChatCache(
             version: ChatCache.currentVersion, conversationID: "c",
             messages: [messageOut(from: first, conversationID: "c")], savedAt: first.date

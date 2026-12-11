@@ -79,7 +79,7 @@ final class ActivityTitleTests: XCTestCase {
             activityTitleText(for: item(kind: .restarted, title: "Max restarted before this finished"), locale: english),
             "Max restarted before this finished"
         )
-        XCTAssertEqual(activityTitleText(for: item(kind: .memoryTidy, title: "Tidy up memory"), locale: turkish), "Belleği düzenle")
+        XCTAssertEqual(activityTitleText(for: item(kind: .memoryTidy, title: "Tidy up memory"), locale: turkish), "Hafızayı düzenle")
         XCTAssertEqual(activityTitleText(for: item(kind: .memoryTidy, title: "Tidy up memory"), locale: english), "Tidy up memory")
     }
 
