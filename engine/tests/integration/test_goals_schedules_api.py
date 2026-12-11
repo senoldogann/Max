@@ -17,7 +17,10 @@ def _client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
     settings = Settings(data_dir=tmp_path, provider=provider)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    return cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    return cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
 
 
 def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:

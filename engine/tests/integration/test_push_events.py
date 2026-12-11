@@ -29,6 +29,7 @@ from maxd.settings import PushEnvironment, Settings
 from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -208,7 +209,9 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         run_tokens = RunTokens()
         launcher = RunLauncher(
             settings,
-            _AskingProvider(ApprovalGate(broker, run_tokens), run_tokens),
+            _AskingProvider(
+                ApprovalGate(broker, run_tokens, PolicyStore(settings.database_path)), run_tokens
+            ),
             _desktop_ready,
             RunToolAccess("http://127.0.0.1:1/mcp", run_tokens),
             broker,

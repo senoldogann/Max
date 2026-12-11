@@ -48,6 +48,9 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         return json.dumps(value, ensure_ascii=False) if isinstance(value, str) and value else ""
 
     title = {
+        "web_browsing": "Web browsing",
+        "desktop_control": "Mac control",
+        "memory": "Memory",
         "payment": "Payment",
         "send": "Send",
         "delete": "Delete",

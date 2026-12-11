@@ -83,7 +83,7 @@ def test_live_requires_device_token(tmp_path: Path) -> None:
     client = TestClient(app)
     with (
         pytest.raises(WebSocketDisconnect) as caught,
-        client.websocket_connect("/v1/live") as websocket,
+        client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as websocket,
     ):
         websocket.send_text(json.dumps({"token": "wrong"}))
         websocket.receive_text()
@@ -95,7 +95,7 @@ def test_live_rejects_a_binary_first_message(tmp_path: Path) -> None:
     client = TestClient(app)
     with (
         pytest.raises(WebSocketDisconnect) as caught,
-        client.websocket_connect("/v1/live") as websocket,
+        client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as websocket,
     ):
         websocket.send_bytes(b"\x00")
         websocket.receive_text()
@@ -168,7 +168,9 @@ def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> Non
                 session = await browser.session()
                 await session.navigate(url)
                 assert not hub.is_capturing
-                async with connect(f"ws://127.0.0.1:{port}/v1/live") as websocket:
+                async with connect(
+                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+                ) as websocket:
                     await websocket.send(json.dumps({"token": token}))
                     await websocket.send(
                         json.dumps({"watch": "browser", "max_width": 640, "max_height": 400})
@@ -198,7 +200,7 @@ def test_live_subscribe_failure_sends_json_error_and_closes_4500(
 
     monkeypatch.setattr(hub, "subscribe", cannot_start)
     client = TestClient(app)
-    with client.websocket_connect("/v1/live") as websocket:
+    with client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as websocket:
         websocket.send_text(json.dumps({"token": token}))
         websocket.send_text(json.dumps({"watch": "browser", "max_width": 640, "max_height": 400}))
         assert json.loads(websocket.receive_text()) == {"error": "browser unavailable"}

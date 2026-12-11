@@ -29,7 +29,10 @@ def test_real_provider_generates_a_valid_idea_batch(tmp_path: Path) -> None:
 
     app = create_app(settings, provider)
     token = DeviceTokenStore(settings.database_path).create_device_token("temporary")
-    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
     with client:
         _ = (tmp_path / "MEMORY.md").write_text(
             "The owner wants to try baking and plan a weekend walk.", encoding="utf-8"

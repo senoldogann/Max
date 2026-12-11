@@ -28,7 +28,7 @@ def test_a_device_stores_and_replaces_only_its_own_token(tmp_path: Path) -> None
         first = client.put(
             _PATH,
             json={"token": "AB" * 32, "environment": "sandbox"},
-            headers={"Authorization": f"Bearer {phone}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {phone}"},
         )
         assert first.status_code == 204 and not first.content
         assert [(target.token, target.environment) for target in tokens.push_targets()] == [
@@ -38,7 +38,7 @@ def test_a_device_stores_and_replaces_only_its_own_token(tmp_path: Path) -> None
         second = client.put(
             _PATH,
             json={"token": "cd" * 32, "environment": "production"},
-            headers={"Authorization": f"Bearer {tablet}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {tablet}"},
         )
         assert second.status_code == 204
         assert sorted((target.token, target.environment) for target in tokens.push_targets()) == [
@@ -49,7 +49,7 @@ def test_a_device_stores_and_replaces_only_its_own_token(tmp_path: Path) -> None
         replaced = client.put(
             _PATH,
             json={"token": "12" * 32, "environment": "production"},
-            headers={"Authorization": f"Bearer {phone}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {phone}"},
         )
         assert replaced.status_code == 204
         assert sorted((target.token, target.environment) for target in tokens.push_targets()) == [
@@ -67,25 +67,25 @@ def test_a_missing_or_invalid_token_is_refused(tmp_path: Path) -> None:
         bad = client.put(
             _PATH,
             json={"token": "zz" * 32, "environment": "sandbox"},
-            headers={"Authorization": f"Bearer {phone}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {phone}"},
         )
         assert bad.status_code == 422
         short = client.put(
             _PATH,
             json={"token": "ab", "environment": "sandbox"},
-            headers={"Authorization": f"Bearer {phone}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {phone}"},
         )
         assert short.status_code == 422
         staging = client.put(
             _PATH,
             json={"token": "ab" * 32, "environment": "staging"},
-            headers={"Authorization": f"Bearer {phone}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {phone}"},
         )
         assert staging.status_code == 422
         odd = client.put(
             _PATH,
             json={"token": "a" * 65, "environment": "sandbox"},
-            headers={"Authorization": f"Bearer {phone}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {phone}"},
         )
         assert odd.status_code == 422
         assert tokens.push_targets() == []
@@ -98,7 +98,7 @@ def test_apple_tokens_of_any_documented_length_are_accepted(tmp_path: Path) -> N
             stored = client.put(
                 _PATH,
                 json={"token": "AB" * length, "environment": "sandbox"},
-                headers={"Authorization": f"Bearer {phone}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {phone}"},
             )
             assert stored.status_code == 204
             assert [target.token for target in tokens.push_targets()] == ["ab" * length]
@@ -111,7 +111,7 @@ def test_one_phone_token_belongs_to_one_row(tmp_path: Path) -> None:
             stored = client.put(
                 _PATH,
                 json={"token": "ab" * 32, "environment": "sandbox"},
-                headers={"Authorization": f"Bearer {device}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {device}"},
             )
             assert stored.status_code == 204
         assert [target.token for target in tokens.push_targets()] == ["ab" * 32]

@@ -111,7 +111,9 @@ async def watching(browser: BrowserService, data_dir: Path, live: bool) -> Async
         return
     async with (
         live_server(browser, data_dir) as (port, token),
-        connect(f"ws://127.0.0.1:{port}/v1/live") as websocket,
+        connect(
+            f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+        ) as websocket,
     ):
         await websocket.send(json.dumps({"token": token}))
         await websocket.send(json.dumps({"watch": "browser"}))

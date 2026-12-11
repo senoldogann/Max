@@ -30,6 +30,9 @@ _MAIL_HOSTS = frozenset(
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
 _CATEGORY_LABELS = {
+    "web_browsing": "Web browsing",
+    "desktop_control": "Mac control",
+    "memory": "Memory",
     "payment": "Payment",
     "send": "Send",
     "delete": "Delete",

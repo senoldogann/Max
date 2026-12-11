@@ -1,11 +1,29 @@
 """Durable approval and event types shared by the store and the wire."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, cast
 
 from maxd.json_types import JsonObject
 
-type ApprovalCategory = Literal["payment", "send", "delete", "system_settings"]
+#: The seven permission categories (docs/permissions.md), in catalog order.
+type ApprovalCategory = Literal[
+    "web_browsing",
+    "desktop_control",
+    "memory",
+    "payment",
+    "send",
+    "delete",
+    "system_settings",
+]
+APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
+    "web_browsing",
+    "desktop_control",
+    "memory",
+    "payment",
+    "send",
+    "delete",
+    "system_settings",
+)
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
 #: The closed set of glyphs an approval card may carry. The apps map each
@@ -63,6 +81,9 @@ class ApprovalRequested:
     approval_id: str
     category: ApprovalCategory
     summary: str
+    #: Every applicable category, catalog order; ``category`` is the most
+    #: specific one, kept for older readers.
+    categories: tuple[ApprovalCategory, ...] = field(kw_only=True)
     #: Card presentation, additive on the wire. Generic on events stored
     #: before it existed; the apps word the title from the kind then.
     title_key: ApprovalTitleKey = "generic"
@@ -84,6 +105,7 @@ class ApprovalRequest:
     category: ApprovalCategory
     summary: str
     target: JsonObject
+    categories: tuple[ApprovalCategory, ...] = field(kw_only=True)
     title_key: ApprovalTitleKey = "generic"
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
@@ -98,6 +120,7 @@ class Approval:
     category: ApprovalCategory
     summary: str
     status: ApprovalStatus
+    categories: tuple[ApprovalCategory, ...] = field(kw_only=True)
     created_at: str
     decided_at: str | None
     decided_by_device: int | None
@@ -117,11 +140,38 @@ class Approval:
 
 
 def category_of(raw: object) -> ApprovalCategory:
+    """Narrow a stored category; an unknown one never allows execution."""
     match raw:
-        case "payment" | "send" | "delete" | "system_settings":
+        case (
+            "web_browsing"
+            | "desktop_control"
+            | "memory"
+            | "payment"
+            | "send"
+            | "delete"
+            | "system_settings"
+        ):
             return cast(ApprovalCategory, raw)
         case _:
             raise ValueError("Unknown approval category.")
+
+
+def categories_of(raw: object, category: ApprovalCategory) -> tuple[ApprovalCategory, ...]:
+    """Validate a stored category set, in catalog order.
+
+    ``raw`` is ``None`` on records written before the set existed; those
+    adapt on read to the one category they carry, without rewriting the
+    stored record. Anything malformed, empty, duplicated, unknown, or
+    missing the primary category fails closed.
+    """
+    if raw is None:
+        return (category,)
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ValueError("Unknown approval categories.")
+    found = tuple(category_of(item) for item in cast("list[object] | tuple[object, ...]", raw))
+    if len(set(found)) != len(found) or category not in found:
+        raise ValueError("Unknown approval categories.")
+    return tuple(item for item in APPROVAL_CATEGORIES if item in found)
 
 
 def resolution_of(raw: object) -> ApprovalResolution:

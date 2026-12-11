@@ -151,7 +151,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
         ) as client:
             chat = await client.post("/v1/conversations", json={"title": "My chat"})
             assert chat.status_code == 201
@@ -263,7 +263,7 @@ def test_schedule_mutations_reschedule_without_advancing_clock(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -307,7 +307,7 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -359,7 +359,7 @@ def test_rescheduled_one_off_fires_once_more_at_its_new_time(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 10.0
@@ -485,7 +485,7 @@ def test_mismatched_stored_schedule_is_skipped_without_consuming_its_slot(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             with caplog.at_level(logging.WARNING, logger="maxd.api.run_launch"):
@@ -581,7 +581,7 @@ def test_follow_up_in_a_scheduled_chat_keeps_the_schedule_approval_mode(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -698,7 +698,7 @@ def test_one_invalid_schedule_row_is_skipped_and_the_rest_fire(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             with caplog.at_level(logging.ERROR, logger="maxd.store.goals"):

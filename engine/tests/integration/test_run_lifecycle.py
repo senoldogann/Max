@@ -39,6 +39,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -119,7 +120,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
         tokens = RunTokens()
         token = tokens.mint(run)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
-        gate = ApprovalGate(broker, tokens)
+        gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
 
         def stop() -> None:
             # What a user Stop leaves behind: token revoked, run terminal.
@@ -344,7 +345,9 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
         tokens = RunTokens()
         approvals = ApprovalStore(settings.database_path)
         broker = ApprovalBroker(approvals, 60)
-        provider = _AskingProvider(ApprovalGate(broker, tokens), tokens)
+        provider = _AskingProvider(
+            ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens
+        )
         launcher = RunLauncher(
             settings,
             provider,

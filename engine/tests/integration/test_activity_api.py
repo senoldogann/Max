@@ -40,7 +40,10 @@ def _client(tmp_path: Path) -> tuple[Settings, httpx.Client]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, FakeProvider())
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
     return settings, client
 
 

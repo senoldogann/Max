@@ -8,7 +8,7 @@ from pydantic import UUID4, BaseModel, Field
 from maxd import __version__
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
-from maxd.api.auth import require_device_token
+from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_push_token
 from maxd.api.feed import register_feed
@@ -38,8 +38,6 @@ from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.chat_queue import MessageIDConflict
 from maxd.store.policy import PolicyStore
-
-API_VERSION = 2
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -128,9 +126,14 @@ def register_routes(
     def health() -> HealthOut:
         return HealthOut(status="ok")
 
-    protected = APIRouter(dependencies=[Depends(require_device_token)])
+    protected = APIRouter(
+        dependencies=[Depends(require_device_token), Depends(require_api_version)]
+    )
+    # Version discovery stays reachable for an older app (so it can be
+    # told to update), but still device-authenticated as before.
+    versioned = APIRouter(dependencies=[Depends(require_device_token)])
 
-    @protected.get("/v1/version")
+    @versioned.get("/v1/version")
     def version() -> VersionOut:
         return VersionOut(api_version=API_VERSION, engine_version=__version__, chat_queue=True)
 
@@ -150,13 +153,14 @@ def register_routes(
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files)
     register_permissions(protected)
-    register_policy(protected, PolicyStore(settings.database_path))
+    register_policy(protected, PolicyStore(settings.database_path), parts.approval_broker)
     register_push_token(protected, parts.token_store)
     register_reports(protected, settings)
 
     register_devices(protected, parts.sessions, parts.pairing)
     for surface in (app, tailnet):
         surface.include_router(public)
+        surface.include_router(versioned)
         surface.include_router(protected)
     register_local_pairing(app.router, parts.pairing, settings.public_url)
     register_settings(app.router, settings, parts.run_store, restart)

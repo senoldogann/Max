@@ -48,7 +48,8 @@ def test_rename_replaces_the_title_kind_even_when_the_english_text_matches(
     store.add_message(chat.id, "user", "Tidy up memory")
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
-        httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"})
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
     ) as client:
         before = client.get("/v1/conversations").json()[0]
         assert before["title_kind"] == "memory_tidy"
@@ -70,7 +71,8 @@ def test_provider_mismatch_is_structured_in_activity_and_sse(tmp_path: Path) -> 
     runs.finish_run(run.id, "error")
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
-        httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"})
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
     ) as client:
         item = client.get("/v1/activity?limit=10").json()[0]
         assert item["error_code"] == "unavailable"
@@ -107,7 +109,8 @@ def test_only_the_original_engine_messages_get_copy_hints(tmp_path: Path) -> Non
     _ = store.add_message(ideas.id, "assistant", "Ideas are ready to review.")
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
-        httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"})
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
     ) as client:
         for index, chat in enumerate((literal, ideas)):
             path = f"/v1/conversations/{chat.id}"

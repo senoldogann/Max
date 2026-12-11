@@ -106,6 +106,9 @@ onboarding below it are built.
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   Each approval carries its run's `conversation_id` and `conversation_title` (the schedule's prompt for
   a scheduled run) and its `schedule_id`, so the apps can say which chat or scheduled job it belongs to.
+  It also carries `categories`, the nonempty array of every applicable permission category in catalog
+  order (the same array `approval_requested` events carry); the single `category` is the most specific
+  one, kept for older readers.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
   `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
@@ -160,9 +163,11 @@ onboarding below it are built.
   - Default: `claude-subscription` (owner's decision). A schedule runs on the configured provider: creating
     or updating one pinned to another provider is refused, and a body that omits the provider gets the
     configured one. No other providers until the owner asks.
-- **Approval gate:** two modes per conversation and per schedule. `full_auto` never asks (owner's decision).
-  For the proposed API 3 policy, the owner decided on 2026-12-11 that explicit Ask and Block also apply in Full
-  Auto. This is not active in API 2; see [Permissions](permissions.md) for the rollout.
+- **Approval gate:** two modes per conversation and per schedule, under the owner's
+  permission policy (see [Permissions](permissions.md)). The gate reads the policy on
+  every check: an explicit Ask or Block applies in every mode, Full Auto included,
+  while Inherit follows the mode. Block refuses without asking; Ask pauses for a
+  decision.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text, OCR
@@ -338,10 +343,18 @@ onboarding below it are built.
 - **Crash recovery:** launchd keeps MaxAgent alive once the planned launcher lands; on start maxd marks runs
   that were in flight as interrupted and tells the owner, and deletes any `.system-prompt-*.txt` a crashed
   run left in the data dir. Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires
-  `title_kind` in conversation responses. An API 2 app connected to an API 1 engine asks to update Max
-  on the Mac; an API 1 app connected to an API 2 engine asks to update the app. A mismatch is handled
-  before loading conversation data.
+- **Versions:** maxd and the apps exchange one shared API version, currently API 3.
+  Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
+  missing or different value answers 426 with
+  `{"detail": {"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}}`.
+  Exempt from the header: `GET /v1/version` (still device-authenticated, so an older app
+  can discover the version and ask for an update), the public `GET /v1/health`, pairing
+  exchange, the Mac listener's local pairing and settings routes, and the run-token MCP
+  endpoint. The live-view WebSocket (`/v1/live`) is a protected device route too; on a
+  header mismatch it cannot answer HTTP 426, so it sends
+  `{"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}`
+  and closes with code 4426 before reading any token. Conversation responses carry
+  `title_kind`. A mismatch is handled before loading conversation data.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

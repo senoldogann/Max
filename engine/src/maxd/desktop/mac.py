@@ -11,7 +11,13 @@ from maxd.desktop.ax import AX, Walk, app_element, attribute, read_node, set_tim
 from maxd.desktop.input import Step
 from maxd.desktop.native_input import Events, click, keyboard, scroll
 from maxd.desktop.screen import DisplayAPI, require_ready
-from maxd.desktop.service import DesktopError, PreparedControl, Snapshot
+from maxd.desktop.service import (
+    MAX_BUNDLE_IDS,
+    SELF_CONTROL_DENIED,
+    DesktopError,
+    PreparedControl,
+    Snapshot,
+)
 from maxd.desktop.view import AxNode, label_of
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
@@ -120,8 +126,17 @@ class MacDriver:
         self._next_key = walk.next_key
         return Snapshot(bundle, pid, node, walk.truncated)
 
+    def _require_not_max(self, workspace: Workspace) -> None:
+        """Hard-deny native input while Max itself is frontmost."""
+        front = workspace.frontmostApplication()
+        if front is not None and front.bundleIdentifier() in MAX_BUNDLE_IDS:
+            raise DesktopError(SELF_CONTROL_DENIED)
+
     def focus(self, app: str) -> None:
         _, _, _, workspace = self._interfaces()
+        if app in MAX_BUNDLE_IDS:
+            raise DesktopError(SELF_CONTROL_DENIED)
+        self._require_not_max(workspace)
         running = self._find(workspace, app)
         if app != self._bundle(running):
             raise DesktopError("Focus a running Mac app by its bundle ID.")
@@ -162,6 +177,7 @@ class MacDriver:
 
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         ax, events, _, workspace = self._interfaces()
+        self._require_not_max(workspace)
         current = workspace.frontmostApplication()
         if (
             current is None
@@ -177,6 +193,8 @@ class MacDriver:
         node = self._guard(ax, root, element, expected)
 
         def perform() -> None:
+            # Right before native input, whatever was approved earlier.
+            self._require_not_max(workspace)
             if step.action == "click":
                 click(ax, events, snapshot.pid, element, node)
             elif step.action == "scroll" and step.delta is not None:
