@@ -215,11 +215,27 @@ struct IOSRootView: View {
         }
     }
 
-    /// Why there is no connection, with the "Pair again" button when maxd
-    /// rejected the token.
+    /// Why there is no connection, with its way back: "Pair again" when
+    /// maxd rejected the token, "Try again" for any other failure.
     private var unavailableView: some View {
-        let onPairAgain: (() -> Void)? = connection.offersRepairing ? { pairAgain() } : nil
-        return IOSUnavailableView(reason: connection.unavailableReason ?? "", onPairAgain: onPairAgain)
+        IOSUnavailableView(
+            reason: connection.unavailableReason ?? "",
+            button: unavailableButton(for: connection.unavailableAction)
+        )
+    }
+
+    private func unavailableButton(for action: UnavailableAction?) -> IOSUnavailableButton? {
+        switch action {
+        case .pairAgain:
+            return IOSUnavailableButton(title: "Pair again", perform: { pairAgain() })
+        case .tryAgain:
+            return IOSUnavailableButton(
+                title: "Try again",
+                perform: { Task { await reconnect(trigger: .engineBack) } }
+            )
+        case nil:
+            return nil
+        }
     }
 
     /// Clears the dead pairing and hands the app back to the pairing

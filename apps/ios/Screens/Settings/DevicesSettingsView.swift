@@ -35,11 +35,11 @@ struct DevicesSettingsView: View {
     private var content: some View {
         switch connection {
         case .offline(_, let reason), .unavailable(let reason, _):
-            IOSUnavailableView(reason: reason, onPairAgain: nil)
+            IOSUnavailableView(reason: reason, button: nil)
         case .unpaired:
             IOSUnavailableView(
                 reason: String(localized: "Pair this iPhone with Max on your Mac."),
-                onPairAgain: nil
+                button: nil
             )
         case .connected:
             if let devices {

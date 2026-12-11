@@ -97,20 +97,14 @@ final class ConnectionStateTests: XCTestCase {
         XCTAssertEqual(resolveConnectionAttempt(outcome: .otherError), .unavailableOtherError)
     }
 
-    func testOnlyARejectedTokenOffersPairingAgain() {
-        XCTAssertTrue(
-            unavailableOffersRepairing(transition: .unavailableTokenRejected)
+    func testARejectedTokenPairsAgainAndOtherFailuresTryAgain() {
+        XCTAssertEqual(unavailableAction(transition: .unavailableTokenRejected), .pairAgain)
+        XCTAssertEqual(
+            unavailableAction(transition: .unavailableHTTPError(statusCode: 502)), .tryAgain
         )
-        XCTAssertFalse(unavailableOffersRepairing(transition: .openChat))
-        XCTAssertFalse(unavailableOffersRepairing(transition: .openOffline))
-        XCTAssertFalse(
-            unavailableOffersRepairing(
-                transition: .unavailableHTTPError(statusCode: 500)
-            )
-        )
-        XCTAssertFalse(
-            unavailableOffersRepairing(transition: .unavailableOtherError)
-        )
+        XCTAssertEqual(unavailableAction(transition: .unavailableOtherError), .tryAgain)
+        XCTAssertNil(unavailableAction(transition: .openChat))
+        XCTAssertNil(unavailableAction(transition: .openOffline))
     }
 
     func testTransportFailureIsAConnectionErrorOutcome() {

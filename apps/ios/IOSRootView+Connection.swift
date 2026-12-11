@@ -58,9 +58,9 @@ extension IOSRootView {
     }
 
     /// One reconnect attempt: a fresh client from the token maxd last
-    /// wrote, fresh sessions, and the draft the chat it replaced was
-    /// holding. After a rejection, a candidate token that is the very
-    /// token maxd just rejected stops as unavailable with no new
+    /// wrote, fresh sessions, the cold-start probe, and the draft the chat
+    /// it replaced was holding. After a rejection, a candidate token that
+    /// is the very token maxd just rejected stops as unavailable with no new
     /// session, instead of looping through reconnects maxd keeps
     /// rejecting. Returns whether the attempt ended unavailable, so a
     /// queued request cannot resurrect the sessions it dropped.
@@ -98,8 +98,13 @@ extension IOSRootView {
             becomeUnavailable(reason: reason, transition: transition)
             return true
         }
-        chatSession?.setForegroundActive(scenePhase == .active)
-        await chatSession?.start()
+        // The same probe as a cold start: a maxd that still fails leaves
+        // the app unavailable with its way back, instead of a chat that
+        // shows the error and never recovers.
+        await connectAndStart()
+        if case .unavailable = connection {
+            return true
+        }
         if let draft, !draft.isEmpty {
             chatSession?.restoreDraft(draft, dictated: dictated)
         }
