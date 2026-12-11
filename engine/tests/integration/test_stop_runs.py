@@ -31,6 +31,7 @@ from maxd.providers.base import (
 )
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from support.waits import HANG_GUARD_SECONDS
 
 _STOP_DETAIL = {"kind": "owner_stopped", "required_provider": None, "configured_provider": None}
 
@@ -67,11 +68,13 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    client = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False)
-    deadline = time.monotonic() + 10
+    client = httpx.Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=HANG_GUARD_SECONDS, trust_env=False
+    )
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while True:
         try:
-            health = client.get("/v1/health", timeout=1)
+            health = client.get("/v1/health", timeout=HANG_GUARD_SECONDS)
             if health.status_code == 200:
                 break
         except httpx.TransportError:
@@ -85,7 +88,7 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
 def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading.Thread) -> None:
     client.close()
     server.should_exit = True
-    thread.join(timeout=10)
+    thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -113,7 +116,7 @@ def _start_app(tmp_path: Path, provider: SlowProvider | FastProvider) -> tuple[s
 
 
 def _create_conversation(client: httpx.Client, headers: dict[str, str]) -> str:
-    created = client.post("/v1/conversations", json={}, headers=headers, timeout=5)
+    created = client.post("/v1/conversations", json={}, headers=headers, timeout=HANG_GUARD_SECONDS)
     assert created.status_code == 201
     return str(created.json()["id"])
 
@@ -123,14 +126,14 @@ def _post_message(client: httpx.Client, headers: dict[str, str], conversation_id
         f"/v1/conversations/{conversation_id}/messages",
         json={"text": "hi"},
         headers=headers,
-        timeout=5,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert posted.status_code == 201
     return str(posted.json()["run_id"])
 
 
 def _active_runs(client: httpx.Client, headers: dict[str, str]) -> list[JsonObject]:
-    active = client.get("/v1/runs/active", headers=headers, timeout=5)
+    active = client.get("/v1/runs/active", headers=headers, timeout=HANG_GUARD_SECONDS)
     assert active.status_code == 200
     return cast("list[JsonObject]", active.json())
 
@@ -143,7 +146,9 @@ def _stream_frames(
 ) -> list[tuple[int, JsonObject]]:
     """Collect SSE frames; ``limit`` disconnects early, ``None`` reads all."""
     frames: list[tuple[int, JsonObject]] = []
-    with client.stream("GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=10) as response:
+    with client.stream(
+        "GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=HANG_GUARD_SECONDS
+    ) as response:
         assert response.status_code == 200
         for event_id, payload in _parse_frames(response.iter_lines()):
             frames.append((event_id, payload))
@@ -160,10 +165,10 @@ def _collect_in_thread(
     first_frame: threading.Event,
 ) -> None:
     """Collect SSE frames until the stream ends; signals on the first frame."""
-    client = httpx.Client(base_url=base_url, trust_env=False)
+    client = httpx.Client(base_url=base_url, timeout=HANG_GUARD_SECONDS, trust_env=False)
     try:
         with client.stream(
-            "GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=10
+            "GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=HANG_GUARD_SECONDS
         ) as response:
             assert response.status_code == 200
             for event_id, payload in _parse_frames(response.iter_lines()):
@@ -174,7 +179,7 @@ def _collect_in_thread(
 
 
 def _wait_until_done(client: httpx.Client, headers: dict[str, str]) -> None:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while _active_runs(client, headers):
         if time.monotonic() > deadline:
             raise AssertionError("the run did not finish")
@@ -197,7 +202,7 @@ def test_stop_mid_stream_ends_the_run_as_interrupted(tmp_path: Path) -> None:
             daemon=True,
         )
         collector.start()
-        assert first_frame.wait(timeout=5), "no event arrived before the stop"
+        assert first_frame.wait(timeout=HANG_GUARD_SECONDS), "no event arrived before the stop"
 
         active = _active_runs(client, headers)
         assert len(active) == 1
@@ -206,9 +211,11 @@ def test_stop_mid_stream_ends_the_run_as_interrupted(tmp_path: Path) -> None:
         assert active[0]["schedule_id"] is None
         assert isinstance(active[0]["created_at"], str)
 
-        stopped = client.post(f"/v1/runs/{run_id}/stop", headers=headers, timeout=5)
+        stopped = client.post(
+            f"/v1/runs/{run_id}/stop", headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert stopped.status_code == 204
-        collector.join(timeout=5)
+        collector.join(timeout=HANG_GUARD_SECONDS)
         assert not collector.is_alive(), "the SSE stream did not end after the stop"
 
         assert [event_id for event_id, _ in frames] == [1, 2]
@@ -222,12 +229,16 @@ def test_stop_mid_stream_ends_the_run_as_interrupted(tmp_path: Path) -> None:
         }
 
         assert _active_runs(client, headers) == []
-        stopped_again = client.post(f"/v1/runs/{run_id}/stop", headers=headers, timeout=5)
+        stopped_again = client.post(
+            f"/v1/runs/{run_id}/stop", headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert stopped_again.status_code == 409
         assert stopped_again.json() == {"detail": "This run has already finished."}
 
         messages = client.get(
-            f"/v1/conversations/{conversation_id}/messages", headers=headers, timeout=5
+            f"/v1/conversations/{conversation_id}/messages",
+            headers=headers,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert messages.status_code == 200
         listed = cast("list[JsonObject]", messages.json())
@@ -252,11 +263,13 @@ def test_stop_finished_run_returns_409_and_unknown_run_returns_404(tmp_path: Pat
         run_id = _post_message(client, headers, conversation_id)
         _wait_until_done(client, headers)
 
-        stopped = client.post(f"/v1/runs/{run_id}/stop", headers=headers, timeout=5)
+        stopped = client.post(
+            f"/v1/runs/{run_id}/stop", headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert stopped.status_code == 409
         assert stopped.json() == {"detail": "This run has already finished."}
 
-        missing = client.post("/v1/runs/missing/stop", headers=headers, timeout=5)
+        missing = client.post("/v1/runs/missing/stop", headers=headers, timeout=HANG_GUARD_SECONDS)
         assert missing.status_code == 404
         assert missing.json() == {"detail": "run not found"}
 
@@ -282,7 +295,7 @@ def test_kill_switch_stops_every_in_flight_run(tmp_path: Path) -> None:
         active = _active_runs(client, headers)
         assert [run["id"] for run in active] == [first_id, second_id]
 
-        killed = client.post("/v1/runs/stop", headers=headers, timeout=5)
+        killed = client.post("/v1/runs/stop", headers=headers, timeout=HANG_GUARD_SECONDS)
         assert killed.status_code == 200
         assert killed.json() == {"stopped": [first_id, second_id]}
 

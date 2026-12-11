@@ -36,6 +36,7 @@ from maxd.live.handoff import Holder, holder
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from support.gates import FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 RUN = RunContext("fixture", "full_auto", None)
 OWNER = "error [owner_has_control]"
@@ -79,14 +80,14 @@ async def _running(app: FastAPI) -> AsyncGenerator[int]:
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not server.started:
             assert time.monotonic() < deadline, "server did not start"
             await asyncio.sleep(0.02)
         yield port
     finally:
         server.should_exit = True
-        await asyncio.wait_for(task, timeout=5)
+        await asyncio.wait_for(task, HANG_GUARD_SECONDS)
 
 
 class _Driver:
@@ -132,7 +133,7 @@ def _click(ref: str) -> JsonObject:
 
 async def _hand(live: ClientConnection, to: Holder) -> None:
     await live.send(json.dumps({"control": to.value, "run_id": RUN.run_id}))
-    reply = json.loads(await asyncio.wait_for(live.recv(), 5))
+    reply = json.loads(await asyncio.wait_for(live.recv(), HANG_GUARD_SECONDS))
     assert reply == {"control": to.value, "run_id": RUN.run_id}
 
 
@@ -219,7 +220,7 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
                 ) as live:
                     await live.send(json.dumps({"token": token}))
                     await _hand(live, Holder.OWNER)
-                async with asyncio.timeout(5):
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
                     while holder(browser.owner_control.get(RUN.run_id)) is Holder.OWNER:
                         await asyncio.sleep(0.01)
                 stale = await tools.call(RUN, "desktop_act", CLICK_A1)

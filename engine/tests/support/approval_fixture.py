@@ -36,6 +36,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.policy import PolicyStore
 from maxd.store.tokens import hash_token
+from support.waits import HANG_GUARD_SECONDS
 
 
 class FakeProvider:
@@ -100,7 +101,7 @@ async def approval_fixture(tmp_path: Path, timeout: float) -> AsyncGenerator[App
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
     async with (
         app.router.lifespan_context(app),
-        asyncio.timeout(5),
+        asyncio.timeout(HANG_GUARD_SECONDS),
         device_client(app, token) as client,
     ):
         yield ApprovalFixture(

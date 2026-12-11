@@ -51,6 +51,9 @@ From `engine/`:
     grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
+- Tests never bind a port, close the socket and let a server bind the number again (hand the bound socket
+  over), and never assert an upper bound on real time: wait on events under `support.waits.HANG_GUARD_SECONDS`,
+  and check bounds on `support.virtual_clock`.
 
 ## Apps
 
