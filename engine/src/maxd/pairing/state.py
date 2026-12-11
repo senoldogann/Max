@@ -63,7 +63,9 @@ class Pairing:
             raise TooManyAttempts
         self._attempts[caller] = attempts + 1
 
-    async def exchange(self, code: str, name: str, login: str | None) -> tuple[int, str]:
+    async def exchange(
+        self, code: str, name: str, login: str | None, proof_public_key: str | None
+    ) -> tuple[int, str]:
         async with self._lock:
             now = self.now()
             active = self._code
@@ -72,7 +74,9 @@ class Pairing:
                 raise InvalidCode
             if not compare_digest(active.digest, hash_token(code)):
                 raise InvalidCode
-            device = self.store.create_pending(name, login, now, self.confirm_seconds)
+            device = self.store.create_pending(
+                name, login, now, self.confirm_seconds, proof_public_key
+            )
             self._code = None
             self.notify()
             self.resume()

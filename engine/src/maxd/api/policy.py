@@ -4,16 +4,21 @@ Both listeners mount these on the protected router, so either paired
 device can read and tighten; per-run/MCP tokens and pending or revoked
 devices never pass that router's device dependency. The gate enforces
 the stored policy; a change to Block expires pending cards in that
-category. Loosening answers 403 ``needs_device_proof`` until the
-separate device-proof task lands.
+category. Loosening needs a device proof (``docs/device-proof.md``):
+a fresh challenge, signed over the exact diff, revision and purpose.
 """
 
+import logging
 import re
+from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
+from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
+from maxd.schedules.models import ProofBody
 from maxd.store.policy import (
     CATEGORIES,
     CHOICES,
@@ -21,14 +26,18 @@ from maxd.store.policy import (
     Choice,
     EffectiveResult,
     Policy,
+    PolicyChallengeLimitError,
     PolicyCorruptError,
     PolicyLooseningError,
+    PolicyProof,
+    PolicyProofError,
     PolicyStore,
     StalePolicyRevisionError,
     StoredChoice,
     effective_result,
 )
 
+_LOG = logging.getLogger(__name__)
 _STRONG_ETAG = re.compile(r'"(0|[1-9][0-9]*)"')
 
 
@@ -62,6 +71,15 @@ class PolicyPatchBody(BaseModel):
     # A plain string so an unknown choice answers with the wire code
     # ``unknown_choice`` instead of FastAPI's validation detail.
     choice: str
+    proof: ProofBody | None = None
+
+
+class ChallengeOut(BaseModel):
+    """A single-use loosening challenge, bound to the calling device."""
+
+    challenge_id: str
+    nonce: str
+    expires_at: AwareDatetime
 
 
 def _problem(status: int, code: str, message: str) -> HTTPException:
@@ -111,6 +129,56 @@ def _expected_revision(request: Request) -> int:
     return int(match.group(1))
 
 
+def _apply_patch(
+    store: PolicyStore,
+    broker: ApprovalBroker,
+    category: CategoryId,
+    choice: Choice,
+    expected: int,
+    proof: ProofBody | None,
+    device_id: int,
+) -> Policy:
+    """Apply one category change, verifying a device proof when it loosens."""
+    try:
+        policy = store.patch(category, choice, expected)
+    except StalePolicyRevisionError:
+        raise _problem(412, "stale_revision", "The permission policy has changed.") from None
+    except PolicyLooseningError:
+        if proof is None:
+            raise _problem(
+                403,
+                "needs_device_proof",
+                "Loosening permissions needs proof on this device.",
+            ) from None
+        try:
+            policy = store.patch_with_proof(
+                category,
+                choice,
+                expected,
+                PolicyProof(device_id, proof.challenge_id, proof.signature),
+            )
+        except StalePolicyRevisionError:
+            raise _problem(412, "stale_revision", "The permission policy has changed.") from None
+        except PolicyProofError as error:
+            # Every proof failure answers the same 403; the reason goes
+            # only to the structured log, never to the client.
+            _LOG.info("policy_proof_rejected", extra={"reason": str(error)})
+            raise _problem(
+                403,
+                "needs_device_proof",
+                "Loosening permissions needs proof on this device.",
+            ) from None
+        except PolicyCorruptError:
+            raise _corrupt() from None
+    except PolicyCorruptError:
+        raise _corrupt() from None
+    if choice == "block":
+        # A new Block expires pending cards in the category and wakes
+        # their waiters, which then refuse without dispatch.
+        broker.expire_category(category)
+    return policy
+
+
 def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroker) -> None:
     """Mount the policy routes on the device-protected router."""
 
@@ -121,9 +189,33 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
         except PolicyCorruptError:
             raise _corrupt() from None
 
+    @router.post("/v1/policy/challenges", status_code=201)
+    def create_challenge(
+        device_id: Annotated[int, Depends(require_device_token)],
+        response: Response,
+    ) -> ChallengeOut:
+        try:
+            challenge = store.create_challenge(device_id, datetime.now(UTC))
+        except PolicyChallengeLimitError:
+            raise _problem(
+                429,
+                "too_many_challenges",
+                "Too many pending challenges for this device.",
+            ) from None
+        response.headers["Cache-Control"] = "no-store"
+        return ChallengeOut(
+            challenge_id=challenge.challenge_id,
+            nonce=challenge.nonce,
+            expires_at=challenge.expires_at,
+        )
+
     @router.patch("/v1/policy/categories/{category_id}")
     def patch_policy(
-        category_id: str, body: PolicyPatchBody, request: Request, response: Response
+        category_id: str,
+        body: PolicyPatchBody,
+        request: Request,
+        response: Response,
+        device_id: Annotated[int, Depends(require_device_token)],
     ) -> PolicyOut:
         if request.headers.get("if-match") is None:
             raise _problem(428, "precondition_required", "Send If-Match with the policy ETag.")
@@ -133,20 +225,13 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
         if body.choice not in CHOICES:
             raise _problem(422, "unknown_choice", "Unknown permission choice.")
         choice: Choice = next(item for item in CHOICES if item == body.choice)
-        try:
-            policy = store.patch(category, choice, _expected_revision(request))
-        except StalePolicyRevisionError:
-            raise _problem(412, "stale_revision", "The permission policy has changed.") from None
-        except PolicyLooseningError:
-            raise _problem(
-                403,
-                "needs_device_proof",
-                "Loosening permissions needs proof on this device.",
-            ) from None
-        except PolicyCorruptError:
-            raise _corrupt() from None
-        if choice == "block":
-            # A new Block expires pending cards in the category and
-            # wakes their waiters, which then refuse without dispatch.
-            broker.expire_category(category)
+        policy = _apply_patch(
+            store,
+            broker,
+            category,
+            choice,
+            _expected_revision(request),
+            body.proof,
+            device_id,
+        )
         return _out(policy, response)

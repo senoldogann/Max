@@ -344,7 +344,9 @@ public struct LiveDesktopView: View {
             }
         }
         .task { await model.start() }
+        .onAppear { LiveViewVisibility.shared.viewAppeared() }
         .onDisappear {
+            LiveViewVisibility.shared.viewDisappeared()
             scenePhaseTask?.cancel()
             Task { await model.stop() }
         }

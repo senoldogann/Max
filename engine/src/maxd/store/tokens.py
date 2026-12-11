@@ -74,7 +74,9 @@ class DeviceTokenStore:
         token, now = secrets.token_urlsafe(32), datetime.now(UTC).isoformat()
         with closing(connect(self.database_path)) as db, db:
             db.execute(
-                "UPDATE devices SET revoked_at=? WHERE kind='local' AND revoked_at IS NULL", (now,)
+                "UPDATE devices SET revoked_at=?, proof_public_key=NULL"
+                " WHERE kind='local' AND revoked_at IS NULL",
+                (now,),
             )
             db.execute(
                 "INSERT INTO devices (name, token_hash, created_at, kind)"
@@ -87,7 +89,7 @@ class DeviceTokenStore:
         """Keep the credential-file identity and retire any pre-pairing local rows."""
         with closing(connect(self.database_path)) as db, db:
             db.execute(
-                "UPDATE devices SET revoked_at=?"
+                "UPDATE devices SET revoked_at=?, proof_public_key=NULL"
                 " WHERE kind='local' AND revoked_at IS NULL AND id!=?",
                 (datetime.now(UTC).isoformat(), keep_device_id),
             )
@@ -160,6 +162,21 @@ class DeviceTokenStore:
             ).fetchone()
         return row is not None
 
+    def set_proof_key(self, device_id: int, proof_public_key: str) -> bool:
+        """Store the caller's enrolled proof key; False when not active.
+
+        Re-enrollment replaces the key: a biometric change invalidates
+        the old one, so the device enrolls the new key the same way.
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            row = connection.execute(
+                "UPDATE devices SET proof_public_key = ?"
+                " WHERE id = ? AND revoked_at IS NULL RETURNING id",
+                (proof_public_key, device_id),
+            ).fetchone()
+        return row is not None
+
     def push_targets(self) -> list[PushTarget]:
         """Every active device that can receive a push, oldest row first."""
         self.initialize()
@@ -191,14 +208,22 @@ class DeviceTokenStore:
         login: str | None,
         now: datetime,
         approval_seconds: float,
+        proof_public_key: str | None,
     ) -> tuple[int, str]:
         token = secrets.token_urlsafe(32)
         expires = now + timedelta(seconds=approval_seconds)
         with closing(connect(self.database_path)) as db, db:
             cursor = db.execute(
                 "INSERT INTO devices (name, token_hash, created_at, kind, pending_until,"
-                " tailscale_login) VALUES (?, ?, ?, 'paired', ?, ?)",
-                (name, hash_token(token), now.isoformat(), expires.timestamp(), login),
+                " tailscale_login, proof_public_key) VALUES (?, ?, ?, 'paired', ?, ?, ?)",
+                (
+                    name,
+                    hash_token(token),
+                    now.isoformat(),
+                    expires.timestamp(),
+                    login,
+                    proof_public_key,
+                ),
             )
             key = cursor.lastrowid
         if key is None:
@@ -209,7 +234,8 @@ class DeviceTokenStore:
         with closing(connect(self.database_path)) as db, db:
             return (
                 db.execute(
-                    "UPDATE devices SET revoked_at=? WHERE revoked_at IS NULL AND pending_until<=?",
+                    "UPDATE devices SET revoked_at=?, proof_public_key=NULL"
+                    " WHERE revoked_at IS NULL AND pending_until<=?",
                     (now.isoformat(), now.timestamp()),
                 ).rowcount
                 > 0
@@ -230,11 +256,18 @@ class DeviceTokenStore:
     def decide(self, device_id: int, allow: bool, now: datetime) -> bool:
         self.expire(now)
         with closing(connect(self.database_path)) as db, db:
+            # A denied pairing stores nothing: the key dies with the request.
             return (
                 db.execute(
-                    "UPDATE devices SET pending_until=NULL, revoked_at=? WHERE id=?"
-                    " AND kind='paired' AND revoked_at IS NULL AND pending_until>?",
-                    (None if allow else now.isoformat(), device_id, now.timestamp()),
+                    "UPDATE devices SET pending_until=NULL, revoked_at=?,"
+                    " proof_public_key = CASE WHEN ? THEN proof_public_key ELSE NULL END"
+                    " WHERE id=? AND kind='paired' AND revoked_at IS NULL AND pending_until>?",
+                    (
+                        None if allow else now.isoformat(),
+                        1 if allow else 0,
+                        device_id,
+                        now.timestamp(),
+                    ),
                 ).rowcount
                 == 1
             )
@@ -280,5 +313,9 @@ class DeviceTokenStore:
                 return "not_found"
             if row[0] == "local":
                 return "local"
-            _ = db.execute("UPDATE devices SET revoked_at=? WHERE id=?", (now.isoformat(), target))
+            # Revoking a device kills its proof key in the same transaction.
+            _ = db.execute(
+                "UPDATE devices SET revoked_at=?, proof_public_key=NULL WHERE id=?",
+                (now.isoformat(), target),
+            )
             return "revoked"

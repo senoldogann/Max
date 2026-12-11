@@ -14,10 +14,16 @@ struct IOSRootSheets: ViewModifier {
     let onOpenConversation: (String) -> Void
     let onUnpaired: () -> Void
     let unavailableButton: (@escaping () -> Void) -> IOSUnavailableButton?
+    /// Problem reports, for the Settings toggle, row and counts.
+    let reportCenter: IOSReportCenter
+    /// The Settings row that opens the report sheet.
+    let onReportProblem: () -> Void
+    /// A sheet finished dismissing, so a waiting report can present.
+    let onSheetDismissed: () -> Void
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $profileSheetSegment) { segment in
+            .sheet(item: $profileSheetSegment, onDismiss: onSheetDismissed) { segment in
                 ProfileSheet(
                     avatarState: avatarState,
                     connection: connection,
@@ -28,7 +34,7 @@ struct IOSRootSheets: ViewModifier {
                 )
                     .presentationDetents([.large])
             }
-            .sheet(isPresented: $isSettingsPresented) {
+            .sheet(isPresented: $isSettingsPresented, onDismiss: onSheetDismissed) {
                 SettingsSheet(
                     connection: connection,
                     onUnpaired: {
@@ -36,7 +42,9 @@ struct IOSRootSheets: ViewModifier {
                         chatSession?.stopWatching()
                         onUnpaired()
                     },
-                    unavailableButton: unavailableButton { isSettingsPresented = false }
+                    unavailableButton: unavailableButton { isSettingsPresented = false },
+                    reportCenter: reportCenter,
+                    onReportProblem: onReportProblem
                 )
                     .presentationDetents([.large])
             }

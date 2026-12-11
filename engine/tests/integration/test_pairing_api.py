@@ -192,7 +192,7 @@ def test_silence_reaps_a_pending_device_without_a_request(tmp_path: Path) -> Non
         pairing = Pairing(store, lambda: datetime.now(UTC), confirm_seconds=0.03)
         try:
             code, _ = await pairing.issue()
-            _, token = await pairing.exchange(code, "Phone", None)
+            _, token = await pairing.exchange(code, "Phone", None, None)
             changed = pairing.changed
             if store.lookup(token) is not None:
                 await asyncio.wait_for(changed.wait(), 2)

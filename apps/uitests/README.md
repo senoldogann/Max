@@ -32,13 +32,16 @@ mutate engine state:
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
-4. The pairing phase (see below).
-5. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+4. The permissions phase per platform (task 161, `MAX_E2E_PERMISSIONS=1`):
+   a fresh maxd per platform, because the policy is engine state and the
+   test expects revision 1 before it tightens Send to Block.
+5. The pairing phase (see below).
+6. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the read-only test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache.
-6. The Mac live-offline phase (task 111): one test
+7. The Mac live-offline phase (task 111): one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -48,14 +51,14 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: CI on
    #133 showed the first invocation's app quits when the session
    ends, so no attach test can join it.
-7. The Mac stopped phase (task 112, `MAX_E2E_STOPPED=1`): no
+8. The Mac stopped phase (task 112, `MAX_E2E_STOPPED=1`): no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
-8. Last, the recover phases (task 116): one test per platform
+9. Last, the recover phases (task 116): one test per platform
    (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
    on the chat fixture. The test sends one turn, types an unsent
    draft, signals the kill and waits for the not-reachable line,
@@ -181,6 +184,21 @@ Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
   cannot run on it, and the schedule model has no "scripted"), so the
   feed row flow is not covered end to end.
 
+Mac permissions (`MaxMacPermissionUITests`, task 161, guarded by
+`MAX_E2E_PERMISSIONS=1`; the shared steps are in
+`shared/PermissionFlow.swift`, the engine check in
+`shared/PolicyAPI.swift`):
+
+- `testTightenSendToBlock` — Settings → Permissions lists the seven policy
+  rows in catalog order (`policy-row-…`) and the three coming-soon rows
+  (`policy-coming-soon-…`); Send's menu opens from Default
+  (`policy-choice-menu-send-inherit`), Block is picked
+  (`policy-choice-block`), the row shows Block, `GET /v1/policy` on the
+  test maxd answers `send = block` at revision 2, and the reopened menu
+  shows Allow and Ask disabled with the loosening footnote
+  (`policy-loosening-footnote`). Every lookup is an identifier, so the
+  test runs in Turkish and in English.
+
 Mac (`MaxMacPairingUITests`, sources in `mac/`, pairing API in
 `mac/PairingAPI.swift`):
 
@@ -226,6 +244,18 @@ phase (`MAX_E2E_OFFLINE_RECOVER=1`). The iOS watch polls only in the
 foreground, so the test never backgrounds the app; the test runner is a
 host process, so its signal POSTs to 127.0.0.1:8772 reach the same
 listener as the Mac test's.
+
+iOS permissions (`MaxIOSPermissionUITests`, task 161, guarded by
+`MAX_E2E_PERMISSIONS=1`): the same steps as the Mac class, reached through
+Settings → Permissions from the drawer (`settings-row-permissions`).
+
+iOS problem report (`MaxIOSReportUITests`, task 171): Settings → Report a
+problem (`settings-row-report-problem`, the entry XCUITest can reach —
+it cannot shake), type a unique note, Send, and the shared
+`ReportStore` helper (`shared/ReportStore.swift`, agreed with the Mac
+report test) polls the test maxd's `maxd.sqlite3` until the
+`problem_reports` table holds that note. No guard: it runs in the
+shared chat phase and the unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — row buttons are labelled

@@ -16,8 +16,8 @@
 # workflow uses, the simulator boots next to the iOS build, and every phase
 # runs test-without-building: a fresh maxd and data directory per phase.
 #
-# Mac: chat, approvals 120/12, ideas, pairing, offline, live, recover, stopped.
-# iOS: chat, approvals 120/12, ideas, recover.
+# Mac: chat, approvals 120/12, ideas, permissions, pairing, offline, live,
+# recover, stopped. iOS: chat, approvals 120/12, ideas, permissions, recover.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -372,6 +372,7 @@ if [ "$run_mac" -eq 1 ]; then
   run_approvals 120 mac_approvals_act
   run_approvals 12 mac_approvals_expire
   run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
+  run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_permissions
   run_pairing mac_pairing
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_offline
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" mac_offline_live
@@ -389,5 +390,6 @@ if [ "$run_ios" -eq 1 ]; then
   run_approvals 120 ios_approvals_act
   run_approvals 12 ios_approvals_expire
   run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
+  run_phase "$apps_dir/uitests/fixtures/chat-reply.json" ios_permissions
   run_phase "$apps_dir/uitests/fixtures/chat-reply.json" ios_recover
 fi
