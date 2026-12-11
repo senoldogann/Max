@@ -54,6 +54,14 @@ def fresh_ideas(
     return fresh
 
 
+def known_idea(
+    variants: tuple[IdeaSpec, ...], ideas: list[StoredIdea], dismissed: list[str]
+) -> bool:
+    """Whether any wording in ``variants`` of one idea is open or was dismissed."""
+    seen = {idea_key(idea.spec) for idea in ideas} | set(dismissed)
+    return any(idea_key(variant) in seen for variant in variants)
+
+
 def remember(dismissed: list[str], key: str) -> list[str]:
     """``dismissed`` with ``key`` as its newest entry, within the bound."""
     return [*(item for item in dismissed if item != key), key][-_MAX_DISMISSED:]
@@ -125,6 +133,30 @@ class IdeaStore:
             self._write(
                 _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed)
             )
+
+    def offer(
+        self, spec: IdeaSpec, variants: tuple[IdeaSpec, ...], now: datetime, zone: str
+    ) -> bool:
+        """Publish one built-in idea unless any of its ``variants`` (the same idea
+        in each language it ships in) is open or dismissed, or the list is full.
+
+        Returns whether it was published; nothing is written when it was not.
+        """
+        with self._lock:
+            current = self._read()
+            if known_idea(variants, current.ideas, current.dismissed):
+                return False
+            if len(current.ideas) >= _MAX_OPEN:
+                return False
+            idea = StoredIdea.new(uuid4().hex, now, spec, zone)
+            self._write(
+                _State(
+                    last_attempt=current.last_attempt,
+                    ideas=[idea, *current.ideas],
+                    dismissed=current.dismissed,
+                )
+            )
+            return True
 
     def take(self, idea_id: str) -> StoredIdea | None:
         """Consume once before dispatch so repeated requests cannot run the idea twice."""

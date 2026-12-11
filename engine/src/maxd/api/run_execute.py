@@ -88,12 +88,15 @@ class RunPlan:
 
     ``prompt`` is built when the provider call starts, not when the run is
     queued, so a queued chat reads the files and the clock at its turn.
+    ``prompt_version`` is the system prompt version a run built on Max's own
+    prompt records then; a run on its own prompt (tidy, ideas) has none.
     """
 
     prompt: Callable[[], ProviderPrompt]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
     finish_private_reply: Callable[[], str] | None = None
+    prompt_version: int | None = None
 
 
 def owner_prompt(
@@ -194,6 +197,8 @@ async def _stream_run(
     store = RunStore(settings.database_path)
     text: list[str] = []
     prompt = plan.prompt()
+    if plan.prompt_version is not None:
+        await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     events = provider.stream(prompt.history, prompt.system, mcp)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))

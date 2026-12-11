@@ -17,6 +17,7 @@ import httpx
 import uvicorn
 from fastapi import FastAPI
 
+from maxd.agent.prompt import PROMPT_VERSION
 from maxd.api import create_app
 from maxd.json_types import JsonObject
 from maxd.providers.base import (
@@ -28,7 +29,7 @@ from maxd.providers.base import (
     Usage,
 )
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore
+from maxd.store import DeviceTokenStore, RunStore
 
 
 class FakeProvider:
@@ -179,6 +180,11 @@ def test_run_streams_resumes_and_persists_assistant_message(tmp_path: Path) -> N
             ("user", "hi"),
             ("assistant", "Hello world"),
         ]
+        # The run records the system prompt version it was built with.
+        assert (
+            RunStore(Settings(data_dir=tmp_path).database_path).prompt_version(run_id)
+            == PROMPT_VERSION
+        )
     finally:
         _stop_server(client, server, thread)
 
@@ -207,6 +213,8 @@ def test_run_without_provider_emits_unavailable_error(tmp_path: Path) -> None:
             timeout=5,
         )
         assert [(m["role"], m["text"]) for m in messages.json()] == [("user", "hi")]
+        # No prompt was built, so none is recorded.
+        assert RunStore(settings.database_path).prompt_version(run_id) is None
     finally:
         _stop_server(client, server, thread)
 
