@@ -8,6 +8,8 @@ from typing import cast
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import FastAPI
 
 from maxd.api import app as app_factory
@@ -16,6 +18,7 @@ from maxd.desktop.permissions import permission_report
 from maxd.pairing.state import Pairing
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from maxd.store.device_proof import encode_base64url
 from maxd.store.local_token import ensure_local_token
 
 _PAIR = "/v1/pairing"
@@ -318,5 +321,63 @@ def test_any_active_device_can_rename_any_device(tmp_path: Path) -> None:
                 assert rejected.status_code == 422
             missing = await client.patch("/v1/devices/9999", json={"name": "Nobody"}, headers=auth)
             assert missing.status_code == 404
+
+    asyncio.run(check())
+
+
+def _proof_key() -> str:
+    private = ec.generate_private_key(ec.SECP256R1())
+    der = private.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    return encode_base64url(der)
+
+
+def test_pending_and_device_list_show_proof_key(tmp_path: Path) -> None:
+    """The pending prompt and the device list say which devices hold a proof
+    key, without ever sending the key itself."""
+    local, auth = _local(tmp_path)
+    tail = cast(FastAPI, local.state.tailnet_app)
+    key_text = _proof_key()
+
+    async def check() -> None:
+        async with _client(local) as mac, _client(tail) as phone:
+
+            async def exchange(name: str, proof: str | None) -> int:
+                code = (await mac.post(_PAIR, headers=auth)).json()["code"]
+                body: dict[str, str] = {"code": code, "device_name": name}
+                if proof is not None:
+                    body["proof_public_key"] = proof
+                reply = await phone.post(
+                    f"{_PAIR}/exchange",
+                    json=body,
+                    headers={"Tailscale-User-Login": "owner@example.test"},
+                )
+                assert reply.status_code == 200, reply.text
+                return cast(int, reply.json()["device_id"])
+
+            keyed = await exchange("Keyed Phone", key_text)
+            plain = await exchange("Plain Phone", None)
+            rows = (await mac.get(f"{_PAIR}/pending", headers=auth)).json()
+            assert {row["name"]: row["proof_key"] for row in rows} == {
+                "Keyed Phone": True,
+                "Plain Phone": False,
+            }
+            assert key_text not in str(rows)
+            for device_id in (keyed, plain):
+                decision = await mac.post(
+                    f"{_PAIR}/pending/{device_id}/decision",
+                    headers=auth,
+                    json={"allow": True},
+                )
+                assert decision.status_code == 204
+            devices = (await mac.get("/v1/devices", headers=auth)).json()
+            by_name = {d["name"]: d["proof_key"] for d in devices}
+            assert by_name["Keyed Phone"] is True
+            assert by_name["Plain Phone"] is False
+            assert all(d["proof_key"] is False for d in devices if d["kind"] == "local")
+            assert key_text not in str(devices)
+            assert (await mac.delete(f"/v1/devices/{keyed}", headers=auth)).status_code == 204
+            devices = (await mac.get("/v1/devices", headers=auth)).json()
+            assert keyed not in {d["id"] for d in devices}
+            assert all(d["proof_key"] is False for d in devices)
 
     asyncio.run(check())

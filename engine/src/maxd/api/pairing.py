@@ -49,6 +49,7 @@ class PendingDeviceOut(BaseModel):
     tailscale_login: str | None
     created_at: str
     expires_at: AwareDatetime
+    proof_key: bool
 
 
 class PairingDecision(BaseModel):
@@ -70,6 +71,7 @@ class DeviceOut(BaseModel):
     created_at: str
     last_seen_at: AwareDatetime | None
     current: bool
+    proof_key: bool
 
 
 def _pending_out(device: Device) -> PendingDeviceOut:
@@ -82,6 +84,7 @@ def _pending_out(device: Device) -> PendingDeviceOut:
         tailscale_login=device.tailscale_login,
         created_at=device.created_at,
         expires_at=datetime.fromtimestamp(device.pending_until, UTC),
+        proof_key=device.proof_key,
     )
 
 
@@ -198,6 +201,7 @@ def register_devices(router: APIRouter, sessions: DeviceSessions, pairing: Pairi
                 created_at=d.created_at,
                 last_seen_at=sessions.last_seen(d.id),
                 current=d.id == current.id,
+                proof_key=d.proof_key,
             )
             for d in sessions.store.list_active()
         ]
