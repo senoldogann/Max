@@ -282,7 +282,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   idea removes it. Accepting a chat starts it with approvals for risky actions. Accepting a recurring idea
   saves a disabled schedule for the owner to review; no model-proposed schedule starts on its own.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
-  Migrations keyed by `PRAGMA user_version`. No ORM.
+  Migrations keyed by `PRAGMA user_version`. No ORM. A store whose `user_version` is newer than
+  this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.
 
 ## Operations
 
