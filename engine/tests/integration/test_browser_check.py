@@ -234,6 +234,9 @@ class _DenyGate:
             return GateDecision(False, "No presses allowed.")
         return GateDecision(True)
 
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
 
 def _service(tmp_path: Path) -> BrowserService:
     return BrowserService(

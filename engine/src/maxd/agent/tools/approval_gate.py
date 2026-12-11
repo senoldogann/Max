@@ -100,6 +100,27 @@ class ApprovalGate:
                 return category
         return None
 
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        """Whether ``check`` would ask because of the target's risk category.
+
+        Reads the policy fresh under the run's mode. Full Auto with
+        Inherit never asks, so its batches run whole. A Block or an
+        unreadable policy is not an ask: ``check`` refuses that step.
+        """
+        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+        if risk is None:
+            return False
+        categories, _ = _applicable(tool, target)
+        try:
+            policy = self.policy.read()
+        except PolicyCorruptError:
+            return False
+        results = {
+            category: effective_result(category, policy.choice_for(category), run.approval_mode)
+            for category in categories
+        }
+        return results.get(risk) == "ask" and "block" not in results.values()
+
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         categories, primary = _applicable(tool, target)
         mode = run.approval_mode

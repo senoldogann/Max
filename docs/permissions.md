@@ -29,9 +29,9 @@ under the rows says what Default means in each chat mode.
 | `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including the bounded nightly consolidation's rewrite. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
-| `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a bare Confirm, Submit or Sign with no payment, delete or settings context. Viewing and draft typing are not sending. |
+| `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page. Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
-| `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return, Run or Cmd+R in a terminal or script app, which runs code, and a SOUL.md write, which changes standing behavior. |
+| `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code, and a SOUL.md write, which changes standing behavior. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
 “Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky

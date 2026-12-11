@@ -47,6 +47,9 @@ class DenySend:
         self.targets.append(target)
         return GateDecision(target.name != "Send", "Owner approval required.")
 
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
 
 def test_ref_is_classified_before_native_input() -> None:
     async def scenario() -> None:
@@ -80,6 +83,9 @@ class RefreshOnApproval:
             self.waiting.set()
             await self.proceed.wait()
         return GateDecision(True)
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
 
 
 def test_refresh_during_approval_never_retargets_or_presses() -> None:

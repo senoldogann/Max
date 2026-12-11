@@ -51,6 +51,9 @@ class _RecordingGate:
             return GateDecision(False, "Fixture action stopped")
         return GateDecision(True)
 
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
 
 def _make_mcp(tmp_path: Path, gate: Gate) -> LocalMcp:
     browser = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))

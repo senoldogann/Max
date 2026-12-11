@@ -32,7 +32,8 @@ SETTINGS_CHANGE_ACTIONS = frozenset({"toggle", "set value", "setvalue", "select"
 INPUT_ROLES = frozenset({"searchbox", "textbox", "combobox", "listbox"})
 # Roles that only label something. A custom widget can still wrap a
 # commit in one ("Pay now" drawn as a tab or as text), so a label is
-# judged by its name alone, like a link: payment and send phrases pause.
+# judged by its name alone, and only payment phrases pause: a "Posts"
+# tab or a "Reply" heading sends nothing.
 LABEL_ROLES = frozenset({"heading", "text", "statictext", "paragraph", "img", "image", "tab"})
 # Accessibility role spellings mapped to the ARIA name used above.
 ROLE_ALIASES = {
@@ -104,13 +105,11 @@ PAYMENT_PHRASES = (
     "rezervasyon yap",
     "rezervasyonu tamamla",
     "bağış yap",
-    "subscribe",
     "transfer funds",
     "transfer money",
     "send money",
     "make a transfer",
     "confirm transfer",
-    "abone ol",
     "para gönder",
     "havale yap",
     "eft yap",
@@ -120,18 +119,14 @@ PAYMENT_PHRASES = (
     "bestellen",
     "buchen",
     "spenden",
-    "abonnieren",
     "überweisen",
     "geld senden",
 )
-SEND_PHRASES = (
-    "send",
-    "reply",
-    "publish",
-    "post",
-    "tweet",
-    "retweet",
-    "repost",
+# Send verbs. An English verb leads its label ("Send message", but not
+# "Create post" or "Tweet analytics"); a Turkish or German verb ends it
+# ("Mesaj gönder", "Nachricht senden").
+SEND_LEADING_VERBS = ("send", "reply", "publish", "post", "tweet", "retweet", "repost")
+SEND_TRAILING_VERBS = (
     "gönder",
     "yolla",
     "yanıtla",
@@ -144,13 +139,35 @@ SEND_PHRASES = (
     "posten",
     "twittern",
 )
+# After these words a leading send verb is a noun: "Post settings",
+# "Tweet analytics" and "Publish date" open a page and send nothing.
+SEND_NOUN_TOKENS = frozenset(
+    {
+        "settings",
+        "options",
+        "analytics",
+        "insights",
+        "stats",
+        "statistics",
+        "date",
+        "time",
+        "history",
+        "details",
+        "preview",
+        "title",
+        "type",
+        "status",
+        "visibility",
+        "privacy",
+    }
+)
 # Sending a login or verification code goes to the owner, not to a person.
 SEND_EXEMPT_TOKENS = frozenset(
     {"code", "otp", "verification", "kod", "kodu", "doğrulama", "dogrulama", "bestätigungscode"}
 )
 # Words that commit a form, a signature or a consent without saying what
-# it is. With no payment, delete or settings context they count as send:
-# they deliver something to someone else.
+# it is. They count as send only in a form with a non-search field or in
+# a messaging app or page, and as a setting change in System Settings.
 GENERIC_COMMIT_PHRASES = (
     "confirm",
     "submit",
@@ -165,6 +182,29 @@ GENERIC_COMMIT_PHRASES = (
 )
 # "Sign in" / "Sign up" open or close a session; they sign nothing.
 GENERIC_COMMIT_EXEMPT_PHRASES = ("sign in", "sign up", "sign out", "sign on")
+# Cookie and consent banners confirm a choice about this site only.
+GENERIC_COMMIT_EXEMPT_TOKENS = frozenset(
+    {
+        "choice",
+        "choices",
+        "selection",
+        "cookie",
+        "cookies",
+        "consent",
+        "auswahl",
+        "tercih",
+        "tercihler",
+        "tercihleri",
+        "tercihlerimi",
+        "çerez",
+        "çerezler",
+        "çerezleri",
+    }
+)
+# Folded tokens that mark a form field as a search box, not content.
+SEARCH_FIELD_TOKENS = frozenset(
+    {"q", "query", "search", "searchbox", "keyword", "keywords", "ara", "arama", "suche", "suchen"}
+)
 # Link names that contain a payment or send word but only navigate or
 # choose: "Pay with PayPal" / "PayPal ile öde" picks a provider whose
 # own confirmation follows, and a "Send feedback" / "Geri bildirim
@@ -227,6 +267,11 @@ MESSAGE_APP_BUNDLE_IDS = frozenset(
         "org.telegram.desktop",
         "ru.keepcoder.telegram",
         "com.tinyspeck.slackmacgap",
+        "org.whispersystems.signal-desktop",
+        "com.hnc.discord",
+        "com.microsoft.teams2",
+        "com.microsoft.outlook",
+        "com.facebook.archon",
     }
 )
 # Web apps where Return in the compose box sends. A host matches a domain
@@ -238,7 +283,8 @@ MESSAGE_DOMAINS = (
     "outlook.live.com",
     "outlook.office.com",
     "outlook.office365.com",
-    "app.slack.com",
+    "slack.com",
+    "chat.google.com",
     "discord.com",
     "messenger.com",
     "teams.microsoft.com",
@@ -252,9 +298,9 @@ MESSAGE_SECTIONS = (
     ("facebook.com", "/messages"),
     ("instagram.com", "/direct"),
 )
-# Apps where Return or Run executes a command or script. Running one can
-# change anything on the Mac, so it counts as a system-settings change.
-SCRIPT_APP_BUNDLE_IDS = frozenset(
+# Running code can change anything on the Mac, so it counts as a
+# system-settings change. In a terminal, Return runs the command line.
+TERMINAL_BUNDLE_IDS = frozenset(
     {
         "com.apple.terminal",
         "com.googlecode.iterm2",
@@ -263,12 +309,16 @@ SCRIPT_APP_BUNDLE_IDS = frozenset(
         "net.kovidgoyal.kitty",
         "org.alacritty",
         "com.github.wez.wezterm",
-        "com.apple.scripteditor2",
-        "com.apple.shortcuts",
-        "com.apple.automator",
     }
 )
+# In a script app, Return only edits or searches; Run or Cmd+R runs.
+SCRIPT_APP_BUNDLE_IDS = frozenset(
+    {"com.apple.scripteditor2", "com.apple.shortcuts", "com.apple.automator"}
+)
 RUN_PHRASES = ("run", "run script", "run shortcut", "çalıştır", "ausführen")
+# Run words count only on these roles: a Terminal tab titled "npm run
+# dev" runs nothing.
+RUN_ROLES = frozenset({"button", "menuitem"})
 # Folded modifier names of a Cmd+R chord, which runs in script apps.
 RUN_KEY_MODIFIERS = frozenset({"cmd", "command", "meta"})
 SETTINGS_BUNDLE_IDS = frozenset({"com.apple.systempreferences", "com.apple.systemsettings"})

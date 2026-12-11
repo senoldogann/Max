@@ -34,14 +34,22 @@ Decisions worth knowing:
   A link's verdict comes from its name alone: being on a checkout page
   or in a payment form does not turn an "Edit" / "Düzenle" link into
   the payment.
-- Label roles (heading, text, image, tab) are judged by name like a
-  link, because a custom widget can draw "Pay now" as a tab or as text.
-  Input roles (text field, search box, ...) never pause on a click: a
-  search field labelled "Delete" deletes nothing.
-- "Confirm", "Submit" and "Sign" commit without saying what; with no
-  payment, delete or settings context they count as send.
-- Return, Run or Cmd+R in a terminal or script app runs code, which can
-  change anything, so it counts as a system-settings change.
+- Label roles (heading, text, image, tab) pause on payment phrases
+  only, because a custom widget can draw "Pay now" as a tab or as text,
+  while a "Posts" tab sends nothing. Input roles (text field, search
+  box, ...) never pause on a click: a search field labelled "Delete"
+  deletes nothing. Enter in an input is judged by the page or app, not
+  by the box's own name ("Post title", "Search posts").
+- English send verbs count only as the first word ("Send message", not
+  "Create post"); Turkish and German ones only as the last ("Mesaj
+  gönder", "Nachricht senden").
+- "Confirm", "Submit" and "Sign" commit without saying what. They count
+  as send only in a form with a non-search field or on a messaging app
+  or page, and as a setting change in System Settings. A cookie banner's
+  "Confirm my choices" and anything ``browser_check`` presses do not.
+- Return in a terminal, and Run or Cmd+R in a script app, runs code,
+  which can change anything, so it counts as a system-settings change.
+  Run words count only on buttons and menu items.
 - Viewing is not acting: opening System Settings or a checkout page is
   fine; toggling a setting or pressing the checkout button is not.
 - Typing pauses only into a card, CVC or IBAN field itself; filling the
@@ -116,7 +124,8 @@ _REASONS = {
 
 _BACK_OUT_NAMES = frozenset(fold_all(v.BACK_OUT_NAMES))
 _PAYMENT_PHRASES = fold_all(v.PAYMENT_PHRASES)
-_SEND_PHRASES = fold_all(v.SEND_PHRASES)
+_SEND_LEADING_VERBS = frozenset(fold_all(v.SEND_LEADING_VERBS))
+_SEND_TRAILING_VERBS = frozenset(fold_all(v.SEND_TRAILING_VERBS))
 _SEND_EXEMPT_TOKENS = frozenset(fold(token) for token in v.SEND_EXEMPT_TOKENS)
 _PAYMENT_LINK_NAVIGATION_PHRASES = fold_all(v.PAYMENT_LINK_NAVIGATION_PHRASES)
 _SEND_LINK_NAVIGATION_PHRASES = fold_all(v.SEND_LINK_NAVIGATION_PHRASES)
@@ -125,6 +134,7 @@ _SETTINGS_PHRASES = fold_all(v.SETTINGS_PHRASES)
 _CHECKOUT_EDIT_PHRASES = fold_all(v.CHECKOUT_EDIT_PHRASES)
 _GENERIC_COMMIT_PHRASES = fold_all(v.GENERIC_COMMIT_PHRASES)
 _GENERIC_COMMIT_EXEMPT_PHRASES = fold_all(v.GENERIC_COMMIT_EXEMPT_PHRASES)
+_GENERIC_COMMIT_EXEMPT_TOKENS = frozenset(fold_all(tuple(v.GENERIC_COMMIT_EXEMPT_TOKENS)))
 _RUN_PHRASES = fold_all(v.RUN_PHRASES)
 _PIXEL_PRESS_ACTIONS = frozenset({"click", "click at", "drag at"})
 
@@ -193,33 +203,54 @@ def _payment_category(
     return RiskCategory.NONE
 
 
+def _names_send(name: str) -> bool:
+    """An English send verb first or a Turkish or German one last.
+
+    Not for a login code, and not when the English verb is a noun
+    ("Post settings").
+    """
+    tokens = name.split()
+    if not tokens or has_token(name, _SEND_EXEMPT_TOKENS):
+        return False
+    if tokens[0] in _SEND_LEADING_VERBS and not has_token(name, v.SEND_NOUN_TOKENS):
+        return True
+    return tokens[-1] in _SEND_TRAILING_VERBS
+
+
+def _label_category(name: str) -> RiskCategory:
+    """A label (heading, text, tab, image) pays by name; it never sends."""
+    if matches_phrase(name, _PAYMENT_PHRASES) and not matches_phrase(
+        name, _PAYMENT_LINK_NAVIGATION_PHRASES
+    ):
+        return RiskCategory.PAYMENT
+    return RiskCategory.NONE
+
+
 def _link_category(name: str) -> RiskCategory:
-    """The category of a link or a label, from its name alone.
+    """The category of a link, from its name alone.
 
     A link styled as a button can pay or send, so those commit phrases
     pause; delete and system-settings phrases never do, because the
     link only leads to the screen that confirms or changes.
     """
-    if matches_phrase(name, _PAYMENT_PHRASES) and not matches_phrase(
-        name, _PAYMENT_LINK_NAVIGATION_PHRASES
-    ):
-        return RiskCategory.PAYMENT
-    if (
-        matches_phrase(name, _SEND_PHRASES)
-        and not has_token(name, _SEND_EXEMPT_TOKENS)
-        and not matches_phrase(name, _SEND_LINK_NAVIGATION_PHRASES)
-    ):
+    payment = _label_category(name)
+    if payment is not RiskCategory.NONE:
+        return payment
+    if _names_send(name) and not matches_phrase(name, _SEND_LINK_NAVIGATION_PHRASES):
         return RiskCategory.SEND
     return RiskCategory.NONE
 
 
-def _runs_script(target: GateTarget, action: str, name: str, submitting: bool) -> bool:
-    """Return, Run or Cmd+R in a terminal or script app runs code."""
-    return _bundle(target) in v.SCRIPT_APP_BUNDLE_IDS and (
-        submitting
-        or matches_phrase(name, _RUN_PHRASES)
-        or (action == "press" and is_run_chord(target.key))
-    )
+def _runs_code(target: GateTarget, action: str, role: str, name: str, submitting: bool) -> bool:
+    """Return in a terminal, or Run or Cmd+R in a script app, runs code."""
+    bundle_id = _bundle(target)
+    if bundle_id in v.TERMINAL_BUNDLE_IDS and submitting:
+        return True
+    if bundle_id not in v.TERMINAL_BUNDLE_IDS | v.SCRIPT_APP_BUNDLE_IDS:
+        return False
+    if role in v.RUN_ROLES and matches_phrase(name, _RUN_PHRASES):
+        return True
+    return bundle_id in v.SCRIPT_APP_BUNDLE_IDS and action == "press" and is_run_chord(target.key)
 
 
 def _changes_settings(action: str, role: str, name: str, bundle_id: str) -> bool:
@@ -231,15 +262,40 @@ def _changes_settings(action: str, role: str, name: str, bundle_id: str) -> bool
     )
 
 
-def _generic_commit_category(name: str, bundle_id: str) -> RiskCategory:
-    """A bare "Confirm", "Submit" or "Sign": send, or a setting change in Settings."""
-    if not matches_phrase(name, _GENERIC_COMMIT_PHRASES) or matches_phrase(
-        name, _GENERIC_COMMIT_EXEMPT_PHRASES
-    ):
+def _is_generic_commit(name: str) -> bool:
+    return (
+        matches_phrase(name, _GENERIC_COMMIT_PHRASES)
+        and not matches_phrase(name, _GENERIC_COMMIT_EXEMPT_PHRASES)
+        and not has_token(name, _GENERIC_COMMIT_EXEMPT_TOKENS)
+    )
+
+
+def _is_search_field(field: FormField) -> bool:
+    return compact(field.field_type) == "search" or has_token(
+        fold(field.name), v.SEARCH_FIELD_TOKENS
+    )
+
+
+def _has_content_field(fields: tuple[FormField, ...], name: str) -> bool:
+    """A form field other than a search box or the pressed control's own label."""
+    return any(
+        fold(field.name) not in {"", name} and not _is_search_field(field) for field in fields
+    )
+
+
+def _generic_commit_category(target: GateTarget, name: str, bundle_id: str) -> RiskCategory:
+    """A bare "Confirm", "Submit" or "Sign", in a context where it delivers something."""
+    if target.tool_name == "browser_check" or not _is_generic_commit(name):
         return RiskCategory.NONE
     if bundle_id in v.SETTINGS_BUNDLE_IDS:
         return RiskCategory.SYSTEM_SETTINGS
-    return RiskCategory.SEND
+    if (
+        bundle_id in v.MESSAGE_APP_BUNDLE_IDS
+        or is_message_page(target.url)
+        or _has_content_field(target.form_fields, name)
+    ):
+        return RiskCategory.SEND
+    return RiskCategory.NONE
 
 
 def _commit_category(
@@ -249,13 +305,13 @@ def _commit_category(
     bundle_id = _bundle(target)
     if matches_phrase(name, _DELETE_PHRASES) and not has_token(name, v.DELETE_EXEMPT_TOKENS):
         return RiskCategory.DELETE
-    if matches_phrase(name, _SEND_PHRASES) and not has_token(name, _SEND_EXEMPT_TOKENS):
+    if _names_send(name):
         return RiskCategory.SEND
     if submitting and (bundle_id in v.MESSAGE_APP_BUNDLE_IDS or is_message_page(target.url)):
         return RiskCategory.SEND
     if _changes_settings(action, role, name, bundle_id):
         return RiskCategory.SYSTEM_SETTINGS
-    return _generic_commit_category(name, bundle_id)
+    return _generic_commit_category(target, name, bundle_id)
 
 
 def _backs_out(name: str, bundle_id: str) -> bool:
@@ -293,14 +349,17 @@ def _category(target: GateTarget) -> RiskCategory:
     if role == "link":
         return _link_category(name)
     submitting = _is_submit(action, target.key)
-    # Return or Cmd+R in a terminal's text area runs code although the
-    # area is an input, so this comes before the input-role exit.
-    if _runs_script(target, action, name, submitting):
+    # Return or Cmd+R in a terminal's or script's text area runs code
+    # although the area is an input, so this comes before the input exit.
+    if _runs_code(target, action, role, name, submitting):
         return RiskCategory.SYSTEM_SETTINGS
-    if not submitting and role in v.INPUT_ROLES:
-        return RiskCategory.NONE
-    if not submitting and role in v.LABEL_ROLES:
-        return _link_category(name)
+    if role in v.INPUT_ROLES | v.LABEL_ROLES:
+        by_name = _label_category(name) if role in v.LABEL_ROLES else RiskCategory.NONE
+        if by_name is not RiskCategory.NONE or not submitting:
+            return by_name
+        # Enter in a box or on a label is judged by the page or app, not
+        # by its own name ("Post title", "Search posts").
+        return _control_category(target, action, role, "", submitting)
     return _control_category(target, action, role, name, submitting)
 
 
