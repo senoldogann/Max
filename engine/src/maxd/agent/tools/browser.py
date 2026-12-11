@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
@@ -73,41 +74,6 @@ def _validate_url(url: str) -> bool:
 def _result(text: str) -> ToolResult:
     initial = text.split("\n<", 1)[0]
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
-
-
-_CLOSED_REASON = "browser closed before the operation finished"
-
-
-def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
-    # Playwright's raw exception can include a typed value or a URL query. Preserve
-    # the traceback frames and a safe cause without copying those values into logs.
-    raw = str(error).casefold()
-    if "executable doesn't exist" in raw or "executable not found" in raw:
-        reason = "Chromium executable unavailable"
-    elif "timeout" in raw or "timed out" in raw:
-        reason = "browser operation timed out"
-    elif "has been closed" in raw or "browser closed" in raw:
-        reason = _CLOSED_REASON
-    elif "singletonlock" in raw or "processsingleton" in raw or "profile is in use" in raw:
-        reason = "the browser profile is already in use"
-    elif "permission denied" in raw or "access denied" in raw:
-        reason = "browser access was denied"
-    else:
-        reason = type(error).__name__
-    safe_error = PlaywrightError(reason)
-    _LOG.warning(
-        "browser_tool_failed",
-        extra={"tool": tool, "error": reason},
-        exc_info=(PlaywrightError, safe_error, error.__traceback__),
-    )
-    return reason
-
-
-def _closed_hint(reason: str) -> str:
-    """A closed browser is recoverable by navigating again, which opens a fresh page."""
-    if reason != _CLOSED_REASON:
-        return ""
-    return " Call browser_navigate again; it opens a fresh page."
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,9 +174,9 @@ class BrowserTools:
                     return ToolResult(denied, True)
                 return _result(await view.navigate(url))
             except PlaywrightError as error:
-                reason = _log_browser_failure("browser_navigate", error)
+                reason = log_browser_failure("browser_navigate", error)
                 return ToolResult(
-                    f"The browser could not open this page: {reason}.{_closed_hint(reason)}", True
+                    f"The browser could not open this page: {reason}.{closed_hint(reason)}", True
                 )
 
     async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -262,9 +228,9 @@ class BrowserTools:
                     return ToolResult(denied, True)
                 return _result(await read(view))
             except PlaywrightError as error:
-                reason = _log_browser_failure(tool, error)
+                reason = log_browser_failure(tool, error)
                 return ToolResult(
-                    f"The browser could not read this page: {reason}.{_closed_hint(reason)}", True
+                    f"The browser could not read this page: {reason}.{closed_hint(reason)}", True
                 )
             except BrowserDriverError as error:
                 _LOG.warning("browser_tool_failed", extra={"tool": tool, "error": str(error)})
@@ -330,7 +296,7 @@ class BrowserTools:
             _LOG.warning("browser_tool_failed", extra={"tool": "browser_act", "error": error.code})
             return ToolResult("The browser could not complete these steps. Look again.", True)
         except PlaywrightError as error:
-            _log_browser_failure("browser_act", error)
+            log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
 
     async def _probe_check(
@@ -352,7 +318,7 @@ class BrowserTools:
             )
             return ToolResult("The browser could not read this page. Look again.", True)
         except PlaywrightError as error:
-            _log_browser_failure("browser_check", error)
+            log_browser_failure("browser_check", error)
             return ToolResult("The browser could not read this page. Look again.", True)
 
     async def check(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -397,7 +363,7 @@ class BrowserTools:
             )
             return ToolResult("The browser could not finish this check. Look again.", True)
         except PlaywrightError as error:
-            _log_browser_failure("browser_check", error)
+            log_browser_failure("browser_check", error)
             return ToolResult("The browser could not finish this check. Look again.", True)
         images = (outcome.crop,) if outcome.crop is not None else ()
         return ToolResult(render_check(outcome), False, images)
