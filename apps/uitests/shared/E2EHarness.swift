@@ -34,6 +34,10 @@ enum E2EHarness {
         static let waitingForYou = "Seni bekliyor"
         /// Approvals panel allow button, "Allow".
         static let allow = "İzin ver"
+        /// Read-only history line prefix, "Max is not reachable. …".
+        static let notReachable = "Max'e ulaşılamıyor"
+        /// Composer mic button when idle, "Record a voice message".
+        static let record = "Sesli mesaj kaydet"
     }
 
     /// The reply `apps/uitests/fixtures/chat-reply.json` scripts. Keep the
@@ -105,6 +109,15 @@ enum E2EHarness {
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
+    /// The text typed into the composer. An empty iOS text field reports
+    /// its placeholder as its value (CI run of the recover test on the
+    /// iOS Simulator), so a value equal to the placeholder reads as empty.
+    static func composerText(in app: XCUIApplication) -> String {
+        let field = composer(in: app)
+        let value = field.value as? String ?? ""
+        return value == field.placeholderValue || value == Label.composer ? "" : value
+    }
+
     /// The first element whose accessibility label contains `text`.
     ///
     /// Message bubbles label themselves with their text (assistant bubbles
@@ -126,6 +139,57 @@ enum E2EHarness {
             text, XCUIElement.ElementType.button.rawValue
         )
         return app.descendants(matching: .any).matching(predicate).firstMatch
+    }
+
+    /// The cached-history line under the composer. The Mac caption carries
+    /// its text as the value and the iOS one as the label (Simulator run
+    /// of the recover test), so match either; no sidebar row in this
+    /// phase can hold it.
+    static func notReachableElement(in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts
+            .matching(
+                NSPredicate(
+                    format: "label CONTAINS %@ OR value CONTAINS %@",
+                    Label.notReachable, Label.notReachable
+                )
+            ).firstMatch
+    }
+
+    /// POSTs one signal to the script's listener: run-ui-tests.sh serves
+    /// POST /signal/<name> on 127.0.0.1:8772 and writes the signal file
+    /// the script waits for. The test runner is sandboxed and cannot
+    /// write the file itself (CI on #133: NSCocoaErrorDomain 513), so the
+    /// test signals over HTTP; the listener answers 2xx only for an
+    /// expected name. The test process runs on the Mac host on both
+    /// platforms, so the loopback address reaches the listener from the
+    /// iOS runner too; only the app under test runs in the Simulator.
+    static func postSignal(_ name: String) async throws {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:8772/signal/\(name)")!)
+        request.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        XCTAssertTrue(
+            (200..<300).contains(status), "signal listener answered \(status) for '\(name)'"
+        )
+    }
+
+    /// Waits until the restarted e2e maxd answers its public health route.
+    /// The script starts maxd only after the restart signal, and a cold
+    /// `uv run` on a CI runner took 11 s (CI on #140), so the app's own
+    /// recovery budget is measured from the moment maxd is up, not from
+    /// the signal.
+    static func awaitMaxdUp(timeout: TimeInterval) async throws {
+        let health = URL(string: "http://127.0.0.1:8770/v1/health")!
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let (_, response) = try? await URLSession.shared.data(from: health),
+                (response as? HTTPURLResponse)?.statusCode == 200
+            {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        XCTFail("the restarted maxd did not answer /v1/health within \(Int(timeout)) s")
     }
 
     /// Types `outgoingText` into the composer, sends it, and waits for the

@@ -48,13 +48,24 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: CI on
    #133 showed the first invocation's app quits when the session
    ends, so no attach test can join it.
-7. Last, the Mac stopped phase (task 112, `MAX_E2E_STOPPED=1`): no
+7. The Mac stopped phase (task 112, `MAX_E2E_STOPPED=1`): no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
+8. Last, the recover phases (task 116): one test per platform
+   (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
+   on the chat fixture. The test sends one turn, types an unsent
+   draft, signals the kill and waits for the not-reachable line,
+   signals again, and the script restarts maxd on the same data
+   directory and port; the same test then asserts within 10 s that
+   the line is gone, the composer is enabled, the draft is still in
+   the composer, and sending it round-trips against the restarted
+   maxd. Both signals go through the one listener
+   (`run_two_signal_test`), which serves one POST per expected name
+   on 127.0.0.1:8772.
 
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
@@ -135,6 +146,20 @@ Mac stopped screen (`MaxMacStoppedUITests`, task 112, guarded by
   the same app instance opens the chat and a scripted turn
   round-trips.
 
+Mac recover (`MaxMacRecoverUITests`, task 116; chat fixture, one
+`xcodebuild` invocation in its own phase, `MAX_E2E_OFFLINE_RECOVER=1`):
+
+- `testOfflineLiveRecoversWhenMaxdRestarts` — sends one turn, types an
+  unsent draft, POSTs `offline-recover-kill` and waits for the
+  not-reachable line and the disabled composer, POSTs
+  `offline-recover-restart`, and the script restarts maxd on the same
+  data directory and port; within 10 s the line is gone, the composer
+  is enabled, the draft is still in the composer, and sending it
+  round-trips (the run finishes with the composer empty: a failed send
+  puts the draft back instead). The listener serves both names
+  (`run_two_signal_test`); the restarted maxd reuses the local device
+  token and the same store, so the watch sees the same chat come back.
+
 Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
 - `testIdeasRefreshDismissAndAccept` — one sequential flow against
@@ -194,6 +219,13 @@ iOS (`MaxIOSUITests`, sources in `ios/`):
 iOS approvals (`MaxIOSApprovalUITests`, task 102): the same allow, deny,
 expire flows as the Mac class. Offline is Mac-only.
 
+iOS recover (`MaxIOSRecoverUITests`, task 116): the same kill and
+restart flow as the Mac recover class, on the Simulator, in its own
+phase (`MAX_E2E_OFFLINE_RECOVER=1`). The iOS watch polls only in the
+foreground, so the test never backgrounds the app; the test runner is a
+host process, so its signal POSTs to 127.0.0.1:8772 reach the same
+listener as the Mac test's.
+
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — row buttons are labelled
 per idea ("Yap: …" / "Kapat: …"), dismiss persistence is checked by
@@ -243,7 +275,10 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed.
   10 s of the signal. The shared helper is `run_signalled_test`; the
   stopped phase (task 112) uses the same pattern, with an on-signal
   command that starts maxd on the phase's data directory instead of
-  killing it.
+  killing it. The recover tests (task 116) need two signals in one
+  run, so the listener serves one POST per expected name and
+  `run_two_signal_test` runs the kill on the first and the restart on
+  the second; the one-signal helper keeps its signature and behaviour.
 - Dark mode is asserted by launch only, not by screenshot.
 - On the Mac, the first pending approval also triggers the system
   notification-permission prompt; the waiting-approval test may need that
