@@ -6900,6 +6900,22 @@
           }
         }
       }
+    },
+    "This chat was deleted on another device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chat was deleted on another device."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet başka bir cihazda silindi."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

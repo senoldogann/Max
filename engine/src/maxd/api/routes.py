@@ -128,6 +128,7 @@ def _version_router() -> APIRouter:
             engine_version=__version__,
             engine_build=engine_build,
             chat_queue=True,
+            conversation_change=True,
         )
 
     return versioned

@@ -85,6 +85,22 @@ public final class ChatSession {
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
+    /// Whether maxd serves the conversation change route, from its version
+    /// answer. An older engine answers that route 404, which must never read
+    /// as a chat deleted elsewhere, so the live-update poll waits for this.
+    var engineServesChangeToken = false
+    /// The change token the open chat last reloaded for. A poll whose token
+    /// differs reloads the chat, so a message from another device shows
+    /// without a relaunch. Nil until the first poll of a chat, which
+    /// reloads once: a change between opening the chat and that poll is
+    /// then never swallowed.
+    var changeBaseline: ChangeBaseline?
+    /// One change poll or catch-up at a time, so two never reload over
+    /// each other.
+    var changePollInFlight = false
+    /// The immediate poll `setForegroundActive(true)` starts, kept so a
+    /// test can await the catch-up instead of sleeping.
+    var changePollTask: Task<Void, Never>?
 
     /// How often the watch polls the engine, and how many failed polls in a
     /// row mean it is gone: two polls at this interval notice a loss within

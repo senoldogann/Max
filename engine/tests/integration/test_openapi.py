@@ -14,6 +14,7 @@ from maxd.settings import Settings
 
 EXPECTED_SCHEMAS = (
     "ConversationOut",
+    "ConversationChangeOut",
     "MessageOut",
     "CreatedRun",
     "ActiveRunOut",

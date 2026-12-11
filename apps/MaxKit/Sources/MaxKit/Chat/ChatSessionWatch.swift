@@ -10,7 +10,13 @@ extension ChatSession {
     /// is not active, so a backgrounded app sends no polls.
     public func setForegroundActive(_ active: Bool) {
         isForegroundActive = active
-        if active { flushPendingPosts() }
+        guard active else { return }
+        flushPendingPosts()
+        // One immediate change poll, so a message that arrived while the
+        // app was in the background shows at once, not at the next tick.
+        changePollTask = Task { [weak self] in
+            await self?.pollChangeOnce()
+        }
     }
 
     /// Starts the connection watch, once. While the app is in the foreground
@@ -64,9 +70,11 @@ extension ChatSession {
                 return
             }
             engineHasQueue = info.chatQueue == true
+            engineServesChangeToken = info.conversationChange == true
             consecutiveFailures = 0
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
             flushPendingPosts()
+            await pollChangeOnce()
         } catch {
             if let clientError = error as? MaxClientError,
                 case .updateNeeded = clientError
