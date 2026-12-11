@@ -18,8 +18,12 @@ public struct ChatScreen: View {
     /// re-layout (an appearance change) keeps that row in view.
     @State private var topRowID: ChatTimelineRow.ID?
     /// Whether the owner is reading at the bottom, where a size change
-    /// keeps them; scrolled up, a size change keeps the top row instead.
+    /// keeps them and what Max adds scrolls into view; scrolled up, a size
+    /// change keeps the top row instead.
     @State private var atBottom = true
+    /// The live card's height, which follows the stream's aspect ratio and
+    /// so can change after the card was scrolled into view.
+    @State private var liveCardHeight: CGFloat = 0
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
@@ -154,9 +158,9 @@ public struct ChatScreen: View {
             .scrollPosition(id: $topRowID, anchor: .top)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(sizeChangeAnchor, for: .sizeChanges)
-            .onScrollGeometryChange(for: ChatScrollSnapshot.self, of: ChatScrollSnapshot.init) { _, snapshot in
-                transcriptViewportHeight = snapshot.viewportHeight
-                atBottom = snapshot.atBottom
+            .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
+                transcriptViewportHeight = CGFloat(new.containerHeight)
+                atBottom = chatReadsAtBottom(from: old, to: new, wasAtBottom: atBottom)
             }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
@@ -173,9 +177,10 @@ public struct ChatScreen: View {
                 followTail(from: old, to: new, proxy: proxy)
             }
             // The card renders once its shared model exists, which can land after
-            // the card's turn to show; bring it into view then.
-            .onChange(of: session.liveBrowserModel != nil) { _, ready in
-                guard ready, atBottom, chatScrollTarget(session.transcript) == .liveBrowserCard
+            // the card's turn to show, and its frame takes the stream's aspect
+            // ratio later still; keep its lower edge above the composer each time.
+            .onChange(of: liveCardHeight) { _, height in
+                guard height > 0, atBottom, chatScrollTarget(session.transcript) == .liveBrowserCard
                 else { return }
                 proxy.scrollTo(ChatTimelineRow.ID.liveBrowserCard, anchor: .bottom)
             }
@@ -273,6 +278,8 @@ public struct ChatScreen: View {
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { liveCardHeight = $0 }
+            .onDisappear { liveCardHeight = 0 }
             .id(ChatTimelineRow.ID.liveBrowserCard)
         }
     }
@@ -288,20 +295,14 @@ public struct ChatScreen: View {
     }
 }
 
-/// What the transcript's scroll geometry reports back: the viewport
-/// height the short-chat layout needs, and whether the owner is at the
-/// bottom. Equatable so scrolling only re-renders when one of them flips.
-private struct ChatScrollSnapshot: Equatable {
-    var viewportHeight: CGFloat
-    var atBottom: Bool
-
+extension ChatScrollMetrics {
+    /// The geometry's numbers, copied as SwiftUI reports them.
     init(_ geometry: ScrollGeometry) {
-        viewportHeight = geometry.containerSize.height
-        atBottom = chatIsAtBottom(
-            visibleBottom: Double(
-                geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-            ),
-            contentHeight: Double(geometry.contentSize.height)
+        self.init(
+            contentOffsetY: Double(geometry.contentOffset.y),
+            containerHeight: Double(geometry.containerSize.height),
+            contentHeight: Double(geometry.contentSize.height),
+            topInset: Double(geometry.contentInsets.top)
         )
     }
 }
