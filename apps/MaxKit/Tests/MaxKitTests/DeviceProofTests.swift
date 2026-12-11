@@ -267,7 +267,7 @@ final class DeviceProofTests: XCTestCase {
 
 /// Answers the pairing exchange and keeps the request body it was sent.
 private final class ExchangeEngine: URLProtocol {
-    private(set) static var lastBody: Data?
+    nonisolated(unsafe) private(set) static var lastBody: Data?
 
     static func reset() {
         lastBody = nil
@@ -317,10 +317,10 @@ private final class ExchangeEngine: URLProtocol {
 /// Answers the policy challenge and category routes, keeping the last
 /// request's method, path, If-Match header and body.
 private final class PolicyEngine: URLProtocol {
-    private(set) static var lastMethod: String?
-    private(set) static var lastPath: String?
-    private(set) static var lastIfMatch: String?
-    private(set) static var lastBody: Data?
+    nonisolated(unsafe) private(set) static var lastMethod: String?
+    nonisolated(unsafe) private(set) static var lastPath: String?
+    nonisolated(unsafe) private(set) static var lastIfMatch: String?
+    nonisolated(unsafe) private(set) static var lastBody: Data?
 
     static func reset() {
         lastMethod = nil
