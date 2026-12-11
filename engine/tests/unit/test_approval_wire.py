@@ -1,11 +1,11 @@
 from maxd.api.responses import run_event_from_json
-from maxd.json_types import JsonObject
 from maxd.approvals.types import (
     ApprovalDetail,
     ApprovalRequested,
     ApprovalResolved,
     ApprovalTitleArgs,
 )
+from maxd.json_types import JsonObject
 from maxd.providers.base import event_from_dict, event_to_dict
 
 
