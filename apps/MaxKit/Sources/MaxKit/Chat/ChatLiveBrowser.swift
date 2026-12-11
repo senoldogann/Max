@@ -1,0 +1,110 @@
+import Foundation
+
+/// The browser tools, as the engine names them, after the `mcp__max__` prefix is stripped.
+public func isBrowserTool(_ bareName: String) -> Bool {
+    bareName == "browser_navigate" || bareName == "browser_look" || bareName == "browser_act"
+}
+
+/// The host of the URL in a `browser_navigate` call's arguments, or nil when there is none.
+///
+/// Only the host is kept: the path and query never reach the screen, so a
+/// tracking query or a signed URL cannot leak into a caption.
+public func browserHost(fromArgumentsJSON argumentsJSON: String?) -> String? {
+    guard let argumentsJSON, let data = argumentsJSON.data(using: .utf8),
+        let arguments = try? JSONDecoder().decode(NavigateArguments.self, from: data),
+        let host = URL(string: arguments.url)?.host, !host.isEmpty
+    else { return nil }
+    return host
+}
+
+private struct NavigateArguments: Decodable {
+    var url: String
+}
+
+/// The action kind of one tool, mirroring the engine's `TOOL_ACTION_KINDS`.
+///
+/// Nil for a tool with no kind: the status line stays empty rather than
+/// showing a tool id, and a tool the engine adds later gets its words
+/// from the engine mapping first.
+public func actionKind(forTool name: String) -> ActivityActionKind? {
+    switch bareToolName(name) {
+    case "browser_navigate", "browser_look", "browser_act": return .browsedWeb
+    case "desktop_look", "desktop_act": return .usedMac
+    case "goal_list": return .readGoals
+    case "goal_update_progress": return .updatedGoals
+    case "memory_write", "memory_append": return .updatedMemory
+    default: return nil
+    }
+}
+
+/// Whether the live browser card shows as the transcript's last item: this
+/// run used the browser and is still going, or is waiting on the owner.
+///
+/// A run from another chat never reaches this transcript, so its card
+/// never shows here; a run that used the browser earlier but has ended
+/// or was stopped has `isRunning` false, so its card is gone.
+public func showsLiveBrowserCard(_ transcript: ChatTranscript) -> Bool {
+    transcript.isRunning && transcript.browserUsedInRun
+}
+
+/// One action kind in words, in the present tense, for the live status line
+/// and the browser card. `host` names the page for `browsedWeb`; nil when
+/// the run has not navigated. Nil for `replied`: a reply in progress is
+/// not an action, and the typing dots already say Max is writing.
+public func liveActionText(for kind: ActivityActionKind, host: String?, locale: Locale) -> String? {
+    func word(_ key: String.LocalizationValue) -> String {
+        String(
+            localized: LocalizedStringResource(key, table: activityActionsTable, locale: locale, bundle: .module)
+        )
+    }
+    switch kind {
+    case .browsedWeb:
+        if let host { return word("Browsing \(host)") }
+        return word("Browsing the web")
+    case .usedMac: return word("Using your Mac")
+    case .readGoals: return word("Looking at your goals")
+    case .updatedGoals: return word("Updating your goals")
+    case .updatedMemory: return word("Updating its memory")
+    case .replied: return nil
+    }
+}
+
+/// The card's step words: the browser action in the present tense, with the
+/// host when the run navigated. Nil when the run never used the browser.
+public func liveBrowserStepText(for transcript: ChatTranscript, locale: Locale) -> String? {
+    guard transcript.browserUsedInRun else { return nil }
+    return liveActionText(for: .browsedWeb, host: transcript.browserHost, locale: locale)
+}
+
+/// One line under the avatar's name pill, or nil when there is nothing to say.
+public struct ChatStatusLine: Equatable, Sendable {
+    public var text: String
+    /// Whether the run waits on the owner: the line takes the accent color.
+    public var needsApproval: Bool
+
+    public init(text: String, needsApproval: Bool) {
+        self.text = text
+        self.needsApproval = needsApproval
+    }
+}
+
+/// The status line for a transcript, in the given locale.
+///
+/// A run waiting on the owner says so, in the accent color; a running tool
+/// says its kind in words, never its tool id. A reply in progress and an
+/// idle chat say nothing: the typing dots and the empty chrome already
+/// say that.
+public func chatStatusLine(for transcript: ChatTranscript, locale: Locale) -> ChatStatusLine? {
+    if transcript.hasPendingApproval {
+        return ChatStatusLine(
+            text: String(
+                localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
+            ),
+            needsApproval: true
+        )
+    }
+    guard let tool = transcript.activeToolName, let kind = actionKind(forTool: tool),
+        let text = liveActionText(for: kind, host: transcript.browserHost, locale: locale)
+    else { return nil }
+    return ChatStatusLine(text: text, needsApproval: false)
+}

@@ -68,6 +68,12 @@ struct IOSRootView: View {
         chatSession?.avatarState ?? .sleeping
     }
 
+    /// The chat run's status line for the chrome, from the open conversation.
+    private var statusLine: ChatStatusLine? {
+        guard let chatSession else { return nil }
+        return chatStatusLine(for: chatSession.transcript, locale: .current)
+    }
+
     var body: some View {
         ZStack(alignment: .leading) {
             mainScreen
@@ -159,6 +165,7 @@ struct IOSRootView: View {
             content(for: destination)
                 .mainScreenChrome(
                     avatarState: avatarState,
+                    statusLine: statusLine,
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
                     onMenu: openDrawer,

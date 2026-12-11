@@ -507,6 +507,22 @@
         }
       }
     },
+    "Approval needed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval needed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onay gerekiyor"
+          }
+        }
+      }
+    },
     "Asking about a risky action" : {
       "localizations" : {
         "en" : {

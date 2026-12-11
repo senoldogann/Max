@@ -53,6 +53,11 @@ public struct ChatTranscript: Equatable, Sendable {
     public var completedReplyID: UUID?
     /// The tool the run is executing, as the engine names it.
     public var activeToolName: String?
+    /// Whether this run has used the browser, so the live card shows until the reply pops in.
+    public var browserUsedInRun: Bool
+    /// The host of the last page this run navigated to, for the card's step words.
+    /// Nil before any navigation in this run.
+    public var browserHost: String?
     /// Characters of assistant text streamed in the current run.
     public var streamedTextLength: Int
     var runOwnerMessageID: UUID?
@@ -68,6 +73,8 @@ public struct ChatTranscript: Equatable, Sendable {
         collectingReplyID: UUID?,
         completedReplyID: UUID?,
         activeToolName: String?,
+        browserUsedInRun: Bool,
+        browserHost: String?,
         streamedTextLength: Int,
         isRunning: Bool,
         pendingReactions: Set<AvatarReaction>,
@@ -78,6 +85,8 @@ public struct ChatTranscript: Equatable, Sendable {
         self.collectingReplyID = collectingReplyID
         self.completedReplyID = completedReplyID
         self.activeToolName = activeToolName
+        self.browserUsedInRun = browserUsedInRun
+        self.browserHost = browserHost
         self.streamedTextLength = streamedTextLength
         self.isRunning = isRunning
         self.pendingReactions = pendingReactions
@@ -97,6 +106,8 @@ public struct ChatTranscript: Equatable, Sendable {
             collectingReplyID: nil,
             completedReplyID: nil,
             activeToolName: nil,
+            browserUsedInRun: false,
+            browserHost: nil,
             streamedTextLength: 0,
             isRunning: false,
             pendingReactions: [],
@@ -112,6 +123,8 @@ public func startingRun(with text: String, at date: Date, in transcript: ChatTra
     next.collectingReplyID = nil
     next.completedReplyID = nil
     next.activeToolName = nil
+    next.browserUsedInRun = false
+    next.browserHost = nil
     next.streamedTextLength = 0
     next.isRunning = true
     next.failure = nil
@@ -134,11 +147,23 @@ public func applying(
         next.activeToolName = nil
         next.streamedTextLength += text.count
         appendReplyText(text, at: date, to: &next)
-    case .toolCall(_, let name, _):
+    case .toolCall(_, let name, let argumentsJSON):
         // A tool call closes the reply segment before it; the tool itself
         // never shows in the transcript.
         next = completingReplySegment(in: next)
         next.activeToolName = name
+        // The browser card follows this run's browser use, not the tool in
+        // front of the owner right now: a run that browsed keeps its card
+        // while it finishes its reply, and the host stays from the last
+        // navigation until the run ends.
+        if isBrowserTool(bareToolName(name)) {
+            next.browserUsedInRun = true
+            if bareToolName(name) == "browser_navigate",
+                let host = browserHost(fromArgumentsJSON: argumentsJSON)
+            {
+                next.browserHost = host
+            }
+        }
     case .usage:
         break
     case .approvalRequested(let id, let category, let summary):
@@ -315,6 +340,8 @@ func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
     next.runOwnerMessageID = nil
     next.isRunning = false
     next.activeToolName = nil
+    next.browserUsedInRun = false
+    next.browserHost = nil
     next.streamedTextLength = 0
     return next
 }
