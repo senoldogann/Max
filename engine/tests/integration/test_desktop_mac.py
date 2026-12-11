@@ -1,11 +1,13 @@
 """Run in an unlocked Mac test session with Max's Accessibility and Screen Recording grants."""
 
 import asyncio
+import os
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 import pytest
 
@@ -22,6 +24,29 @@ pytestmark = [
 ]
 
 _BUNDLE = "com.apple.TextEdit"
+
+
+def _textedit_pids() -> set[int]:
+    found = subprocess.run(["pgrep", "-x", "TextEdit"], capture_output=True, text=True, timeout=5)
+    return {int(pid) for pid in found.stdout.split()}
+
+
+def _open_own_textedit(document: Path) -> int:
+    """Start TextEdit on the document and return the pid of the instance it started.
+
+    The test ends that instance afterwards, so it needs TextEdit to be closed when it
+    starts: the owner's own documents are never touched, and a second instance is not
+    an option because the driver refuses to choose between two apps with one bundle ID.
+    """
+    if running := _textedit_pids():
+        pytest.skip(f"TextEdit is open (pids {sorted(running)}); close it to run this test.")
+    subprocess.run(["open", "-F", "-b", _BUNDLE, str(document)], check=True, timeout=5)
+    end = monotonic() + 5
+    while monotonic() < end:
+        if started := _textedit_pids():
+            return started.pop()
+        sleep(0.05)
+    pytest.fail("TextEdit did not start for the test document within 5 seconds.")
 
 
 async def _editor_ref(tools: ToolRegistry, token: str) -> str:
@@ -45,7 +70,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
     marker = "max" + tmp_path.name[-10:]
     document = tmp_path / "max-desktop-test.txt"
     document.write_text(marker, encoding="utf-8")
-    subprocess.run(["open", "-b", _BUNDLE, str(document)], check=True, timeout=5)
+    pid = _open_own_textedit(document)
 
     async def scenario() -> None:
         service = DesktopService(MacDriver())
@@ -68,4 +93,9 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
         finally:
             await service.close()
 
-    asyncio.run(scenario())
+    try:
+        asyncio.run(scenario())
+    finally:
+        # The typed text leaves the document dirty, so end the test's own instance
+        # rather than leaving a window on the Mac's screen after every run.
+        os.kill(pid, signal.SIGTERM)
