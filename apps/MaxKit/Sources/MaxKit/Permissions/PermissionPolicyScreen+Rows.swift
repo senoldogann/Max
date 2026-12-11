@@ -9,8 +9,13 @@ extension PermissionPolicyScreen {
     func policyRowText(_ category: PolicyCategory) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             MaxTheme.verbatim(policyCategoryTitle(category.id, locale: locale), style: .body)
-            ForEach(subtitles(for: category), id: \.self) { line in
-                MaxTheme.verbatim(line, style: .caption)
+            if let detail = detail(for: category) {
+                MaxTheme.verbatim(detail, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // A warning reads as one, not as more of the description.
+            ForEach(warnings(for: category), id: \.self) { line in
+                MaxTheme.verbatim(line, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

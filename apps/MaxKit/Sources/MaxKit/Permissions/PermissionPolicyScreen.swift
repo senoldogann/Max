@@ -85,13 +85,15 @@ public struct PermissionPolicyScreen: View {
         return policyLooseningFootnote(availability: availability, locale: locale)
     }
 
-    /// The lines under one row's title: what it covers, then the
-    /// unreadable repair line or the Accessibility warning on Mac control.
-    func subtitles(for category: PolicyCategory) -> [String] {
+    /// The line under one row's title that says what the row covers.
+    func detail(for category: PolicyCategory) -> String? {
+        policyCategoryDetail(category.id, locale: locale)
+    }
+
+    /// The warnings under the detail: the unreadable repair line, or the
+    /// Accessibility warning on Mac control.
+    func warnings(for category: PolicyCategory) -> [String] {
         var lines: [String] = []
-        if let detail = policyCategoryDetail(category.id, locale: locale) {
-            lines.append(detail)
-        }
         if category.choice == .invalid {
             lines.append(policyInvalidMessage(locale: locale))
         }
