@@ -103,6 +103,8 @@ final class ConnectionStateTests: XCTestCase {
             unavailableAction(transition: .unavailableHTTPError(statusCode: 502)), .tryAgain
         )
         XCTAssertEqual(unavailableAction(transition: .unavailableOtherError), .tryAgain)
+        XCTAssertEqual(unavailableAction(transition: .unavailableUpdateNeeded(.mac)), .tryAgain)
+        XCTAssertEqual(unavailableAction(transition: .unavailableUpdateNeeded(.app)), .tryAgain)
         XCTAssertNil(unavailableAction(transition: .openChat))
         XCTAssertNil(unavailableAction(transition: .openOffline))
     }

@@ -11,12 +11,21 @@ extension IOSRootView {
     /// maxd shows its cached chat read-only like the Mac, instead of the
     /// sessions' own failures on every tab. A rejected token or another
     /// HTTP answer is unavailable with its reason and starts no session:
-    /// starting one would only be rejected again by its first poll.
+    /// starting one would only be rejected again by its first poll. An
+    /// engine on another API version is unavailable the same way, before
+    /// any history or approval loads, as on the Mac.
     func connectAndStart() async {
         chatSession?.setForegroundActive(scenePhase == .active)
         if case .connected(let client, _) = connection, let session = chatSession {
             do {
-                _ = try await client.serverInfo()
+                let server = try await client.serverInfo()
+                if let side = updateSide(compatibility(server: server, client: .current)) {
+                    becomeUnavailable(
+                        reason: IOSConnection.updateReason(side: side, engineAPIVersion: server.apiVersion),
+                        transition: .unavailableUpdateNeeded(side)
+                    )
+                    return
+                }
             } catch {
                 let transition = resolveConnectionAttempt(
                     outcome: connectionAttemptOutcome(for: error)
@@ -32,7 +41,7 @@ extension IOSRootView {
                         transition: transition
                     )
                     return
-                case .unavailableHTTPError, .unavailableOtherError:
+                case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded:
                     becomeUnavailable(
                         reason: error.localizedDescription, transition: transition
                     )

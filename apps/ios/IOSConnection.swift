@@ -77,6 +77,22 @@ enum IOSConnection {
         )
     }
 
+    /// The sentence for an engine on another API version, naming the side
+    /// to update with both versions, in the same words as the Mac app.
+    static func updateReason(side: UpdateSide, engineAPIVersion: Int) -> String {
+        let app = ClientVersion.current.apiVersion
+        switch side {
+        case .mac:
+            return String(
+                localized: "Update Max on the Mac. The engine speaks API version \(engineAPIVersion); this app speaks \(app)."
+            )
+        case .app:
+            return String(
+                localized: "Update this app. This app speaks API version \(app); the engine speaks \(engineAPIVersion)."
+            )
+        }
+    }
+
     /// Why there is no connection, or nil when connected.
     var unavailableReason: String? {
         switch self {
