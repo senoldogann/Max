@@ -45,6 +45,17 @@ mac_ideas() {
   unset TEST_RUNNER_MAX_E2E_IDEAS
 }
 
+# The permissions phase (task 161): the policy is engine state, so the
+# test needs a fresh maxd whose revision is 1; it tightens Send to Block
+# and reads the engine's own answer.
+mac_permissions() {
+  TEST_RUNNER_MAX_E2E_PERMISSIONS=1
+  export TEST_RUNNER_MAX_E2E_PERMISSIONS
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacPermissionUITests
+  unset TEST_RUNNER_MAX_E2E_PERMISSIONS
+}
+
 # The pairing phase (task 103): codes are one-time and the flows change
 # device state, so it cannot share the chat phase's maxd.
 mac_pairing() {
@@ -177,4 +188,13 @@ ios_ideas() {
   ui_test MaxIOS "$ios_destination" \
     -only-testing:MaxIOSUITests/MaxIOSIdeasUITests
   unset TEST_RUNNER_MAX_E2E_IDEAS
+}
+
+# The permissions phase on the Simulator (task 161), on its own fresh maxd.
+ios_permissions() {
+  TEST_RUNNER_MAX_E2E_PERMISSIONS=1
+  export TEST_RUNNER_MAX_E2E_PERMISSIONS
+  ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSPermissionUITests
+  unset TEST_RUNNER_MAX_E2E_PERMISSIONS
 }

@@ -57,6 +57,7 @@ public struct PermissionPolicyScreen: View {
                         MaxTheme.verbatim(
                             policyLooseningFootnote(locale: locale), style: .caption
                         )
+                        .accessibilityIdentifier("policy-loosening-footnote")
                     }
                     grantsSection
                 }
@@ -108,6 +109,10 @@ public struct PermissionPolicyScreen: View {
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.vertical, 6)
+        // A container keeps the menu's own identifier; on macOS the row's
+        // identifier would otherwise replace it.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("policy-row-\(category.id.rawValue)")
     }
 
     /// The lines under one row's title: the Default hint, the unreadable
@@ -149,6 +154,7 @@ public struct PermissionPolicyScreen: View {
                     }
                 }
                 .disabled(!policyChoiceIsEnabled(choice, for: category))
+                .accessibilityIdentifier("policy-choice-\(choice.rawValue)")
             }
         } label: {
             HStack(spacing: 4) {
@@ -172,6 +178,11 @@ public struct PermissionPolicyScreen: View {
         .disabled(changing != nil)
         .accessibilityLabel(policyCategoryTitle(category.id, locale: locale))
         .accessibilityValue(policyChoiceLabel(category.choice, locale: locale))
+        // The current choice is part of the identifier, so a test reads the
+        // row's state without matching a localized label.
+        .accessibilityIdentifier(
+            "policy-choice-menu-\(category.id.rawValue)-\(category.choice.rawValue)"
+        )
     }
 
     private func upcomingRow(_ area: UpcomingPermissionArea) -> some View {
@@ -188,6 +199,7 @@ public struct PermissionPolicyScreen: View {
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("policy-coming-soon-\(area.rawValue)")
     }
 
     // MARK: - Loading and changing

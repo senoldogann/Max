@@ -84,6 +84,7 @@ struct SettingsSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(row.title)
+                .accessibilityIdentifier("settings-row-\(row.id.lowercased())")
                 if row.id != rows.last?.id {
                     RowDivider().padding(.leading, MaxTheme.Spacing.screenMargin)
                 }
