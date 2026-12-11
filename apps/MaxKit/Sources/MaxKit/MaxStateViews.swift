@@ -142,7 +142,9 @@ public struct MaxInlineError: View {
             fill.color,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
-        .accessibilityElement(children: .combine)
+        // Contain, not combine: on the Mac a combined row becomes one button
+        // labelled with the message, and "Try again" disappears.
+        .accessibilityElement(children: .contain)
     }
 }
 
