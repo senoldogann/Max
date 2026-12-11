@@ -28,7 +28,8 @@ private struct NavigateArguments: Decodable {
 /// from the engine mapping first.
 public func actionKind(forTool name: String) -> ActivityActionKind? {
     switch bareToolName(name) {
-    case "browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check": return .browsedWeb
+    case "web_search", "browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check":
+        return .browsedWeb
     case "desktop_look", "desktop_act": return .usedMac
     case "goal_list": return .readGoals
     case "goal_update_progress": return .updatedGoals
@@ -104,8 +105,22 @@ public func chatStatusLine(for transcript: ChatTranscript, locale: Locale) -> Ch
         )
     }
     guard transcript.isRunning, let tool = transcript.activeToolName,
-        let kind = actionKind(forTool: tool),
-        let text = liveActionText(for: kind, host: transcript.browserHost, locale: locale)
+        let text = liveToolText(forTool: tool, host: transcript.browserHost, locale: locale)
     else { return nil }
     return ChatStatusLine(text: text, needsApproval: false)
+}
+
+/// The running tool in words, in the present tense. A web search (the
+/// provider's own, `web_search`) says it searches, never which page the
+/// browser last showed; it shares `browsedWeb` with the browser tools only
+/// in the past-tense activity row.
+func liveToolText(forTool name: String, host: String?, locale: Locale) -> String? {
+    if bareToolName(name) == "web_search" {
+        return String(
+            localized: LocalizedStringResource(
+                "Searching the web", table: activityActionsTable, locale: locale, bundle: .module)
+        )
+    }
+    guard let kind = actionKind(forTool: name) else { return nil }
+    return liveActionText(for: kind, host: host, locale: locale)
 }

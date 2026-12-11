@@ -49,8 +49,16 @@ def test_every_registered_tool_has_an_action_kind() -> None:
     assert unmapped_tools(_registered_tool_names()) == set()
 
 
-def test_the_map_names_only_registered_tools() -> None:
-    assert set(TOOL_ACTION_KINDS) == EXPECTED_TOOLS
+#: Tools a provider brings itself, named by its parser: the Claude CLI's search.
+PROVIDER_TOOLS = {"web_search"}
+
+
+def test_the_map_names_only_registered_and_provider_tools() -> None:
+    assert set(TOOL_ACTION_KINDS) == EXPECTED_TOOLS | PROVIDER_TOOLS
+
+
+def test_a_web_search_reads_as_searching_the_web() -> None:
+    assert action_kinds(["web_search", "browser_navigate"]) == ("browsed_web",)
 
 
 def test_a_tool_without_a_kind_raises() -> None:

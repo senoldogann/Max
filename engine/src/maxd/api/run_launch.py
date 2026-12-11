@@ -233,9 +233,8 @@ class RunLauncher:
             raise
 
     def _chat_plan(self, history: list[ChatMessage]) -> RunPlan:
-        return RunPlan(
-            history, partial(owner_system_prompt, self.settings.data_dir), self._access, keep_event
-        )
+        prompt = partial(owner_system_prompt, self.settings.data_dir, self.settings.provider)
+        return RunPlan(history, prompt, self._access, keep_event)
 
     def _launch(self, message: MessageRun, failure: StartFailure | None) -> str | None:
         # A chat or scheduled run is one the owner can open, so its pushes go out.

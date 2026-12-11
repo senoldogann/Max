@@ -1,6 +1,8 @@
 """Unit tests for the pure system prompt builder."""
 
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
+from maxd.agent.prompt import base_system_prompt, build_system_prompt
+
+BASE_SYSTEM_PROMPT = base_system_prompt("claude-subscription")
 
 
 def test_build_system_prompt_wraps_soul_and_memory_after_the_base() -> None:
@@ -44,3 +46,18 @@ def test_build_system_prompt_keeps_human_check_line_before_soul_and_memory() -> 
     assert prompt.index("<soul>") < prompt.index("Be kind.")
     assert prompt.index("</soul>") < prompt.index("<memory>")
     assert prompt.index("<memory>") < prompt.index("Likes tea.")
+
+
+def test_the_claude_cli_searches_with_its_own_tool_not_a_browser_search_engine() -> None:
+    how = base_system_prompt("claude-subscription")
+    assert "use your WebSearch tool, not a search engine in the browser" in how
+    assert "duckduckgo" not in how
+    assert "bing.com" not in how
+
+
+def test_providers_without_web_search_search_in_the_browser() -> None:
+    for provider in ("opencode-go", "scripted"):
+        how = base_system_prompt(provider)
+        assert "https://html.duckduckgo.com/html/?q=... or bing.com" in how
+        assert "WebSearch" not in how
+        assert how.startswith("You are Max")

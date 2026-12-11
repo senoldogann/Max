@@ -93,7 +93,7 @@ def test_replays_turns_in_order_then_errors(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "mcp",
-    [None, McpConnection("http://127.0.0.1:8771/mcp", "not-a-run-token")],
+    [None, McpConnection("http://127.0.0.1:8771/mcp", "not-a-run-token", web_search=False)],
     ids=["no-mcp", "unknown-token"],
 )
 def test_approval_without_a_run_is_an_error(tmp_path: Path, mcp: McpConnection | None) -> None:
@@ -128,7 +128,7 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent
     device_id = devices.device_id(devices.create_device_token("fixture phone"))
     assert device_id is not None
     token = fixture.tokens.mint(RunContext(run.id, "ask_risky", None))
-    mcp = McpConnection("http://127.0.0.1:8771/mcp", token)
+    mcp = McpConnection("http://127.0.0.1:8771/mcp", token, web_search=False)
 
     async def collect() -> list[StreamEvent]:
         return [event async for event in fixture.provider.stream([], "", mcp)]

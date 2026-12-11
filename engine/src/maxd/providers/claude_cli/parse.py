@@ -6,7 +6,8 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 
 - ``stream_event`` / ``content_block_delta`` / ``text_delta`` at the top level → ``TextDelta``
 - ``rate_limit_event`` whose status is ``rejected`` → ``Error(quota)`` naming the window
-- top-level assistant ``tool_use`` blocks → ``ToolCall``
+- top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
+  ``mcp__max__`` prefix and the CLI's own ``WebSearch`` becomes ``web_search``
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
 Model message starts delimit reply turns; other framing lines and whole
@@ -39,11 +40,28 @@ MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
 MCP_WAIT_MS = 720_000
 
 
-def build_command(executable: Path, system_prompt_file: Path, mcp_url: str | None) -> list[str]:
+#: The one built-in tool Max lets the CLI use: its own web search. Physical browsing
+#: (opening pages, clicking, signing in) stays on Max's browser tools.
+WEB_SEARCH_TOOL = "WebSearch"
+
+#: The CLI's built-in tool names as Max's run events and apps name them.
+_BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
+
+
+def build_command(
+    executable: Path,
+    system_prompt_file: Path,
+    mcp_url: str | None,
+    built_in_tools: Sequence[str],
+) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
     prompt from a private file (never argv, where any local process could read
-    SOUL and MEMORY), no built-in tools or settings from the owner's Claude
-    Code setup, and no saved session. The prompt itself goes to stdin."""
+    SOUL and MEMORY), only the named built-in tools, no settings from the owner's
+    Claude Code setup, and no saved session. The prompt itself goes to stdin.
+
+    Print mode denies any tool that is not allowed, so each built-in tool is both made
+    available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
+    """
     command = [
         str(executable),
         "-p",
@@ -54,13 +72,13 @@ def build_command(executable: Path, system_prompt_file: Path, mcp_url: str | Non
         "--system-prompt-file",
         str(system_prompt_file),
         "--tools",
-        "",
+        ",".join(built_in_tools),
         "--strict-mcp-config",
         "--setting-sources",
         "",
         "--no-session-persistence",
     ]
-
+    allowed: list[str] = list(built_in_tools)
     if mcp_url is not None:
         config = {
             "mcpServers": {
@@ -72,7 +90,10 @@ def build_command(executable: Path, system_prompt_file: Path, mcp_url: str | Non
                 }
             }
         }
-        command.extend(["--mcp-config", json.dumps(config), "--allowedTools", "mcp__max__*"])
+        command.extend(["--mcp-config", json.dumps(config)])
+        allowed.insert(0, "mcp__max__*")
+    if allowed:
+        command.extend(["--allowedTools", ",".join(allowed)])
     return command
 
 
@@ -122,6 +143,12 @@ def _text_delta(line: JsonObject) -> list[StreamEvent]:
     return [TextDelta(text=text)] if isinstance(text, str) and text else []
 
 
+def _tool_name(raw_name: str) -> str:
+    if raw_name in _BUILT_IN_TOOL_NAMES:
+        return _BUILT_IN_TOOL_NAMES[raw_name]
+    return raw_name.removeprefix("mcp__max__")
+
+
 def _tool_calls(line: JsonObject) -> list[StreamEvent]:
     if line.get("parent_tool_use_id") is not None:
         return []
@@ -136,7 +163,7 @@ def _tool_calls(line: JsonObject) -> list[StreamEvent]:
             continue
         call_id = block.get("id")
         raw_name = block.get("name")
-        name = raw_name.removeprefix("mcp__max__") if isinstance(raw_name, str) else ""
+        name = _tool_name(raw_name) if isinstance(raw_name, str) else ""
         arguments = _object(block.get("input"))
         if isinstance(call_id, str) and call_id and name:
             events.append(

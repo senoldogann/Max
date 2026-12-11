@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT
+from maxd.agent.prompt import base_system_prompt
 from maxd.providers.base import ChatMessage, StreamEvent
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 
@@ -34,7 +34,7 @@ async def _collect(provider: ClaudeSubscriptionProvider) -> list[StreamEvent]:
     return [
         event
         async for event in provider.stream(
-            [ChatMessage(role="user", text="hi")], BASE_SYSTEM_PROMPT, None
+            [ChatMessage(role="user", text="hi")], base_system_prompt("claude-subscription"), None
         )
     ]
 

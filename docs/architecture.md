@@ -164,6 +164,11 @@ onboarding below it are built.
   Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs inside
   those MCP handlers, so it applies either way. Tool schemas are defined once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
+  The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
+  searches use it instead of a search engine in Max's browser, and its call reaches the run events as
+  `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
+  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search.
+  The base prompt follows the provider: a provider without its own search keeps searching in the browser.
 - **Providers:**
   - `claude-subscription`: the unmodified Claude Code CLI signed in with the owner's own plan, personal use on the
     owner's Mac only. A used-up 5-hour or weekly window fails the run with that reason and a push; nothing silently

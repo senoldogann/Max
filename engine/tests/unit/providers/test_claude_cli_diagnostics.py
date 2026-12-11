@@ -21,10 +21,16 @@ _PRIVATE_INPUT = "private-fixture-value"
 
 
 def _fake_run(tmp_path: Path, script: str) -> list[StreamEvent]:
+    connection = McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True)
+    return _fake_run_with(tmp_path, script, connection)
+
+
+def _fake_run_with(
+    tmp_path: Path, script: str, connection: McpConnection | None
+) -> list[StreamEvent]:
     executable = tmp_path / "fake-claude"
     executable.write_text("#!/bin/sh\ncat >/dev/null\n" + script, encoding="utf-8")
     executable.chmod(0o700)
-    connection = McpConnection("http://127.0.0.1:8770/mcp", _TOKEN)
     provider = ClaudeSubscriptionProvider(executable, tmp_path)
 
     async def collect() -> list[StreamEvent]:
@@ -107,3 +113,29 @@ def test_mcp_wait_is_set_in_the_child_environment(tmp_path: Path) -> None:
     [event] = _fake_run(tmp_path, 'printf "tool timeout: %s" "$MCP_TOOL_TIMEOUT" >&2\nexit 3\n')
     assert isinstance(event, Error)
     assert "tool timeout: 720000" in event.message
+
+
+_PRINT_TOOLS = """\
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--tools" ]; then printf "tools=[%s]" "$2" >&2; fi
+  shift
+done
+exit 3
+"""
+
+
+@pytest.mark.parametrize(
+    ("connection", "tools"),
+    [
+        (McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True), "WebSearch"),
+        (McpConnection("http://127.0.0.1:8770/memory-mcp", _TOKEN, web_search=False), ""),
+        (None, ""),
+    ],
+    ids=["chat", "memory-tidy", "text-job"],
+)
+def test_only_runs_whose_access_allows_it_can_search_the_web(
+    tmp_path: Path, connection: McpConnection | None, tools: str
+) -> None:
+    [event] = _fake_run_with(tmp_path, _PRINT_TOOLS, connection)
+    assert isinstance(event, Error)
+    assert f"tools=[{tools}]" in event.message

@@ -174,10 +174,11 @@ def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
 
 def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None
+        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None, ()
     )
     assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
+    assert "--allowedTools" not in command
     assert command[command.index("--setting-sources") + 1] == ""
     assert command[command.index("--system-prompt-file") + 1] == "/data/.system-prompt-1.txt"
     assert "--system-prompt" not in command
@@ -210,7 +211,7 @@ def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
 def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() -> None:
     url = "http://127.0.0.1:8770/mcp"
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url
+        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url, ()
     )
     assert command[command.index("--allowedTools") + 1] == "mcp__max__*"
     assert command[command.index("--tools") + 1] == ""
@@ -225,3 +226,41 @@ def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() ->
             }
         }
     }
+
+
+@pytest.mark.parametrize(
+    ("mcp_url", "allowed"),
+    [(None, "WebSearch"), ("http://127.0.0.1:8770/mcp", "mcp__max__*,WebSearch")],
+)
+def test_web_search_is_both_available_and_allowed(mcp_url: str | None, allowed: str) -> None:
+    # Print mode denies a tool that is available but not allowed.
+    command = build_command(
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        mcp_url,
+        ("WebSearch",),
+    )
+    assert command[command.index("--tools") + 1] == "WebSearch"
+    assert command[command.index("--allowedTools") + 1] == allowed
+    assert command.count("--allowedTools") == 1
+
+
+def test_a_recorded_web_search_run_is_a_web_search_step_then_the_reply() -> None:
+    """A real ``claude -p --tools WebSearch`` run (CLI 2.1.337): the search is a top-level
+    ``tool_use`` named ``WebSearch`` and its results come back as a ``user`` tool result."""
+    recording = Path(__file__).parent / "fixtures" / "claude_web_search.jsonl"
+    stream = ReplyStream()
+    lines = recording.read_text(encoding="utf-8").splitlines()
+    events = [event for line in lines for event in stream.parse(line)]
+    assert events[0] == ToolCall(
+        "toolu_01QjkbFazDiFpmiyL7zQMvG3",
+        "web_search",
+        '{"query": "Ankara weather today", "mode": "standard"}',
+    )
+    deltas = [event for event in events[1:-2] if isinstance(event, TextDelta)]
+    assert len(deltas) == len(events) - 3
+    assert not any(delta.starts_turn for delta in deltas)
+    text = "".join(delta.text for delta in deltas)
+    assert text.startswith("I couldn't find a reliable forecast for Ankara")
+    assert "[timeanddate.com Ankara](https://www.timeanddate.com/weather/turkey/ankara)" in text
+    assert events[-2:] == [Usage(input_tokens=5005, output_tokens=300), Done()]

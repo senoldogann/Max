@@ -20,6 +20,7 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
+    WEB_SEARCH_TOOL,
     ReplyStream,
     build_command,
     build_prompt,
@@ -64,6 +65,12 @@ def _diagnostic(text: str, mcp: McpConnection | None) -> str:
     return _BEARER.sub(r"\1[redacted]", _redact_local_token(text, mcp))
 
 
+def _built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
+    """The CLI's own tools a run may use: web search, only for a run whose tool access
+    allows it. A tool-free text job has no access at all, so it gets none."""
+    return (WEB_SEARCH_TOOL,) if mcp is not None and mcp.web_search else ()
+
+
 def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
     """The system prompt in a 0600 temp file in the data dir, for one run.
 
@@ -85,7 +92,8 @@ def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
 
 
 class ClaudeSubscriptionProvider:
-    """Streams a run from ``claude -p`` with Max's system prompt and no built-in tools."""
+    """Streams a run from ``claude -p`` with Max's system prompt, Max's MCP tools and,
+    when the run's access allows it, the CLI's own web search; no other built-in tool."""
 
     def __init__(self, executable: Path, cwd: Path) -> None:
         self._executable = executable
@@ -99,7 +107,9 @@ class ClaudeSubscriptionProvider:
         # cwd is the data dir: the prompt file lives there, private, for the run.
         prompt_file = _write_system_prompt_file(self._cwd, system_prompt)
         try:
-            command = build_command(self._executable, prompt_file, mcp.url if mcp else None)
+            command = build_command(
+                self._executable, prompt_file, mcp.url if mcp else None, _built_in_tools(mcp)
+            )
             process = await asyncio.create_subprocess_exec(
                 *command,
                 stdin=asyncio.subprocess.PIPE,

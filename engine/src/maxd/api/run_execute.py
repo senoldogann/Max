@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from maxd.agent.prompt import BASE_SYSTEM_PROMPT, build_system_prompt
+from maxd.agent.prompt import base_system_prompt, build_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.text_job import TextJobInvalid
@@ -23,7 +23,7 @@ from maxd.providers.base import (
     StreamEvent,
     TextDelta,
 )
-from maxd.settings import Settings
+from maxd.settings import ProviderName, Settings
 from maxd.store import Run, RunStore
 
 if TYPE_CHECKING:
@@ -36,12 +36,13 @@ logger = logging.getLogger(__name__)
 class RunToolAccess:
     url: str
     tokens: RunTokens
+    web_search: bool
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token)
+            yield McpConnection(self.url, token, web_search=self.web_search)
         finally:
             self.tokens.revoke(token)
 
@@ -57,10 +58,10 @@ class RunPlan:
     finish_private_reply: Callable[[], str] | None = None
 
 
-def owner_system_prompt(data_dir: Path) -> str:
+def owner_system_prompt(data_dir: Path, provider: ProviderName) -> str:
     """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs."""
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-    return build_system_prompt(BASE_SYSTEM_PROMPT, contents.soul, contents.memory)
+    return build_system_prompt(base_system_prompt(provider), contents.soul, contents.memory)
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
