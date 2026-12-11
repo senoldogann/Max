@@ -47,11 +47,32 @@ final class EngineCopyTests: XCTestCase {
             (.malformed, "The model provider returned a reply Max could not use.", "Model sağlayıcının yanıtını Max kullanamadı."),
             (.unavailable, "Max could not start this run.", "Max bu işi başlatamadı."),
             (.interrupted, "Max stopped before this reply finished.", "Max bu yanıtı bitiremeden durdu."),
-            (.timedOut, "Timed out: the scheduled run took too long.", "Zaman aşımı: zamanlanmış iş çok uzun sürdü."),
+            (.timedOut, "Timed out: this took too long.", "Zaman aşımı: bu iş çok uzun sürdü."),
             (.tooLate, "Skipped: this scheduled run was more than 7 days late.", "Atlandı: bu zamanlanmış çalışma 7 günden fazla gecikmişti."),
         ]
         for (code, english, turkish) in cases {
             let failure = MessageFailureOut(code: code, message: "wire diagnostic", errorDetail: nil)
+            XCTAssertEqual(runErrorText(for: failure, locale: en), english)
+            XCTAssertEqual(runErrorText(for: failure, locale: tr), turkish)
+        }
+    }
+
+    func testTimedOutWordingFollowsTheRunKind() {
+        let cases: [(String, String, String)] = [
+            ("timed_out_chat", "Timed out: the reply took too long.", "Zaman aşımı: yanıt çok uzun sürdü."),
+            (
+                "timed_out_scheduled", "Timed out: the scheduled run took too long.",
+                "Zaman aşımı: zamanlanmış iş çok uzun sürdü."
+            ),
+            (
+                "timed_out_tidy", "Timed out: the memory tidy run took too long.",
+                "Zaman aşımı: hafıza düzenleme işi çok uzun sürdü."
+            ),
+            ("timed_out_text_job", "Timed out: the job took too long.", "Zaman aşımı: iş çok uzun sürdü."),
+        ]
+        for (kind, english, turkish) in cases {
+            let detail = RunErrorDetail(kind: kind, requiredProvider: nil, configuredProvider: nil)
+            let failure = MessageFailureOut(code: .timedOut, message: "wire diagnostic", errorDetail: detail)
             XCTAssertEqual(runErrorText(for: failure, locale: en), english)
             XCTAssertEqual(runErrorText(for: failure, locale: tr), turkish)
         }
