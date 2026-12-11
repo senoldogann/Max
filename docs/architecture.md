@@ -173,7 +173,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
   searches use it instead of a search engine in Max's browser, and its call reaches the run events as
   `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
-  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search.
+  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search,
+  and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
+  Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
 - **Providers:**
   - `claude-subscription`: the unmodified Claude Code CLI signed in with the owner's own plan, personal use on the
@@ -250,7 +252,14 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
   are invalid; an interrupted action is not replayed. Each run's browser tools take that run's own lock, so a run
   waiting on a long `browser_check` never holds another run's tools; launching and closing the browser stay on
-  one profile lock.
+  one profile lock. A tab the run's own `browser_act` opens (`target=_blank`, `window.open`) becomes the run's tab, and the tab that opened it stays until the run ends, so the run falls
+  back to it when the new tab closes; a tab a page opens by itself stays in the background and closes with the
+  run. Dialogs are answered at once: dismissed, except that a `confirm()` raised by a step the gate passed as a
+  commit (pay, send, delete, settings) is accepted. Each new tab and dialog is a notice, fenced as page text, at
+  the top of the run's next view. No page gets clipboard access: long text is inserted as one input event.
+  Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
+  the address it was served from) is System settings in the gate; a click or redirect that lands there is not
+  read until a gated look. maxd's own ports are never opened.
 - **Desktop:** accessibility snapshot with stable refs, a full view capped at 8,500 characters on every look,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks. A locked screen or sleeping display
   fails desktop runs fast with that reason; browser-only runs continue. A skeleton view for dense windows and diffs

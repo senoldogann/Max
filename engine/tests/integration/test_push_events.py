@@ -36,6 +36,7 @@ _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
 _PROMPT = "Check the inbox"
 _APPROVAL_SECONDS = 600.0
+_MCP = "http://127.0.0.1:1/mcp"
 _DEVICE_A = "ab" * 32
 _DEVICE_B = "cd" * 32
 
@@ -147,7 +148,7 @@ def _build(
         settings,
         _FinishingProvider(event),
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=True),
+        RunToolAccess(_MCP, RunTokens(), True, PolicyStore(settings.database_path)),
         broker,
         RUN_LIMITS,
         SystemClock().now,
@@ -222,7 +223,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
                 ApprovalGate(broker, run_tokens, PolicyStore(settings.database_path)), run_tokens
             ),
             _desktop_ready,
-            RunToolAccess("http://127.0.0.1:1/mcp", run_tokens, web_search=True),
+            RunToolAccess(_MCP, run_tokens, True, PolicyStore(settings.database_path)),
             broker,
             RUN_LIMITS,
             SystemClock().now,

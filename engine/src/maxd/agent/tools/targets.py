@@ -31,4 +31,5 @@ def classifier_target(tool: str, target: ToolTarget) -> GateTarget:
         app_bundle_id=target.app_bundle_id or "",
         key=target.key or "",
         form_fields=tuple(FormField(name=name) for name in target.fields),
+        local_network=target.local_network,
     )

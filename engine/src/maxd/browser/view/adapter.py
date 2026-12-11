@@ -5,7 +5,10 @@ diff base, and three calls return what the model reads: ``navigate``,
 ``look`` (always the full budgeted view, resetting the diff base) and
 ``act`` (the per-step outcomes followed by the settled diff). A typed
 driver error is one actionable line, never swallowed and never a stack of
-Playwright text. The diff base never crosses runs (task 138).
+Playwright text. The diff base never crosses runs (task 138). Each result
+starts with what the run's tabs did on their own since the last one (a
+dialog Max answered, a new tab), and a local-network page the gate never
+saw is withheld (task 203).
 """
 
 import secrets
@@ -22,8 +25,11 @@ from maxd.browser.driver import (
     StepResult,
     parse_snapshot_refs,
 )
-from maxd.browser.snapshot import parse_snapshot
+from maxd.browser.driver.types import RawSnapshot
+from maxd.browser.snapshot import fence_untrusted, parse_snapshot
+from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
+from maxd.local_network import is_local_address, is_local_url
 
 _HINTS: dict[str, str] = {
     "stale_ref": "look again and use a ref from the new view",
@@ -63,6 +69,8 @@ class BrowserView:
         # against this URL, while the diff base stays unset.
         self._find_url: str | None = None
         self._visible_refs: dict[str, ElementRef] = {}
+        # Whether the gate judged the issued page as a local-network page.
+        self._issued_local = False
         self._epoch = 0
         self._generation = session.generation(run_id)
 
@@ -77,10 +85,15 @@ class BrowserView:
         if generation != self._generation:
             self._generation = generation
             self._epoch += 1
-            self._previous = None
-            self._find_url = None
-            self._visible_refs = {}
+            self._forget()
         return self._epoch
+
+    def _forget(self) -> None:
+        """Drop the diff base and every issued ref."""
+        self._previous = None
+        self._find_url = None
+        self._visible_refs = {}
+        self._issued_local = False
 
     def issued_url(self) -> str:
         """URL attached to the latest issued view, without reading the browser again."""
@@ -96,6 +109,11 @@ class BrowserView:
 
     async def current_url(self) -> str:
         return await self._session.current_url(self._run_id)
+
+    async def served_locally(self) -> bool:
+        """Whether the current page came from a local address (a public name may hide one)."""
+        served = await self._session.served_from(self._run_id)
+        return served is not None and is_local_address(served)
 
     async def plan(self, step: Step, expected: ElementRef | None) -> ActionIdentity:
         return await self._session.plan(self._run_id, step, expected)
@@ -113,9 +131,10 @@ class BrowserView:
         """Press the human check in front of this run's page (see ChromeSession.check)."""
         return await self._session.check(self._run_id, timeout_s, authorized, live)
 
-    def _remember(self, rendered: RenderedView) -> None:
+    def _remember(self, rendered: RenderedView, local: bool) -> None:
         self._previous = rendered.previous
         self._find_url = None
+        self._issued_local = local
         body = rendered.previous.body
         refs = {line.ref for line in parse_snapshot(body) if line.role and line.ref is not None}
         self._visible_refs = {
@@ -125,12 +144,11 @@ class BrowserView:
     async def navigate(self, url: str) -> str:
         """Go to ``url`` and return the full budgeted view of the page there."""
         self._epoch = self.epoch + 1
-        self._previous = None
-        self._find_url = None
-        self._visible_refs = {}
+        self._forget()
         try:
             await self._session.navigate(self._run_id, url)
-            return await self._full_view()
+            # The gate judged the address asked for, not where it led.
+            return await self._full_view(is_local_url(url))
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
 
@@ -138,7 +156,8 @@ class BrowserView:
         """The full budgeted view of the current page; resets the diff base."""
         self._epoch = self.epoch + 1
         try:
-            return await self._full_view()
+            # The gate judged this page as it is now, local or not.
+            return await self._full_view(True)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
 
@@ -153,6 +172,10 @@ class BrowserView:
             snapshot = await self._session.snapshot(self._run_id)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
+        notes = self._notes(snapshot.url)
+        if refused := withheld(snapshot, True, self._session.engine_ports):
+            self._forget()
+            return notes + refused
         found = render_find(snapshot, text, secrets.token_hex(8))
         if self._previous is None and self._find_url != snapshot.url:
             # Without a view the refs answer for the page the finds read; one
@@ -167,46 +190,65 @@ class BrowserView:
                 if ref in shown
             }
         )
-        return found.text
+        if self._previous is None:
+            self._issued_local = page_is_local(snapshot)
+        return notes + found.text
 
     async def act(self, steps: Sequence[Step]) -> str:
-        return await self.act_checked(steps, None, None)
+        return await self.act_checked(steps, None, None, None)
 
     async def act_checked(
         self,
         steps: Sequence[Step],
         approved: Sequence[ActionIdentity] | None,
         live: Sequence[Callable[[], bool] | None] | None,
+        commits: Sequence[bool] | None,
     ) -> str:
-        """Run gated steps, then return their outcomes and the settled diff."""
+        """Run gated steps, then return their outcomes and the settled diff.
+
+        A step that opened a new tab moves the run there: the view is then
+        the new tab's full view, after a notice that names it.
+        """
         self._epoch = self.epoch + 1
+        started_local = self._issued_local
         try:
-            result = await self._session.act_checked(self._run_id, steps, approved, live)
+            result = await self._session.act_checked(self._run_id, steps, approved, live, commits)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
         except ValueError as error:
             return f"error [invalid_steps]: {_one_line(str(error))}"
         lines: list[str] = [_outcome_line(step) for step in result.results]
         if any(step.error_code == "approval_target_changed" for step in result.results):
-            self._previous = None
-            self._find_url = None
-            self._visible_refs = {}
+            self._forget()
             return "\n".join(lines)
         try:
             snapshot = await self._session.snapshot(self._run_id)
         except BrowserDriverError as error:
-            self._previous = None
-            self._find_url = None
-            self._visible_refs = {}
+            self._forget()
             lines.append(_error_line(error.code, str(error)))
             return "\n".join(lines)
-        rendered: RenderedView = render_view(snapshot, self._previous, secrets.token_hex(8))
-        self._remember(rendered)
-        lines.append(rendered.text)
+        # A new tab is a new generation: reading the epoch drops the diff
+        # base, so the new tab's view is full, not a diff.
+        _ = self.epoch
+        lines.append(self._render(snapshot, self._previous, started_local))
         return "\n".join(lines)
 
-    async def _full_view(self) -> str:
+    async def _full_view(self, gate_saw_local: bool) -> str:
         snapshot = await self._session.snapshot(self._run_id)
-        rendered: RenderedView = render_view(snapshot, None, secrets.token_hex(8))
-        self._remember(rendered)
-        return rendered.text
+        return self._render(snapshot, None, gate_saw_local)
+
+    def _render(
+        self, snapshot: RawSnapshot, previous: PreviousView | None, gate_saw_local: bool
+    ) -> str:
+        """The notices, then the view, unless the page is withheld."""
+        nonce = secrets.token_hex(8)
+        notes = render_notices(snapshot.url, self._session.notices(self._run_id), nonce)
+        if refused := withheld(snapshot, gate_saw_local, self._session.engine_ports):
+            self._forget()
+            return notes + refused + "\n" + fence_untrusted(snapshot.url, "# not read", nonce)
+        rendered: RenderedView = render_view(snapshot, previous, nonce)
+        self._remember(rendered, page_is_local(snapshot))
+        return notes + rendered.text
+
+    def _notes(self, url: str) -> str:
+        return render_notices(url, self._session.notices(self._run_id), secrets.token_hex(8))

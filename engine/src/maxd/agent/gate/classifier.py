@@ -52,6 +52,11 @@ Decisions worth knowing:
   Run words count only on buttons and menu items.
 - Viewing is not acting: opening System Settings or a checkout page is
   fine; toggling a setting or pressing the checkout button is not.
+- Opening or reading a browser page on the owner's own network (the
+  router, a LAN admin panel, a service on the Mac) is System settings,
+  not web browsing: the host is local by its URL, or the driver saw the
+  page served from a local address. maxd's own ports are refused before
+  the gate (see ``maxd.local_network``).
 - Typing pauses only into a card, CVC or IBAN field itself; filling the
   e-mail or address fields of the same form does not.
 - Matching is whole-token on lowercase ASCII, in English, Turkish and
@@ -71,6 +76,7 @@ from maxd.agent.gate.page import (
     is_subscription_url,
 )
 from maxd.agent.gate.text import compact, fold, fold_all, has_token, matches_phrase
+from maxd.local_network import is_local_url
 
 
 class RiskCategory(StrEnum):
@@ -95,6 +101,8 @@ class GateTarget:
     """The resolved target of one tool call, as the gate sees it.
 
     ``key`` is the key a ``press`` action sends ("Enter", "Meta+Enter").
+    ``local_network`` says the driver saw the page served from a local
+    address even though its URL names a public host.
     """
 
     tool_name: str
@@ -105,6 +113,7 @@ class GateTarget:
     form_fields: tuple[FormField, ...] = ()
     app_bundle_id: str = ""
     key: str = ""
+    local_network: bool = False
 
 
 @dataclass(frozen=True)
@@ -336,10 +345,21 @@ def _control_category(
     return _commit_category(target, action, role, name, submitting)
 
 
+def _opens_local_page(target: GateTarget, action: str) -> bool:
+    """Opening or reading a browser page on the owner's own network."""
+    return (
+        target.tool_name.startswith("browser_")
+        and action in v.PAGE_VISIT_ACTIONS
+        and (target.local_network or is_local_url(target.url))
+    )
+
+
 def _category(target: GateTarget) -> RiskCategory:
     action = fold(target.action)
     role = _role(target.element_role)
     name = fold(target.element_name)
+    if _opens_local_page(target, action):
+        return RiskCategory.SYSTEM_SETTINGS
     if action in v.PASSIVE_ACTIONS:
         return RiskCategory.NONE
     if action in v.TYPING_ACTIONS:
