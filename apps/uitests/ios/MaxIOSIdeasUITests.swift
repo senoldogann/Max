@@ -13,8 +13,9 @@ import XCTest
 /// The fixture's batch is the minimum the engine accepts (three ideas):
 /// one chat idea, one schedule idea and one chat idea to dismiss. Keep
 /// the titles, prompts and reply below in step with the fixture. Unlike
-/// Mac, the iOS row buttons are labelled per idea ("Kabul et: <title>"), and
-/// Schedules lives in the profile sheet.
+/// Mac, an iOS row opens the idea's sheet, which holds "Gizle" and the
+/// accept button ("Başlat" or "Zamanlama ekle"), and Schedules lives in the
+/// profile sheet.
 final class MaxIOSIdeasUITests: XCTestCase {
 
     /// Turkish labels, each the `tr` value of a shipped string; the
@@ -30,10 +31,16 @@ final class MaxIOSIdeasUITests: XCTestCase {
         static let newIdeas = "Yeni fikirler"
         /// Failure retry button, "Try again".
         static let tryAgain = "Tekrar dene"
-        /// Ideas empty state, "Max suggests work here from your goals.".
-        static let ideasEmpty = "Max hedeflerine göre burada iş önerir."
-        /// Feed empty state, "Finished scheduled work shows up here.".
-        static let feedEmpty = "Biten zamanlanmış işler burada görünür."
+        /// Ideas empty state title, "No ideas yet".
+        static let ideasEmpty = "Henüz fikir yok"
+        /// Feed empty state title, "Nothing finished yet".
+        static let feedEmpty = "Henüz biten iş yok"
+        /// Idea sheet button, "Hide".
+        static let hide = "Gizle"
+        /// Idea sheet button for a chat idea, "Start".
+        static let start = "Başlat"
+        /// Idea sheet button for a schedule idea, "Add schedule".
+        static let addSchedule = "Zamanlama ekle"
         /// Profile sheet close button, "Close the profile".
         static let closeProfile = "Profili kapat"
         /// Chrome button opening the profile sheet, "Open the profile".
@@ -50,9 +57,10 @@ final class MaxIOSIdeasUITests: XCTestCase {
         static let scheduleTitle = "E2E zamanlama fikri"
         static let dismissedTitle = "E2E kapatılacak fikir"
         static let schedulePrompt = "E2E zamanlanmış işi yap"
-        /// The engine's 503 detail when a schedule idea is accepted under
-        /// the scripted provider, shown verbatim in the failure caption.
-        static let scheduleError = "The scripted test provider cannot run schedules."
+        /// Part of the owner-facing sentence for the engine's 503 when a
+        /// schedule idea is accepted under the scripted provider ("Max on
+        /// your Mac isn't answering…"); the detail itself is never shown.
+        static let scheduleError = "yanıt vermiyor"
         static let chatPrompt = "E2E sohbet fikrini başlat"
         static let chatReply = "E2E yanıtı: fikir sohbeti açıldı."
         /// Turkish copy for the fixture's transient run error, not its raw diagnostic.
@@ -64,8 +72,8 @@ final class MaxIOSIdeasUITests: XCTestCase {
     }
 
     /// The full Ideas flow in one test, because the scripted turns and
-    /// the open-ideas state are sequential: a failing refresh shows the
-    /// error state with Try again; the next refresh shows the batch;
+    /// the open-ideas state are sequential: a failing refresh shows its
+    /// error line with Try again; the next refresh shows the batch;
     /// dismissing one idea stays dismissed after leaving and returning
     /// (the screen reloads on appear); accepting the schedule idea
     /// fails under the scripted provider (503, no mapping to a real
@@ -86,9 +94,10 @@ final class MaxIOSIdeasUITests: XCTestCase {
         openTab(Label.ideas, in: app)
         assertTextExists(Label.ideasEmpty, in: app)
 
-        // Failure path first, while the list is still empty: only then
-        // does the screen show the error state with Try again. Try again
-        // reloads the list; a new generation run is "Yeni fikirler".
+        // Failure path first, while the list is still empty: the failed
+        // run shows as one line under the title with Try again, above the
+        // empty state. Try again reloads the list; a new generation run is
+        // "Yeni fikirler".
         activateButton(Label.newIdeas, in: app)
         assertTextExists(Fixture.refreshError, in: app)
         XCTAssertTrue(
@@ -101,8 +110,9 @@ final class MaxIOSIdeasUITests: XCTestCase {
             assertTextExists(title, in: app)
         }
 
-        // Row buttons are labelled "Gizle: <title>" / "Kabul et: <title>".
-        activateButton("Gizle: \(Fixture.dismissedTitle)", in: app)
+        // A row opens its sheet; "Gizle" hides the idea and closes it.
+        openIdea(Fixture.dismissedTitle, in: app)
+        activateButton(Label.hide, in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
 
         openTab(Label.chat, in: app)
@@ -121,8 +131,10 @@ final class MaxIOSIdeasUITests: XCTestCase {
         // Schedule accept is a failure path here: the scripted provider
         // cannot run schedules, so maxd answers 503 and the app shows
         // that error; the idea stays listed and no schedule is created.
-        activateButton("Kabul et: \(Fixture.scheduleTitle)", in: app)
+        openIdea(Fixture.scheduleTitle, in: app)
+        activateButton(Label.addSchedule, in: app)
         assertTextExists(Fixture.scheduleError, in: app)
+        textElement(Fixture.scheduleError, in: app).swipeDown(velocity: .fast)
         assertTextExists(Fixture.scheduleTitle, in: app)
         activateButton(Label.openProfile, in: app)
         activateButton(Label.schedules, in: app)
@@ -133,7 +145,8 @@ final class MaxIOSIdeasUITests: XCTestCase {
         )
         activateButton(Label.closeProfile, in: app)
 
-        activateButton("Kabul et: \(Fixture.chatTitle)", in: app)
+        openIdea(Fixture.chatTitle, in: app)
+        activateButton(Label.start, in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
             "accepting the chat idea did not open Chat"
@@ -212,6 +225,14 @@ final class MaxIOSIdeasUITests: XCTestCase {
             XCTWaiter.wait(for: [gone], timeout: 15), .completed,
             "'\(text)' is still shown"
         )
+    }
+
+    /// Opens an idea's sheet by tapping its row, found by its title.
+    @MainActor
+    private func openIdea(_ title: String, in app: XCUIApplication) {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "idea row '\(title)' not found")
+        E2EHarness.activate(row)
     }
 
     @MainActor

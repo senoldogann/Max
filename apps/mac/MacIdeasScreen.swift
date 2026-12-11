@@ -36,7 +36,7 @@ struct MacIdeasScreen: View {
                 if savedScheduleNote {
                     savedNotice
                 }
-                if let failure = session.failure, !session.ideas.isEmpty {
+                if let failure = session.inlineFailure {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, MaxTheme.Spacing.listRowVertical)
                 }
@@ -133,7 +133,7 @@ private struct MacIdeaRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            MacRowTile(icon: row.icon, tint: .textSecondary)
+            MacRowTile(icon: row.icon, tint: row.tint)
             VStack(alignment: .leading, spacing: 6) {
                 MaxTheme.verbatim(row.title, style: .rowTitle)
                     .lineLimit(2)

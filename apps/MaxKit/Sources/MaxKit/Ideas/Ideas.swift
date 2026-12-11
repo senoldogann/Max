@@ -126,23 +126,40 @@ extension AcceptedIdea: Decodable {
     }
 }
 
-/// One idea row as the screens draw it: the lightbulb glyph, the title and
-/// the why under it.
+/// One idea row as the screens draw it: the glyph of what accepting it
+/// creates, in its tint, the title and the why under it.
 public struct IdeaRowModel: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
     public var subtitle: String
     public var icon: MaxIcon
+    public var tint: MaxTheme.ColorToken
 
-    public init(id: String, title: String, subtitle: String, icon: MaxIcon) {
+    public init(
+        id: String, title: String, subtitle: String, icon: MaxIcon, tint: MaxTheme.ColorToken
+    ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
+        self.tint = tint
     }
 }
 
-/// Maps one idea to its row. Pure.
+/// Maps one idea to its row. Pure. The glyph and tint follow Activity, so
+/// one kind of work looks the same on every screen: a chat idea is the
+/// `message-circle` in `textSecondary`, a schedule idea the `clock-3` in
+/// `statusBlue`.
 public func ideaRowModel(_ idea: Idea) -> IdeaRowModel {
-    IdeaRowModel(id: idea.id, title: idea.title, subtitle: idea.why, icon: .ideas)
+    switch idea.kind {
+    case .chat:
+        return IdeaRowModel(
+            id: idea.id, title: idea.title, subtitle: idea.why, icon: .chat, tint: .textSecondary
+        )
+    case .schedule:
+        return IdeaRowModel(
+            id: idea.id, title: idea.title, subtitle: idea.why, icon: .clockThree,
+            tint: .statusBlue
+        )
+    }
 }

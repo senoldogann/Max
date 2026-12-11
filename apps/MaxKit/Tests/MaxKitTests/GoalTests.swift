@@ -123,7 +123,7 @@ final class GoalTests: XCTestCase {
             [
                 String(localized: "Tracking", bundle: .module),
                 String(localized: "Goals", bundle: .module),
-                String(localized: "Done", bundle: .module),
+                String(localized: "Completed", bundle: .module),
             ]
         )
         XCTAssertEqual(sections.map(\.kind), [.tracking, .goals, .done])
@@ -148,7 +148,7 @@ final class GoalTests: XCTestCase {
     }
 
     func testSectionsKeepEmptyTrackingAndOmitEmptyGoalsAndDone() {
-        // Tracking stays, empty, so the screen shows "Nothing is tracked yet".
+        // Tracking stays, empty, so the screen says no goal is tracked yet.
         let empty = goalSections([])
         XCTAssertEqual(empty.map(\.title), [String(localized: "Tracking", bundle: .module)])
         XCTAssertEqual(empty[0].goals, [])
@@ -162,7 +162,7 @@ final class GoalTests: XCTestCase {
         )
         XCTAssertEqual(
             goalSections([goal("only-done", .done)]).map(\.title),
-            [String(localized: "Tracking", bundle: .module), String(localized: "Done", bundle: .module)]
+            [String(localized: "Tracking", bundle: .module), String(localized: "Completed", bundle: .module)]
         )
     }
 

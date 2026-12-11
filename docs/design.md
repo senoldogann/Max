@@ -104,9 +104,17 @@ Line height: system default; chat bubbles use 1.3x.
   `separator` border and a soft shadow (opacity 0.08, radius 8, y 2). The drawer casts a soft shadow to its right,
   on its background only (opacity 0.12, radius 16, x 6). Never use glass for bubbles or cards.
 - Avatar: 80 pt circle at the top center of every main screen; name pill overlaps its bottom edge by 12 pt.
-- Bottom tab bar: the system `TabView` (iOS 26 already draws it as a floating glass capsule) with 5 icon-only tabs and
-  `.tabBarMinimizeBehavior(.onScrollDown)`. No custom tab bar, and the live screen is never clipped at its own bounds,
-  so the capsule keeps its full height above the home indicator.
+- Bottom tab bar: the system `TabView` (iOS 26 already draws it as a floating glass capsule) with the icon-only tabs
+  (4 while Library is hidden) and `.tabBarMinimizeBehavior(.never)`. No custom tab bar, and the live screen is never
+  clipped at its own bounds, so the capsule keeps its full height above the home indicator. The tab view's tint is
+  for the tab glyphs; every button inside a tab has an explicit style.
+- Main list screens (Feed, Ideas, Goals) share one frame in MaxKit: `MaxScreenScroll` (full-width column, side
+  margin, 32 pt between sections, soft scroll edges at the top and under the tab bar, pull to refresh) and
+  `MaxScreenHeader` (the `screenTitle` in a row at least 44 pt tall with an optional trailing control), so the title
+  sits at the same height on every tab.
+- Capsule buttons: `MaxPrimaryCapsuleStyle` (the chat theme's accent with its glyph color, for the one main action)
+  and `MaxSecondaryCapsuleStyle` (`textPrimary` on `surfaceMuted`, for everything beside it); both at least 44 pt
+  tall, `namePill` labels, 20 pt side padding, dimmed while pressed or disabled. Two side by side are equal width.
 - Row icon column: 24 pt icon in a 40 pt column; in the drawer a 32 pt column with an 8 pt gap, so every label
   starts 56 pt from the left edge. Leading list avatars are 56 pt circles.
 
@@ -124,7 +132,8 @@ Line height: system default; chat bubbles use 1.3x.
   - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
     interrupted runs). On the Mac, Activity is its own sidebar row with the `list` icon.
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
-    Ideas rows: `lightbulb`.
+    Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
+    schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
   - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
@@ -178,11 +187,19 @@ Line height: system default; chat bubbles use 1.3x.
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
   The drawer covers 84% of the screen and the live screen slides right by that width, keeps a 24 pt corner radius,
   and only takes a light scrim (black at 16%) — never a grey blur.
-- **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot); rows = square checkbox (24 pt,
-  radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis`; "Create a goal" lists categories with a
-  trailing `plus`.
+- **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot), titles in `textPrimary`;
+  rows = square checkbox (24 pt, radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis-vertical`
+  (20 pt, `textSecondary`); the checkbox and the menu each answer to a 44 pt square without moving off the margins.
+  Done goals sit in a collapsed "Completed · n" section whose header row opens it, with a `chevron-right` that turns
+  90° when open. A divider closes every section. "Create a goal" lists 56 pt category rows: the category glyph in
+  `textSecondary`, the label in `body`, a trailing `plus`. The create and edit sheet is a medium sheet: the title
+  field and a muted card with the category menu and the tracking switch, then Cancel and Save as equal capsules.
 - **Ideas / Feed:** `screenTitle`; rows = 56 pt illustration + `rowTitle` (two lines max) + `rowSubtitle`
-  (four lines max), separated by full-width dividers; section titles at 28 semibold.
+  (four lines max), separated by full-width dividers; section titles at 28 semibold. Idea rows carry no inline
+  buttons: on iOS a row opens the idea's medium sheet (tile, the title in `profileName`, the whole why, and two
+  equal capsules, "Hide" and "Start" or "Add schedule"), and a long press offers the same two actions. "New ideas"
+  is a 36 pt muted capsule in a 44 pt target beside the title; while Max works on a batch, a placeholder row with a
+  spinner tops the list.
 - **Library:** segmented capsule "Files | Media"; file rows with a document glyph tile and a type caption.
 - **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status (green bolt);
   the avatar level with the close and share circles in the top row, the name and connection status

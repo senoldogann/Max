@@ -19,6 +19,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case plus = "plus"
     case microphone = "mic"
     case more = "ellipsis"
+    /// The options menu at the end of a goal row.
+    case moreVertical = "ellipsis-vertical"
     case disclosure = "chevron-right"
     case back = "chevron-left"
     case squarePlus = "square-plus"
@@ -81,6 +83,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case circlePlay = "circle-play"
     case zap = "zap"
     case check = "check"
+    /// Asking Max for a fresh batch, such as "New ideas".
+    case refresh = "refresh-cw"
     case calendar = "calendar"
     /// A finished scheduled run, in the feed; tinted by its status.
     case clock = "clock"

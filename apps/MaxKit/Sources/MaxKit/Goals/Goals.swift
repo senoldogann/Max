@@ -209,7 +209,7 @@ public enum GoalSectionKind: Equatable, Sendable {
 }
 
 /// One section of the Goals screen: its kind, title, dot color and goals.
-/// The done section has no dot; it renders as a collapsed disclosure.
+/// The completed section has no dot; it starts collapsed behind its header.
 public struct GoalSection: Equatable, Sendable, Identifiable {
     public var id: String { title }
     public var kind: GoalSectionKind
@@ -258,7 +258,7 @@ public func goalSections(_ goals: [Goal]) -> [GoalSection] {
         sections.append(
             GoalSection(
                 kind: .done,
-                title: String(localized: "Done", bundle: .module),
+                title: String(localized: "Completed", bundle: .module),
                 dot: nil, goals: done
             )
         )

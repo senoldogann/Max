@@ -13,22 +13,13 @@ struct FeedScreen: View {
     let onOpenConversation: (String) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
-                MaxTheme.text("Feed", style: .screenTitle)
-                if let failure = session.failure, !session.items.isEmpty {
-                    MaxInlineError(message: failure, action: retry)
-                }
-                content
+        MaxScreenScroll(refresh: { await session.load() }) {
+            MaxScreenHeader(title: "Feed")
+            if let failure = session.failure, !session.items.isEmpty {
+                MaxInlineError(message: failure, action: retry)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-            .padding(.bottom, MaxTheme.Spacing.sectionGap)
+            content
         }
-        .scrollIndicators(.hidden)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .background(MaxTheme.ColorToken.background.color)
-        .refreshable { await session.load() }
         .task { await session.load() }
     }
 
