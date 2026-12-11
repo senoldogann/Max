@@ -38,6 +38,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "goal_update_progress": "updated_goals",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
+    # Cards are part of the answer itself, so a run that shows them replied.
+    "present_items": "replied",
 }
 
 

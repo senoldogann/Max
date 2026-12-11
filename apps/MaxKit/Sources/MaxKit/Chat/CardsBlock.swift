@@ -23,9 +23,9 @@ public struct CardsBlock: View {
                     row(card)
                 }
                 .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
+                // A button is already one element; its label replaces the
+                // row's texts, so VoiceOver stops once per card.
                 .accessibilityLabel(spoken(card))
-                .accessibilityAddTraits(.isButton)
             }
         }
     }
