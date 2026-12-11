@@ -100,57 +100,54 @@ class DesktopTools:
             text=step.text,
         )
 
-    def _focus_note(self, app: str, restored: str | None) -> str:
-        if restored is None:
-            return f"Focus: {app} is in front now."
-        return f"Focus: {app} came to the front for this step; {restored} is in front again."
-
-    def _restore_failed(self, app: str, error: Exception) -> str:
+    def _restore_failed(self, focused: str | None, error: Exception) -> str:
         """Say that the restore failed in the step text; never fail the call."""
         _LOG.warning(
             "desktop_restore_focus_failed",
-            extra={"app": app, "error": type(error).__name__},
+            extra={"app": focused, "error": type(error).__name__},
             exc_info=error,
         )
-        return (
-            f"Focus: {app} came to the front for this step; "
-            "the app you had in front could not be brought back."
-        )
+        moved = f"{focused} came to the front for this step; " if focused else ""
+        return f"Focus: {moved}the app you had in front could not be brought back."
 
-    async def _restore_focus(self, app: str | None) -> str | None:
-        """Return the owner's app to the front after a focus step, and say so.
+    async def _restore_focus(self, applied: int, focused: str | None) -> str | None:
+        """Return the owner's app to the front after the batch, and say so.
 
-        The caller holds the desktop actions lock from the focus step through
+        The caller holds the desktop actions lock from the first step through
         the restore, so another run's desktop step cannot slip in between and
         take over what the driver remembered. A failed restore is reported in
-        the step text: it never replaces the tool's own result or error. Only
-        when the focus step really ran: a step the gate refused never moved
-        focus, so nothing is put back.
+        the step text: it never replaces the tool's own result or error.
+        Only once a step was applied: a batch the gate refused never moved
+        focus, so nothing is put back. ``applied`` counts the steps started,
+        including one that failed after bringing its app forward while Max
+        was in front (task 208).
         """
-        if app is None:
+        if applied == 0:
             return None
         try:
             restored = await self._desktop.restore_focus()
         except Exception as error:
-            return self._restore_failed(app, error)
-        return self._focus_note(app, restored)
+            return self._restore_failed(focused, error)
+        return focus_note(focused, restored)
 
     async def _apply(
         self, targets: list[Target], steps: list[Step], decisions: list[GateDecision]
     ) -> ToolResult:
         """Run the approved steps, restore focus once and read the app, in one lock hold."""
+        applied = 0
         completed = 0
         focused: str | None = None
         async with self._desktop.actions:
             try:
                 for target, step, decision in zip(targets, steps, decisions, strict=True):
+                    applied += 1
                     await self._desktop.apply_checked(target, step, decision.live)
                     completed += 1
                     if step.action == "focus":
                         focused = target.app
             except Exception as error:
-                return _failed(error, completed, await self._restore_focus(focused))
-            note = await self._restore_focus(focused)
+                return _failed(error, completed, await self._restore_focus(applied, focused))
+            note = await self._restore_focus(applied, focused)
             try:
                 view = await self._desktop.look(targets[-1].app)
             except Exception as error:
@@ -180,6 +177,20 @@ class DesktopTools:
         except Exception as error:
             return _failed(error, 0, None)
         return await self._apply(targets, steps, decisions)
+
+
+def focus_note(focused: str | None, restored: str | None) -> str | None:
+    """What a batch did to the front app, for the model.
+
+    ``focused`` is the app a focus step brought forward; ``restored`` the
+    app put back in front afterwards, also after input that brought its
+    target forward while Max was in front (task 208).
+    """
+    if focused is None:
+        return None if restored is None else f"Focus: {restored} is in front again."
+    if restored is None:
+        return f"Focus: {focused} is in front now."
+    return f"Focus: {focused} came to the front for this step; {restored} is in front again."
 
 
 def _failed(error: Exception, completed: int, note: str | None) -> ToolResult:

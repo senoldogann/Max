@@ -259,8 +259,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view, by accessibility actions and
   pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
-  typing or a scroll. Only a separate focus step brings a running app forward, and the app the owner had in front
-  is put back afterwards unless the owner moved on. Input is refused while Max itself is frontmost. Protected dialogs and secure fields are not operated.
+  typing or a scroll. A separate focus step brings a running app forward, and so does input while Max itself is
+  frontmost; either way the app the owner had in front is put back after the batch unless the owner moved on.
+  Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
   The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
