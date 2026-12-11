@@ -158,6 +158,35 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE devices ADD COLUMN name_set_by_owner INTEGER NOT NULL DEFAULT 0
         CHECK (name_set_by_owner IN (0, 1));
     """,
+    # Permission policy (docs/permissions.md): one singleton row holding the
+    # revision counter and the seven category overrides, all Inherit at
+    # first so existing approval modes keep deciding. Additive only; the
+    # approvals table is rebuilt by the later enforcement task, not here.
+    """
+    CREATE TABLE permission_policy (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        "web_browsing" TEXT NOT NULL
+            CHECK ("web_browsing" IN ('inherit', 'allow', 'ask', 'block')),
+        "desktop_control" TEXT NOT NULL
+            CHECK ("desktop_control" IN ('inherit', 'allow', 'ask', 'block')),
+        "memory" TEXT NOT NULL
+            CHECK ("memory" IN ('inherit', 'allow', 'ask', 'block')),
+        "payment" TEXT NOT NULL
+            CHECK ("payment" IN ('inherit', 'allow', 'ask', 'block')),
+        "send" TEXT NOT NULL
+            CHECK ("send" IN ('inherit', 'allow', 'ask', 'block')),
+        "delete" TEXT NOT NULL
+            CHECK ("delete" IN ('inherit', 'allow', 'ask', 'block')),
+        "system_settings" TEXT NOT NULL
+            CHECK ("system_settings" IN ('inherit', 'allow', 'ask', 'block'))
+    );
+    INSERT INTO permission_policy (
+        id, revision, "web_browsing", "desktop_control", "memory", "payment",
+        "send", "delete", "system_settings"
+    ) VALUES (1, 1, 'inherit', 'inherit', 'inherit', 'inherit', 'inherit',
+        'inherit', 'inherit');
+    """,
 )
 
 

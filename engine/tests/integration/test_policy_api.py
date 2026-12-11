@@ -1,0 +1,209 @@
+"""The policy routes: device-only reads, tightening-only writes, ETags."""
+
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import cast
+
+import httpx
+from fastapi.testclient import TestClient
+
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.api import create_app
+from maxd.settings import Settings
+from maxd.store import DeviceTokenStore
+
+
+def _client(tmp_path: Path) -> tuple[httpx.Client, Settings, dict[str, str]]:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    return cast(httpx.Client, TestClient(app)), settings, {"Authorization": f"Bearer {token}"}
+
+
+def test_get_policy_returns_the_catalog_with_a_strong_etag(tmp_path: Path) -> None:
+    client, _, headers = _client(tmp_path)
+    with client:
+        response = client.get("/v1/policy", headers=headers)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["etag"] == '"1"'
+    body = response.json()
+    assert body["revision"] == 1
+    assert [row["id"] for row in body["categories"]] == [
+        "web_browsing",
+        "desktop_control",
+        "memory",
+        "payment",
+        "send",
+        "delete",
+        "system_settings",
+    ]
+    assert {row["choice"] for row in body["categories"]} == {"inherit"}
+    by_id = {row["id"]: row for row in body["categories"]}
+    assert by_id["payment"]["effective"] == {"ask_risky": "ask", "full_auto": "allow"}
+    assert by_id["web_browsing"]["effective"] == {"ask_risky": "allow", "full_auto": "allow"}
+
+
+def test_patch_tightens_and_bumps_the_revision(tmp_path: Path) -> None:
+    client, _, headers = _client(tmp_path)
+    with client:
+        patched = client.patch(
+            "/v1/policy/categories/send",
+            json={"choice": "block"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert patched.status_code == 200
+        assert patched.headers["cache-control"] == "no-store"
+        assert patched.headers["etag"] == '"2"'
+        assert patched.json()["revision"] == 2
+        row = next(r for r in patched.json()["categories"] if r["id"] == "send")
+        assert row == {
+            "id": "send",
+            "choice": "block",
+            "effective": {"ask_risky": "block", "full_auto": "block"},
+        }
+        reread = client.get("/v1/policy", headers=headers)
+        assert reread.headers["etag"] == '"2"'
+
+
+def test_patch_requires_if_match_and_rejects_stale_revisions(tmp_path: Path) -> None:
+    client, _, headers = _client(tmp_path)
+    path = "/v1/policy/categories/memory"
+    with client:
+        missing = client.patch(path, json={"choice": "ask"}, headers=headers)
+        assert missing.status_code == 428
+        assert missing.json()["detail"]["code"] == "precondition_required"
+        for stale in ('"99"', 'W/"1"', "*", "1", '"01"'):
+            refused = client.patch(
+                path, json={"choice": "ask"}, headers={**headers, "If-Match": stale}
+            )
+            assert refused.status_code == 412, stale
+            assert refused.json()["detail"]["code"] == "stale_revision"
+        # Nothing was written by the refused attempts.
+        assert client.get("/v1/policy", headers=headers).json()["revision"] == 1
+
+
+def test_patch_rejects_unknown_category_and_choice(tmp_path: Path) -> None:
+    client, _, headers = _client(tmp_path)
+    with client:
+        unknown_id = client.patch(
+            "/v1/policy/categories/files",
+            json={"choice": "block"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert unknown_id.status_code == 422
+        assert unknown_id.json()["detail"]["code"] == "unknown_category"
+        unknown_choice = client.patch(
+            "/v1/policy/categories/memory",
+            json={"choice": "sometimes"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert unknown_choice.status_code == 422
+        assert unknown_choice.json()["detail"]["code"] == "unknown_choice"
+        extra = client.patch(
+            "/v1/policy/categories/memory",
+            json={"choice": "ask", "payment": "allow"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert extra.status_code == 422
+        assert client.get("/v1/policy", headers=headers).json()["revision"] == 1
+
+
+def test_loosening_needs_device_proof_and_writes_nothing(tmp_path: Path) -> None:
+    client, _, headers = _client(tmp_path)
+    with client:
+        tightened = client.patch(
+            "/v1/policy/categories/payment",
+            json={"choice": "ask"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert tightened.status_code == 200
+        # Ask -> Inherit would free Full Auto, so it is a loosening.
+        for choice in ("inherit", "allow"):
+            refused = client.patch(
+                "/v1/policy/categories/payment",
+                json={"choice": choice},
+                headers={**headers, "If-Match": '"2"'},
+            )
+            assert refused.status_code == 403, choice
+            assert refused.json()["detail"]["code"] == "needs_device_proof"
+        # Inherit -> Allow loosens Ask Risky for delete.
+        refused = client.patch(
+            "/v1/policy/categories/delete",
+            json={"choice": "allow"},
+            headers={**headers, "If-Match": '"2"'},
+        )
+        assert refused.status_code == 403
+        body = client.get("/v1/policy", headers=headers).json()
+        assert body["revision"] == 2
+        by_id = {row["id"]: row["choice"] for row in body["categories"]}
+        assert by_id["payment"] == "ask"
+        assert by_id["delete"] == "inherit"
+
+
+def test_run_pending_and_revoked_credentials_never_reach_the_routes(
+    tmp_path: Path,
+) -> None:
+    client, settings, headers = _client(tmp_path)
+    store = DeviceTokenStore(settings.database_path)
+    run_token = RunTokens().mint(RunContext("fixture", "full_auto", None))
+    _, pending_token = store.create_pending("Phone", None, datetime.now(UTC), approval_seconds=600)
+    revoked_token = store.create_device_token("gone")
+    with sqlite3.connect(settings.database_path) as connection, connection:
+        connection.execute(
+            "UPDATE devices SET revoked_at = ? WHERE name = 'gone'",
+            ((datetime.now(UTC) - timedelta(minutes=1)).isoformat(),),
+        )
+    cases = [
+        (run_token, 401),
+        (pending_token, 403),
+        (revoked_token, 401),
+    ]
+    with client:
+        assert client.get("/v1/policy").status_code == 401
+        for token, expected in cases:
+            auth = {"Authorization": f"Bearer {token}"}
+            assert client.get("/v1/policy", headers=auth).status_code == expected
+            patched = client.patch(
+                "/v1/policy/categories/send",
+                json={"choice": "block"},
+                headers={**auth, "If-Match": '"1"'},
+            )
+            assert patched.status_code == expected
+        # The real device still sees the untouched policy.
+        assert client.get("/v1/policy", headers=headers).json()["revision"] == 1
+
+
+def test_a_corrupt_policy_is_reported_as_invalid_and_blocked(tmp_path: Path) -> None:
+    client, settings, headers = _client(tmp_path)
+    with sqlite3.connect(settings.database_path) as connection, connection:
+        connection.execute("PRAGMA ignore_check_constraints = ON")
+        connection.execute("UPDATE permission_policy SET \"send\" = 'sometimes' WHERE id = 1")
+    with client:
+        response = client.get("/v1/policy", headers=headers)
+        assert response.status_code == 200
+        assert "sometimes" not in response.text
+        row = next(r for r in response.json()["categories"] if r["id"] == "send")
+        assert row == {
+            "id": "send",
+            "choice": "invalid",
+            "effective": {"ask_risky": "block", "full_auto": "block"},
+        }
+        # Anything weaker than Block would loosen the corrupt row.
+        refused = client.patch(
+            "/v1/policy/categories/send",
+            json={"choice": "ask"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert refused.status_code == 403
+        assert refused.json()["detail"]["code"] == "needs_device_proof"
+        # Writing Block repairs it without loosening.
+        repaired = client.patch(
+            "/v1/policy/categories/send",
+            json={"choice": "block"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert repaired.status_code == 200
+        assert repaired.headers["etag"] == '"2"'
