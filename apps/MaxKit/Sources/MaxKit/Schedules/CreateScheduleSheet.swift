@@ -152,11 +152,16 @@ struct CreateScheduleSheet: View {
             ChatCardButton(title: localized("Cancel"), fill: .surfaceMuted, ink: .textPrimary) {
                 dismiss()
             }
-            ChatCardButton(title: localized("Create schedule"), fill: .userBubble, ink: .background) {
+            // Disabled reads as a muted capsule with readable words, never a faded one.
+            let enabled = spec != nil && !creating
+            ChatCardButton(
+                title: localized("Create schedule"),
+                fill: enabled ? .userBubble : .surfaceMuted,
+                ink: enabled ? .background : .textTertiary
+            ) {
                 create()
             }
-            .disabled(spec == nil || creating)
-            .opacity(spec == nil || creating ? 0.4 : 1)
+            .disabled(!enabled)
         }
     }
 
