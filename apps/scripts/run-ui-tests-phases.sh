@@ -148,8 +148,8 @@ start_stopped_maxd() {
 # maxd on that same directory so the test can press Try again again in
 # the same app instance and recover.
 mac_stopped() {
-  if port_in_use 8770 || port_in_use 8771; then
-    echo "refusing the stopped phase: something already listens on 127.0.0.1:8770/8771" >&2
+  if port_in_use "$MAX_PORT" || port_in_use "$MAX_TAILNET_PORT"; then
+    echo "refusing the stopped phase: something already listens on 127.0.0.1:$MAX_PORT/$MAX_TAILNET_PORT" >&2
     echo "stop the running maxd first; the phase never kills a maxd it did not start" >&2
     exit 1
   fi

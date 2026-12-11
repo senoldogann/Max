@@ -317,7 +317,7 @@ final class MaxMacPairingUITests: XCTestCase {
     @MainActor
     private func launch(language: String, locale: String, dataDirectory: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        E2EHarness.pointAtTestMaxd(app, dataDirectory: dataDirectory)
         app.launchArguments += [
             "-AppleLanguages", "(\(language))",
             "-AppleLocale", locale,

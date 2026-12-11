@@ -73,6 +73,13 @@ enum E2EHarness {
         return value
     }
 
+    /// The test maxd's loopback URL: port 8770, or `MAX_PORT` when the runner
+    /// moved its maxd beside a running one (`TEST_RUNNER_MAX_PORT`).
+    nonisolated static var engineURL: URL {
+        let port = ProcessInfo.processInfo.environment["MAX_PORT"] ?? ""
+        return URL(string: "http://127.0.0.1:\(port.isEmpty ? "8770" : port)")!
+    }
+
     /// The reply text to wait for: the runner's override, else the fixture's.
     static var expectedReplyText: String {
         let override = ProcessInfo.processInfo.environment["MAX_E2E_REPLY_TEXT"] ?? ""
@@ -89,7 +96,7 @@ enum E2EHarness {
     /// the simulator or system appearance.
     static func launch(dataDirectory: String, dark: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        pointAtTestMaxd(app, dataDirectory: dataDirectory)
         app.launchArguments += [
             "-AppleLanguages", "(tr)",
             "-AppleLocale", "tr_TR",
@@ -100,6 +107,16 @@ enum E2EHarness {
         }
         app.launch()
         return app
+    }
+
+    /// Points the app at the test maxd: its data directory for the token
+    /// file and, when the runner moved it, its port.
+    static func pointAtTestMaxd(_ app: XCUIApplication, dataDirectory: String) {
+        app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        let port = ProcessInfo.processInfo.environment["MAX_PORT"] ?? ""
+        if !port.isEmpty {
+            app.launchEnvironment["MAX_PORT"] = port
+        }
     }
 
     /// Clicks on macOS, taps on iOS: the one interaction that differs.
@@ -249,7 +266,7 @@ enum E2EHarness {
     /// recovery budget is measured from the moment maxd is up, not from
     /// the signal.
     static func awaitMaxdUp(timeout: TimeInterval) async throws {
-        let health = URL(string: "http://127.0.0.1:8770/v1/health")!
+        let health = engineURL.appendingPathComponent("v1/health")
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if let (_, response) = try? await URLSession.shared.data(from: health),

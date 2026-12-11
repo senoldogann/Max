@@ -17,13 +17,12 @@ enum MacConnection {
     case unavailable(LocalEngineProblem)
 
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
-    static let engineURL = URL(string: "http://127.0.0.1:8770")
+    static var engineURL: URL { LocalEngine.baseURL(environment: ProcessInfo.processInfo.environment) }
 
     /// A client with the token maxd last wrote, without the version check or
     /// the chat: for background pollers that only need a few API calls and
     /// reconnect often.
     static func localClient() throws -> MaxClient {
-        guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
         let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
         return MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
     }
@@ -34,9 +33,9 @@ enum MacConnection {
     /// opens the chat, on its cached history.
     @MainActor
     static func connect() async -> MacConnection {
-        guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
+        let engineURL = Self.engineURL
         guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
-            preconditionFailure("the engine URL literal is invalid")
+            preconditionFailure("no live WebSocket URL for \(engineURL)")
         }
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())

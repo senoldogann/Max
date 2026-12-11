@@ -69,3 +69,13 @@ def test_pairing_timeout_overrides_must_be_in_range() -> None:
             pass
         else:
             raise AssertionError(f"expected ValueError for {env}")
+
+
+def test_port_override_needs_test_mode() -> None:
+    assert Settings.from_env({"MAX_TEST_MODE": "1", "MAX_PORT": "18770"}).port == 18770
+    try:
+        Settings.from_env({"MAX_PORT": "18770"})
+    except ValueError as error:
+        assert str(error) == "MAX_PORT needs MAX_TEST_MODE=1"
+    else:
+        raise AssertionError("expected ValueError")

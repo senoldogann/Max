@@ -160,7 +160,7 @@ final class MaxMacStoppedUITests: XCTestCase {
         else {
             return false
         }
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:8770/v1/version")!)
+        var request = URLRequest(url: E2EHarness.engineURL.appendingPathComponent("v1/version"))
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         guard let (_, response) = try? await URLSession.shared.data(for: request) else {
             return false

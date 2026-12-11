@@ -73,6 +73,27 @@ mutate engine state:
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
 
+On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
+`MAX_PORT` and `MAX_TAILNET_PORT` (maxd honours `MAX_PORT` in test mode
+only); the script hands the port to the apps under test, which read
+`MAX_PORT` next to `MAX_DATA_DIR`. `MAX_UI_TEST_SIMULATOR` picks the
+simulator by udid:
+
+```sh
+MAX_PORT=18770 MAX_TAILNET_PORT=18771 MAX_UI_TEST_SIMULATOR=<udid> \
+  apps/scripts/run-ui-tests.sh ios
+```
+
+Run the Mac suite only on a Mac without an installed Max: the Mac app
+under test still keeps its outbox, diagnostics and chat cache in the
+user's `Application Support/Max` and `Caches/Max`, and installs the
+engine and registers the login item at launch.
+
+The Mac build is signed ad hoc, so the script builds it with
+`MAX_MAC_ENTITLEMENTS=`: the keychain access group in
+`mac/MaxMac.entitlements` needs a provisioning profile, and macOS
+refuses to launch an ad hoc app that claims one.
+
 To run one scheme by hand, start maxd yourself and pass the data directory
 through the `TEST_RUNNER_` prefix, which `xcodebuild` strips before handing
 the variable to the test runner:

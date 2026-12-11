@@ -247,6 +247,10 @@ class Settings:
     pairing_confirm_seconds: float = DEFAULT_PAIRING_CONFIRM_SECONDS
 
     def __post_init__(self) -> None:
+        if not self.test_mode and self.port != DEFAULT_PORT:
+            raise ValueError("MAX_PORT needs MAX_TEST_MODE=1")
+        if not 1 <= self.port <= 65535:
+            raise ValueError("MAX_PORT must be in [1, 65535]")
         if not 1 <= self.tailnet_port <= 65535 or self.tailnet_port in {443, 10000, self.port}:
             raise ValueError("MAX_TAILNET_PORT must use its own port, not 443 or 10000.")
         if self.provider == "scripted" and not self.test_mode:
@@ -308,6 +312,8 @@ class Settings:
         return cls(
             data_dir=_data_dir(env),
             log_dir=_log_dir(env),
+            # Test mode only: the UI tests run their maxd beside a real one.
+            port=int(env.get("MAX_PORT", "").strip() or DEFAULT_PORT),
             provider=_provider_name(str(pick("provider")), test_mode),
             opencode_go_model=str(pick("opencode_go_model")) or DEFAULT_OPENCODE_GO_MODEL,
             tailnet_port=int(pick("tailnet_port")),

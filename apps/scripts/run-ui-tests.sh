@@ -12,6 +12,13 @@
 # nothing on 127.0.0.1:8770/8771, or on 8772 for the signal listener. Mac UI
 # tests need Automation Mode (a password prompt on a personal Mac).
 #
+# MAX_PORT and MAX_TAILNET_PORT move the test maxd and the apps under test
+# off 8770/8771, so the iOS suite can run beside the owner's maxd.
+# MAX_UI_TEST_SIMULATOR picks the iPhone simulator by udid instead of the
+# newest one. The Mac app under test still uses the owner's Application
+# Support/Max, Caches/Max and login item, so run the Mac suite only on a
+# Mac without an installed Max.
+#
 # Each scheme is built once (build-for-testing) into the derived data the
 # workflow uses, the simulator boots next to the iOS build, and every phase
 # runs test-without-building: a fresh maxd and data directory per phase.
@@ -21,6 +28,10 @@
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)
+MAX_PORT=${MAX_PORT:-8770}
+MAX_TAILNET_PORT=${MAX_TAILNET_PORT:-8771}
+TEST_RUNNER_MAX_PORT=$MAX_PORT
+export MAX_PORT MAX_TAILNET_PORT TEST_RUNNER_MAX_PORT
 data_dir=""
 ready_file=""
 maxd_script=""
@@ -114,24 +125,17 @@ stop_maxd() {
     TEST_RUNNER_MAX_DATA_DIR=""
     export TEST_RUNNER_MAX_DATA_DIR
   fi
-  # e2e-maxd.sh refuses to start while 8770/8771 are taken; wait for the
+  # e2e-maxd.sh refuses to start while its ports are taken; wait for the
   # stopped maxd to release them.
   attempt=0
   while [ "$attempt" -lt 40 ]; do
-    if ! python3 -c '
-import socket, sys
-for port in (8770, 8771):
-    with socket.socket() as probe:
-        if probe.connect_ex(("127.0.0.1", port)) == 0:
-            sys.exit(0)
-sys.exit(1)
-'; then
+    if ! port_in_use "$MAX_PORT" && ! port_in_use "$MAX_TAILNET_PORT"; then
       return
     fi
     attempt=$((attempt + 1))
     sleep 0.25
   done
-  echo "e2e maxd ports 8770/8771 still in use after stopping maxd" >&2
+  echo "e2e maxd ports $MAX_PORT/$MAX_TAILNET_PORT still in use after stopping maxd" >&2
   exit 1
 }
 
@@ -201,8 +205,9 @@ esac
 ios_destination=""
 if [ "$run_ios" -eq 1 ]; then
   # The newest available iPhone simulator, so the script does not depend on
-  # one device name being installed.
-  iphone=$(xcrun simctl list devices available -j | /usr/bin/python3 -c '
+  # one device name being installed, unless MAX_UI_TEST_SIMULATOR names one.
+  iphone=${MAX_UI_TEST_SIMULATOR:-}
+  [ -n "$iphone" ] || iphone=$(xcrun simctl list devices available -j | /usr/bin/python3 -c '
 import json, sys
 runtimes = json.load(sys.stdin)["devices"]
 for runtime in sorted(runtimes, reverse=True):
