@@ -15,6 +15,58 @@ public enum MaxClientError: Error, Equatable {
     case decodingFailed(detail: String, codingPath: String, typeName: String)
     /// The event stream closed before a `done` or `error` event on every attempt.
     case streamEndedEarly(runID: String, lastEventID: String?)
+    /// A permission-policy call the caller can handle: a stale revision, a
+    /// missing device proof, or an unknown category or choice. The engine's
+    /// own code and readable message travel with it.
+    case policy(PolicyFailure)
+}
+
+/// One refused permission-policy call, as the engine names it in its
+/// `detail` object. Codes come from `docs/permissions.md`.
+public struct PolicyFailure: Error, Equatable, Sendable {
+    /// The reason behind the engine's code. `unexpected` is any other code.
+    public enum Reason: String, Equatable, Sendable {
+        case staleRevision = "stale_revision"
+        case needsDeviceProof = "needs_device_proof"
+        case unknownCategory = "unknown_category"
+        case unknownChoice = "unknown_choice"
+        case preconditionRequired = "precondition_required"
+        case unexpected
+    }
+
+    public let statusCode: Int
+    public let code: String
+    public let message: String
+
+    public init(statusCode: Int, code: String, message: String) {
+        self.statusCode = statusCode
+        self.code = code
+        self.message = message
+    }
+
+    public var reason: Reason {
+        Reason(rawValue: code) ?? .unexpected
+    }
+
+    /// The failure an error body carries, or nil when the body has no
+    /// `detail` object with a code.
+    init?(statusCode: Int, wire: Data) {
+        struct Envelope: Decodable {
+            struct Detail: Decodable {
+                let code: String
+                let error: String
+            }
+            let detail: Detail
+        }
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: wire) else {
+            return nil
+        }
+        self.init(
+            statusCode: statusCode,
+            code: envelope.detail.code,
+            message: envelope.detail.error
+        )
+    }
 }
 
 extension MaxClientError {
@@ -88,6 +140,12 @@ extension MaxClientError: LocalizedError {
                 return String(localized: "the event stream of run \(runID) ended early after event \(lastEventID)", bundle: .module)
             }
             return String(localized: "the event stream of run \(runID) ended early", bundle: .module)
+        case .policy(let failure):
+            return String(
+                localized: "maxd refused the permission change (\(failure.code)): \(failure.message)",
+                table: "PermissionPolicy",
+                bundle: .module
+            )
         }
     }
 }
