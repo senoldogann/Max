@@ -76,7 +76,7 @@ final class IOSReportCenter {
     /// The presentation as a sheet binding, so dismissing the sheet
     /// clears it.
     var presentationBinding: Binding<IOSReportPresentation?> {
-        Binding(get: { presentation }, set: { presentation = $0 })
+        Binding(get: { self.presentation }, set: { self.presentation = $0 })
     }
 
     /// The outbox counts and entries Settings lists, refreshed when
