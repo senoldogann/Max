@@ -302,13 +302,13 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 ```text
 engine/            uv project "maxd" (Python 3.13)
   src/maxd/<subsystem>/   one directory per box in the diagram
+  src/maxd/defaults/      SOUL.md and MEMORY.md templates included in the wheel
   tests/unit/             pure functions
   tests/integration/      real Chrome, real API calls; `mac` marker for macOS-only tests
   bench/                  speed budgets, run on the owner's Mac
 apps/project.yml   one XcodeGen project: iOS app, Mac app, embedded MaxAgent
 apps/MaxKit/       Swift package shared by both apps
 apps/ios/, apps/mac/, apps/agent/   target sources (agent = the C launcher)
-defaults/          SOUL.md and MEMORY.md templates
 docs/              architecture.md, design.md, research/
 ```
 

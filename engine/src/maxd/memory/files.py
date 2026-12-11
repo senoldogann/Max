@@ -23,13 +23,7 @@ logger = logging.getLogger(__name__)
 
 MEMORY_BUDGET_BYTES = 16 * 1024
 
-# engine/src/maxd/memory/files.py -> repo root, where defaults/ lives.
-_PACKAGED_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "defaults"
-DEFAULT_TEMPLATES_DIR = (  # The app bundles templates into its non-editable wheel.
-    _PACKAGED_TEMPLATES_DIR
-    if _PACKAGED_TEMPLATES_DIR.is_dir()
-    else Path(__file__).resolve().parents[4] / "defaults"
-)
+DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "defaults"
 
 type MemoryFile = Literal["soul", "memory"]
 

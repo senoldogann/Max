@@ -81,7 +81,5 @@ git -C "$root" ls-files -z -- engine/src/maxd | while IFS= read -r -d '' path; d
     mkdir -p "$(dirname "$to")"
     cp "$from" "$to"
 done
-mkdir -p "$source/src/maxd/defaults"
-cp "$root/defaults/SOUL.md" "$root/defaults/MEMORY.md" "$source/src/maxd/defaults/"
 mkdir -p "$resources/Licenses"
 cp "$root/apps/scripts/uv-LICENSE-MIT" "$resources/Licenses/uv.txt"

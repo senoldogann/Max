@@ -18,8 +18,8 @@ Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the c
 
 ## Rules
 
-- `defaults/SOUL.md` and `defaults/MEMORY.md` are product content shipped to every new install; change them only in
-  a PR that says why.
+- The SOUL.md and MEMORY.md templates in `engine/src/maxd/defaults/` are product content shipped to every new
+  install; change them only in a PR that says why.
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
 - Speed budgets in `docs/architecture.md` are acceptance criteria for browser and desktop PRs.
@@ -40,9 +40,8 @@ From `engine/`:
   checkout and sync the venv there:
   `ln -s <repo>/engine "$HOME/Library/Application Support/Max/engine"`, then `uv sync` in the repo.
   The checkout must sit outside `~/Desktop`, `~/Documents` and `~/Downloads`: MaxAgent has no grant for
-  those folders, so maxd's Python blocks on its first file read there. A development checkout reads
-  `defaults/` next to `engine/`, so the symlink must point into a full checkout. The installed wheel
-  includes those templates and does not depend on the checkout.
+  those folders, so maxd's Python blocks on its first file read there. Both the development checkout and
+  the installed wheel read the memory templates from the maxd package.
   The agent's stdout and stderr go to `~/Library/Logs/Max/agent.log` (rotated to `agent.log.1` at
   launcher start when over 10 MB). The plist has no `StandardOutPath`/`StandardErrorPath` — launchd does
   not expand `~` in them, and a bundled plist cannot carry a per-user absolute path — so MaxAgent opens

@@ -52,8 +52,8 @@ from dataclasses import replace
 from unittest.mock import patch
 from maxd.settings import Settings
 
-settings = replace(Settings.from_env(), port=int(sys.argv[1]))
-with patch.object(Settings, "from_env", return_value=settings):
+settings = replace(Settings.load(), port=int(sys.argv[1]))
+with patch.object(Settings, "load", return_value=settings):
     runpy.run_path(sys.argv[2], run_name="__main__")
 PY
 pid=$!
