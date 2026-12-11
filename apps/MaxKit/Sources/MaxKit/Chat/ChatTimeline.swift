@@ -52,3 +52,11 @@ func lastVisibleChatMessageID(_ transcript: ChatTranscript) -> UUID? {
 func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
     transcript.isRunning && !transcript.hasPendingApproval
 }
+
+/// Whether the transcript has nothing to show yet: no message, card, run
+/// or failure. The screen fills that space with a spinner while the chat
+/// loads, and with a quiet prompt in a new chat.
+func showsChatEmptyState(_ transcript: ChatTranscript) -> Bool {
+    transcript.messages.isEmpty && transcript.approvals.isEmpty && !transcript.isRunning
+        && transcript.failure == nil
+}

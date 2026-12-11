@@ -164,7 +164,6 @@ private struct MemoryMarkdown: View {
                 } else {
                     MarkdownBlocksView(
                         content: content,
-                        headings: true,
                         foreground: MaxTheme.ColorToken.textPrimary.color
                     )
                 }

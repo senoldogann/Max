@@ -22,18 +22,20 @@ enum IOSConnection {
     /// Unavailable with its reason and, when a connection attempt decided
     /// it, that attempt's transition, so the screen can offer pairing
     /// again for a rejected token without comparing localized strings.
+    /// Nil when the pairing itself could not be read.
     case unavailable(String, ConnectionAttemptTransition?)
 
     /// The paired connection when a token is stored, else the Simulator's
     /// local connection, else unpaired. In the Simulator a missing token
-    /// file means unpaired, so pasting a pairing link works there; any other
-    /// token file problem is shown as the reason.
+    /// file means unpaired, so pasting a pairing link works there. A
+    /// Keychain or token file failure is logged by its store and shown in
+    /// the owner's words, never as the system's error.
     static func connect() -> IOSConnection {
         let stored: PairedCredentials?
         do {
             stored = try PairedDeviceStore.load()
         } catch {
-            return .unavailable(ownerFacingErrorText(for: error), nil)
+            return .unavailable(pairingUnreadableReason, nil)
         }
         if let credentials = stored {
             return .connected(
@@ -61,7 +63,7 @@ enum IOSConnection {
             } catch LocalDeviceTokenError.missingFile {
                 return .unpaired
             } catch {
-                return .unavailable(ownerFacingErrorText(for: error), nil)
+                return .unavailable(pairingUnreadableReason, nil)
             }
         #else
             return .unpaired
@@ -76,26 +78,43 @@ enum IOSConnection {
         return nil
     }
 
+    /// Whether the screens that need maxd can load: only a live client.
+    var isConnected: Bool {
+        if case .connected = self { return true }
+        return false
+    }
+
+    /// Whether maxd rejected this iPhone's token, so nothing but pairing
+    /// again can help: the root then shows that alone, without tabs.
+    var isTokenRejected: Bool {
+        if case .unavailable(_, .unavailableTokenRejected) = self { return true }
+        return false
+    }
+
     /// Why the app is unavailable after maxd rejected its token.
     static var tokenRejectedReason: String {
-        String(
-            localized: "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect."
-        )
+        String(localized: "Max on your Mac no longer accepts this iPhone. Pair it again to keep chatting.")
+    }
+
+    /// Why the app is unavailable when the stored pairing cannot be read,
+    /// which on an iPhone mostly means it is still locked after a restart.
+    static var pairingUnreadableReason: String {
+        String(localized: "This iPhone couldn’t read its pairing with your Mac. Unlock your iPhone, then try again.")
+    }
+
+    /// Why pairing again stopped: the old pairing could not be removed.
+    static var pairingNotRemovedReason: String {
+        String(localized: "This iPhone couldn’t remove its old pairing. Unlock your iPhone, then try again.")
     }
 
     /// The sentence for an engine on another API version, naming the side
-    /// to update with both versions, in the same words as the Mac app.
-    static func updateReason(side: UpdateSide, engineAPIVersion: Int) -> String {
-        let app = ClientVersion.current.apiVersion
+    /// to update, without version numbers or the engine's own name.
+    static func updateReason(side: UpdateSide) -> String {
         switch side {
         case .mac:
-            return String(
-                localized: "Update Max on the Mac. The engine speaks API version \(engineAPIVersion); this app speaks \(app)."
-            )
+            return String(localized: "Update Max on your Mac to keep working with this app.")
         case .app:
-            return String(
-                localized: "Update this app. This app speaks API version \(app); the engine speaks \(engineAPIVersion)."
-            )
+            return String(localized: "Update this app to keep working with Max on your Mac.")
         }
     }
 
@@ -109,16 +128,35 @@ enum IOSConnection {
         }
     }
 
-    /// The heading a screen without a connection shows above the reason,
-    /// or nil when the reason speaks for itself. The tailnet failure is
-    /// the one state whose reason alone leaves the owner guessing which
-    /// switch to turn on.
-    var unavailableTitle: LocalizedStringResource? {
+    /// The heading a screen without a connection shows above the reason.
+    var unavailableTitle: LocalizedStringResource {
         switch self {
         case .unavailable(_, .unavailableTailnet):
             return TailnetUnreachableCopy.title
+        case .unavailable(_, .unavailableTokenRejected):
+            return "This iPhone is no longer paired"
+        case .unavailable(_, .unavailableUpdateNeeded):
+            return "Update needed"
+        case .unavailable(_, .unavailableHTTPError), .unavailable(_, .unavailableOtherError):
+            return "Max isn’t available"
+        case .unavailable(_, nil):
+            return "Can’t read the pairing"
+        case .offline, .unavailable(_, .openOffline), .unavailable(_, .openChat):
+            return "Can’t reach Max"
+        case .connected, .unpaired:
+            return "Not connected"
+        }
+    }
+
+    /// The icon of that screen: the plug for a connection that is down or
+    /// gone, the alert for one that answered with a problem.
+    var unavailableIcon: MaxIcon {
+        switch self {
+        case .unavailable(_, .unavailableUpdateNeeded), .unavailable(_, .unavailableHTTPError),
+            .unavailable(_, .unavailableOtherError), .unavailable(_, nil):
+            return .alert
         case .connected, .unpaired, .offline, .unavailable:
-            return nil
+            return .plug
         }
     }
 
@@ -126,13 +164,14 @@ enum IOSConnection {
     /// transition that left the app without one. While offline the chat
     /// keeps its cached history but the other screens have no session,
     /// so they try again; unavailable maps from the transition that made
-    /// the app unavailable; nil when connected, unpaired, or no attempt
-    /// decided it.
+    /// the app unavailable, and a pairing that could not be read tries
+    /// again too, since unlocking the iPhone is usually all it needs; nil
+    /// when connected or unpaired.
     var unavailableAction: UnavailableAction? {
         switch self {
-        case .connected, .unpaired, .unavailable(_, nil):
+        case .connected, .unpaired:
             return nil
-        case .offline:
+        case .offline, .unavailable(_, nil):
             return MaxKit.unavailableAction(transition: .openOffline)
         case .unavailable(_, let transition?):
             return MaxKit.unavailableAction(transition: transition)
@@ -140,57 +179,37 @@ enum IOSConnection {
     }
 }
 
-/// A button under the unavailable message: its title and what it does.
+/// A button under the unavailable message: its title, whether its attempt
+/// is running, and what it does.
 struct IOSUnavailableButton {
     let title: LocalizedStringResource
+    /// While true a spinner replaces the title and the button is disabled.
+    let isRunning: Bool
     let perform: () -> Void
 }
 
-/// One centered line with the reason there is no connection, under a plug
-/// icon, with the way back as a centered button when there is one: "Pair
-/// again" for a rejected token, "Try again" for another failure.
+/// Why there is no connection, as the shared full-area state: an icon, a
+/// short title, the reason in the owner's words and the way back, "Pair
+/// again" for a rejected token or "Try again" for another failure.
 struct IOSUnavailableView: View {
+    /// Nil for a caller with no connection to describe (an unpaired page),
+    /// which reads as "Not connected".
     let title: LocalizedStringResource?
     let reason: String
     let button: IOSUnavailableButton?
+    var icon = MaxIcon.plug
 
     var body: some View {
-        VStack(spacing: 12) {
-            MaxIcon.plug.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .accessibilityHidden(true)
-            if let title {
-                MaxTheme.text(title, style: .rowTitle)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("unavailable-title")
+        MaxStateView(
+            icon: icon,
+            title: title ?? "Not connected",
+            failure: reason,
+            action: button.map { button in
+                MaxStateAction(title: button.title, isRunning: button.isRunning, perform: button.perform)
             }
-            MaxTheme.verbatim(reason, style: .body, color: .textSecondary)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("unavailable-reason")
-            if let button {
-                Button(action: button.perform) {
-                    MaxTheme.text(button.title, style: .body)
-                        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                        .padding(.vertical, 10)
-                        .background(
-                            MaxTheme.ColorToken.surfaceMuted.color, in: Capsule()
-                        )
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("unavailable-button")
-            }
-        }
-        .padding(MaxTheme.Spacing.screenMargin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MaxTheme.ColorToken.background.color)
-        // With a button, the children stay separate so VoiceOver reaches
-        // it as a button named by its title; without it, icon and reason
-        // read as one element.
-        .accessibilityElement(children: button == nil ? .combine : .contain)
     }
 }

@@ -2737,22 +2737,6 @@
         }
       }
     },
-    "Max is not reachable. Showing saved history (%@)." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can’t reach Max. Showing the chat saved %@."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max’e ulaşılamıyor. %@ kaydedilen sohbet gösteriliyor."
-          }
-        }
-      }
-    },
     "Max is not running" : {
       "localizations" : {
         "en" : {
@@ -6405,6 +6389,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Daraltıldı"
+          }
+        }
+      }
+    },
+    "Stop the reply" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the reply"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtı durdur"
+          }
+        }
+      }
+    },
+    "Can’t reach Max on your Mac. Showing the chat saved %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t reach Max on your Mac. Showing the chat saved %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’teki Max’e ulaşılamıyor. %@ kaydedilen sohbet gösteriliyor."
+          }
+        }
+      }
+    },
+    "Max is offline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max is offline"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çevrimdışı"
+          }
+        }
+      }
+    },
+    "Loading the chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading the chat"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet yükleniyor"
+          }
+        }
+      }
+    },
+    "What shall we do today?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What shall we do today?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugün ne yapalım?"
+          }
+        }
+      }
+    },
+    "This approval is no longer pending." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This approval is no longer pending."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu onay artık beklemede değil."
           }
         }
       }

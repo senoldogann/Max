@@ -193,22 +193,6 @@
         }
       }
     },
-    "Chats you start show up here." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chats you start show up here."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Başlattığın sohbetler burada görünür."
-          }
-        }
-      }
-    },
     "Close settings" : {
       "localizations" : {
         "en" : {
@@ -589,22 +573,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max seni bekliyor"
-          }
-        }
-      }
-    },
-    "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max on your Mac no longer accepts this iPhone. Pair it again to reconnect."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac’teki Max bu iPhone’u artık kabul etmiyor. Bağlanmak için yeniden eşleştir."
           }
         }
       }
@@ -1075,38 +1043,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Okunamayan rapor dosyası"
-          }
-        }
-      }
-    },
-    "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update Max on your Mac. This iPhone needs a newer version (Mac %lld, iPhone %lld)."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac’teki Max’i güncelle. Bu iPhone daha yeni bir sürüm gerektiriyor (Mac %lld, iPhone %lld)."
-          }
-        }
-      }
-    },
-    "Update this app. This app speaks API version %lld; the engine speaks %lld." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update this app to keep using Max (iPhone %lld, Mac %lld)."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max’i kullanmaya devam etmek için bu uygulamayı güncelle (iPhone %lld, Mac %lld)."
           }
         }
       }
@@ -1687,6 +1623,230 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Duraklatılmış olarak kaydedilir; çalışmadan önce gözden geçirebilirsin."
+          }
+        }
+      }
+    },
+    "Not connected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlı değil"
+          }
+        }
+      }
+    },
+    "Opens the profile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the profile"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profili açar"
+          }
+        }
+      }
+    },
+    "This iPhone is no longer paired" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone is no longer paired"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone artık eşleştirilmiş değil"
+          }
+        }
+      }
+    },
+    "Max on your Mac no longer accepts this iPhone. Pair it again to keep chatting." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac no longer accepts this iPhone. Pair it again to keep chatting."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’teki Max bu iPhone’u artık kabul etmiyor. Sohbete devam etmek için yeniden eşleştir."
+          }
+        }
+      }
+    },
+    "This iPhone couldn’t read its pairing with your Mac. Unlock your iPhone, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone couldn’t read its pairing with your Mac. Unlock your iPhone, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone, Mac’inle eşleştirmesini okuyamadı. iPhone’unun kilidini aç, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "This iPhone couldn’t remove its old pairing. Unlock your iPhone, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone couldn’t remove its old pairing. Unlock your iPhone, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone eski eşleştirmesini kaldıramadı. iPhone’unun kilidini aç, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Update Max on your Mac to keep working with this app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max on your Mac to keep working with this app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamayla çalışmaya devam etmek için Mac’teki Max’i güncelle."
+          }
+        }
+      }
+    },
+    "Update this app to keep working with Max on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update this app to keep working with Max on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’teki Max’le çalışmaya devam etmek için bu uygulamayı güncelle."
+          }
+        }
+      }
+    },
+    "Update needed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update needed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme gerekiyor"
+          }
+        }
+      }
+    },
+    "Max isn’t available" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max isn’t available"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max şu an kullanılamıyor"
+          }
+        }
+      }
+    },
+    "Can’t read the pairing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t read the pairing"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme okunamadı"
+          }
+        }
+      }
+    },
+    "Can’t reach Max" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t reach Max"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’e ulaşılamıyor"
+          }
+        }
+      }
+    },
+    "Your chats show up here when Max is reachable again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your chats show up here when Max is reachable again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’e yeniden ulaşılınca sohbetlerin burada görünür."
+          }
+        }
+      }
+    },
+    "Chats you start will show up here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats you start will show up here."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlattığın sohbetler burada görünecek."
           }
         }
       }

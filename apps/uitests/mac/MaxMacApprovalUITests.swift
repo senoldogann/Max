@@ -35,7 +35,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         static let deny = "Reddet"
         /// Composer mic button when idle, "Record a voice message".
         static let record = "Sesli mesaj kaydet"
-        /// Read-only history line prefix, "Max is not reachable. …".
+        /// Read-only history line, MaxKit "Can’t reach Max on your Mac. …".
         static let notReachable = "Max’e ulaşılamıyor"
     }
 

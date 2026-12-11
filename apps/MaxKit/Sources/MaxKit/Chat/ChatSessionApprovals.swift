@@ -1,11 +1,22 @@
 import Foundation
 
+/// The words a chat approval card shows when its decision fails, never
+/// maxd's own English detail. A 409 means it was already decided (on
+/// another device, or it timed out); anything else is the owner-facing
+/// sentence for the failure.
+func approvalDecisionErrorText(for error: Error) -> String {
+    if let clientError = error as? MaxClientError, case .http(409, _) = clientError {
+        return String(localized: "This approval is no longer pending.", bundle: .module)
+    }
+    return ownerFacingErrorText(for: error)
+}
+
 /// Approval decisions and the approval mode on `ChatSession`.
 extension ChatSession {
 
     /// Sends the owner's decision for one pending approval. The card shows
-    /// the final state on success, and maxd's own message when the approval
-    /// is no longer pending.
+    /// the final state on success, and says so in the owner's language when
+    /// the approval is no longer pending.
     public func decideApproval(id: String, allow: Bool) async {
         guard let approval = transcript.approvals.first(where: { $0.id == id }),
             approval.status == .pending, !approval.isDeciding
@@ -16,7 +27,7 @@ extension ChatSession {
             transcript = decidedApproval(decided, in: transcript)
         } catch {
             transcript = failingApprovalDecision(
-                id: id, message: decisionErrorMessage(for: error), in: transcript
+                id: id, message: approvalDecisionErrorText(for: error), in: transcript
             )
         }
     }

@@ -36,10 +36,14 @@ final class DrawerMetricsTests: XCTestCase {
         XCTAssertLessThan(capsuleLeading, MaxTheme.Spacing.screenMargin)
     }
 
-    func testTheSelectedCapsuleStopsShortOfTheRowEnd() {
-        XCTAssertEqual(DrawerMetrics.selectedHighlightTrailingInset, 12)
-        let capsuleTrailing = MaxTheme.Spacing.screenMargin + DrawerMetrics.selectedHighlightTrailingInset
-        XCTAssertGreaterThan(capsuleTrailing, MaxTheme.Spacing.screenMargin)
+    func testTheSelectedCapsuleOverhangsBothSidesAlike() {
+        XCTAssertEqual(
+            DrawerMetrics.selectedHighlightTrailingOverhang,
+            DrawerMetrics.selectedHighlightLeadingOverhang
+        )
+        // The capsule must stay inside the drawer's 16 pt margin, where the
+        // scroll view still draws it.
+        XCTAssertLessThan(DrawerMetrics.selectedHighlightTrailingOverhang, MaxTheme.Spacing.screenMargin)
     }
 
     func testADrawerRowKeepsTheTouchTargetHeight() {

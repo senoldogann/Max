@@ -27,6 +27,9 @@ public enum MaxTheme {
         case background
         case surface
         case surfaceMuted
+        /// The assistant's chat bubble and the typing dots: a step darker than
+        /// `surfaceMuted` in light, so the bubble's edge shows on `background`.
+        case assistantBubble
         case textPrimary
         case textSecondary
         case textTertiary
@@ -55,6 +58,7 @@ public enum MaxTheme {
             case .background: return ColorPair(light: "#FAFAFA", dark: "#000000")
             case .surface: return ColorPair(light: "#FFFFFF", dark: "#1C1C1E")
             case .surfaceMuted: return ColorPair(light: "#F2F2F3", dark: "#2C2C2E")
+            case .assistantBubble: return ColorPair(light: "#EBEBED", dark: "#1F1F1F")
             case .textPrimary: return ColorPair(light: "#111111", dark: "#F5F5F5")
             case .textSecondary: return ColorPair(light: "#6B6B70", dark: "#9A9AA0")
             case .textTertiary: return ColorPair(light: "#A1A1A6", dark: "#6B6B70")

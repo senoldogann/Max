@@ -49,13 +49,25 @@ struct ChatTimeSeparator {
     let date: Date
     let includesDay: Bool
 
+    /// The time alone for today and for a gap within a day, "Yesterday 11:50"
+    /// for yesterday, and the short date with the time before that ("9 Dec
+    /// 13:26"), with the year only when it is not this year's.
     func label(calendar: Calendar, locale: Locale, now: Date) -> String {
         let time = date.formatted(Date.FormatStyle(
             date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone
         ))
-        guard includesDay else { return time }
-        let day = ChatDateSeparator.title(for: date, calendar: calendar, locale: locale, now: now)
-        return "\(day) · \(time)"
+        guard includesDay, !calendar.isDate(date, inSameDayAs: now) else { return time }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+            calendar.isDate(date, inSameDayAs: yesterday)
+        {
+            return String(localized: LocalizedStringResource("Yesterday \(time)", locale: locale, bundle: .module))
+        }
+        var day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            .day().month(.abbreviated)
+        if !calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            day = day.year()
+        }
+        return "\(date.formatted(day)) \(time)"
     }
 }
 

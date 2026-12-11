@@ -43,6 +43,12 @@ public final class ChatSession {
     /// The last connection error's words, for the offline reason the roots
     /// show. Nil while live.
     public internal(set) var lastConnectionError: String?
+    /// A conversation is loading: the first start, or a chat opened from
+    /// the drawer or the feed. The screen shows a spinner instead of an
+    /// empty transcript.
+    public internal(set) var isLoading = false
+    /// A stop request for the running reply is in flight, so a second tap sends no second one.
+    var isStoppingRun = false
 
     let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -130,6 +136,8 @@ public final class ChatSession {
     /// maxd answering with an error, not a lost engine, so the chat is not
     /// marked read-only for it.
     public func start() async {
+        isLoading = true
+        defer { isLoading = false }
         await loadPendingPosts()
         let connection: ChatConnection
         var openedApprovalMode: ApprovalMode?
@@ -173,7 +181,9 @@ public final class ChatSession {
             writeCache()
         case .readOnly(let messages, let savedAt, let error):
             if case .cache(let history) = cache { conversationID = history.conversationID }
-            transcript = failingRun(with: error, in: .idle(messages: messages))
+            // The read-only line under the composer says why; the
+            // transcript itself carries no second copy of the error.
+            transcript = .idle(messages: messages)
             restorePendingBubbles()
             approvalMode = nil
             isConnected = false
@@ -205,6 +215,8 @@ public final class ChatSession {
     /// shows the error on it. A connection failure marks the chat lost instead:
     /// the engine is gone, and the watch takes over from here.
     public func open(conversationID id: String) async {
+        isLoading = true
+        defer { isLoading = false }
         do {
             let stored = try await client.messages(conversationID: id)
             // The messages route carries no approval mode, so read it from the
@@ -238,6 +250,9 @@ public final class ChatSession {
     /// Opens an empty chat with no conversation behind it. The conversation
     /// is created on the first send, so a chat the owner never sends in
     /// never reaches maxd or the drawer.
+    ///
+    /// The connection stays as the watch last saw it: a new chat while maxd
+    /// is unreachable stays offline, and the watch brings it back.
     public func startNewConversation() {
         detachReply()
         stopSpeaking()
@@ -245,11 +260,12 @@ public final class ChatSession {
         approvalMode = nil
         approvalModeError = nil
         transcript = .idle(messages: [])
-        connectionState = .live
-        isConnected = true
-        isReadOnly = false
-        cacheSavedAt = nil
-        lastConnectionError = nil
+        if connectionState == .live {
+            isConnected = true
+            isReadOnly = false
+            cacheSavedAt = nil
+            lastConnectionError = nil
+        }
         startWatching()
         followQueuedReplies()
         flushPendingPosts()

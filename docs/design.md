@@ -18,7 +18,8 @@ branding: avatar, illustrations and colors for identity are Max's own.
 |---|---|---|---|
 | `background` | `#FAFAFA` | `#000000` | screen background |
 | `surface` | `#FFFFFF` | `#1C1C1E` | grouped cards, sheets, tab bar |
-| `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | assistant bubble, selected tab capsule, search field |
+| `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | selected tab capsule, state circles and capsule buttons |
+| `assistantBubble` | `#EBEBED` | `#1F1F1F` | assistant chat bubble and typing dots (its edge must show on `background`) |
 | `textPrimary` | `#111111` | `#F5F5F5` | titles, body |
 | `textSecondary` | `#6B6B70` | `#9A9AA0` | subtitles, timestamps |
 | `textTertiary` | `#A1A1A6` | `#6B6B70` | placeholders and disabled controls only, never text the owner must read |
@@ -91,13 +92,17 @@ same text styles, which resolve to the smaller Mac sizes.
 | `code` | 15 regular SF Mono (`.subheadline`) | inline code in chat |
 | `namePill` | 15 semibold (`.subheadline`) | avatar name pill |
 
-Line height: system default; chat bubbles use 1.3x.
+Line height: system default; chat bubbles use 1.3x (SF Pro's own leading plus 1 pt). Markdown blocks in a bubble
+or a document are 10 pt apart, list items 4 pt, and a heading 6 pt above what it introduces. In a bubble every
+heading level is `rowTitle`; fenced code is `code` on a `background` rounded rectangle (radius 10, hairline
+`separator` border, scrolling sideways); a `---` line is a 1 pt `separator` rule.
 
 ## Spacing, radius, size
 
 - Screen side margin 16; list row vertical padding 14; gap between sections 32.
 - Radius: chat bubble 22, grouped card 24, sheet 32, image card 24, capsule controls fully rounded.
-- Circular corner buttons and the avatar sit in a tight top safe-area inset, not in `ToolbarItem` placements: the
+- Circular corner buttons and the avatar sit in a tight top safe-area bar (`safeAreaBar`, which is what makes the
+  scroll view draw its soft edge under them; a plain inset does not), not in `ToolbarItem` placements: the
   system toolbar clips the 80 pt avatar to its bar height and draws its glass capsule behind the circles, which
   shows a second ring. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
   the reference draws them all at one size. Chrome and sheet circles are one `surface` fill with a hairline
@@ -153,35 +158,49 @@ Line height: system default; chat bubbles use 1.3x.
   an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
   the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
   edge with the platform soft scroll-edge effect, so rows fade instead of cutting off under it. The two circles are
-  44 pt, and every touch target is at least 44 pt. Under the name pill, one short status line in its own `surface`
-  capsule (so it stays readable over the content scrolling under the chrome) says what Max is doing, in words from
-  the closed action kinds ("youtube.com'da geziniyor", "Onay gerekiyor" in the approval accent); when idle, nothing
-  shows. On the Mac the line sits under the sidebar avatar instead, until the
-  Mac redesign places it for good.
-- **Chat:** assistant messages are left-aligned `surfaceMuted` bubbles without avatars; owner messages are
-  right-aligned `userBubble` bubbles. Date separators are centered `caption`. Composer is a capsule with `plus` on
-  the left, placeholder "Message", `mic` on the right, sitting above the tab bar in a bottom safe-area inset with no
-  background of its own, so the transcript scrolls under it and softens at the bottom edge the same way it does
-  under the top chrome. Action cards inside the chat (a
+  44 pt, and every touch target is at least 44 pt. The name pill is one `surface` shape with a hairline `separator`
+  border and 16 pt corners (a capsule while it holds one line), "Max" in `namePill` and no status dot. While there is
+  something to say, a second line in `caption` says it: what Max is doing in words from the closed action kinds
+  ("youtube.com'da geziniyor"), "Onay gerekiyor" in `link` while a run waits on the owner, or "Bağlı değil" while the
+  app has no live connection; when idle, nothing shows. The second line grows down over the content without moving
+  the layout, and is capped at 240 pt with the middle truncated. Tapping the avatar or the context circle opens the
+  profile; without a live connection the context circle hides and the avatar is not a button. Once the Mac rejects
+  the iPhone's token, the whole screen is the avatar with "Bağlı değil" and the pair-again state: no tabs, menu or
+  profile. On the Mac the line sits under the sidebar avatar instead, until the Mac redesign places it for good.
+- **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
+  right-aligned `userBubble` bubbles. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
+  for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
+  failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
+  the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
+  yapalım?" in a new chat. Composer is a 48 pt `surface` capsule with the chrome circles' hairline and shadow, `plus`
+  on the left, placeholder "Message" ("Max çevrimdışı" while read-only), `mic` on the right, and while Max replies a
+  36 pt stop circle in the chat accent after the mic; every control has a 44 pt touch target. It sits 8 pt under
+  the transcript and 10 pt above the tab bar in a bottom safe-area bar with no background of its own, so the
+  transcript scrolls under it and softens at the bottom edge the same way it does under the top chrome. While the
+  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
+  was saved, and offers "Tekrar dene" as a state capsule. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
   the waiting turn. Mac and iPhone use the same timeline and send behavior.
   While a run in this chat drives the browser, the transcript's last item is one live browser card: a globe header
-  with the "Browser" title and the current step, the live frame at the stream's aspect ratio, and an "Open browser"
-  capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
+  with the "Browser" title and the current step in a 48 pt tile, the live frame at the stream's aspect ratio, and an
+  "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
-  under "TABS", the current one in a `surfaceMuted` capsule that reaches 10 pt left of the icon and stops 12 pt
-  short of the row's right edge (the reference repeats the tabs here); "Create space" with a `textSecondary`
-  paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which lists the conversations other
-  than the open one, newest activity first: `display_title` (or "New chat") in `body` over a one-line `textSecondary`
-  preview, each at least 44 pt tall, its text starting at the 56 pt label inset; a row opens that chat and closes the
-  drawer, and a long press asks for a new title (1 to 120 characters) and saves it with `PATCH`. The caption "Chats you
-  start show up here." stays when there are none. The upper part scrolls when the list grows, so the footer stays.
-  Footer: settings circle, search capsule, compose circle. The capsule is a real field: it filters the list through
+  under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
+  (the side margin sits inside the scroll view, so nothing clips it; the reference repeats the tabs here); "Create
+  space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
+  lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,
+  then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
+  its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, and a long press asks for
+  a new title (1 to 120 characters) and saves it with `PATCH`. The caption "Chats you start will show up here."
+  stays when there are none; while the Mac cannot be reached the caption says the chats come back with the
+  connection, and search and compose are dimmed and disabled. The upper part scrolls when the list grows, so the
+  footer stays. Footer: settings circle, search capsule, compose circle, one family: the capsule has the circles'
+  `surface` fill, hairline and shadow. The capsule is a real field: it filters the list through
   the engine's `query` 250 ms after a keystroke, and an empty field restores the whole list. The compose circle starts
   a new conversation, shows it in Chat and closes the drawer. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.

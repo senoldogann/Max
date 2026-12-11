@@ -180,6 +180,17 @@ final class ChatLiveBrowserTests: XCTestCase {
         XCTAssertNil(chatStatusLine(for: transcript, locale: english))
     }
 
+    /// The stream dropping with the engine clears everything that says Max
+    /// is at work, and keeps the owner's run for the reload on reconnect.
+    func testALostStreamLeavesNoStatusLineOrBrowserCard() {
+        let running = browsingRun()
+        let lost = losingRunStream(running)
+        XCTAssertNil(chatStatusLine(for: lost, locale: english))
+        XCTAssertFalse(showsLiveBrowserCard(lost))
+        XCTAssertNil(lost.browserHost)
+        XCTAssertEqual(lost.messages.map(\.runState), running.messages.map(\.runState))
+    }
+
     func testStatusLineIsEmptyForAnUnknownTool() {
         var transcript = startingRun(with: "Go", at: now, in: .idle(messages: []))
         transcript = applying(

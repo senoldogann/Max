@@ -43,9 +43,11 @@ extension ChatSession {
     }
 
     /// One watch poll: the authenticated version route, the lightest call
-    /// the apps already use. Any HTTP answer means maxd is up, even a 500;
-    /// only a transport failure counts against it, and a 401 means the
-    /// token is no longer accepted. An engine that now speaks another API
+    /// the apps already use. An answer from maxd means it is up, even a
+    /// 500. A transport failure counts against it, and so do the answers
+    /// that come from in front of maxd or from a maxd on its way down: the
+    /// tailnet proxy's 502 and 504 for a stopped engine, and maxd's own 503
+    /// while it stops. A 401 means the token is no longer accepted. An engine that now speaks another API
     /// version — upgraded or rolled back mid-session, so protected calls
     /// answer 426 — is the update-needed state the version gate shows at
     /// connect, never a live chat polling into refusals.
@@ -79,7 +81,7 @@ extension ChatSession {
             {
                 consecutiveFailures = 0
                 await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
-            } else if isConnectionError(error) {
+            } else if isConnectionError(error) || isEngineStopping(error) {
                 consecutiveFailures += 1
                 if consecutiveFailures >= Self.lostAfterFailures {
                     await applyConnectionSignal(.unreachable, error: error, saveCache: true)
@@ -138,7 +140,7 @@ extension ChatSession {
             isConnected = false
             isReadOnly = true
             cacheSavedAt = .now
-            lastConnectionError = error?.localizedDescription
+            lastConnectionError = error.map(ownerFacingErrorText(for:))
             if saveCache {
                 writeCache()
             }
@@ -147,7 +149,7 @@ extension ChatSession {
             isConnected = false
             isReadOnly = true
             cacheSavedAt = .now
-            lastConnectionError = error?.localizedDescription
+            lastConnectionError = error.map(ownerFacingErrorText(for:))
         case .updateNeeded(let side):
             connectionState = .updateNeeded(side)
             isConnected = false

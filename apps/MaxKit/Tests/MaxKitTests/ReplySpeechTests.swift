@@ -77,6 +77,28 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertFalse(session.transcript.isRunning)
     }
 
+    /// A new chat while maxd is gone stays offline: the composer stays
+    /// disabled and nothing claims a connection the app does not have.
+    func testNewChatWhileLostStaysOffline() async {
+        let session = await makeSession(speaker: FakeSpeaker(), events: [])
+        defer { session.stopWatching() }
+        session.setDraft("find a flight")
+        StubEngine.failRequests = true
+        defer { StubEngine.failRequests = false }
+        await session.send(spoken: false, language: "en-US")
+        await finishSend(session)
+        XCTAssertEqual(session.connectionState, .lost)
+
+        session.startNewConversation()
+
+        XCTAssertTrue(session.transcript.messages.isEmpty)
+        XCTAssertNil(session.openConversationID)
+        XCTAssertEqual(session.connectionState, .lost)
+        XCTAssertTrue(session.isReadOnly)
+        XCTAssertFalse(session.isConnected)
+        XCTAssertNotNil(session.lastConnectionError)
+    }
+
     private func finishSend(_ session: ChatSession) async {
         await session.postTask?.value
         await session.replyTask?.value

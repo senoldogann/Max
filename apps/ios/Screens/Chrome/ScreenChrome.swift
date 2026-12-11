@@ -4,29 +4,33 @@ import MaxKit
 /// The main chrome of every iPhone screen: the menu circle on the left, the avatar with its
 /// name pill in the center, and the context circle on the right.
 ///
-/// The chrome is a tight top safe-area inset, never a toolbar band. The system toolbar clips
+/// The chrome is a tight top safe-area bar, never a toolbar band. The system toolbar clips
 /// the 80 pt avatar to its own bar height and draws its glass capsule behind the circles, which
-/// gives them a second ring. The inset keeps the whole avatar below the status bar, above the
+/// gives them a second ring. The bar keeps the whole avatar below the status bar, above the
 /// scrolling content.
 ///
 /// The chrome has no background of its own: the content scrolls under it, and each screen
-/// softens its top edge (`scrollEdgeEffectStyle(.soft, for: .top)`), so rows fade instead of
-/// cutting off under the chrome. The circles and the name pill keep their opaque `surface`
-/// fills, so they stay legible over any content, in light and dark.
+/// softens its top edge (`scrollEdgeEffectStyle(.soft, for: .top)`). The edge effect only
+/// draws under a safe-area bar, never under a plain inset, which is why this is a bar. The
+/// circles and the name pill keep their opaque `surface` fills, so they stay legible over
+/// any content, in light and dark.
 /// See `docs/design.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
     let avatarState: AvatarState
-    /// What Max is doing, under the name pill; nil when there is nothing to say.
+    /// What Max is doing, inside the name pill; nil when there is nothing to say.
     let statusLine: ChatStatusLine?
     let contextIcon: MaxIcon
     let contextLabel: String
     let onMenu: () -> Void
-    let onContext: () -> Void
+    /// Opens the profile from the context circle and the avatar. Nil while
+    /// the app has no live connection: the profile would only repeat that,
+    /// so the circle hides and the avatar is not a button.
+    let onContext: (() -> Void)?
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .safeAreaBar(edge: .top, spacing: 0) {
                 chrome
             }
             // The empty navigation bar would add a band above the chrome.
@@ -43,14 +47,16 @@ struct MainScreenChrome: ViewModifier {
                     action: onMenu
                 )
                 Spacer(minLength: MaxTheme.Spacing.screenMargin)
-                CircleIconButton(
-                    icon: contextIcon,
-                    label: contextLabel,
-                    diameter: MaxTheme.Spacing.chromeButtonSize,
-                    action: onContext
-                )
+                if let onContext {
+                    CircleIconButton(
+                        icon: contextIcon,
+                        label: contextLabel,
+                        diameter: MaxTheme.Spacing.chromeButtonSize,
+                        action: onContext
+                    )
+                }
             }
-            TopBarIdentity(avatarState: avatarState, statusLine: statusLine)
+            TopBarIdentity(avatarState: avatarState, statusLine: statusLine, onOpen: onContext)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -62,11 +68,11 @@ extension View {
     /// Puts the main chrome on a screen that sits in a `NavigationStack`.
     func mainScreenChrome(
         avatarState: AvatarState,
-        statusLine: ChatStatusLine? = nil,
+        statusLine: ChatStatusLine?,
         contextIcon: MaxIcon,
         contextLabel: String,
         onMenu: @escaping () -> Void,
-        onContext: @escaping () -> Void
+        onContext: (() -> Void)?
     ) -> some View {
         modifier(
             MainScreenChrome(
@@ -83,77 +89,90 @@ extension View {
 
 /// The header avatar (80 pt by default) and the name pill that overlaps its bottom edge by 12 pt.
 ///
-/// The stack is fixed to its ideal size, so the pill never shrinks and the name never cuts.
+/// The pill is one rounded shape: "Max" on the first line and, while there is something to
+/// say, the status on a second line in `caption`. Its layout height is always the one-line
+/// pill's, and the second line grows downward over the content, so a status coming and going
+/// never moves the screen under the chrome. A long status is capped at 240 pt and truncates in
+/// the middle, so a long host never runs under the circles.
 struct TopBarIdentity: View {
 
     let avatarState: AvatarState
     let statusLine: ChatStatusLine?
+    /// Opens the profile; nil leaves the avatar a plain picture.
+    let onOpen: (() -> Void)?
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
+    /// The widest the pill may grow, so it stays between the two circles.
+    private static let pillMaxWidth: CGFloat = 240
+
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
-                // Reactions are dropped until the iOS app has a client that queues them.
-                // The size and disc come from Appearance settings.
-                AvatarView(
-                    state: avatarState,
-                    size: appearance.tokens.avatarDiameter,
-                    background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
-                ) { _ in }
-                namePill
+        if let onOpen {
+            Button(action: onOpen) {
+                identity
             }
-            if let statusLine {
-                statusText(statusLine)
-                    .padding(.top, 6)
-            }
+            .buttonStyle(MaxPressedOpacityStyle())
+            .accessibilityLabel(Text(identityLabel))
+            .accessibilityHint(Text("Opens the profile"))
+        } else {
+            identity
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(identityLabel))
         }
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(identityLabel))
     }
 
-    /// VoiceOver reads the name with the status line, so an approval the
+    private var identity: some View {
+        VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
+            // Reactions are dropped until the iOS app has a client that queues them.
+            // The size and disc come from Appearance settings.
+            AvatarView(
+                state: avatarState,
+                size: appearance.tokens.avatarDiameter,
+                background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
+            ) { _ in }
+            pill(status: nil)
+                .hidden()
+                .overlay(alignment: .top) {
+                    pill(status: statusLine)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: Self.pillMaxWidth, alignment: .top)
+                }
+        }
+        .fixedSize()
+        .contentShape(Rectangle())
+    }
+
+    /// VoiceOver reads the name with the status, so an approval the
     /// owner cannot see is still announced.
     private var identityLabel: String {
         if let statusLine { return "Max, \(statusLine.text)" }
         return "Max"
     }
 
-    /// The status line under the name pill: what Max is doing, in the
-    /// approval accent while the run waits on the owner.
-    ///
-    /// The chrome is see-through and the transcript scrolls under it, so the
-    /// line sits in its own capsule like the name pill; bare text would land
-    /// on top of a bubble or the live browser frame and stop being readable.
-    private func statusText(_ line: ChatStatusLine) -> some View {
-        MaxTheme.verbatim(
-            line.text, style: .caption,
-            color: line.needsApproval ? AvatarState.askRisky.accent : .textSecondary
-        )
-        .lineLimit(1)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
-    }
-
-    private var namePill: some View {
-        HStack(spacing: 6) {
+    /// The pill: the name, and the status under it when there is one, in
+    /// `link` while a run waits on the owner. With one line its 16 pt corners
+    /// make it a capsule.
+    private func pill(status: ChatStatusLine?) -> some View {
+        VStack(spacing: 1) {
             MaxTheme.text("Max", style: .namePill)
                 .lineLimit(1)
-            // The avatar state's accent, so the dot never claims a connection the app does not have.
-            Circle()
-                .fill(avatarState.accent.color)
-                .frame(width: 6, height: 6)
-                .accessibilityHidden(true)
+            if let status {
+                MaxTheme.verbatim(
+                    status.text, style: .caption,
+                    color: status.needsApproval ? .link : .textSecondary
+                )
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(
+            MaxTheme.ColorToken.surface.color,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
         .overlay {
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
         }
     }
 }

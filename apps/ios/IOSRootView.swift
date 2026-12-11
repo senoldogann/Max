@@ -30,7 +30,7 @@ struct IOSRootView: View {
     /// dismisses sheets before the report sheet opens.
     @State var selection: Destination = .chat
     /// The drawer's search text, kept here so it survives the drawer closing.
-    @State private var drawerSearchText = ""
+    @State var drawerSearchText = ""
     @State var isDrawerPresented = false
     /// The profile sheet while it is shown, keyed by the segment it opens on: activity, or
     /// schedules after an accepted schedule idea. The sheet reads the segment from the item,
@@ -83,8 +83,10 @@ struct IOSRootView: View {
         chatSession?.avatarState ?? .sleeping
     }
 
-    /// The chat run's status line for the chrome, from the open conversation.
+    /// The status inside the chrome's name pill: "Not connected" while the
+    /// app has no live connection, else what the open chat's run is doing.
     private var statusLine: ChatStatusLine? {
+        guard connection.isConnected else { return notConnectedStatusLine }
         guard let chatSession else { return nil }
         return chatStatusLine(for: chatSession.transcript, locale: .current)
     }
@@ -145,7 +147,18 @@ struct IOSRootView: View {
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.
     /// Closed, it keeps its own shape and safe area, so the tab bar is never clipped at the bottom.
+    /// A rejected token replaces the whole screen: nothing but pairing again can work.
+    @ViewBuilder
     private var mainScreen: some View {
+        if connection.isTokenRejected {
+            tokenRejectedScreen
+                .onAppear(perform: closeDrawer)
+        } else {
+            liveScreen
+        }
+    }
+
+    private var liveScreen: some View {
         tabs
             .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.size.width }, action: { width in
                 containerWidth = width
@@ -204,9 +217,16 @@ struct IOSRootView: View {
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
                     onMenu: openDrawer,
-                    onContext: openProfile
+                    onContext: profileOpener
                 )
         }
+    }
+
+    /// What the avatar and the context circle do: open the profile, or
+    /// nothing while there is no live connection for it to show.
+    private var profileOpener: (() -> Void)? {
+        guard connection.isConnected else { return nil }
+        return { openProfile() }
     }
 
     @ViewBuilder
@@ -229,7 +249,7 @@ struct IOSRootView: View {
                             // the same unavailable state the version gate
                             // shows at connect, with no retry into 426s.
                             becomeUnavailable(
-                                reason: chatSession.lastConnectionError ?? "",
+                                reason: IOSConnection.updateReason(side: side),
                                 transition: .unavailableUpdateNeeded(side)
                             )
                         case .live:
@@ -263,92 +283,6 @@ struct IOSRootView: View {
                 unavailableView
             }
         }
-    }
-
-    // MARK: - Drawer
-
-    /// A light dim over the live screen. The drawer slides over the screen, so the screen
-    /// stays visible at the right edge and never turns into a grey blur.
-    private var drawerScrim: some View {
-        Color.black
-            .opacity(MaxTheme.Shadow.scrimOpacity)
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture(perform: closeDrawer)
-            .accessibilityLabel("Close the menu")
-            .transition(.opacity)
-    }
-
-    private func drawer(width: CGFloat) -> some View {
-        DrawerView(
-            tabs: Destination.allCases.map(\.drawerTab),
-            selectedID: selection.rawValue,
-            sideChats: sideChatList?.rows ?? [],
-            sideChatsFailure: sideChatList?.failure,
-            searchText: $drawerSearchText,
-            onSelect: select,
-            onSearch: { text in sideChatList?.setQuery(text) },
-            onOpenSideChat: openSideChat,
-            onRenameSideChat: renameSideChat,
-            onSettings: { openSettingsFromDrawer() },
-            onNewChat: { openNewChatFromDrawer() }
-        )
-        .frame(width: width, alignment: .leading)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background {
-            // The shadow hugs the panel's own shape. On the container it would draw a glow
-            // around every label and icon.
-            MaxTheme.ColorToken.background.color
-                .ignoresSafeArea()
-                .shadow(
-                    color: .black.opacity(MaxTheme.Shadow.drawerOpacity),
-                    radius: MaxTheme.Shadow.drawerRadius,
-                    x: MaxTheme.Shadow.drawerX
-                )
-        }
-        .transition(.move(edge: .leading))
-    }
-
-    private func select(_ id: String) {
-        guard let destination = Destination(rawValue: id) else { return }
-        selection = destination
-        closeDrawer()
-    }
-
-    private func openNewChatFromDrawer() {
-        selection = .chat
-        closeDrawer()
-        chatSession?.startNewConversation()
-    }
-
-    /// Opens one side chat in the Chat tab and closes the drawer.
-    private func openSideChat(_ id: String) {
-        selection = .chat
-        closeDrawer()
-        Task { await chatSession?.open(conversationID: id) }
-    }
-
-    private func renameSideChat(id: String, title: String) {
-        Task { await sideChatList?.rename(id: id, title: title) }
-    }
-
-    private func openSettingsFromDrawer() {
-        closeDrawer()
-        isSettingsPresented = true
-    }
-
-    /// Opens the drawer and loads its side chats for the chat that is open now.
-    private func openDrawer() {
-        isDrawerPresented = true
-        Task {
-            await sideChatList?.load(
-                openConversationID: chatSession?.openConversationID, query: drawerSearchText
-            )
-        }
-    }
-
-    private func closeDrawer() {
-        isDrawerPresented = false
     }
 
     private func openProfile() {

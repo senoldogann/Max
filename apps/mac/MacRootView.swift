@@ -61,7 +61,7 @@ struct MacRootView: View {
                     if let statusLine {
                         MaxTheme.verbatim(
                             statusLine.text, style: .caption,
-                            color: statusLine.needsApproval ? AvatarState.askRisky.accent : .textSecondary
+                            color: statusLine.needsApproval ? .link : .textSecondary
                         )
                         .lineLimit(1)
                     }
