@@ -9,12 +9,25 @@ struct DevicesSettingsView: View {
     let connection: IOSConnection
     /// Called after this iPhone unpairs itself.
     let onUnpaired: () -> Void
+    /// The way back the root built for this connection; nil while
+    /// unpaired or connected.
+    let unavailableButton: IOSUnavailableButton?
 
     @State private var devices: [Device]?
     @State private var failure: String?
     @State private var isUnpairPresented = false
     @State private var renaming: Device?
     @State private var renameText = ""
+
+    init(
+        connection: IOSConnection,
+        onUnpaired: @escaping () -> Void,
+        unavailableButton: IOSUnavailableButton?
+    ) {
+        self.connection = connection
+        self.onUnpaired = onUnpaired
+        self.unavailableButton = unavailableButton
+    }
 
     var body: some View {
         content
@@ -25,7 +38,10 @@ struct DevicesSettingsView: View {
                 buttonLabel: String(localized: "Back"),
                 buttonEdge: .leading
             )
-            .task { await load() }
+            // Reloads when the connection's client changes, so a
+            // reconnect tapped on this page loads the devices instead of
+            // leaving the spinner up.
+            .task(id: connection.token) { await load() }
             .alert(
                 Text(verbatim: String(localized: "Unpair this iPhone?")),
                 isPresented: $isUnpairPresented
@@ -77,7 +93,7 @@ struct DevicesSettingsView: View {
     private var content: some View {
         switch connection {
         case .offline(_, let reason), .unavailable(let reason, _):
-            IOSUnavailableView(reason: reason, button: nil)
+            IOSUnavailableView(reason: reason, button: unavailableButton)
         case .unpaired:
             IOSUnavailableView(
                 reason: String(localized: "Pair this iPhone with Max on your Mac."),

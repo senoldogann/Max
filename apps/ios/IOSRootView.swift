@@ -118,7 +118,10 @@ struct IOSRootView: View {
             profileSheetSegment: $profileSheetSegment,
             isSettingsPresented: $isSettingsPresented,
             onOpenConversation: openConversation,
-            onUnpaired: onUnpaired
+            onUnpaired: onUnpaired,
+            unavailableButton: { dismissSheet in
+                unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
+            }
         ))
     }
 

@@ -109,13 +109,21 @@ enum IOSConnection {
         }
     }
 
-    /// The way back the unavailable screen offers, from the transition
-    /// that made the app unavailable; nil when no attempt decided it.
+    /// The way back a screen without a session offers, from the
+    /// transition that left the app without one. While offline the chat
+    /// keeps its cached history but the other screens have no session,
+    /// so they try again; unavailable maps from the transition that made
+    /// the app unavailable; nil when connected, unpaired, or no attempt
+    /// decided it.
     var unavailableAction: UnavailableAction? {
-        guard case .unavailable(_, let transition?) = self else {
+        switch self {
+        case .connected, .unpaired, .unavailable(_, nil):
             return nil
+        case .offline:
+            return MaxKit.unavailableAction(transition: .openOffline)
+        case .unavailable(_, let transition?):
+            return MaxKit.unavailableAction(transition: transition)
         }
-        return MaxKit.unavailableAction(transition: transition)
     }
 }
 

@@ -15,6 +15,10 @@ struct ProfileSheet: View {
     /// Opens one conversation from an activity row: the sheet closes first, so
     /// the chat comes up on the screen the feed uses too.
     let onOpenConversation: (String) -> Void
+    /// The way back the root built for this connection, so the segments
+    /// offer the same button as the main screen instead of deciding
+    /// again; nil while unpaired or connected.
+    let unavailableButton: IOSUnavailableButton?
 
     @Environment(\.dismiss) private var dismiss
     @State private var segment: ProfileSegmentedBar.Segment
@@ -27,22 +31,46 @@ struct ProfileSheet: View {
         connection: IOSConnection,
         chatSession: ChatSession?,
         initialSegment: ProfileSegmentedBar.Segment,
-        onOpenConversation: @escaping (String) -> Void
+        onOpenConversation: @escaping (String) -> Void,
+        unavailableButton: IOSUnavailableButton?
     ) {
         self.avatarState = avatarState
         self.connection = connection
         self.chatSession = chatSession
         self.onOpenConversation = onOpenConversation
+        self.unavailableButton = unavailableButton
         _segment = State(initialValue: initialSegment)
-        if case .connected(let client, _) = connection {
-            _activitySession = State(initialValue: ActivitySession(client: client, limit: 50))
-            _schedulesSession = State(initialValue: SchedulesSession(client: client))
-            _approvalsSession = State(initialValue: ApprovalsSession(client: client))
-        } else {
-            _activitySession = State(initialValue: nil)
-            _schedulesSession = State(initialValue: nil)
-            _approvalsSession = State(initialValue: nil)
+        let sessions = Self.sessions(for: connection)
+        _activitySession = State(initialValue: sessions.activity)
+        _schedulesSession = State(initialValue: sessions.schedules)
+        _approvalsSession = State(initialValue: sessions.approvals)
+    }
+
+    /// The sessions for one connection: fresh clients while connected,
+    /// none without one.
+    private static func sessions(for connection: IOSConnection) -> (
+        activity: ActivitySession?, schedules: SchedulesSession?,
+        approvals: ApprovalsSession?
+    ) {
+        guard case .connected(let client, _) = connection else {
+            return (nil, nil, nil)
         }
+        return (
+            ActivitySession(client: client, limit: 50),
+            SchedulesSession(client: client),
+            ApprovalsSession(client: client)
+        )
+    }
+
+    /// Rebuilds the sessions when the connection's client changes, so a
+    /// reconnect tapped in the sheet loads the segments on the live
+    /// client, and losing the connection drops them back to the
+    /// unavailable view with its way back.
+    private func rebuildSessions() {
+        let sessions = Self.sessions(for: connection)
+        activitySession = sessions.activity
+        schedulesSession = sessions.schedules
+        approvalsSession = sessions.approvals
     }
 
     var body: some View {
@@ -57,6 +85,7 @@ struct ProfileSheet: View {
             segmentContent
         }
         .background(MaxTheme.ColorToken.background.color)
+        .onChange(of: connection.token) { _, _ in rebuildSessions() }
     }
 
     /// The avatar sits in the same row as the close circle, level with it,
@@ -154,31 +183,31 @@ struct ProfileSheet: View {
                 )
                 .task { await activitySession.load() }
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: nil)
+                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
             }
         case .schedules:
             if let schedulesSession {
                 SchedulesScreen(embeddedSession: schedulesSession)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: nil)
+                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
             }
         case .approvals:
             if let approvalsSession, let chatSession {
                 ApprovalsSegment(session: approvalsSession, chatSession: chatSession)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: nil)
+                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
             }
         case .liveView:
             if case .connected(let client, _) = connection {
                 LiveViewSegment(client: client)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: nil)
+                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
             }
         case .soulAndMemory:
             if case .connected(let client, _) = connection {
                 SoulAndMemorySegment(client: client)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: nil)
+                IOSUnavailableView(reason: connection.unavailableReason ?? "", button: unavailableButton)
             }
         }
     }
