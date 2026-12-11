@@ -23,6 +23,11 @@ final class LocalizationTests: XCTestCase {
         assertTurkishCoverage(strings, name: "Mac")
     }
 
+    func testAgentInfoPlistCatalogHasTurkishForEveryKey() throws {
+        let strings = try catalogStrings(at: "../agent/InfoPlist.xcstrings")
+        assertTurkishCoverage(strings, name: "MaxAgent InfoPlist")
+    }
+
     // MARK: - Runtime resolution
 
     func testTurkishMessageResolvesFromMaxKitCatalog() {

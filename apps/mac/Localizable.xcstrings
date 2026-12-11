@@ -125,6 +125,16 @@
         }
       }
     },
+    "Background agent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan aracısı"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -231,6 +241,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzinler denetleniyor…"
+          }
+        }
+      }
+    },
+    "Coming soon" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coming soon"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yakında"
+          }
+        }
+      }
+    },
+    "Could not register the background agent. %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan aracısı kaydedilemedi. %@"
           }
         }
       }
@@ -541,6 +577,22 @@
         }
       }
     },
+    "General" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genel"
+          }
+        }
+      }
+    },
     "Goals" : {
       "localizations" : {
         "en" : {
@@ -631,6 +683,22 @@
         }
       }
     },
+    "Library" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Library"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kütüphane"
+          }
+        }
+      }
+    },
     "Live view" : {
       "localizations" : {
         "en" : {
@@ -709,6 +777,16 @@
         }
       }
     },
+    "Max asks before paying, sending, deleting or changing system settings in this chat." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+          }
+        }
+      }
+    },
     "Max does its work through maxd, so macOS asks for these grants once." : {
       "localizations" : {
         "en" : {
@@ -737,22 +815,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max çalışmıyor"
-          }
-        }
-      }
-    },
-    "Max's engine is not running on this Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max's engine is not running on this Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max'in motoru bu Mac'te çalışmıyor."
           }
         }
       }
@@ -831,6 +893,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max konuşmanı bu cihazda metne çevirir."
+          }
+        }
+      }
+    },
+    "Max's engine is not running on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max's engine is not running on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'in motoru bu Mac'te çalışmıyor."
           }
         }
       }
@@ -933,6 +1011,22 @@
         }
       }
     },
+    "Onboarding" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onboarding"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulum"
+          }
+        }
+      }
+    },
     "Open Max" : {
       "localizations" : {
         "en" : {
@@ -987,6 +1081,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ için Sistem Ayarları'nı aç"
+          }
+        }
+      }
+    },
+    "Open System Settings for Login Items" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturum Açma Öğeleri için Sistem Ayarları'nı aç"
           }
         }
       }
@@ -1141,6 +1245,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yenile"
+          }
+        }
+      }
+    },
+    "Register the background agent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan aracısını kaydet"
           }
         }
       }
@@ -1349,6 +1463,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Bellek"
+          }
+        }
+      }
+    },
+    "Start Max in the background" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max'i arka planda başlat"
+          }
+        }
+      }
+    },
+    "Start in the background" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka planda başlat"
           }
         }
       }
@@ -1593,6 +1727,22 @@
         }
       }
     },
+    "This section lands after the chat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This section lands after the chat."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bölüm sohbetten sonra gelir."
+          }
+        }
+      }
+    },
     "Title" : {
       "localizations" : {
         "tr" : {
@@ -1683,6 +1833,22 @@
         }
       }
     },
+    "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld konuşuyor; bu uygulama %lld konuşuyor."
+          }
+        }
+      }
+    },
     "Update this app" : {
       "localizations" : {
         "en" : {
@@ -1695,6 +1861,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu uygulamayı güncelle"
+          }
+        }
+      }
+    },
+    "Update this app. This app speaks API version %lld; the engine speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update this app. This app speaks API version %lld; the engine speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamayı güncelle. Bu uygulama API sürümü %lld konuşuyor; motor %lld konuşuyor."
           }
         }
       }
@@ -1741,23 +1923,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@” için yanıtınız Max'e ulaşmamış olabilir: %2$@"
-          }
-        }
-      }
-    }
-,
-    "General" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "General"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Genel"
           }
         }
       }

@@ -16,6 +16,8 @@ struct MaxMacApp: App {
     /// Owned by the app and started with it, so a device asking to pair is
     /// confirmed wherever the owner is, even with no window open.
     @State private var pairingNotifier: PairingNotifier
+    /// The background agent's registration; onboarding and the menu bar read it.
+    @State private var agentRegistration = AgentRegistration(defaults: .standard)
     /// The device's appearance settings, injected into every scene so
     /// the main window, Settings and the menu bar recolor together.
     @State private var appearance = AppearanceSettingsStore()
@@ -37,6 +39,7 @@ struct MaxMacApp: App {
                 inspectorPanel: $inspectorPanel
             )
                 .modifier(OnboardingLauncher(session: onboardingSession))
+                .task { agentRegistration.registerOnFirstLaunch() }
                 .appearanceSettings(appearance)
                 .tint(Color(pair: appearance.tokens.accent))
                 .preferredColorScheme(colorScheme(for: appearance.settings.mode))
@@ -51,7 +54,7 @@ struct MaxMacApp: App {
         .defaultSize(width: 1100, height: 720)
 
         Window("Welcome to Max", id: "onboarding") {
-            MacOnboardingView(session: onboardingSession)
+            MacOnboardingView(session: onboardingSession, agent: agentRegistration)
                 .appearanceSettings(appearance)
                 .tint(Color(pair: appearance.tokens.accent))
                 .preferredColorScheme(colorScheme(for: appearance.settings.mode))
@@ -69,6 +72,7 @@ struct MaxMacApp: App {
         MenuBarExtra {
             MaxMenuBar(
                 session: menuSession,
+                agent: agentRegistration,
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )
