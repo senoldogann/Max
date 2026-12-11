@@ -167,7 +167,9 @@ public enum MaxTheme {
         public static let listRowVertical: CGFloat = 14
         public static let sectionGap: CGFloat = 32
         public static let avatarSize: CGFloat = 80
-        public static let namePillOverlap: CGFloat = 12
+        /// How far the name pill tucks under the avatar's square: below the elf's feet
+        /// (`AvatarFraming`), so the pill never covers the elf.
+        public static let namePillOverlap: CGFloat = 4
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
         /// The circle in the top corners of every main screen, at the touch target size.

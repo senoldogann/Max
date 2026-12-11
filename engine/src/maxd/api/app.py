@@ -226,6 +226,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        browser.owner_control,
     )
 
 

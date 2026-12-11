@@ -34,7 +34,7 @@ final class DeviceKeyRequiredTests: XCTestCase {
         )
         XCTAssertEqual(
             deviceProofFailureText(.needsDeviceKey, locale: Locale(identifier: "tr")),
-            "Bu cihazdan onaylamak için onu Mac'inizden kaldırıp Face ID veya Touch ID açıkken yeniden eşleyin."
+            "Bu cihazdan onaylamak için onu Mac’inden kaldırıp Face ID veya Touch ID açıkken yeniden eşle."
         )
         XCTAssertEqual(
             looseningFailureText(

@@ -48,7 +48,7 @@ struct AppearancePreview: View {
     }
 
     private var header: some View {
-        VStack(spacing: -8) {
+        VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
             AvatarView(
                 state: .idle,
                 size: store.tokens.avatarDiameter * Self.avatarScale,

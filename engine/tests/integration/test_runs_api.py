@@ -29,6 +29,7 @@ from maxd.providers.base import (
 )
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 class FakeProvider:
@@ -51,11 +52,13 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    client = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False)
-    deadline = time.monotonic() + 10
+    client = httpx.Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=HANG_GUARD_SECONDS, trust_env=False
+    )
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while True:
         try:
-            health = client.get("/v1/health", timeout=1)
+            health = client.get("/v1/health", timeout=HANG_GUARD_SECONDS)
             if health.status_code == 200:
                 break
         except httpx.TransportError:
@@ -69,7 +72,7 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
 def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading.Thread) -> None:
     client.close()
     server.should_exit = True
-    thread.join(timeout=5)
+    thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -103,7 +106,7 @@ def _post_message(client: httpx.Client, headers: dict[str, str], conversation_id
         f"/v1/conversations/{conversation_id}/messages",
         json={"text": "hi"},
         headers=headers,
-        timeout=5,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert posted.status_code == 201
     return str(posted.json()["run_id"])
@@ -122,7 +125,7 @@ def _stream_frames(
         request_headers["Last-Event-ID"] = last_event_id
     frames: list[tuple[int, JsonObject]] = []
     with client.stream(
-        "GET", f"/v1/runs/{run_id}/events", headers=request_headers, timeout=10
+        "GET", f"/v1/runs/{run_id}/events", headers=request_headers, timeout=HANG_GUARD_SECONDS
     ) as response:
         assert response.status_code == 200
         for event_id, payload in _parse_frames(response.iter_lines()):
@@ -138,18 +141,21 @@ def test_run_streams_resumes_and_persists_assistant_message(tmp_path: Path) -> N
     try:
         headers = _auth_headers(token)
         created = client.post(
-            "/v1/conversations", json={"title": "greeting"}, headers=headers, timeout=5
+            "/v1/conversations",
+            json={"title": "greeting"},
+            headers=headers,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
 
         # An empty conversation is not listed until its first message.
-        listed = client.get("/v1/conversations", headers=headers, timeout=5)
+        listed = client.get("/v1/conversations", headers=headers, timeout=HANG_GUARD_SECONDS)
         assert listed.status_code == 200
         assert listed.json() == []
 
         run_id = _post_message(client, headers, conversation_id)
-        listed = client.get("/v1/conversations", headers=headers, timeout=5)
+        listed = client.get("/v1/conversations", headers=headers, timeout=HANG_GUARD_SECONDS)
         assert [item["id"] for item in listed.json()] == [conversation_id]
         frames = _stream_frames(client, headers, run_id, None, 2)
         frames.extend(_stream_frames(client, headers, run_id, "2", None))
@@ -172,7 +178,7 @@ def test_run_streams_resumes_and_persists_assistant_message(tmp_path: Path) -> N
         messages = client.get(
             f"/v1/conversations/{conversation_id}/messages",
             headers=headers,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert messages.status_code == 200
         assert [(message["role"], message["text"]) for message in messages.json()] == [
@@ -190,7 +196,9 @@ def test_run_without_provider_emits_unavailable_error(tmp_path: Path) -> None:
     client, server, thread = _start_server(app)
     try:
         headers = _auth_headers(token)
-        created = client.post("/v1/conversations", json={}, headers=headers, timeout=5)
+        created = client.post(
+            "/v1/conversations", json={}, headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
 
@@ -204,7 +212,7 @@ def test_run_without_provider_emits_unavailable_error(tmp_path: Path) -> None:
         messages = client.get(
             f"/v1/conversations/{conversation_id}/messages",
             headers=headers,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert [(m["role"], m["text"]) for m in messages.json()] == [("user", "hi")]
     finally:
@@ -216,7 +224,9 @@ def test_invalid_last_event_id_returns_400(tmp_path: Path) -> None:
     client, server, thread = _start_server(app)
     try:
         headers = _auth_headers(token)
-        created = client.post("/v1/conversations", json={}, headers=headers, timeout=5)
+        created = client.post(
+            "/v1/conversations", json={}, headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
 
@@ -225,7 +235,7 @@ def test_invalid_last_event_id_returns_400(tmp_path: Path) -> None:
             response = client.get(
                 f"/v1/runs/{run_id}/events",
                 headers={**headers, "Last-Event-ID": bad_value},
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
             assert response.status_code == 400
             assert response.json() == {"detail": "Last-Event-ID must be a non-negative integer"}
@@ -239,17 +249,19 @@ def test_unknown_conversation_and_run_return_404(tmp_path: Path) -> None:
     try:
         headers = _auth_headers(token)
         missing_messages = client.get(
-            "/v1/conversations/missing/messages", headers=headers, timeout=5
+            "/v1/conversations/missing/messages", headers=headers, timeout=HANG_GUARD_SECONDS
         )
         assert missing_messages.status_code == 404
         missing_post = client.post(
             "/v1/conversations/missing/messages",
             json={"text": "hi"},
             headers=headers,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert missing_post.status_code == 404
-        missing_events = client.get("/v1/runs/missing/events", headers=headers, timeout=5)
+        missing_events = client.get(
+            "/v1/runs/missing/events", headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert missing_events.status_code == 404
     finally:
         _stop_server(client, server, thread)
