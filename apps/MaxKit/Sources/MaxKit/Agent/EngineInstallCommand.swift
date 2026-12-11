@@ -6,8 +6,14 @@ public enum EngineInstallCommand {
         ["venv", "--relocatable", "--managed-python", "--python", python, "--no-config"]
     }
 
+    /// `--compile-bytecode` writes the `.pyc` files while the old engine still
+    /// runs. Without it the first start of a new engine compiles every module
+    /// at the agent's low priority and outlasts the installer's 30 s health check.
     public static func sync(python: String) -> [String] {
-        ["sync", "--frozen", "--no-editable", "--no-dev", "--managed-python", "--python", python, "--no-config"]
+        [
+            "sync", "--frozen", "--no-editable", "--no-dev", "--compile-bytecode", "--managed-python",
+            "--python", python, "--no-config",
+        ]
     }
 
     public static func environment(home: URL, root: URL) -> [String: String] {
