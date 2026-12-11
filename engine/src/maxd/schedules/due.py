@@ -16,10 +16,17 @@ class DueSlot:
 def due_slots(schedules: list[ScheduleOut], now: datetime) -> list[DueSlot]:
     due: list[DueSlot] = []
     for schedule in schedules:
-        if not schedule.enabled or (schedule.kind == "once" and schedule.last_slot is not None):
+        if not schedule.enabled:
             continue
         slot = latest_slot(schedule, now)
-        if slot is None or (schedule.last_slot is not None and slot <= schedule.last_slot):
+        if slot is None:
+            continue
+        # A one-off is spent only at its current run_at: a stored slot from
+        # an earlier (or later) time means it was rescheduled since firing.
+        if schedule.kind == "once":
+            if schedule.last_slot == slot:
+                continue
+        elif schedule.last_slot is not None and slot <= schedule.last_slot:
             continue
         if schedule.kind == "cron" and slot <= schedule.created_at:
             continue

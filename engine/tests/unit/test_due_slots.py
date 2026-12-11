@@ -40,6 +40,14 @@ def test_once_is_never_repeated_and_disabled_is_never_due() -> None:
     already = schedule.model_copy(update={"last_slot": moment})
     disabled = schedule.model_copy(update={"enabled": False})
     assert due_slots([already, disabled], moment) == []
+    # Rescheduled after firing: the stored slot no longer equals run_at,
+    # whether the new time is later or earlier than the slot that ran.
+    later = already.model_copy(update={"run_at": _time("2026-12-11T09:00:00Z")})
+    assert due_slots([later], moment) == []
+    moved = due_slots([later], _time("2026-12-11T09:00:00Z"))
+    assert [item.at for item in moved] == [_time("2026-12-11T09:00:00Z")]
+    earlier = schedule.model_copy(update={"last_slot": _time("2026-12-12T09:00:00Z")})
+    assert [item.at for item in due_slots([earlier], moment)] == [moment]
 
 
 def test_dst_second_fold_can_catch_a_later_first_fold_wall_minute() -> None:

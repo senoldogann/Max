@@ -29,9 +29,13 @@ class SystemClock:
 
 
 def _delay(schedule: ScheduleOut, now: datetime) -> float:
-    if not schedule.enabled or (schedule.kind == "once" and schedule.last_slot is not None):
+    spent = schedule.kind == "once" and schedule.last_slot == schedule.run_at
+    if not schedule.enabled or spent:
         return _MAX_SLEEP_SECONDS
-    after = now if schedule.last_slot is None else max(now, schedule.last_slot)
+    if schedule.kind == "once" or schedule.last_slot is None:
+        after = now
+    else:
+        after = max(now, schedule.last_slot)
     slot = next_slot(schedule, after)
     return _MAX_SLEEP_SECONDS if slot is None else (slot - now).total_seconds()
 

@@ -170,14 +170,24 @@ class ScheduleStore:
             spec = ScheduleSpec.model_validate(before | patch.model_dump(exclude_unset=True))
             # Only a patch that sets run_at or kind=once revalidates the time,
             # so pausing an old one-off still works.
-            if "run_at" in patch.model_fields_set or patch.kind == "once":
+            rescheduled = "run_at" in patch.model_fields_set or patch.kind == "once"
+            if rescheduled:
                 spec.require_future_run_at(now)
-            args = spec.model_dump(mode="json") | {"id": schedule_id}
+            # A one-off moved to a new time (or a schedule turned into one)
+            # must fire there even if an earlier slot already ran, so clear
+            # last_slot in the same UPDATE. Other patches keep it, so pausing
+            # or editing a spent one-off never resurrects it.
+            clear_slot = rescheduled and spec.kind == "once"
+            args = spec.model_dump(mode="json") | {
+                "id": schedule_id,
+                "clear_slot": clear_slot,
+            }
             try:
                 row = db.execute(
                     """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
                        cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
-                       approval_mode=:approval_mode, provider=:provider, enabled=:enabled
+                       approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
+                       last_slot=CASE WHEN :clear_slot THEN NULL ELSE last_slot END
                        WHERE id=:id RETURNING *""",
                     args,
                 ).fetchone()
