@@ -29,6 +29,34 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(reportConnection(root: .usable, chat: nil), .live)
     }
 
+    // MARK: - reportDeviceModel
+
+    func testReportDeviceModelPrefersTheSimulatedModel() {
+        // On the Simulator the utsname machine is the host
+        // architecture; the simulated model names the phone.
+        XCTAssertEqual(
+            reportDeviceModel(
+                simulatorModelIdentifier: "iPhone18,2", machine: "arm64"
+            ),
+            "iPhone18,2"
+        )
+    }
+
+    func testReportDeviceModelFallsBackToTheMachine() {
+        XCTAssertEqual(
+            reportDeviceModel(simulatorModelIdentifier: nil, machine: "iPhone17,1"),
+            "iPhone17,1"
+        )
+        XCTAssertEqual(
+            reportDeviceModel(simulatorModelIdentifier: "", machine: "iPhone17,1"),
+            "iPhone17,1"
+        )
+        XCTAssertEqual(
+            reportDeviceModel(simulatorModelIdentifier: nil, machine: ""),
+            "unknown"
+        )
+    }
+
     // MARK: - Decision table
 
     func testOutboxActionDecisionTable() {

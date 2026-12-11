@@ -57,6 +57,15 @@ final class MaxIOSReportUITests: XCTestCase {
         )
         E2EHarness.activate(send)
 
+        // The sheet dismisses onto the chat; the toast is the
+        // owner's confirmation that the report was sent.
+        let toast = app.descendants(matching: .any)["report-toast"].firstMatch
+        XCTAssertTrue(
+            toast.waitForExistence(timeout: 10),
+            "no confirmation toast after Send. "
+                + "Accessibility tree:\n\(app.debugDescription)"
+        )
+
         try await ReportStore.awaitStoredNote(
             note, dataDirectory: dataDirectory, timeout: 20
         )

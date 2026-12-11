@@ -46,6 +46,7 @@ struct IOSAppRoot: View {
         .sheet(item: reportCenter.presentationBinding) { presentation in
             IOSReportSheetView(center: reportCenter, presentation: presentation)
         }
+        .reportToast(reportCenter.toast, anchor: nil)
     }
 
     /// A shake while unpaired: the report queues with no client.

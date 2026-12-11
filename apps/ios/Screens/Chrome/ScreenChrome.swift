@@ -30,10 +30,16 @@ struct MainScreenChrome: ViewModifier {
     /// so the circle hides and the avatar is not a button.
     let onContext: (() -> Void)?
 
+    /// Told where the chrome ends, so the report toast floats under it.
+    @Environment(ReportToastAnchor.self) private var toastAnchor: ReportToastAnchor?
+
     func body(content: Content) -> some View {
         content
             .safeAreaBar(edge: .top, spacing: 0) {
                 chrome
+                    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
+                        toastAnchor?.chromeBottom = bottom
+                    }
             }
             // The empty navigation bar would add a band above the chrome.
             .toolbar(.hidden, for: .navigationBar)

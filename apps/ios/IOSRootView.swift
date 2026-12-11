@@ -39,6 +39,8 @@ struct IOSRootView: View {
     @State var isSettingsPresented = false
     /// Problem reports: the outbox, the shake setting and the sheet.
     @State var reportCenter = IOSReportCenter(defaults: .standard)
+    /// Where the main chrome ends, so the report toast floats under it.
+    @State private var toastAnchor = ReportToastAnchor()
     /// A report waiting for the settings or profile sheet to finish
     /// dismissing before it can present.
     @State var pendingReport: IOSReportPresentation?
@@ -116,6 +118,8 @@ struct IOSRootView: View {
             openReport(screenshotJPEG: $0.object as? Data)
         }
         .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
+        .environment(toastAnchor)
+        .reportToast(reportCenter.toast, anchor: toastAnchor)
     }
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.
