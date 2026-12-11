@@ -117,6 +117,7 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   returns one conversation as the list shows it, even before its first message, so an app opening a chat reads
   its approval mode alongside its messages instead of fetching the whole list. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
+  `status` repeats, so one request lists several statuses newest first across them all.
   Each approval carries its run's `conversation_id` and `conversation_title` (the schedule's prompt for
   a scheduled run) and its `schedule_id`, so the apps can say which chat or scheduled job it belongs to.
   It also carries `categories`, the nonempty array of every applicable permission category in catalog
@@ -204,13 +205,20 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   carries the approval's id, so the apps open the Approvals panel on that approval from the row, and it
   continues or fails once the owner decides. When the approval resolves, the same row becomes the run's
   finish row and drops the id. The row's `detail` keeps the English sentence for older clients. `state`
-  says what the row is: `waiting` while the approval is pending, then `finished`, `failed` or
-  `interrupted` once the run ends. `approval_summary` carries the raw approval summary without the
-  prefix, so the apps format their own localized "Waiting for your approval: …" around it; the other
-  rows carry no summary; `detail` retains tool names or legacy English error text for older clients.
+  says what the row is: `waiting` while the approval is pending, `running` while the run is still in
+  flight, then `finished`, `failed` or `interrupted` once the run ends. Running rows come only with
+  `include_running=true`, because an app that predates the state fails to decode the whole feed on one;
+  without it the feed lists finished runs and waiting scheduled runs as before. A running row covers
+  every queued or running run, chat or scheduled; its `detail` names the tools the run has used so far,
+  its `actions` stay empty until it uses one, and a chat run waiting on an approval carries its id.
+  `approval_summary` carries the raw approval summary without the prefix, so the apps format their own
+  localized "Waiting for your approval: …" around it; the other rows carry no summary; `detail` retains
+  tool names or legacy English error text for older clients.
   The apps localize known run codes in Activity, Feed, streamed replies and stored history; only an
   unknown code displays the engine's diagnostic. Optional `error_detail` supplies stable context for
-  owner stop, daemon restart, schedule-provider mismatch and desktop readiness. Engine-owned Activity
+  owner stop, daemon restart, schedule-provider mismatch and desktop readiness; a `quota` error
+  carries `resets_at`, the epoch second its usage window resets, so the apps word the reset time
+  in the owner's language and time zone instead of parsing the English message. Engine-owned Activity
   titles use an optional `engine_title_kind` so older apps can still read the original `title_kind`. `title_kind` says what a row's `title` is: the run's prompt, or
   one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
   restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
@@ -316,9 +324,10 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked. Each device stores the APNs environment of its build with its push token, so
   the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
-  window, and only for runs the owner can open. A finished push carries the prompt excerpt as its title; when the
-  run has no prompt left the phone looks the "Scheduled work" title up in its own catalog, and when the run left
-  no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
+  window, and only for runs the owner can open; when the provider said when the window resets, the blocked
+  push also carries `resets_at` (epoch seconds) beside the unchanged body. A finished push carries the prompt
+  excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
+  own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
   from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
   earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's

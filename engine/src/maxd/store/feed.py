@@ -35,7 +35,8 @@ WITH recent AS (
 SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status,
        r.first_text, r.schedule_prompt,
        e.type, json_extract(e.data, '$.text'), json_extract(e.data, '$.code'),
-       json_extract(e.data, '$.message'), json_extract(e.data, '$.starts_turn')
+       json_extract(e.data, '$.message'), json_extract(e.data, '$.starts_turn'),
+       json_extract(e.data, '$.resets_at')
 FROM recent r
 LEFT JOIN run_events e ON e.run_id = r.id AND (
     (r.status = 'done' AND e.type = 'text_delta') OR (r.status = 'error' AND e.type = 'error')
@@ -55,6 +56,7 @@ type _Row = tuple[
     str | None,
     str | None,
     str | None,
+    int | None,
     int | None,
 ]
 
@@ -85,6 +87,7 @@ class _Result:
     chunks: list[str] = field(default_factory=list)
     failure: str = ""
     error_code: str | None = None
+    resets_at: int | None = None
 
     def finish(self) -> FeedItem:
         text = "".join(self.chunks) if self.status == "done" else self.failure
@@ -105,7 +108,9 @@ class _Result:
             title_kind,
             feed_summary(text),
             self.error_code,
-            error_detail(self.error_code, self.failure) if self.error_code else None,
+            error_detail(self.error_code, self.failure, self.resets_at)
+            if self.error_code
+            else None,
         )
 
 
@@ -127,6 +132,7 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
                 code,
                 error,
                 starts_turn,
+                resets_at,
             ) = cast(_Row, raw)
             result = results.get(run)
             if result is None:
@@ -148,4 +154,5 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
                 result.status = "interrupted" if code == "interrupted" else "failed"
                 result.failure = error or ""
                 result.error_code = code
+                result.resets_at = resets_at
     return [result.finish() for result in results.values()]

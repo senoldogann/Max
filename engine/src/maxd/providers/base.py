@@ -98,10 +98,17 @@ class Done:
 
 @dataclass(frozen=True, slots=True)
 class Error:
-    """The run failed; no more events follow."""
+    """The run failed; no more events follow.
+
+    ``resets_at`` is the epoch second the provider's usage window resets,
+    when the provider said so; only a ``quota`` error carries one. The
+    apps word the reset time in the owner's language and time zone from
+    this field, never by parsing the English message.
+    """
 
     code: ErrorCode
     message: str
+    resets_at: int | None = None
 
 
 StreamEvent = TextDelta | ToolCall | Usage | Done | Error
@@ -173,8 +180,11 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             }
         case Done():
             return {"type": "done"}
-        case Error(code=code, message=message):
-            return {"type": "error", "code": code, "message": message}
+        case Error(code=code, message=message, resets_at=resets_at):
+            error: JsonObject = {"type": "error", "code": code, "message": message}
+            if resets_at is not None:
+                error["resets_at"] = resets_at
+            return error
         case ApprovalRequested(
             approval_id=key,
             category=category,
@@ -218,6 +228,14 @@ def _require_string(data: JsonObject, key: str) -> str:
 def _optional_tokens(data: JsonObject, key: str) -> int | None:
     value = data.get(key)
     if value is None or isinstance(value, int):
+        return value
+    raise ValueError(f"event field {key!r} must be an integer or null")
+
+
+def _optional_epoch(data: JsonObject, key: str) -> int | None:
+    """An epoch-second field, rejecting a bool, which JSON readers treat as an int."""
+    value = data.get(key)
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
         return value
     raise ValueError(f"event field {key!r} must be an integer or null")
 
@@ -297,7 +315,11 @@ def event_from_dict(data: JsonObject) -> RunEvent:
         case "done":
             return Done()
         case "error":
-            return Error(code=_require_error_code(data), message=_require_string(data, "message"))
+            return Error(
+                code=_require_error_code(data),
+                message=_require_string(data, "message"),
+                resets_at=_optional_epoch(data, "resets_at"),
+            )
         case "approval_requested":
             category = category_of(data.get("category"))
             return ApprovalRequested(

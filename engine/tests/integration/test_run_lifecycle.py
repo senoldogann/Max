@@ -373,8 +373,8 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
         assert _terminal_events(settings, run_id) == [
             {"type": "error", "code": "timed_out", "message": timed_out_message(30)}
         ]
-        assert approvals.list("pending", 10) == []
-        assert len(approvals.list("expired", 10)) == 1
+        assert approvals.list(["pending"], 10) == []
+        assert len(approvals.list(["expired"], 10)) == 1
         await launcher.close()
 
     asyncio.run(scenario())

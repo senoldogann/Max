@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -57,8 +58,8 @@ _ListRow = tuple[
     str,
 ]
 
-_LIST = f"""
-SELECT a.{", a.".join(_COLUMNS.split(", "))},
+_LIST = """
+SELECT a.{columns},
        r.conversation_id, r.schedule_id, c.title,
        (SELECT text FROM messages WHERE conversation_id = r.conversation_id
         AND role = 'user' ORDER BY created_at ASC, id ASC LIMIT 1),
@@ -66,7 +67,7 @@ SELECT a.{", a.".join(_COLUMNS.split(", "))},
 FROM approvals a
 JOIN runs r ON r.id = a.run_id
 JOIN conversations c ON c.id = r.conversation_id
-WHERE a.status = ?
+WHERE a.status IN ({placeholders})
 ORDER BY a.created_at DESC, a.id DESC LIMIT ?
 """
 
@@ -245,16 +246,27 @@ class ApprovalStore:
             details=request.details,
         )
 
-    def list(self, status: ApprovalStatus, limit: int) -> list[Approval]:
-        """The newest approvals with this status first, so a limit drops the oldest.
+    def list(self, statuses: Sequence[ApprovalStatus], limit: int) -> list[Approval]:
+        """The newest approvals in any of these statuses first, so a limit
+        drops the oldest across them all.
 
         Each row carries its run's conversation and schedule, so the apps
         can say which chat or scheduled job it belongs to.
         """
+        wanted = list(dict.fromkeys(statuses))
+        if not wanted:
+            return []
+        placeholders = ", ".join("?" for _ in wanted)
         with closing(connect(self.database_path)) as db:
             rows = cast(
                 list[_ListRow],
-                db.execute(_LIST, (status, limit)).fetchall(),
+                db.execute(
+                    _LIST.format(
+                        columns=", a.".join(_COLUMNS.split(", ")),
+                        placeholders=placeholders,
+                    ),
+                    (*wanted, limit),
+                ).fetchall(),
             )
         return [_row_to_listed_approval(row) for row in rows]
 

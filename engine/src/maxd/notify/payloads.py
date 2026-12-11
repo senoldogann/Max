@@ -91,10 +91,18 @@ def finished_payload(
     }
 
 
-def blocked_payload(run_id: str, message: str) -> JsonObject:
-    """The provider's usage window is used up, so the run could not start."""
+def blocked_payload(run_id: str, message: str, resets_at: int | None) -> JsonObject:
+    """The provider's usage window is used up, so the run could not start.
+
+    ``resets_at`` is the epoch second the window resets, when the provider
+    said so; the apps format it in the owner's language and time zone
+    instead of reading the English timestamp inside ``message``.
+    """
     alert: JsonObject = {"title-loc-key": BLOCKED_TITLE_KEY, "body": _body(message)}
-    return {"aps": _aps(alert, None), "kind": KIND_RUN_BLOCKED, "run_id": run_id}
+    payload: JsonObject = {"aps": _aps(alert, None), "kind": KIND_RUN_BLOCKED, "run_id": run_id}
+    if resets_at is not None:
+        payload["resets_at"] = resets_at
+    return payload
 
 
 def payload_size(payload: JsonObject) -> int:

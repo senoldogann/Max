@@ -239,7 +239,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         aps = cast(JsonObject, payload["aps"])
         assert aps["category"] == "APPROVAL"
         assert "Send reply" in str(_alert(payload)["body"])
-        [pending] = ApprovalStore(settings.database_path).list("pending", 1)
+        [pending] = ApprovalStore(settings.database_path).list(["pending"], 1)
         assert payload["approval_id"] == pending.id
         assert payload["kind"] == "approval"
         assert payload["summary"] == _alert(payload)["body"]
@@ -292,7 +292,7 @@ def test_a_finished_run_without_a_schedule_pushes_the_localized_title(tmp_path: 
 
 def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: Path) -> None:
     async def scenario() -> None:
-        error = Error("quota", "The five-hour limit is used up.")
+        error = Error("quota", "The five-hour limit is used up.", resets_at=1796883000)
         fixture = _build(Settings(data_dir=tmp_path), error, "sent", tokens=1)
         run_id = _queue(fixture)
         await _wait_finished(fixture.settings, run_id)
@@ -302,6 +302,7 @@ def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: P
         assert _alert(payload)["title-loc-key"] == "Max is blocked"
         assert _alert(payload)["body"] == "The five-hour limit is used up."
         assert payload["run_id"] == run_id
+        assert payload["resets_at"] == 1796883000
 
         # A second run in the same window adds no second push.
         second = _queue(fixture)

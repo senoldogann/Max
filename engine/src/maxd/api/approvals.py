@@ -71,7 +71,10 @@ class DecisionBody(BaseModel):
 
 
 class ApprovalFilter(BaseModel):
-    status: ApprovalStatus = "pending"
+    #: Every status to list, newest first across them all; one request
+    #: replaces one per status. A single ``status=pending`` reads the
+    #: same as before.
+    status: list[ApprovalStatus] = ["pending"]
     limit: int = Field(default=30, ge=1, le=100)
 
 

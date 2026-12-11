@@ -145,6 +145,7 @@ def test_a_rejected_window_is_a_quota_error_with_its_reset_time() -> None:
     assert event.code == "quota"
     assert "five-hour limit is used up" in event.message
     assert "2026-" in event.message
+    assert event.resets_at == 1796883000
 
 
 def test_a_line_that_is_not_a_json_object_is_rejected() -> None:

@@ -197,3 +197,28 @@ def test_startup_recovery_tells_the_owner_once_in_the_activity_feed(tmp_path: Pa
         assert len(items) == 1
         assert items[0]["id"] == seeded.id
         assert items[0]["title"] == "Max restarted before this finished"
+
+
+def test_running_rows_reach_only_an_app_that_asks_for_them(tmp_path: Path) -> None:
+    settings, client = _client(tmp_path)
+    with client:
+        # Created after startup recovery, so the run stays in flight.
+        conversations = ConversationStore(settings.database_path)
+        conversation = conversations.create_conversation(None)
+        conversations.add_message(conversation.id, "user", "Book the flight")
+        running = RunStore(settings.database_path).create_run(conversation.id)
+        assert running.status == "running"
+
+        # An app that predates the state fails to decode a running row, so
+        # it never gets one.
+        legacy = client.get("/v1/activity", params={"limit": 10})
+        assert legacy.status_code == 200
+        assert legacy.json() == []
+
+        response = client.get("/v1/activity", params={"limit": 10, "include_running": "true"})
+        assert response.status_code == 200
+        items = cast(list[JsonObject], response.json())
+        assert [item["id"] for item in items] == [running.id]
+        assert items[0]["state"] == "running"
+        assert items[0]["title"] == "Book the flight"
+        assert items[0]["actions"] == []

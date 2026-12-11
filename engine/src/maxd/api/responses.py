@@ -154,11 +154,16 @@ class DoneEvent(BaseModel):
 
 
 class ErrorEvent(BaseModel):
-    """The run failed; no more events follow."""
+    """The run failed; no more events follow.
+
+    ``resets_at`` is the epoch second a used-up usage window resets, when
+    the provider said so; only a ``quota`` error carries one.
+    """
 
     type: Literal["error"]
     code: ErrorCode
     message: str
+    resets_at: int | None = Field(default=None, exclude_if=lambda value: value is None)
     error_detail: RunErrorDetail | None = None
 
 
@@ -235,7 +240,7 @@ def run_event_from_json(data: JsonObject) -> RunEventOut:
             data = {**data, "categories": [category]}
     event = _RUN_EVENT_ADAPTER.validate_python(data)
     if isinstance(event, ErrorEvent):
-        detail = error_detail(event.code, event.message)
+        detail = error_detail(event.code, event.message, event.resets_at)
         if detail is not None:
             event.error_detail = detail
     return event

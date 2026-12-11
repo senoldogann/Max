@@ -104,7 +104,7 @@ def test_approval_without_a_run_is_an_error(tmp_path: Path, mcp: McpConnection |
 async def _wait_pending(approvals: ApprovalStore) -> Approval:
     async with asyncio.timeout(5):
         while True:
-            pending = approvals.list("pending", 10)
+            pending = approvals.list(["pending"], 10)
             if pending:
                 return pending[0]
             await asyncio.sleep(0.01)

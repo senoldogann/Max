@@ -1,9 +1,12 @@
 """Read the rows the activity feed derives from.
 
-Only the newest finished runs, plus scheduled runs waiting on an approval,
-are loaded, with just the events, the message that started each run and
-schedule prompts those runs need, so the feed stays a cheap read over the
-existing tables instead of a parallel log.
+Only the newest runs are loaded, with just the events, the message that
+started each run and schedule prompts those runs need, so the feed stays a
+cheap read over the existing tables instead of a parallel log. Two reads
+exist because ``running`` rows are an API 3 addition: an app that has not
+asked for them gets the finished runs and scheduled runs waiting on an
+approval, exactly as before, since it fails to decode a state it does not
+know.
 """
 
 import json
@@ -52,14 +55,24 @@ class ActivityStore:
     database_path: Path
 
     def list_items(self, limit: int) -> list[ActivityItem]:
-        """The newest ``limit`` activity items, newest first.
+        """The newest ``limit`` finished or waiting rows, newest first.
 
         A scheduled run that is waiting for an approval is an item too, so
-        the owner sees why it has not finished.
+        the owner sees why it has not finished. No row is ``running``, so
+        an app that predates that state still decodes the feed.
         """
+        rows = self._derive(_FINISHED_OR_WAITING, limit)
+        return [row for row in rows if row.state != "running"]
+
+    def list_items_with_running(self, limit: int) -> list[ActivityItem]:
+        """The newest ``limit`` rows, newest first, including every run still
+        queued or running, so in-progress work is visible."""
+        return self._derive(_ALL_RUNS, limit)
+
+    def _derive(self, runs_query: str, limit: int) -> list[ActivityItem]:
         initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection:
-            runs = _runs(connection, limit)
+            runs = _runs(connection, runs_query, limit)
             if not runs:
                 return []
             run_ids = [run.id for run in runs]
@@ -78,21 +91,26 @@ class ActivityStore:
         ]
 
 
-def _runs(connection: sqlite3.Connection, limit: int) -> list[Run]:
-    """The newest finished runs, plus scheduled runs waiting on an approval."""
-    rows = cast(
-        "list[_RunRow]",
-        connection.execute(
-            f"SELECT {_RUN_COLUMNS} FROM runs"
-            " WHERE status IN ('done', 'error')"
-            " OR (status = 'running' AND schedule_id IS NOT NULL"
-            " AND EXISTS (SELECT 1 FROM approvals a"
-            " WHERE a.run_id = runs.id AND a.status = 'pending'))"
-            " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC"
-            " LIMIT ?",
-            (limit,),
-        ).fetchall(),
-    )
+_ORDER = " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC LIMIT ?"
+
+#: Finished runs, plus scheduled runs waiting on an approval.
+_FINISHED_OR_WAITING = (
+    f"SELECT {_RUN_COLUMNS} FROM runs"
+    " WHERE status IN ('done', 'error')"
+    " OR (status = 'running' AND schedule_id IS NOT NULL"
+    " AND EXISTS (SELECT 1 FROM approvals a"
+    " WHERE a.run_id = runs.id AND a.status = 'pending'))" + _ORDER
+)
+
+#: Every run, in flight or finished.
+_ALL_RUNS = (
+    f"SELECT {_RUN_COLUMNS} FROM runs WHERE status IN ('queued', 'running', 'done', 'error')"
+    + _ORDER
+)
+
+
+def _runs(connection: sqlite3.Connection, query: str, limit: int) -> list[Run]:
+    rows = cast("list[_RunRow]", connection.execute(query, (limit,)).fetchall())
     return [_row_to_run(row) for row in rows]
 
 
