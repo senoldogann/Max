@@ -10,9 +10,17 @@ import MaxKit
 struct PermissionsSettingsView: View {
 
     let connection: IOSConnection
+    /// The way back the root built for this connection; nil while
+    /// unpaired or connected.
+    let unavailableButton: IOSUnavailableButton?
 
     @State private var permissions: Permissions?
     @State private var failure: String?
+
+    init(connection: IOSConnection, unavailableButton: IOSUnavailableButton?) {
+        self.connection = connection
+        self.unavailableButton = unavailableButton
+    }
 
     var body: some View {
         content
@@ -23,14 +31,17 @@ struct PermissionsSettingsView: View {
                 buttonLabel: String(localized: "Back"),
                 buttonEdge: .leading
             )
-            .task { await load() }
+            // Reloads when the connection's client changes, so a
+            // reconnect tapped on this page loads the grants instead of
+            // leaving the spinner up.
+            .task(id: connection.token) { await load() }
     }
 
     @ViewBuilder
     private var content: some View {
         switch connection {
         case .offline(_, let reason), .unavailable(let reason, _):
-            IOSUnavailableView(reason: reason, button: nil)
+            IOSUnavailableView(reason: reason, button: unavailableButton)
         case .unpaired:
             IOSUnavailableView(
                 reason: String(localized: "Pair this iPhone with Max on your Mac."),

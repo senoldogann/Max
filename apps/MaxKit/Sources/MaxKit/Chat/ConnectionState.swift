@@ -112,26 +112,31 @@ public func resolveConnectionAttempt(
 public enum UnavailableAction: Equatable, Sendable {
     /// The stored pairing is dead: clear it and pair again.
     case pairAgain
-    /// maxd answered with an error or something this build cannot read:
-    /// build a fresh connection and try again.
+    /// maxd did not answer, answered with an error, or answered with
+    /// something this build cannot read: build a fresh connection and
+    /// try again.
     case tryAgain
 }
 
-/// The way back from the unavailable screen for one connection attempt
-/// transition, or nil for a transition that opens the chat. A rejected
-/// token pairs again; any other failure tries again, so no answer from
-/// maxd leaves the owner on a screen only a relaunch can leave.
+/// The way back from a screen that has no session, for one connection
+/// attempt transition, or nil for a transition that opens the chat live.
+/// A rejected token pairs again; any other failure tries again, so no
+/// answer from maxd leaves the owner on a screen only a relaunch can
+/// leave. Opening offline tries again too: the chat opens on its cached
+/// history, but every other screen has no session, so it needs the same
+/// way back as the unavailable screens.
 public func unavailableAction(
     transition: ConnectionAttemptTransition
 ) -> UnavailableAction? {
     switch transition {
     case .unavailableTokenRejected:
         return .pairAgain
-    case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded:
+    case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+        .openOffline:
         // After updating Max on the Mac the owner tries again here; an
         // app update relaunches the app anyway.
         return .tryAgain
-    case .openChat, .openOffline:
+    case .openChat:
         return nil
     }
 }

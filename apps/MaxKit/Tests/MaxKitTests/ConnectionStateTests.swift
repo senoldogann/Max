@@ -106,7 +106,9 @@ final class ConnectionStateTests: XCTestCase {
         XCTAssertEqual(unavailableAction(transition: .unavailableUpdateNeeded(.mac)), .tryAgain)
         XCTAssertEqual(unavailableAction(transition: .unavailableUpdateNeeded(.app)), .tryAgain)
         XCTAssertNil(unavailableAction(transition: .openChat))
-        XCTAssertNil(unavailableAction(transition: .openOffline))
+        // Offline opens the chat on its cached history, but every other
+        // screen has no session, so it tries again like the failures.
+        XCTAssertEqual(unavailableAction(transition: .openOffline), .tryAgain)
     }
 
     func testTransportFailureIsAConnectionErrorOutcome() {
