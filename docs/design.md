@@ -199,8 +199,9 @@ Line height: system default; chat bubbles use 1.3x.
 
 Same color tokens and text styles; Mac conventions for size and controls. `NavigationSplitView` with the five tabs
 and the drawer's sections in the sidebar, the chat in the detail column, and the profile segments (Activity,
-Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with two tabs: Appearance (the shared screen) and General
-(devices, permissions, onboarding, dictation) as `Form(.grouped)`. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
+Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with a
+sidebar of sections — Devices, Permissions and Appearance first, matching the iOS Settings list,
+then the Mac-only Dictation and Setup — Appearance is the shared screen, every other section a `Form(.grouped)`, opening on Devices. No 44 pt circles or 60 pt rows on the Mac; use standard toolbar buttons and list rows. A menu bar
 item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint
 (idle, working with a run count, or not running), "Open Max", "Show live view", and a destructive
 "Stop everything" that asks before it stops every run. The question is inline in the panel, not a sheet:

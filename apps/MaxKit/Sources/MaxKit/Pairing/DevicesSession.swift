@@ -89,4 +89,20 @@ public final class DevicesSession {
             errorText = failure
         }
     }
+
+    /// Renames one device in maxd, then reloads so its row shows the new
+    /// name. A failure keeps maxd's own message on screen.
+    public func rename(id: Int, name: String) async {
+        guard let name = deviceRenameName(name) else { return }
+        var failure: String?
+        do {
+            try await client.renameDevice(id: id, name: name)
+        } catch {
+            failure = error.localizedDescription
+        }
+        await load()
+        if let failure {
+            errorText = failure
+        }
+    }
 }

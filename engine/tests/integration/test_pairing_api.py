@@ -284,3 +284,39 @@ def test_short_pairing_timeouts_flow_through_settings(
             assert decision.status_code == 404
 
     asyncio.run(check())
+
+
+def test_any_active_device_can_rename_any_device(tmp_path: Path) -> None:
+    local, auth = _local(tmp_path)
+    store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
+    phone_token = store.create_device_token("iPhone")
+    devices = store.list_active()
+    phone = next(device for device in devices if device.kind == "paired")
+    mac = next(device for device in devices if device.kind == "local")
+
+    async def check() -> None:
+        async with _client(local) as client:
+            renamed = await client.patch(
+                f"/v1/devices/{phone.id}",
+                json={"name": "  Senol iPhone  "},
+                headers=_auth(phone_token),
+            )
+            assert renamed.status_code == 204
+            renamed_mac = await client.patch(
+                f"/v1/devices/{mac.id}", json={"name": "Studio Mac"}, headers=auth
+            )
+            assert renamed_mac.status_code == 204
+            rows = (await client.get("/v1/devices", headers=auth)).json()
+            assert {row["id"]: row["name"] for row in rows} == {
+                phone.id: "Senol iPhone",
+                mac.id: "Studio Mac",
+            }
+            for bad in ("", "   ", "x" * 61):
+                rejected = await client.patch(
+                    f"/v1/devices/{phone.id}", json={"name": bad}, headers=auth
+                )
+                assert rejected.status_code == 422
+            missing = await client.patch("/v1/devices/9999", json={"name": "Nobody"}, headers=auth)
+            assert missing.status_code == 404
+
+    asyncio.run(check())

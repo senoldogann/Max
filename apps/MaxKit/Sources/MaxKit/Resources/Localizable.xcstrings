@@ -209,6 +209,36 @@
         }
       }
     },
+    "The pairing could not be read from the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri'nden okunamadı (hata %@)."
+          }
+        }
+      }
+    },
+    "The pairing could not be removed from the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri'nden kaldırılamadı (hata %@)."
+          }
+        }
+      }
+    },
+    "The pairing could not be saved to the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri'ne kaydedilemedi (hata %@)."
+          }
+        }
+      }
+    },
     "Unlock the Mac before using desktop controls." : {
       "localizations" : {
         "en" : {
@@ -2272,7 +2302,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşlenmiş cihaz"
+            "value" : "Eşleştirilmiş cihaz"
           }
         }
       }

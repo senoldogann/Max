@@ -60,7 +60,7 @@ struct MaxMacApp: App {
         .windowResizability(.contentMinSize)
 
         Settings {
-            MacPermissionsView()
+            MacSettingsView()
                 .appearanceSettings(appearance)
                 .tint(Color(pair: appearance.tokens.accent))
                 .preferredColorScheme(colorScheme(for: appearance.settings.mode))

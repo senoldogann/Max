@@ -155,7 +155,7 @@ struct PairingScreen: View {
                 name: UIDevice.current.name,
                 session: .shared
             )
-            PairedDeviceStore.save(
+            try PairedDeviceStore.save(
                 PairedCredentials(
                     baseURL: link.baseURL, deviceID: result.deviceID, token: result.token
                 )
@@ -169,10 +169,14 @@ struct PairingScreen: View {
             if await waitForApproval(client: client) {
                 onPaired(client, result.token)
             } else {
-                PairedDeviceStore.clear()
-                failure = String(
-                    localized: "Pairing was not approved. Try again from your Mac."
-                )
+                do {
+                    try PairedDeviceStore.clear()
+                    failure = String(
+                        localized: "Pairing was not approved. Try again from your Mac."
+                    )
+                } catch {
+                    failure = error.localizedDescription
+                }
             }
         } catch {
             if !Task.isCancelled {

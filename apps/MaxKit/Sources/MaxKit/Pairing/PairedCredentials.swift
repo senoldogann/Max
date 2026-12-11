@@ -68,3 +68,114 @@ public func pairedCredentials(
     else { return nil }
     return PairedCredentials(baseURL: baseURL, deviceID: deviceID, token: token)
 }
+
+/// A Keychain operation that failed, with the OSStatus the system
+/// returned. Surfaced instead of swallowed, so a pairing that cannot be
+/// read or stored says why instead of looking like no pairing at all.
+public struct PairedKeychainError: Error, Equatable, Sendable {
+    public enum Operation: String, Equatable, Sendable {
+        case read
+        case write
+        case delete
+    }
+
+    public var operation: Operation
+    public var item: PairedKeychainItem
+    /// The `OSStatus` the Keychain returned.
+    public var status: Int32
+
+    public init(operation: Operation, item: PairedKeychainItem, status: Int32) {
+        self.operation = operation
+        self.item = item
+        self.status = status
+    }
+}
+
+extension PairedKeychainError: LocalizedError {
+    public var errorDescription: String? {
+        let code = String(status)
+        switch operation {
+        case .read:
+            return String(
+                localized: "The pairing could not be read from the Keychain (error \(code)).",
+                bundle: .module
+            )
+        case .write:
+            return String(
+                localized: "The pairing could not be saved to the Keychain (error \(code)).",
+                bundle: .module
+            )
+        case .delete:
+            return String(
+                localized: "The pairing could not be removed from the Keychain (error \(code)).",
+                bundle: .module
+            )
+        }
+    }
+}
+
+/// The Keychain itself, behind a seam a test can fake: one generic-password
+/// item at a time. A missing item reads as nil; every other failure throws
+/// `PairedKeychainError` with its OSStatus.
+public protocol PairedKeychainAdapter: Sendable {
+    func read(item: PairedKeychainItem) throws -> String?
+    func write(item: PairedKeychainItem, value: String) throws
+    func delete(item: PairedKeychainItem) throws
+}
+
+/// The paired credentials over a Keychain adapter. A failure is logged
+/// once per store, then thrown to the caller every time: the log stays
+/// readable and the screen still hears about it.
+public final class PairedCredentialsStore: @unchecked Sendable {
+    private let adapter: PairedKeychainAdapter
+    private let log: (PairedKeychainError) -> Void
+    private var hasLogged = false
+
+    public init(adapter: PairedKeychainAdapter, log: @escaping (PairedKeychainError) -> Void) {
+        self.adapter = adapter
+        self.log = log
+    }
+
+    /// The stored pairing, or nil when this device is not paired.
+    public func load() throws -> PairedCredentials? {
+        do {
+            let values = try PairedKeychainItem.allCases.compactMap { item in
+                try adapter.read(item: item).map { PairedKeychainValue(item: item, value: $0) }
+            }
+            return pairedCredentials(from: values)
+        } catch let error as PairedKeychainError {
+            logOnce(error)
+            throw error
+        }
+    }
+
+    /// Stores the pairing, replacing any earlier one.
+    public func save(_ credentials: PairedCredentials) throws {
+        do {
+            for entry in pairedKeychainValues(for: credentials) {
+                try adapter.write(item: entry.item, value: entry.value)
+            }
+        } catch let error as PairedKeychainError {
+            logOnce(error)
+            throw error
+        }
+    }
+
+    /// Removes every pairing item, after unpairing or a denied pairing.
+    public func clear() throws {
+        do {
+            for item in PairedKeychainItem.allCases {
+                try adapter.delete(item: item)
+            }
+        } catch let error as PairedKeychainError {
+            logOnce(error)
+            throw error
+        }
+    }
+
+    private func logOnce(_ error: PairedKeychainError) {
+        guard !hasLogged else { return }
+        hasLogged = true
+        log(error)
+    }
+}

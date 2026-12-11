@@ -29,7 +29,13 @@ enum IOSConnection {
     /// file means unpaired, so pasting a pairing link works there; any other
     /// token file problem is shown as the reason.
     static func connect() -> IOSConnection {
-        if let credentials = PairedDeviceStore.load() {
+        let stored: PairedCredentials?
+        do {
+            stored = try PairedDeviceStore.load()
+        } catch {
+            return .unavailable(error.localizedDescription, nil)
+        }
+        if let credentials = stored {
             return .connected(
                 MaxClient(
                     baseURL: credentials.baseURL,

@@ -246,9 +246,18 @@ struct IOSRootView: View {
     }
 
     /// Clears the dead pairing and hands the app back to the pairing
-    /// screen. No confirmation: the token is already rejected.
+    /// screen. No confirmation: the token is already rejected. If the
+    /// Keychain refuses, the screen shows why and keeps the button, so the
+    /// owner can try again.
     private func pairAgain() {
-        PairedDeviceStore.clear()
+        do {
+            try PairedDeviceStore.clear()
+        } catch {
+            if case .unavailable(_, let transition) = connection {
+                connection = .unavailable(error.localizedDescription, transition)
+            }
+            return
+        }
         onUnpaired()
     }
 
