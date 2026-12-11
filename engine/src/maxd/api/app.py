@@ -36,7 +36,7 @@ from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
-from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.run_queue import latest_tidy_finish
@@ -116,12 +116,12 @@ def _prepare_stores(
     ensure_private_data_dir(settings.data_dir)
     files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
+    # Migrations run once, here at startup; store methods no longer
+    # re-check the schema on every call.
+    initialize_database(settings.database_path)
     token_store = DeviceTokenStore(settings.database_path)
-    token_store.initialize()
     conversation_store = ConversationStore(settings.database_path)
-    conversation_store.initialize()
     run_store = RunStore(settings.database_path)
-    run_store.initialize()
     tighten_private_files(settings.data_dir)
     # A crash leaves runs in flight; end them before this process serves a
     # request or the scheduler starts, so no client waits on an event that

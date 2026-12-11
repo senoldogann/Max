@@ -74,6 +74,18 @@ def _seed(settings: Settings, spec: ScheduleSpec) -> str:
     return row.id
 
 
+async def _wait_done(settings: Settings, run_id: str) -> None:
+    """A run persists its deltas and outcome on worker threads (task 183),
+    so completion is observed by polling, not assumed synchronous."""
+    store = RunStore(settings.database_path)
+    async with asyncio.timeout(5):
+        while True:
+            run = store.get_run(run_id)
+            if run is not None and run.status in ("done", "error"):
+                return
+            await asyncio.sleep(0.01)
+
+
 def _runs(settings: Settings) -> list[str]:
     with closing(connect(settings.database_path)) as db:
         return [cast(str, row[0]) for row in db.execute("SELECT id FROM runs ORDER BY rowid")]
@@ -102,7 +114,9 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert await clock.slept() == 60.0
             await clock.advance("2026-12-10T09:00:01Z")
             assert await clock.slept() == 60.0
-            assert len(_runs(settings)) == 1
+            [first_run] = _runs(settings)
+            # Leaving the lifespan interrupts a run still in flight.
+            await _wait_done(settings, first_run)
 
         restarted = create_app(settings, provider)
         async with restarted.router.lifespan_context(restarted):
@@ -113,6 +127,8 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             run_ids = _runs(settings)
             assert len(run_ids) == 2
             assert provider.messages == [[ChatMessage(role="user", text="Summarize")]] * 2
+            for run_id in run_ids:
+                await _wait_done(settings, run_id)
             store = RunStore(settings.database_path)
             runs = [store.get_run(run_id) for run_id in run_ids]
             assert all(
@@ -443,6 +459,7 @@ def test_failed_schedule_is_logged_and_other_schedule_still_runs(
         async with app.router.lifespan_context(app):
             assert await clock.slept() == 60.0
             [run_id] = _runs(settings)
+            await _wait_done(settings, run_id)
             run = RunStore(settings.database_path).get_run(run_id)
             assert run is not None and run.schedule_id == good_id and run.status == "done"
             assert any(
@@ -544,6 +561,7 @@ def test_blocked_schedule_runs_once_after_the_provider_is_fixed(
         async with fixed_app.router.lifespan_context(fixed_app):
             assert await clock.slept() == 60.0
             [run_id] = _runs(settings)
+            await _wait_done(settings, run_id)
             run = RunStore(settings.database_path).get_run(run_id)
             assert run is not None and run.status == "done"
             assert run.schedule_id == schedule_id and run.provider == "opencode-go"

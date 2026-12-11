@@ -1,5 +1,6 @@
 """Execute a run with scoped access and persist its result."""
 
+import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import aclosing, contextmanager, nullcontext
@@ -20,6 +21,7 @@ from maxd.providers.base import (
     Error,
     McpConnection,
     Provider,
+    RunEvent,
     StreamEvent,
     TextDelta,
 )
@@ -79,6 +81,30 @@ class _Outcome:
     reply: str = ""
 
 
+async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
+    """Commit one streamed event on a worker thread, off the event loop.
+
+    A commit per delta on the loop used to stall every request and SSE
+    reader behind it (task 183). A stop cancels the run task and then
+    writes the terminal event; a cancel that returned while this commit
+    was still running could store the delta after that terminal event,
+    so a cancel waits for the commit before it propagates.
+    """
+    write = asyncio.ensure_future(asyncio.to_thread(store.append_event, run_id, event))
+    try:
+        await asyncio.shield(write)
+    except asyncio.CancelledError:
+        await asyncio.wait({write})
+        failure = write.exception()
+        if failure is not None:
+            logger.error(
+                "run_event_persist_failed",
+                extra={"run_id": run_id, "error": type(failure).__name__},
+                exc_info=failure,
+            )
+        raise
+
+
 async def _stream_run(
     settings: Settings,
     provider: Provider,
@@ -106,7 +132,7 @@ async def _stream_run(
             kept = plan.keep(event)
             if kept is None:
                 continue
-            store.append_event(run.run_id, kept)
+            await persist_event(store, run.run_id, kept)
             if isinstance(kept, TextDelta):
                 text.append(kept.text)
     return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
@@ -169,7 +195,10 @@ async def execute_run(
         finally:
             broker.end_run(run.run_id)
     # Never publish a terminal event while its tool token is still authorized.
-    if not finalize(settings.database_path, record, outcome.event, outcome.reply):
+    finalized = await asyncio.to_thread(
+        finalize, settings.database_path, record, outcome.event, outcome.reply
+    )
+    if not finalized:
         return
     if notify is not None:
         event = outcome.event

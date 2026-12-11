@@ -25,6 +25,7 @@ from maxd.providers.base import event_to_dict
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
 from maxd.store.db import connect
+from maxd.store.run_wake import notify_run_changed
 
 _COLUMNS = (
     "id, run_id, tool, category, categories_json, summary, status,"
@@ -224,6 +225,9 @@ class ApprovalStore:
                 ),
                 now,
             )
+        # The card is a run event: wake the run's SSE readers now, not
+        # on their fallback poll.
+        notify_run_changed(self.database_path, request.run_id)
         return Approval(
             key,
             request.run_id,
@@ -290,7 +294,8 @@ class ApprovalStore:
                 details=presentation.details,
             )
             _append(db, approval.run_id, ApprovalResolved(approval_id, status), now)
-            return approval
+        notify_run_changed(self.database_path, approval.run_id)
+        return approval
 
     def expire(self, approval_id: str) -> None:
         now = _now()
@@ -305,10 +310,13 @@ class ApprovalStore:
             )
             if row is not None:
                 _append(db, row[0], ApprovalResolved(approval_id, "expired"), now)
+        if row is not None:
+            notify_run_changed(self.database_path, row[0])
 
     def expire_run(self, run_id: str) -> None:
         with closing(connect(self.database_path)) as db, db:
             expire_run_approvals(db, run_id, _now())
+        notify_run_changed(self.database_path, run_id)
 
     def expire_category(self, category: ApprovalCategory) -> tuple[str, ...]:
         """Expire pending cards carrying ``category``; return their ids.
@@ -318,6 +326,7 @@ class ApprovalStore:
         """
         now = _now()
         expired: list[str] = []
+        touched: set[str] = set()
         with closing(connect(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             pending = cast(
@@ -341,6 +350,9 @@ class ApprovalStore:
                 )
                 _append(db, run_id, ApprovalResolved(approval_id, "expired"), now)
                 expired.append(approval_id)
+                touched.add(run_id)
+        for run_id in touched:
+            notify_run_changed(self.database_path, run_id)
         return tuple(expired)
 
     def is_running(self, run_id: str) -> bool:

@@ -119,7 +119,7 @@ class RunLauncher:
         differs.
         """
         run_store = RunStore(self.settings.database_path)
-        run = run_store.get_run(run_id)
+        run = await asyncio.to_thread(run_store.get_run, run_id)
         if run is None:
             return "unknown"
         if run.status in ("done", "error"):
@@ -131,7 +131,7 @@ class RunLauncher:
         else:
             # No live task to run the tab hook: close the run's tab here.
             self._tabs.close(run_id)
-        if run_store.try_end_run(run_id, event):
+        if await asyncio.to_thread(run_store.try_end_run, run_id, event):
             self._advance(run.conversation_id)
             return "stopped"
         return "finished"
