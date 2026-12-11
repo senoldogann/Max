@@ -374,12 +374,12 @@ public struct LiveDesktopView: View {
             HStack(spacing: 6) {
                 Circle()
                     .fill(
-                        isReconnecting
+                        model.isReconnecting
                             ? MaxTheme.ColorToken.textSecondary.color
                             : MaxTheme.ColorToken.statusGreen.color
                     )
                     .frame(width: 8, height: 8)
-                if isReconnecting {
+                if model.isReconnecting {
                     MaxTheme.text(localized("Reconnecting…"), style: .caption)
                 } else {
                     MaxTheme.text(localized("Live"), style: .caption)
