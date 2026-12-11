@@ -27,11 +27,13 @@ public func hexPushToken(_ token: Data) -> String {
 /// (`approval`, `run_finished` or `run_blocked`) at the top level, next to
 /// `aps`; an approval also carries a string `approval_id` and `summary`,
 /// and its `aps.category` is `APPROVAL`; the run kinds carry a string
-/// `run_id`. Decoding lives here alone, so a key change on the engine
-/// side is a one-file change.
+/// `run_id`, and a finished run also the string `conversation_id` of the
+/// chat it wrote to. Decoding lives here alone, so a key change on the
+/// engine side is a one-file change.
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
-    case runFinished
+    /// A scheduled run finished; tapping it opens its chat.
+    case runFinished(conversationID: String)
     case runBlocked
 }
 
@@ -40,11 +42,13 @@ public enum PushKind: Equatable, Sendable {
 /// the contract, so a payload with the `APPROVAL` category but no `kind`
 /// is nil, not an approval. An approval without a string id is not
 /// actionable and decodes to nil: approval ids are strings everywhere
-/// else, and accepting a number would hide an engine bug.
+/// else, and accepting a number would hide an engine bug. A finished run
+/// without a string `conversation_id` is nil the same way: maxd has sent
+/// it with every finished-run push since the first one.
 public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     switch userInfo["kind"] as? String {
     case "run_finished":
-        return .runFinished
+        return finishedKind(userInfo: userInfo)
     case "run_blocked":
         return .runBlocked
     case "approval":
@@ -52,6 +56,11 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     default:
         return nil
     }
+}
+
+private nonisolated func finishedKind(userInfo: [String: Any]) -> PushKind? {
+    guard let id = userInfo["conversation_id"] as? String, !id.isEmpty else { return nil }
+    return .runFinished(conversationID: id)
 }
 
 private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {

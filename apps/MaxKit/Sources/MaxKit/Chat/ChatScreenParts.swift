@@ -35,7 +35,6 @@ struct ChatNotice: View {
 /// The sentence and the button stay separate elements, so VoiceOver and
 /// the UI tests reach the sentence as text and "Try again" as a button.
 struct ChatOfflineRow: View {
-    let savedText: String
     let isRetrying: Bool
     let onRetry: () -> Void
 
@@ -49,7 +48,7 @@ struct ChatOfflineRow: View {
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             MaxTheme.text(
-                localized("Can’t reach Max on your Mac. Showing the chat saved \(savedText)."),
+                localized("Can’t reach Max on your Mac. Showing the saved chat."),
                 style: .caption
             )
             .fixedSize(horizontal: false, vertical: true)

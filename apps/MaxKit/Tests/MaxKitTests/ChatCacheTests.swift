@@ -18,6 +18,7 @@ final class ChatCacheTests: XCTestCase {
     private func sampleCache() -> ChatCache {
         ChatCache(
             version: ChatCache.currentVersion,
+            scope: "pairing-a",
             conversationID: "c1",
             messages: [
                 MessageOut(
@@ -162,6 +163,54 @@ final class ChatCacheTests: XCTestCase {
         let directory = try temporaryDirectory()
         try Data("not json".utf8).write(to: directory.appendingPathComponent(ChatCacheStore.fileName))
         XCTAssertThrowsError(try ChatCacheStore(directory: directory).load())
+    }
+
+    func testCacheShowsOnlyForThePairingThatWroteIt() {
+        let cache = sampleCache()
+        XCTAssertEqual(scopedChatCacheLoad(.cache(cache), scope: "pairing-a"), .cache(cache))
+        XCTAssertEqual(scopedChatCacheLoad(.cache(cache), scope: "pairing-b"), .none)
+        XCTAssertEqual(scopedChatCacheLoad(.none, scope: "pairing-a"), .none)
+        XCTAssertEqual(scopedChatCacheLoad(.failed("unreadable"), scope: "pairing-a"), .failed("unreadable"))
+    }
+
+    func testCacheWrittenBeforeScopingMatchesNoPairing() throws {
+        let legacy = """
+            {"version":1,"conversation_id":"c1","messages":[],"saved_at":"2026-12-10T02:34:33Z"}
+            """.data(using: .utf8)!
+        let decoded = try decodeChatCache(legacy)
+        XCTAssertNil(decoded.scope)
+        XCTAssertEqual(scopedChatCacheLoad(.cache(decoded), scope: "pairing-a"), .none)
+    }
+
+    func testStoreLoadSkipsAnotherPairingsCache() throws {
+        let store = ChatCacheStore(directory: try temporaryDirectory())
+        try store.save(sampleCache())
+        let other = loadedChatCache(from: store, scope: "pairing-b")
+        XCTAssertEqual(other.load, .none)
+        XCTAssertNil(other.messages)
+        let own = loadedChatCache(from: store, scope: "pairing-a")
+        XCTAssertEqual(own.load, .cache(sampleCache()))
+        XCTAssertEqual(own.messages, try sampleMessages())
+    }
+
+    func testRemoveAllDeletesTheCacheAndEveryPendingJournal() throws {
+        let store = ChatCacheStore(directory: try temporaryDirectory())
+        try store.removeAll()
+        try store.save(sampleCache())
+        let journal = store.pendingDirectory.appendingPathComponent("some-scope", isDirectory: true)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: journal.appendingPathComponent("post.json"))
+
+        try store.removeAll()
+
+        XCTAssertNil(try store.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.pendingDirectory.path))
+    }
+
+    func testCacheWriteCarriesThePairingScope() {
+        let cache = chatCache(of: [], scope: "pairing-a", conversationID: "c1", savedAt: savedAt)
+        XCTAssertEqual(cache.scope, "pairing-a")
+        XCTAssertEqual(scopedChatCacheLoad(.cache(cache), scope: "pairing-a"), .cache(cache))
     }
 }
 

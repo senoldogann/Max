@@ -63,6 +63,8 @@ public final class ChatSession {
     @ObservationIgnored var pendingReply = ChatPendingReply.empty
     /// The last cache write, which the next one waits for so writes land in order.
     @ObservationIgnored var cacheWrite: Task<Void, Never>?
+    /// Set by `shutDown()`: the session writes no cache after it.
+    @ObservationIgnored var isShutDown = false
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
     let cacheStore: ChatCacheStore?
     var conversationID: String?

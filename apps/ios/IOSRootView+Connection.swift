@@ -47,10 +47,20 @@ extension IOSRootView {
                 return
             }
         }
-        // The connection is usable: flush the problem-report outbox.
-        // This runs on launch and on every reconnect that reaches a
-        // usable connection, which is when queued reports can leave.
+        // The connection is usable: flush the problem-report outbox and
+        // start pushes. This runs on launch and on every reconnect that
+        // reaches a usable connection, which is when queued reports and a
+        // pending push token can leave.
         Task { await reportCenter.flush(client: client) }
+        Task { await startPush(client: client) }
+    }
+
+    /// This iPhone is no longer paired: the chat stops and waits for its
+    /// last cache write, so the app can then delete the old Mac's chat
+    /// from this device and show pairing.
+    func leavePairing() async {
+        await chatSession?.shutDown()
+        onUnpaired()
     }
 
     /// Retries once when the app comes back to the foreground in the
@@ -112,7 +122,7 @@ extension IOSRootView {
             // connect() never returns offline; the chat keeps its session.
             break
         case .unpaired:
-            onUnpaired()
+            await leavePairing()
             return true
         case .unavailable(let reason, let transition):
             becomeUnavailable(reason: reason, transition: transition)

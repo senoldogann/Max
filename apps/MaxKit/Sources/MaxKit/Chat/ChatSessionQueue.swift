@@ -7,8 +7,7 @@ extension ChatSession {
             loadedPendingPosts = true
             return
         }
-        let scope = await client.pendingChatScope()
-        guard !loadedPendingPosts else { return }
+        let scope = client.pendingChatScope()
         let store = PendingChatStore(directory: directory.appendingPathComponent(scope, isDirectory: true))
         pendingStore = store
         do {

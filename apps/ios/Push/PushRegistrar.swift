@@ -6,25 +6,35 @@ import UserNotifications
 import os
 
 /// Where tapping a push takes the owner.
-enum PushDestination {
+enum PushDestination: Equatable {
     /// The profile sheet on its Approvals segment.
     case approvals
-    /// The Feed tab.
-    case feed
+    /// The chat a finished scheduled run wrote to.
+    case conversation(String)
     /// The profile sheet on its Activity segment.
     case activity
 }
 
+/// The screen a tap on a push's body opens, as a pure function of its kind.
+func pushTapDestination(_ kind: PushKind) -> PushDestination {
+    switch kind {
+    case .approval: return .approvals
+    case .runFinished(let conversationID): return .conversation(conversationID)
+    case .runBlocked: return .activity
+    }
+}
+
 /// Push registration and notification answers for the iOS app.
 ///
-/// Owned by the app delegate, so the category and the notification delegate
-/// exist before launch finishes and a tap that cold-launches Max is heard.
-/// Permission is asked once, in context: after a paired connection the root
-/// view shows a short explanation row, and only its button raises the
-/// system prompt. Registration then sends the hex token to maxd, and again
-/// whenever iOS hands over a new one. The APPROVAL category's Allow and
-/// Deny actions decide the approval in the background; tapping the body
-/// asks the root view to open the matching screen.
+/// Owned by the app delegate, so the categories and the notification
+/// delegate exist before launch finishes and a tap that cold-launches Max
+/// is heard. Permission is asked once, in context: after a paired
+/// connection the root view shows a short explanation row, and only its
+/// button raises the system prompt. Every usable connection calls `start`,
+/// which sends the hex token to maxd; it goes again whenever iOS hands over
+/// a new one. The APPROVAL category's Allow and Deny actions decide the
+/// approval in the background (`PushRegistrar+Responses.swift`); tapping
+/// the body asks the root view to open the matching screen.
 @MainActor
 @Observable
 final class PushRegistrar: NSObject {
@@ -36,21 +46,25 @@ final class PushRegistrar: NSObject {
     private(set) var navigationCount = 0
 
     private var pendingDestination: PushDestination?
-    private var client: MaxClient?
+    /// The live connection's client, set by `start`. Internal, not
+    /// private: the response handling in its own file decides through it.
+    var client: MaxClient?
     private var isPaired = false
     /// The newest token iOS gave us that maxd has not accepted yet.
     private var pendingHexToken: String?
-    /// Decisions tapped before the first connection, as when a push
-    /// outlives the app and its Allow relaunches Max; sent on `start`.
-    private var queuedDecisions: [(id: String, allow: Bool)] = []
 
     private let defaults: UserDefaults
-    private let logger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
+    let logger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
 
     /// The category maxd puts in `aps.category` for an approval push.
-    private static let categoryID = "APPROVAL"
-    private static let allowActionID = "APPROVAL_ALLOW"
-    private static let denyActionID = "APPROVAL_DENY"
+    static let categoryID = "APPROVAL"
+    static let allowActionID = "APPROVAL_ALLOW"
+    static let denyActionID = "APPROVAL_DENY"
+    /// The category of the local notification saying an Allow or Deny from
+    /// a notification did not reach maxd.
+    static let failedCategoryID = "APPROVAL_FAILED"
+    /// The table with the push strings the app writes itself.
+    static let table = "PushMessages"
     /// Set once the owner has answered the explanation row either way, so
     /// it never nags. The system's own answer stands after that.
     private static let askedKey = "pushPermissionAsked"
@@ -60,38 +74,48 @@ final class PushRegistrar: NSObject {
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        center.setNotificationCategories(Self.categories())
+    }
+
+    /// The approval category with its Allow and Deny actions, and the
+    /// category of the failure notice. With previews hidden on the lock
+    /// screen, each shows its fixed title and a placeholder instead of the
+    /// body, which carries what Max wants to do.
+    private static func categories() -> Set<UNNotificationCategory> {
         let allow = UNNotificationAction(
-            identifier: Self.allowActionID,
+            identifier: allowActionID,
             title: String(localized: "Allow"),
             options: [.authenticationRequired]
         )
         let deny = UNNotificationAction(
-            identifier: Self.denyActionID,
+            identifier: denyActionID,
             title: String(localized: "Deny"),
             options: [.destructive, .authenticationRequired]
         )
-        let category = UNNotificationCategory(
-            identifier: Self.categoryID,
+        let approval = UNNotificationCategory(
+            identifier: categoryID,
             actions: [allow, deny],
             intentIdentifiers: [],
-            options: []
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
         )
-        center.setNotificationCategories([category])
+        let failed = UNNotificationCategory(
+            identifier: failedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An answer that didn’t reach your Mac", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
+        return [approval, failed]
     }
 
-    /// The connection to decide approvals and store the token through.
-    /// Only a paired connection asks for permission or registers: the
-    /// Simulator's local connection can still answer a simulated push.
+    /// The usable connection to decide approvals and store the token
+    /// through, on launch and on every reconnect. Only a paired connection
+    /// asks for permission or registers: the Simulator's local connection
+    /// can still answer a simulated push.
     func start(client: MaxClient, isPaired: Bool) async {
         self.client = client
         self.isPaired = isPaired
-        if !queuedDecisions.isEmpty {
-            let queued = queuedDecisions
-            queuedDecisions = []
-            for decision in queued {
-                await decide(id: decision.id, allow: decision.allow)
-            }
-        }
         guard isPaired else {
             showsExplanation = false
             return
@@ -115,7 +139,6 @@ final class PushRegistrar: NSObject {
         isPaired = false
         showsExplanation = false
         pendingHexToken = nil
-        queuedDecisions = []
         UIApplication.shared.unregisterForRemoteNotifications()
     }
 
@@ -166,6 +189,12 @@ final class PushRegistrar: NSObject {
         return pendingDestination
     }
 
+    /// A tap on the notification body: ask the root view for its screen.
+    func open(_ destination: PushDestination) {
+        pendingDestination = destination
+        navigationCount += 1
+    }
+
     private var isDebugBuild: Bool {
         #if DEBUG
             true
@@ -191,82 +220,5 @@ final class PushRegistrar: NSObject {
                 "storing the push token failed: \(error.localizedDescription)"
             )
         }
-    }
-
-    /// Sends a decision made from a notification's Allow or Deny action.
-    /// A 409 (already decided, run ended) is final; anything else is
-    /// logged, never retried blindly against a possibly decided approval.
-    private func decide(id: String, allow: Bool) async {
-        guard let client else {
-            queuedDecisions.append((id: id, allow: allow))
-            return
-        }
-        do {
-            _ = try await client.decideApproval(id: id, allow: allow)
-        } catch {
-            logger.warning(
-                "deciding approval \(id) from a push failed: \(error.localizedDescription)"
-            )
-        }
-    }
-
-    /// A tap on the notification body: ask the root view for its screen.
-    private func open(_ destination: PushDestination) {
-        pendingDestination = destination
-        navigationCount += 1
-    }
-}
-
-extension PushRegistrar: UNUserNotificationCenterDelegate {
-    /// A push that arrives in the foreground still banners: an approval
-    /// waiting on the owner is worth interrupting for.
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification,
-        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) {
-        completionHandler([.banner, .list, .sound])
-    }
-
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        let actionID = response.actionIdentifier
-        let userInfo = response.notification.request.content.userInfo
-        var payload: [String: Any] = [:]
-        for (key, value) in userInfo {
-            if let key = key as? String {
-                payload[key] = value
-            }
-        }
-        let kind = pushKind(userInfo: payload)
-        Task { @MainActor in
-            switch actionID {
-            case Self.allowActionID:
-                if case .approval(let id, _) = kind {
-                    await self.decide(id: id, allow: true)
-                }
-            case Self.denyActionID:
-                if case .approval(let id, _) = kind {
-                    await self.decide(id: id, allow: false)
-                }
-            case UNNotificationDefaultActionIdentifier:
-                switch kind {
-                case .approval:
-                    self.open(.approvals)
-                case .runFinished:
-                    self.open(.feed)
-                case .runBlocked:
-                    self.open(.activity)
-                case nil:
-                    break
-                }
-            default:
-                break
-            }
-        }
-        completionHandler()
     }
 }

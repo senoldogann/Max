@@ -43,6 +43,16 @@ public struct ChatCacheStore: Sendable {
         return try decodeChatCache(Data(contentsOf: fileURL))
     }
 
+    /// Deletes the cache file and every pairing's pending-message journal,
+    /// for an iPhone that forgets its pairing: nothing the old Mac's chat
+    /// left on this device survives. Missing files are not an error; any
+    /// other failure throws.
+    public func removeAll() throws {
+        for url in [fileURL, pendingDirectory] where FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
     /// Writes the cache atomically, creating its folder on the first save.
     public func save(_ cache: ChatCache) throws {
         try FileManager.default.createDirectory(

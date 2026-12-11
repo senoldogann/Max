@@ -1,5 +1,6 @@
 import MaxKit
 import SwiftUI
+import os
 
 /// Chooses between pairing and the app. An unpaired iPhone sees only the
 /// pairing screen; pairing or unpairing swaps the whole tree, so the root
@@ -69,17 +70,39 @@ struct IOSAppRoot: View {
     }
 
     /// Pairing finished: the new client is the connection, so the root view
-    /// rebuilds its sessions from it and registers for pushes.
+    /// rebuilds its sessions from it and registers for pushes. Anything an
+    /// earlier pairing left on this device goes first, as from an install
+    /// that unpaired before unpairing deleted it.
     private func connect(_ client: MaxClient, _ token: String) {
+        forgetChatHistory()
         sessions = .make(client: client)
         connection = .connected(client, token)
     }
 
     /// This iPhone unpaired itself: no more pushes through the revoked
-    /// token, and the pairing screen comes back.
+    /// token, the old Mac's chat is deleted from this device, and the
+    /// pairing screen comes back. The root view has already stopped its
+    /// chat, so no late write brings the files back.
     private func unpaired() {
         push.stop()
+        forgetChatHistory()
         sessions = .none
         connection = .unpaired
     }
+
+    /// Deletes the chat cache and the pending-message journal. A failure is
+    /// logged and does not keep the iPhone paired: the cache is scoped to
+    /// its pairing, so another pairing never shows what is left.
+    private func forgetChatHistory() {
+        guard let store = ChatCacheStore.inCachesDirectory() else { return }
+        do {
+            try store.removeAll()
+        } catch {
+            appRootLogger.error(
+                "deleting the chat history failed: \(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
 }
+
+private let appRootLogger = Logger(subsystem: "dev.senoldogan.max", category: "Pairing")
