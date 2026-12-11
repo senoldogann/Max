@@ -154,11 +154,7 @@ extension MacRootView {
     @ViewBuilder
     var ideasColumn: some View {
         if let ideasSession {
-            MacIdeasScreen(
-                session: ideasSession,
-                onOpenConversation: openSideChat,
-                onOpenSchedules: { selection = .schedules }
-            )
+            MacIdeasScreen(session: ideasSession, onCompose: composeInChat)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

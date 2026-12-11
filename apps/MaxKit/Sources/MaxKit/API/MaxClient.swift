@@ -343,13 +343,6 @@ public actor MaxClient {
         return created.runID
     }
 
-    /// Accepts one idea: a chat idea starts its conversation, a schedule
-    /// idea is saved disabled with `ask_risky`. maxd answers 404 for an
-    /// unknown id.
-    public func acceptIdea(id: String) async throws -> AcceptedIdea {
-        try await perform(.post, path: "v1/ideas/\(id)/accept", query: [])
-    }
-
     /// Dismisses one idea. maxd answers 204 with no body, and 404 for an
     /// unknown id.
     public func dismissIdea(id: String) async throws {

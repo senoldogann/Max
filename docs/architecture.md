@@ -436,6 +436,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   starter itself, or a daily cron at a 05:00–11:59 hour whose prompt asks for a summary, brief or digest).
   Accepting it is like any recurring idea: a disabled `ask_risky` schedule. An accepted starter counts as
   dismissed, so it is never offered again, even after the owner deletes its schedule.
+  The apps do not accept: tapping an idea, the built-in one included, puts its title and why in the chat
+  composer for the owner to edit and send, and dismisses the idea so it is not offered again.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas

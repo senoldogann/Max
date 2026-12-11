@@ -257,16 +257,6 @@
         }
       }
     },
-    "Accept" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kabul et"
-          }
-        }
-      }
-    },
     "Activity" : {
       "localizations" : {
         "en" : {
@@ -1033,6 +1023,16 @@
         }
       }
     },
+    "Opens the chat with this idea" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu fikirle sohbeti açar"
+          }
+        }
+      }
+    },
     "Pair" : {
       "localizations" : {
         "en" : {
@@ -1777,22 +1777,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine göre Max’in senin için yapabilecekleri."
-          }
-        }
-      }
-    },
-    "Added to Schedules, paused until you turn it on." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Added to Schedules, paused until you turn it on."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlamalara eklendi. Sen açana kadar duraklatılmış kalır."
           }
         }
       }

@@ -1,12 +1,13 @@
 import Foundation
 
-/// What accepting one idea creates, as `GET /v1/ideas` names it.
+/// What kind of work an idea suggests, as `GET /v1/ideas` names it: a
+/// chat, or a recurring schedule.
 public enum IdeaKind: String, Codable, CaseIterable, Sendable {
     case chat
     case schedule
 }
 
-/// Why one idea, or the answer to accepting it, could not be read.
+/// Why one idea could not be read.
 public enum IdeaMappingError: Error, Equatable {
     case unknownKind(String)
     case invalidDate(String)
@@ -92,42 +93,8 @@ extension Idea: Decodable {
     }
 }
 
-/// What accepting an idea created: a chat that is already running, or a
-/// schedule saved disabled with `ask_risky` for the owner to review.
-public enum AcceptedIdea: Equatable, Sendable {
-    case chat(conversationID: String, runID: String)
-    case schedule(scheduleID: String)
-}
-
-extension AcceptedIdea: Decodable {
-    enum CodingKeys: String, CodingKey {
-        case kind
-        case conversationID = "conversation_id"
-        case runID = "run_id"
-        case scheduleID = "schedule_id"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let rawKind = try container.decode(String.self, forKey: .kind)
-        switch rawKind {
-        case IdeaKind.chat.rawValue:
-            self = .chat(
-                conversationID: try container.decode(String.self, forKey: .conversationID),
-                runID: try container.decode(String.self, forKey: .runID)
-            )
-        case IdeaKind.schedule.rawValue:
-            self = .schedule(
-                scheduleID: try container.decode(String.self, forKey: .scheduleID)
-            )
-        default:
-            throw IdeaMappingError.unknownKind(rawKind)
-        }
-    }
-}
-
-/// One idea row as the screens draw it: the glyph of what accepting it
-/// creates, in its tint, the title and the why under it.
+/// One idea row as the screens draw it: the glyph of the kind of work it
+/// suggests, in its tint, the title and the why under it.
 public struct IdeaRowModel: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
