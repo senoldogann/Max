@@ -245,6 +245,13 @@ class ConversationStore:
             rows = _summary_rows(connection, query, None)
             return [_summary(row) for row in rows if _has_messages(row)]
 
+    def get_conversation_summary(self, conversation_id: str) -> ConversationSummary | None:
+        """Return one conversation as the list shows it, even with no messages yet."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = _summary_rows(connection, None, conversation_id)
+        return _summary(rows[0]) if rows else None
+
     def update_conversation(
         self, conversation_id: str, title: str | None, approval_mode: ApprovalMode | None
     ) -> ConversationSummary | None:

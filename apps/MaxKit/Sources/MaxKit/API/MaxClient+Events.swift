@@ -11,13 +11,27 @@ func decodeRunEventFrame(_ frame: SSEFrame, decoder: JSONDecoder) throws -> RunE
     }
 }
 
+/// Whether one stream connection delivered a new stored event: its resume
+/// cursor moved. The `started` frame carries no id and is replayed on every
+/// fresh connection, so it never counts as progress.
+func streamDeliveredEvents(cursorAtOpen: String?, cursorNow: String?) -> Bool {
+    cursorNow != cursorAtOpen
+}
+
+/// The stream's failed connections in a row after one more ended: a
+/// connection that delivered an event starts the count again at this one
+/// drop, so a long run survives a flaky network that keeps making progress.
+func streamFailuresInARow(previous: Int, deliveredEvents: Bool) -> Int {
+    deliveredEvents ? 1 : previous + 1
+}
+
 extension MaxClient {
     // MARK: - Run events (SSE)
 
     /// Streams the events of a run, resuming from `Last-Event-ID` when the
-    /// connection drops. Retries with backoff up to `maxEventAttempts`
-    /// times, then throws the last error. Finishes after a `done` or
-    /// `error` event.
+    /// connection drops. Retries with backoff until `maxEventAttempts`
+    /// connections in a row ended without a new event, then throws the
+    /// last error. Finishes after a `done` or `error` event.
     public nonisolated func events(runID: String) -> AsyncThrowingStream<RunEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -36,12 +50,14 @@ extension MaxClient {
     ) async throws {
         var lastEventID: String?
         var lastError: (any Error)?
-        for attempt in 1...Self.maxEventAttempts {
-            if attempt > 1 {
+        var failuresInARow = 0
+        while true {
+            if failuresInARow > 0 {
                 await diagnostics.record(
-                    .stream(at: .now, event: .reconnect, detail: "retry_\(attempt)")
+                    .stream(at: .now, event: .reconnect, detail: "retry_\(failuresInARow + 1)")
                 )
             }
+            let cursorAtOpen = lastEventID
             do {
                 let finished = try await openStream(
                     runID: runID, lastEventID: &lastEventID, continuation: continuation
@@ -59,9 +75,12 @@ extension MaxClient {
                 lastError = error
                 await recordStreamDisconnect(error)
             }
-            if attempt < Self.maxEventAttempts {
-                try await backoff(attempt: attempt)
-            }
+            failuresInARow = streamFailuresInARow(
+                previous: failuresInARow,
+                deliveredEvents: streamDeliveredEvents(cursorAtOpen: cursorAtOpen, cursorNow: lastEventID)
+            )
+            guard failuresInARow < Self.maxEventAttempts else { break }
+            try await backoff(attempt: failuresInARow)
         }
         throw lastError ?? MaxClientError.streamEndedEarly(runID: runID, lastEventID: lastEventID)
     }

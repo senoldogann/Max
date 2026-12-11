@@ -12,15 +12,19 @@ import SwiftUI
 /// with the connection and screen the report needs.
 struct IOSAppRoot: View {
     @State private var connection: IOSConnection
+    /// The sessions the connection runs, built with it and handed to the
+    /// root view, so re-creating that view builds none.
+    @State private var sessions: IOSSessions
     /// Push registration and notification taps, owned by the app delegate.
     let push: PushRegistrar
     /// Problem reports while unpaired; the outbox behind it is the
     /// one the root view's center flushes after pairing.
     @State private var reportCenter = IOSReportCenter(defaults: .standard)
 
-    init(connection: IOSConnection, push: PushRegistrar) {
+    init(launch: IOSLaunch, push: PushRegistrar) {
         self.push = push
-        _connection = State(initialValue: connection)
+        _connection = State(initialValue: launch.connection)
+        _sessions = State(initialValue: launch.sessions)
     }
 
     var body: some View {
@@ -30,6 +34,7 @@ struct IOSAppRoot: View {
             } else {
                 IOSRootView(
                     connection: connection,
+                    sessions: sessions,
                     onUnpaired: { unpaired() },
                     push: push
                 )
@@ -65,6 +70,7 @@ struct IOSAppRoot: View {
     /// Pairing finished: the new client is the connection, so the root view
     /// rebuilds its sessions from it and registers for pushes.
     private func connect(_ client: MaxClient, _ token: String) {
+        sessions = .make(client: client)
         connection = .connected(client, token)
     }
 
@@ -72,6 +78,7 @@ struct IOSAppRoot: View {
     /// token, and the pairing screen comes back.
     private func unpaired() {
         push.stop()
+        sessions = .none
         connection = .unpaired
     }
 }

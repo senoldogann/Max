@@ -59,8 +59,16 @@ public actor MaxClient {
     /// mixes with the app's.
     public nonisolated let diagnostics: DiagnosticsLog
 
-    /// Maximum number of times the event stream is (re)opened.
+    /// Maximum number of times in a row the event stream is (re)opened
+    /// without a new event arriving; a connection that delivered one
+    /// starts the count again.
     public static let maxEventAttempts = 5
+
+    /// How long a REST read may wait for data before it fails, instead of
+    /// the system's 60 seconds: a stalled engine then shows as offline
+    /// within two watch polls. Writes and the event stream keep the
+    /// system timeout, since a run's events can be minutes apart.
+    public static let readTimeout: TimeInterval = 15
 
     public init(
         baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog
@@ -134,6 +142,12 @@ public actor MaxClient {
         try await perform(
             .patch, path: "v1/conversations/\(id)", body: RenameConversationRequest(title: title)
         )
+    }
+
+    /// One conversation as the list shows it, with its approval mode, even
+    /// before it has a message. maxd answers 404 for an unknown id.
+    public func conversation(id: String) async throws -> ConversationOut {
+        try await perform(.get, path: "v1/conversations/\(id)")
     }
 
     public func messages(conversationID: String) async throws -> [MessageOut] {

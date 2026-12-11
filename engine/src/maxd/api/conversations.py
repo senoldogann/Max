@@ -127,6 +127,13 @@ def register_conversations(
     def list_conversations(filters: Annotated[ConversationQuery, Query()]) -> list[ConversationOut]:
         return [_response(summary) for summary in conversations.list_conversations(filters.query)]
 
+    @protected.get("/v1/conversations/{conversation_id}")
+    def get_conversation(conversation_id: str) -> ConversationOut:
+        summary = conversations.get_conversation_summary(conversation_id)
+        if summary is None:
+            raise HTTPException(status_code=404, detail="conversation not found")
+        return _response(summary)
+
     @protected.patch("/v1/conversations/{conversation_id}")
     def update_conversation(
         conversation_id: str,

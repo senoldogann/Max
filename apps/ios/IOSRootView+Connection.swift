@@ -7,56 +7,50 @@ import SwiftUI
 /// thin adapter that runs them against the sessions.
 extension IOSRootView {
 
-    /// Probes the engine before the chat opens, so a phone that cannot reach
-    /// maxd shows its cached chat read-only like the Mac, instead of the
-    /// sessions' own failures on every tab. A rejected token or another
-    /// HTTP answer is unavailable with its reason and starts no session:
-    /// starting one would only be rejected again by its first poll. An
-    /// engine on another API version is unavailable the same way, before
-    /// any history or approval loads, as on the Mac.
+    /// Starts the chat, whose first round is also this connect's one version
+    /// check: the chat paints its cached history at once while the version,
+    /// the chat list and the cached chat's messages load together. A phone
+    /// that cannot reach maxd keeps its cached chat read-only like the Mac,
+    /// instead of the sessions' own failures on every tab. A rejected token
+    /// or another HTTP answer is unavailable with its reason and drops the
+    /// sessions: keeping them would only be rejected again by their first
+    /// poll. An engine on another API version is unavailable the same way;
+    /// the chat applies nothing from it, as on the Mac.
     func connectAndStart() async {
         chatSession?.setForegroundActive(scenePhase == .active)
-        if case .connected(let client, _) = connection, let session = chatSession {
-            do {
-                let server = try await client.serverInfo()
-                if let side = updateSide(compatibility(server: server, client: .current)) {
-                    becomeUnavailable(
-                        reason: IOSConnection.updateReason(side: side),
-                        transition: .unavailableUpdateNeeded(side)
-                    )
-                    return
-                }
-            } catch {
-                let transition = resolveConnectionAttempt(
-                    outcome: connectionAttemptOutcome(for: error)
+        guard let session = chatSession else { return }
+        let server = await session.start()
+        guard case .connected(let client, _) = connection else { return }
+        switch server {
+        case .success(let info):
+            if let side = updateSide(compatibility(server: info, client: .current)) {
+                becomeUnavailable(
+                    reason: IOSConnection.updateReason(side: side),
+                    transition: .unavailableUpdateNeeded(side)
                 )
-                switch transition {
-                case .openChat:
-                    break
-                case .openOffline:
-                    switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
-                case .unavailableTokenRejected:
-                    becomeUnavailable(
-                        reason: IOSConnection.tokenRejectedReason,
-                        transition: transition
-                    )
-                    return
-                case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
-                    .unavailableTailnet:
-                    becomeUnavailable(
-                        reason: ownerFacingErrorText(for: error), transition: transition
-                    )
-                    return
-                }
+                return
+            }
+        case .failure(let error):
+            let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
+            switch transition {
+            case .openChat:
+                break
+            case .openOffline:
+                switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
+                return
+            case .unavailableTokenRejected:
+                becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
+                return
+            case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+                .unavailableTailnet:
+                becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
+                return
             }
         }
         // The connection is usable: flush the problem-report outbox.
         // This runs on launch and on every reconnect that reaches a
         // usable connection, which is when queued reports can leave.
-        if case .connected(let client, _) = connection {
-            Task { await reportCenter.flush(client: client) }
-        }
-        await chatSession?.start()
+        Task { await reportCenter.flush(client: client) }
     }
 
     /// Retries once when the app comes back to the foreground in the
@@ -107,13 +101,12 @@ extension IOSRootView {
                 return true
             }
             currentToken = token
-            chatSession = ChatSession(
-                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
-            )
-            sideChatList = SideChatList(client: client)
-            goalsSession = GoalsSession(client: client)
-            feedSession = FeedSession(client: client, limit: 50)
-            ideasSession = IdeasSession(client: client)
+            let sessions = IOSSessions.make(client: client)
+            chatSession = sessions.chat
+            sideChatList = sessions.sideChats
+            goalsSession = sessions.goals
+            feedSession = sessions.feed
+            ideasSession = sessions.ideas
             connection = .connected(client, token)
         case .offline:
             // connect() never returns offline; the chat keeps its session.

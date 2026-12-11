@@ -69,6 +69,12 @@ def test_empty_conversations_are_not_listed_or_searched(
         # The empty conversation is still there: it opens by id and takes
         # a rename, so a client holding its id is never stranded.
         assert client.get(f"{PATH}/{empty.id}/messages").json() == []
+        # The apps read a chat's approval mode from it when they open it.
+        opened = client.get(f"{PATH}/{empty.id}")
+        assert opened.status_code == 200
+        assert opened.json()["approval_mode"] == "full_auto"
+        assert opened.json()["last_message_at"] is None
+        assert client.get(f"{PATH}/missing").status_code == 404
         renamed = client.patch(f"{PATH}/{empty.id}", json={"title": "Later"})
         assert renamed.status_code == 200
         assert renamed.json()["title"] == "Later"

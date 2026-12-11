@@ -112,7 +112,9 @@ onboarding below it are built.
   memory contents. A new hint the app does not know fails decoding, while an omitted hint leaves
   the literal text alone.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
-  `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
+  `ask_risky`), or both, without changing the chat's last activity. `GET /v1/conversations/{conversation_id}`
+  returns one conversation as the list shows it, even before its first message, so an app opening a chat reads
+  its approval mode alongside its messages instead of fetching the whole list. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   Each approval carries its run's `conversation_id` and `conversation_title` (the schedule's prompt for
   a scheduled run) and its `schedule_id`, so the apps can say which chat or scheduled job it belongs to.
@@ -393,8 +395,9 @@ onboarding below it are built.
   `docs/design.md`, Lucide icon assets.
 - **iOS app:** the screens in `docs/design.md`. Dictation uses `DictationTranscriber` on device (Turkish is not in
   `SpeechTranscriber`); the locale model downloads during onboarding. Spoken replies use `AVSpeechSynthesizer` with
-  an enhanced voice, sentence by sentence as the reply streams. Push-to-talk in v1. When the Mac is unreachable the
-  app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
+  an enhanced voice, sentence by sentence as the reply streams. Push-to-talk in v1. A cold start shows the cached
+  chat at once, then refreshes it in one parallel round (version, chat list, the cached chat's messages). When the
+  Mac is unreachable the app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for grants,
   cookie import and pairing. Dictation as on iOS.
 - **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat

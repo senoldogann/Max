@@ -167,7 +167,8 @@ struct MacRootView: View {
 
     // MARK: - Connection
 
-    /// Opens maxd, checks its API version, and starts the chat only when they agree.
+    /// Opens maxd and starts the chat; the chat's first round is the one
+    /// version check, and only an agreeing engine gets the other sessions.
     ///
     /// A second call while one is in flight is a no-op. The draft the chat
     /// being replaced was holding survives the reconnect: it is read after
@@ -184,7 +185,11 @@ struct MacRootView: View {
             }
         }
         let next = await MacConnection.connect()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else {
+            // The connect already started this chat; a discarded one must not keep polling.
+            next.session?.stopWatching()
+            return
+        }
         if case .ready(_, _, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
@@ -198,10 +203,10 @@ struct MacRootView: View {
         let draft = connection.session?.draft
         let dictated = connection.session?.draftIsDictated == true
         connection.session?.stopWatching()
+        // The new chat started inside the connect, and its watch runs whether
+        // or not Max is frontmost: its poll is loopback, and the scene phase
+        // here reads background even with the window on screen.
         connection = next
-        // The watch runs whether or not Max is frontmost: its poll is loopback, and the
-        // scene phase here reads background even with the window on screen.
-        await next.session?.start()
         if let draft, !draft.isEmpty {
             next.session?.restoreDraft(draft, dictated: dictated)
         }
