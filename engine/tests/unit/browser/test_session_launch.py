@@ -13,7 +13,7 @@ from typing import cast
 import pytest
 from playwright.async_api import BrowserContext, Page, Playwright
 
-from maxd.browser.driver import session as session_module
+from maxd.browser.driver import launch as launch_module
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import BrowserConfig
 
@@ -75,12 +75,14 @@ def test_launch_kwargs_are_exactly_the_production_ones(
     chromium = _FakeChromium(context)
     playwright = _FakePlaywright(chromium)
     monkeypatch.setattr(
-        session_module, "async_playwright", lambda: _FakePlaywrightManager(playwright)
+        launch_module, "async_playwright", lambda: _FakePlaywrightManager(playwright)
     )
     profile_dir = tmp_path / "profile"
 
     async def run() -> None:
-        session = ChromeSession(BrowserConfig(profile_dir=profile_dir))
+        session = ChromeSession(
+            BrowserConfig(profile_dir=profile_dir, runs_dir=profile_dir.parent / "runs")
+        )
         await session.start()
         await session.close()
 

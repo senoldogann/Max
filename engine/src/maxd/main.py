@@ -127,7 +127,7 @@ def _tool_registry(
     memory_tools: MemoryTools,
 ) -> ToolRegistry:
     return (
-        controlled_tools(browser, desktop, gate)
+        controlled_tools(browser, desktop, gate, home=Path.home())
         .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
         .combined(memory_tools.registry())
         .combined(PresentItems().registry())

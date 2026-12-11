@@ -158,7 +158,12 @@ async def wait_capture_stopped(hub: BrowserLiveHub) -> None:
 def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        ),
         None,
         HANDOFF_KEEP_SECONDS,
     )
@@ -218,7 +223,12 @@ def test_lifespan_closes_hub_before_browser(
 ) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        ),
         None,
         HANDOFF_KEEP_SECONDS,
     )
@@ -241,7 +251,9 @@ def test_lifespan_closes_hub_before_browser(
 
 def _test_browser(tmp_path: Path) -> BrowserService:
     return BrowserService(
-        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+        None,
+        HANDOFF_KEEP_SECONDS,
     )
 
 

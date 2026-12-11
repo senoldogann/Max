@@ -245,8 +245,17 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
   unfinished; an unfinished check leaves the tab open (up to ten minutes past the run's end) and returns a cropped image
   for the owner. The document title is labeled separately from visible headings, inside the same untrusted
-  view and budget. There is no screenshot tool: the only image a browser tool returns is `browser_check`'s
-  cropped image of an unfinished check. The tools and live view share one session and profile, but every run
+  view and budget. Two browser tools return an image: `browser_check`'s cropped JPEG of an unfinished
+  check, and `browser_screenshot`, a PNG of the run's tab's viewport, read through the gate like a look
+  and saved as `<data_dir>/runs/<run_id>/screenshots/screenshot-<n>.png`. A download a run's tab starts
+  (a click, or an address that serves a file) is copied to `<data_dir>/runs/<run_id>/downloads` under a
+  safe, unique name, and the next result names it with its size; it is never opened. Chrome's download
+  progress cancels one past 200 MB mid-transfer, and nothing of it is kept. Actions and navigations wait
+  up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
+  the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
+  current tab. Files from the run's own downloads folder go as web browsing; any other file is a Send,
+  one absolute path per call, shown in full on the approval card. Chat attachments do not exist in the
+  engine yet. The tools and live view share one session and profile, but every run
   owns its own tab: it opens on the run's first browser action, every tool acts only on that
   tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
@@ -293,10 +302,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `{"control":"agent","run_id":…}` to hand it back; the host answers `{"control":holder,"run_id":…}` with who
   holds the run now. The run is the owner's while any connection holds it, and a connection that closes hands
   back every run it held. While the owner holds a run, its input tools (`browser_navigate`, `browser_act`,
-  `browser_check`, `desktop_act`) are refused with `error [owner_has_control]`, never queued; looks still work.
-  The check runs before the tool, again after the gate answers, and before each step's input. After a hand-back,
-  `browser_act` and `desktop_act` on a view of that surface taken before it (even one taken while the owner held
-  control) are refused with `error [view_before_release]` until the run looks again. The state is per run, in
+  `browser_check`, `browser_upload`, `desktop_act`) are refused with `error [owner_has_control]`, never queued;
+  looks (including `browser_screenshot`) still work. The check runs before the tool, again after the gate
+  answers, and before each step's input. After a hand-back, `browser_act`, `browser_upload` (the pending chooser
+  may be one the owner opened) and `desktop_act` on a view of that surface taken before it (even one taken
+  while the owner held control) are refused with `error [view_before_release]` until the run looks again; a
+  `browser_screenshot` counts as a look. The state is per run, in
   memory, and dropped when the run ends; it does not stop another run from using the desktop.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.

@@ -15,9 +15,11 @@ Refused actions are never queued: the model gets a tool error and decides.
 
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from pathlib import Path
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
@@ -34,11 +36,16 @@ from maxd.live.handoff import (
 )
 
 #: Tools that send input to a page or an app: refused while the owner holds control.
-INPUT_TOOLS = frozenset({"browser_navigate", "browser_act", "browser_check", "desktop_act"})
+INPUT_TOOLS = frozenset(
+    {"browser_navigate", "browser_act", "browser_check", "browser_upload", "desktop_act"}
+)
 
 #: Input tools whose targets come from a view, so the view must postdate the last release.
+#: An upload answers the run's pending file chooser, which the owner may have opened
+#: (or replaced) while holding control, so the agent looks again before answering it.
 VIEW_ACTS: Mapping[str, Surface] = {
     "browser_act": Surface.BROWSER,
+    "browser_upload": Surface.BROWSER,
     "desktop_act": Surface.DESKTOP,
 }
 
@@ -48,6 +55,7 @@ VIEWS: Mapping[str, Surface] = {
     "browser_look": Surface.BROWSER,
     "browser_find": Surface.BROWSER,
     "browser_act": Surface.BROWSER,
+    "browser_screenshot": Surface.BROWSER,
     "desktop_look": Surface.DESKTOP,
     "desktop_act": Surface.DESKTOP,
 }
@@ -136,12 +144,20 @@ class OwnerControlGate:
         return self._gate.asks_for_risk(run, tool, target)
 
 
-def controlled_tools(browser: BrowserService, desktop: DesktopService, gate: Gate) -> ToolRegistry:
-    """The browser and desktop tools, refused while the owner holds a run's control.
+def controlled_tools(
+    browser: BrowserService, desktop: DesktopService, gate: Gate, *, home: Path
+) -> ToolRegistry:
+    """The browser, browser file and desktop tools, refused while the owner holds a run's control.
 
-    The board is the browser service's, which the live route shares.
+    The board is the browser service's, which the live route shares. ``home`` is
+    where an upload's absolute paths may come from.
     """
     control = browser.owner_control
     controlled = OwnerControlGate(gate, control)
-    tools = BrowserTools(browser, controlled).registry()
-    return guard_tools(tools.combined(DesktopTools(desktop, controlled).registry()), control)
+    tools = (
+        BrowserTools(browser, controlled)
+        .registry()
+        .combined(BrowserFileTools(browser, controlled, home).registry())
+        .combined(DesktopTools(desktop, controlled).registry())
+    )
+    return guard_tools(tools, control)

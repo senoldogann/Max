@@ -8,10 +8,10 @@ access: long text is inserted as one input event, never pasted.
 """
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 
-from playwright.async_api import BrowserContext, CDPSession, Page, Playwright, async_playwright
+from playwright.async_api import BrowserContext, CDPSession, Page, Playwright
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -20,7 +20,9 @@ from maxd.browser.driver.act import parse_snapshot_refs, run_steps, validate_ste
 from maxd.browser.driver.check import pass_human_check
 from maxd.browser.driver.check_logic import CheckOutcome, Reading
 from maxd.browser.driver.check_scan import find_checks
+from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
+from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import close_pages, read_snapshot
@@ -30,6 +32,7 @@ from maxd.browser.driver.types import (
     ActResult,
     BrowserConfig,
     BrowserDriverError,
+    DownloadStartedError,
     ElementRef,
     NavigationTimeoutError,
     RawSnapshot,
@@ -63,6 +66,7 @@ class ChromeSession:
         self._crashed: list[Page] = []
         self._pages: RunPages[Page] = RunPages(self._is_dead)
         self._events = PageEvents(self._on_popup)
+        self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
 
     async def __aenter__(self) -> "ChromeSession":
@@ -86,11 +90,6 @@ class ChromeSession:
         page = self._pages.get(run_id)
         return page is not None and self._connected(page)
 
-    @property
-    def has_live_page(self) -> bool:
-        """Whether any run owns a live page."""
-        return self.active_run() is not None
-
     def active_run(self) -> str | None:
         """The run whose page the live view follows by default."""
         for run_id in reversed(self._pages.runs()):
@@ -103,6 +102,11 @@ class ChromeSession:
     def engine_ports(self) -> frozenset[int]:
         """maxd's own ports, which the browser never opens on a local host."""
         return self._config.engine_ports
+
+    @property
+    def files(self) -> RunFiles:
+        """The runs' downloads, file choosers and screenshot files."""
+        return self._files
 
     def notices(self, run_id: str) -> tuple[str, ...]:
         """What the run's tabs did on their own since its last view (dialogs, new tabs)."""
@@ -121,27 +125,8 @@ class ChromeSession:
         if self._context is not None and self._browser_up():
             return
         await self._close()
-        config = self._config
-        playwright = await async_playwright().start()
-        try:
-            context = await playwright.chromium.launch_persistent_context(
-                user_data_dir=str(config.profile_dir),
-                channel=config.channel,
-                headless=config.headless,
-                viewport={"width": config.viewport_width, "height": config.viewport_height},
-                accept_downloads=True,
-                # Playwright adds --no-sandbox unless asked not to; branded
-                # Chrome then shows its "unsupported flag" banner. The bundled
-                # Chromium in CI keeps the default so it starts in a container.
-                chromium_sandbox=config.channel is not None,
-                # Do not announce automation; this is the only launch change
-                # for human checks (no JS, no user-agent change, no other flag).
-                ignore_default_args=["--enable-automation"],
-            )
-            startup = context.pages[0] if context.pages else None
-        except BaseException:
-            await playwright.stop()
-            raise
+        playwright, context = await launch_context(self._config)
+        startup = context.pages[0] if context.pages else None
         self._playwright = playwright
         self._context = context
         self._startup_page = startup
@@ -172,8 +157,9 @@ class ChromeSession:
         if not self._pages.owns(run_id, opener):
             return
         popup.on("crash", self._mark_crashed)
-        self._events.watch(run_id, popup)
+        self._watch(run_id, popup)
         self._events.track_opens_later(run_id, popup)
+        self._files.track_later(run_id, popup)
         if self._pages.get(run_id) is opener and self._events.claim_expected(run_id):
             self._pages.adopt(run_id, popup)
             self._issued_refs.pop(run_id, None)
@@ -195,6 +181,7 @@ class ChromeSession:
         self._issued_refs = {}
         self._crashed = []
         self._events = PageEvents(self._on_popup)
+        self._files.clear()
         # The context close takes every page with it, so no per-tab round trips.
         if context is not None:
             await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
@@ -210,6 +197,7 @@ class ChromeSession:
         pages = self._pages.close(run_id)
         self._issued_refs.pop(run_id, None)
         self._events.forget(run_id, pages)
+        self._files.forget(run_id)
         await close_pages(pages)
 
     def _current(self, run_id: str) -> Page | None:
@@ -236,9 +224,14 @@ class ChromeSession:
         page = await self._open_page()
         self._pages.record(run_id, page)
         page.on("crash", self._mark_crashed)
-        self._events.watch(run_id, page)
+        self._watch(run_id, page)
         await self._events.track_opens(run_id, page)
+        await self._files.track(run_id, page)
         return page
+
+    def _watch(self, run_id: str, page: Page) -> None:
+        self._events.watch(run_id, page)
+        self._files.watch(run_id, page)
 
     async def _open_page(self) -> Page:
         startup, self._startup_page = self._startup_page, None
@@ -266,6 +259,8 @@ class ChromeSession:
                     f"{self._config.navigation_timeout_ms} ms"
                 ) from error
             except PlaywrightError as error:
+                if "Download is starting" in str(error):
+                    raise DownloadStartedError(f"{url} started a download") from error
                 raise BrowserDriverError(f"navigation to {url} failed: {error}") from error
             self._issued_refs[run_id] = {}
             await wait_dom_quiet(
@@ -368,6 +363,11 @@ class ChromeSession:
         async with self._lock:
             page = self._require_page(run_id)
         return await pass_human_check(page, timeout_s, authorized, live)
+
+    async def on_page[T](self, run_id: str, work: Callable[[Page], Awaitable[T]]) -> T:
+        """Run ``work`` on the run's current tab under the session lock; never a new tab."""
+        async with self._lock:
+            return await work(self._require_page(run_id))
 
     async def new_cdp_session(self, run_id: str | None) -> CDPSession:
         """A CDP session on one run's page, for screencast and other CDP-only

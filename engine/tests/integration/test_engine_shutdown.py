@@ -32,7 +32,12 @@ def test_shutdown_with_browser_page_open_closes_every_part(
     async def run() -> None:
         settings = Settings(data_dir=tmp_path / "data")
         browser = BrowserService(
-            BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(
+                profile_dir=tmp_path / "profile",
+                runs_dir=tmp_path / "runs",
+                channel=None,
+                headless=True,
+            ),
             None,
             HANDOFF_KEEP_SECONDS,
         )
@@ -41,11 +46,11 @@ def test_shutdown_with_browser_page_open_closes_every_part(
         async with asyncio.timeout(HANG_GUARD_SECONDS), app.router.lifespan_context(app):
             session = await browser.session()
             await session.navigate("run-shutdown", "data:text/html,<title>x</title>hello")
-            assert session.has_live_page
+            assert session.active_run() == "run-shutdown"
             await hub.subscribe(800, 600, None)
             assert hub.is_capturing
         assert not hub.is_capturing
-        assert not session.has_live_page
+        assert session.active_run() is None
 
     asyncio.run(run())
     steps = [
