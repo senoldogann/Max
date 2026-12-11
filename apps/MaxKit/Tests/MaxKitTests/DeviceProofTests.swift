@@ -31,26 +31,42 @@ final class DeviceProofTests: XCTestCase {
         XCTAssertEqual(bytes.count, 96)
     }
 
+    /// The chat vector agreed with muse3 for the engine half (task
+    /// 165): the same device and nonce as the policy vector.
     func testCanonicalBytesWriteNoneWithoutARevision() {
         let bytes = deviceProofCanonicalBytes(
             deviceID: 7,
-            target: .conversation(id: 42),
+            target: .conversation(id: "42"),
             old: "ask_risky",
             new: "full_auto",
             revision: nil,
             purpose: .conversationMode,
-            nonce: "abc"
+            nonce: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
         )
         XCTAssertEqual(
             String(decoding: bytes, as: UTF8.self),
             "device-proof/v1\n7\nconversation:42\nask_risky\nfull_auto\nnone\n"
-                + "conversation_mode\nabc\n"
+                + "conversation_mode\nAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n"
         )
     }
 
-    func testScheduleTargetAndPurposeWireValues() {
-        XCTAssertEqual(DeviceProofTarget.schedule(id: 9).wireValue, "schedule:9")
-        XCTAssertEqual(DeviceProofPurpose.scheduleMode.rawValue, "schedule_mode")
+    /// The schedule vector agreed with muse3 for the engine half
+    /// (task 165), on the same device and nonce.
+    func testScheduleCanonicalBytesMatchTheSharedVector() {
+        let bytes = deviceProofCanonicalBytes(
+            deviceID: 7,
+            target: .schedule(id: "9"),
+            old: "ask_risky",
+            new: "full_auto",
+            revision: nil,
+            purpose: .scheduleMode,
+            nonce: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        )
+        XCTAssertEqual(
+            String(decoding: bytes, as: UTF8.self),
+            "device-proof/v1\n7\nschedule:9\nask_risky\nfull_auto\nnone\n"
+                + "schedule_mode\nAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n"
+        )
     }
 
     // MARK: - Base64url

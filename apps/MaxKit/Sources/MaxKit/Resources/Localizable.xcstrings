@@ -81,6 +81,38 @@
         }
       }
     },
+    "Allow this chat to run risky actions without asking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow this chat to run risky actions without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbetin riskli işlemleri sormadan çalıştırmasına izin ver"
+          }
+        }
+      }
+    },
+    "Allow this schedule to run risky actions without asking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow this schedule to run risky actions without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış işin riskli işlemleri sormadan çalıştırmasına izin ver"
+          }
+        }
+      }
+    },
     "App" : {
       "localizations" : {
         "en" : {
@@ -93,6 +125,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uygulama"
+          }
+        }
+      }
+    },
+    "Ask before risky actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask before risky actions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riskli işlemlerden önce sor"
           }
         }
       }
@@ -2087,6 +2135,22 @@
         }
       }
     },
+    "Full Auto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Auto"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Otomatik"
+          }
+        }
+      }
+    },
     "Fridays" : {
       "localizations" : {
         "en" : {
@@ -3899,6 +3963,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bugün %@"
+          }
+        }
+      }
+    },
+    "Touch ID is not available on this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch ID is not available on this Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac'te Touch ID yok"
           }
         }
       }

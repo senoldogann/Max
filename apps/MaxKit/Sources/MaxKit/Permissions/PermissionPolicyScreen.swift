@@ -54,9 +54,7 @@ public struct PermissionPolicyScreen: View {
                         MaxTheme.verbatim(notice, style: .caption)
                     }
                     if policyHasDisabledLoosening(policy) {
-                        MaxTheme.verbatim(
-                            policyLooseningFootnote(locale: locale), style: .caption
-                        )
+                        MaxTheme.verbatim(looseningFootnote, style: .caption)
                     }
                     grantsSection
                 }
@@ -72,6 +70,17 @@ public struct PermissionPolicyScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityLabel(policySentence("Loading permissions", locale: locale))
         }
+    }
+
+    /// The sentence under the list while loosening choices are
+    /// disabled. A Mac without Touch ID can never sign one, so its
+    /// loosening rows say that instead (`docs/device-proof.md`
+    /// section 1) and offer nothing else.
+    private var looseningFootnote: String {
+        if surface == .mac, !DeviceProofKeyStore().biometricsAvailable() {
+            return touchIDUnavailableText(locale: locale)
+        }
+        return policyLooseningFootnote(locale: locale)
     }
 
     // MARK: - Policy rows
@@ -245,7 +254,7 @@ public struct PermissionPolicyScreen: View {
             if let policy, policyHasDisabledLoosening(policy) {
                 notice = nil
             } else {
-                notice = policyLooseningFootnote(locale: locale)
+                notice = looseningFootnote
             }
         case .unknownCategory, .unknownChoice, .preconditionRequired, .unexpected:
             notice = error.localizedDescription

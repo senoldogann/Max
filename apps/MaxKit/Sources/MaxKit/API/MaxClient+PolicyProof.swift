@@ -39,14 +39,61 @@ public struct DeviceProof: Encodable, Equatable, Sendable {
     }
 }
 
+private struct ProofKeyRequest: Encodable {
+    var proofPublicKey: String
+
+    enum CodingKeys: String, CodingKey {
+        case proofPublicKey = "proof_public_key"
+    }
+}
+
+private struct ScheduleApprovalModeRequest: Encodable {
+    var approvalMode: ApprovalMode
+    /// Nil sends no field at all: tightening needs no proof.
+    var proof: DeviceProof?
+
+    enum CodingKeys: String, CodingKey {
+        case approvalMode = "approval_mode"
+        case proof
+    }
+}
+
 /// The device-proof half of the permission-policy routes: the challenge a
-/// loosening signs. The proof itself rides on `setPolicyChoice` in
-/// `MaxClient+Policy.swift`.
+/// loosening signs, the Mac's local enrollment, and the schedule mode
+/// change that carries a proof. The policy proof itself rides on
+/// `setPolicyChoice` in `MaxClient+Policy.swift`.
 extension MaxClient {
 
     /// Asks maxd for a fresh challenge to sign. Device-authenticated;
     /// the challenge is bound to this device and single-use.
     public func createPolicyChallenge() async throws -> PolicyChallenge {
         try await perform(.post, path: "v1/policy/challenges")
+    }
+
+    /// Enrolls this Mac's proof key through the local-owner route
+    /// (`docs/device-proof.md` section 1): only the local device may
+    /// call it, and the public key is the DER SPKI, base64url without
+    /// padding. An engine without the route answers 404.
+    public func enrollProofKey(publicKey: String) async throws {
+        try await performVoid(
+            .put, path: "v1/devices/self/proof-key",
+            body: ProofKeyRequest(proofPublicKey: publicKey)
+        )
+    }
+
+    /// Sets how risky actions run in one schedule and returns it as
+    /// maxd stored it. The body carries only the new mode and, for a
+    /// loosening to Full Auto, the device `proof`; tightening passes
+    /// nil and sends no proof field. maxd answers 404 for an unknown
+    /// id and 403 `needs_device_proof` for a loosening without a valid
+    /// proof.
+    public func setScheduleApprovalMode(
+        scheduleID: String, mode: ApprovalMode, proof: DeviceProof?
+    ) async throws -> Schedule {
+        try await perform(
+            .patch,
+            path: "v1/schedules/\(scheduleID)",
+            body: ScheduleApprovalModeRequest(approvalMode: mode, proof: proof)
+        )
     }
 }

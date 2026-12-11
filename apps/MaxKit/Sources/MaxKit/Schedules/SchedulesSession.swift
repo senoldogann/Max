@@ -18,9 +18,13 @@ public final class SchedulesSession {
     public private(set) var sheetFailure: String?
 
     private let client: MaxClient
+    /// How a Full Auto loosening signs its device proof. Live against
+    /// the client and this device's key; tests replace it with a stub.
+    var proofFlow: DeviceProofFlow
 
     public init(client: MaxClient) {
         self.client = client
+        self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
     }
 
     /// Loads the schedules and the goals their rows name. A second load
@@ -71,6 +75,47 @@ public final class SchedulesSession {
             replace(try await client.updateSchedule(id: schedule.id, patch))
         } catch {
             failure = scheduleErrorMessage(for: error)
+        }
+    }
+
+    /// Sets how risky actions run in one schedule. Switching from Ask
+    /// Risky to Full Auto loosens it, so the change is signed first
+    /// (`docs/device-proof.md` section 4): a challenge, a Face ID or
+    /// Touch ID prompt with no passcode fallback, then the PATCH with
+    /// the proof, retried once on a 403 `needs_device_proof`.
+    /// Tightening sends no proof. A failure keeps the old mode and
+    /// lands in `failure`.
+    public func setApprovalMode(_ schedule: Schedule, mode: ApprovalMode) async {
+        guard schedule.approvalMode != mode else { return }
+        failure = nil
+        do {
+            let updated: Schedule
+            if approvalModeIsLoosening(from: schedule.approvalMode, to: mode) {
+                updated = try await proofFlow.loosening(
+                    target: .schedule(id: schedule.id),
+                    purpose: .scheduleMode,
+                    old: schedule.approvalMode.rawValue,
+                    new: mode.rawValue,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Allow this schedule to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.setScheduleApprovalMode(
+                            scheduleID: schedule.id, mode: mode, proof: proof
+                        )
+                    }
+                )
+            } else {
+                updated = try await client.setScheduleApprovalMode(
+                    scheduleID: schedule.id, mode: mode, proof: nil
+                )
+            }
+            replace(updated)
+        } catch {
+            failure = looseningFailureText(for: error, locale: .current)
         }
     }
 

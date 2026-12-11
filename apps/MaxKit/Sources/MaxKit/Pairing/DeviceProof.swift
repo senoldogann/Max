@@ -10,11 +10,13 @@ import Security
 /// hardware; `DeviceProofKeyStore` is the thin Secure Enclave, Keychain
 /// and LocalAuthentication adapter.
 
-/// What a proof loosens, as the canonical bytes name it.
+/// What a proof loosens, as the canonical bytes name it. Conversation
+/// and schedule ids are the strings the API uses in the PATCH path, so
+/// the signed target names exactly the row the request names.
 public enum DeviceProofTarget: Equatable, Sendable {
     case policy(category: String)
-    case conversation(id: Int)
-    case schedule(id: Int)
+    case conversation(id: String)
+    case schedule(id: String)
 
     /// The `target` line of the canonical bytes.
     public var wireValue: String {
@@ -159,6 +161,16 @@ public func deviceProofFailureText(
     )
 }
 
+/// The sentence a Mac without Touch ID shows on its loosening rows
+/// (section 1): no key can be created there, and nothing else is offered.
+public func touchIDUnavailableText(locale: Locale) -> String {
+    String(
+        localized: LocalizedStringResource(
+            "Touch ID is not available on this Mac", locale: locale, bundle: .module
+        )
+    )
+}
+
 /// The device's proof key: created once in the Secure Enclave, its
 /// enclave-encrypted `dataRepresentation` kept as binary Data in the
 /// Keychain (generic password, ThisDeviceOnly; the data-protection
@@ -196,6 +208,18 @@ public struct DeviceProofKeyStore: Sendable {
     /// enclave still honours it; that shows at signing time.
     public func hasKey() -> Bool {
         keychainRead() != nil
+    }
+
+    /// Whether this device could create or use a proof key at all: a
+    /// Secure Enclave and a biometric sensor the system can evaluate.
+    /// A Mac with an enclave but no Touch ID answers false, which is
+    /// what its loosening rows key their sentence off.
+    public func biometricsAvailable() -> Bool {
+        guard SecureEnclave.isAvailable else { return false }
+        var error: NSError?
+        return LAContext().canEvaluatePolicy(
+            .deviceOwnerAuthenticationWithBiometrics, error: &error
+        )
     }
 
     /// Drops the stored key blob, after unpairing or a biometric change.
