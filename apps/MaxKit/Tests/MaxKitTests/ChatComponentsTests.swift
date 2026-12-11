@@ -86,10 +86,7 @@ final class ChatComponentsTests: XCTestCase {
     // MARK: - Markdown blocks
 
     func testBulletAndNumberedListsParse() {
-        let blocks = markdownBlocks(
-            "Özet:\n- ilk **madde**\n* ikinci\n• üçüncü\n1. bir\n2) iki\n\nSon.",
-            headings: false
-        )
+        let blocks = markdownBlocks("Özet:\n- ilk **madde**\n* ikinci\n• üçüncü\n1. bir\n2) iki\n\nSon.")
         XCTAssertEqual(blocks, [
             .paragraph("Özet:"),
             .bullet(text: "ilk **madde**", indent: 0),
@@ -102,10 +99,7 @@ final class ChatComponentsTests: XCTestCase {
     }
 
     func testIndentedItemsNestAndContinue() {
-        let blocks = markdownBlocks(
-            "- üst\n  - alt\n    devamı\n- sonraki",
-            headings: false
-        )
+        let blocks = markdownBlocks("- üst\n  - alt\n    devamı\n- sonraki")
         XCTAssertEqual(blocks, [
             .bullet(text: "üst", indent: 0),
             .bullet(text: "alt devamı", indent: 1),
@@ -113,19 +107,50 @@ final class ChatComponentsTests: XCTestCase {
         ])
     }
 
-    func testHeadingsParseOnlyInDocumentsAndDashesStayText() {
+    func testHeadingsParseAndLoneDashesStayText() {
         XCTAssertEqual(
-            markdownBlocks("# Başlık\nmetin", headings: true),
-            [.heading(level: 1, text: "Başlık"), .paragraph("metin")]
+            markdownBlocks("# Başlık\nmetin\n## Plan"),
+            [.heading(level: 1, text: "Başlık"), .paragraph("metin"), .heading(level: 2, text: "Plan")]
         )
+        XCTAssertEqual(markdownBlocks("#etiket"), [.paragraph("#etiket")])
         XCTAssertEqual(
-            markdownBlocks("# Başlık", headings: false),
-            [.paragraph("# Başlık")]
-        )
-        XCTAssertEqual(
-            markdownBlocks("a - b\n1.5 saat\n-\n2026. yıl", headings: false),
+            markdownBlocks("a - b\n1.5 saat\n-\n2026. yıl"),
             [.paragraph("a - b\n1.5 saat\n-\n2026. yıl")]
         )
+    }
+
+    func testFencedCodeKeepsItsLinesAndRulesSplitBlocks() {
+        XCTAssertEqual(
+            markdownBlocks("Komut:\n```swift\nlet x = 1\n  - not a bullet\n```\n---\nSon.\n* * *"),
+            [
+                .paragraph("Komut:"),
+                .code("let x = 1\n  - not a bullet"),
+                .rule,
+                .paragraph("Son."),
+                .rule,
+            ]
+        )
+        XCTAssertEqual(markdownBlocks("```\nyarım"), [.code("yarım")])
+    }
+
+    func testBlockSpacingKeepsListsTightAndParagraphsApart() {
+        let bullet = MarkdownBlock.bullet(text: "a", indent: 0)
+        let numbered = MarkdownBlock.numbered(number: 1, text: "b", indent: 0)
+        let paragraph = MarkdownBlock.paragraph("c")
+        XCTAssertEqual(markdownBlockSpacing(above: nil, block: paragraph), 0)
+        XCTAssertEqual(markdownBlockSpacing(above: bullet, block: numbered), 4)
+        XCTAssertEqual(markdownBlockSpacing(above: paragraph, block: bullet), 10)
+        XCTAssertEqual(markdownBlockSpacing(above: bullet, block: paragraph), 10)
+        XCTAssertEqual(markdownBlockSpacing(above: .heading(level: 2, text: "h"), block: paragraph), 6)
+    }
+
+    func testEmptyStateOnlyForATranscriptWithNothingInIt() {
+        XCTAssertTrue(showsChatEmptyState(.idle(messages: [])))
+        var failed = ChatTranscript.idle(messages: [])
+        failed.failure = "Max couldn’t reach your Mac."
+        XCTAssertFalse(showsChatEmptyState(failed))
+        let message = ChatMessage(id: UUID(), role: .owner, text: "Hi", date: .now, failure: nil)
+        XCTAssertFalse(showsChatEmptyState(.idle(messages: [message])))
     }
 
     // MARK: - Date separator
@@ -161,6 +186,26 @@ final class ChatComponentsTests: XCTestCase {
         XCTAssertFalse(
             ChatDateSeparator.title(for: lastWeek, calendar: calendar, locale: english, now: now).isEmpty
         )
+    }
+
+    func testTimeSeparatorLabelsShowTheDayOnlyBeforeToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let english = Locale(identifier: "en_GB")
+        let turkish = Locale(identifier: "tr_TR")
+        // 2026-12-11 13:26 UTC.
+        let now = Date(timeIntervalSince1970: 1_796_995_560)
+        let today = ChatTimeSeparator(date: now, includesDay: true)
+        let yesterday = ChatTimeSeparator(date: now.addingTimeInterval(-86_400), includesDay: true)
+        let earlier = ChatTimeSeparator(date: now.addingTimeInterval(-2 * 86_400), includesDay: true)
+        let lastYear = ChatTimeSeparator(date: now.addingTimeInterval(-365 * 86_400), includesDay: true)
+
+        XCTAssertEqual(today.label(calendar: calendar, locale: english, now: now), "13:26")
+        XCTAssertEqual(yesterday.label(calendar: calendar, locale: english, now: now), "Yesterday 13:26")
+        XCTAssertEqual(yesterday.label(calendar: calendar, locale: turkish, now: now), "Dün 13:26")
+        XCTAssertEqual(earlier.label(calendar: calendar, locale: english, now: now), "9 Dec 13:26")
+        XCTAssertEqual(earlier.label(calendar: calendar, locale: turkish, now: now), "9 Ara 13:26")
+        XCTAssertTrue(lastYear.label(calendar: calendar, locale: english, now: now).contains("2025"))
     }
 }
 

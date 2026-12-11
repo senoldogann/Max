@@ -8,6 +8,14 @@ struct DrawerTab: Identifiable, Equatable, Sendable {
     let icon: MaxIcon
 }
 
+/// Whether the drawer can reach the chats on the Mac: with a live
+/// connection it lists, searches and starts chats; without one it says
+/// so, and search and compose wait for the connection.
+enum DrawerChatsAvailability: Equatable {
+    case available
+    case unreachable
+}
+
 /// The drawer behind the menu button: the assistant's name, the tabs, the
 /// side chats, and the footer with settings, search and compose.
 ///
@@ -20,6 +28,7 @@ struct DrawerView: View {
     let sideChats: [DrawerSideChat]
     /// Why the side chat list could not load or a rename failed.
     let sideChatsFailure: String?
+    let chatsAvailability: DrawerChatsAvailability
     @Binding var searchText: String
     let onSelect: (String) -> Void
     let onSearch: (String) -> Void
@@ -37,6 +46,7 @@ struct DrawerView: View {
         selectedID: String,
         sideChats: [DrawerSideChat],
         sideChatsFailure: String?,
+        chatsAvailability: DrawerChatsAvailability,
         searchText: Binding<String>,
         onSelect: @escaping (String) -> Void,
         onSearch: @escaping (String) -> Void,
@@ -49,6 +59,7 @@ struct DrawerView: View {
         self.selectedID = selectedID
         self.sideChats = sideChats
         self.sideChatsFailure = sideChatsFailure
+        self.chatsAvailability = chatsAvailability
         _searchText = searchText
         self.onSelect = onSelect
         self.onSearch = onSearch
@@ -63,6 +74,9 @@ struct DrawerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
             ScrollViewReader { proxy in
+                // The side margin sits inside the scroll view, so the selected
+                // tab's capsule can reach past the label column without being
+                // clipped at the scroll view's edge.
                 ScrollView {
                     VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
                         MaxTheme.text("Max", style: .profileName)
@@ -70,6 +84,7 @@ struct DrawerView: View {
                         sideChatsSection.id(Self.sideChatsAnchor)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 // The keyboard covers the lower half: bring the results into view.
@@ -79,8 +94,9 @@ struct DrawerView: View {
                 }
             }
             footer
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         }
-        .padding(MaxTheme.Spacing.screenMargin)
+        .padding(.vertical, MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .onChange(of: searchText) { _, newValue in
@@ -120,19 +136,13 @@ struct DrawerView: View {
     }
 
     /// One destination: a 40 pt row in a 44 pt touch target, with the current one in a
-    /// `surfaceMuted` capsule that reaches past the icon on the left and stops short on the right.
+    /// `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides.
     private func tabRow(_ tab: DrawerTab) -> some View {
         Button {
             onSelect(tab.id)
         } label: {
             HStack(spacing: MaxTheme.Spacing.drawerRowSpacing) {
-                tab.icon.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
+                rowIcon(tab.icon, size: MaxTheme.Spacing.rowIconSize, color: .textPrimary)
                 MaxTheme.verbatim(tab.title, style: .body)
                 Spacer(minLength: 0)
             }
@@ -142,7 +152,7 @@ struct DrawerView: View {
                     Capsule()
                         .fill(MaxTheme.ColorToken.surfaceMuted.color)
                         .padding(.leading, -DrawerMetrics.selectedHighlightLeadingOverhang)
-                        .padding(.trailing, DrawerMetrics.selectedHighlightTrailingInset)
+                        .padding(.trailing, -DrawerMetrics.selectedHighlightTrailingOverhang)
                 }
             }
             .frame(height: DrawerMetrics.rowTouchHeight)
@@ -153,21 +163,30 @@ struct DrawerView: View {
         .accessibilityAddTraits(tab.id == selectedID ? [.isSelected] : [])
     }
 
+    /// A row's outline icon, left-aligned in the drawer's 32 pt column so
+    /// every label starts 56 pt from the edge.
+    private func rowIcon(_ icon: MaxIcon, size: CGFloat, color: MaxTheme.ColorToken) -> some View {
+        icon.image
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundStyle(color.color)
+            .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
+            .accessibilityHidden(true)
+    }
+
     // MARK: - Side chats
 
     /// "SIDE CHATS": one row per conversation other than the open one, or the caption
-    /// when there are none. A row opens the chat; a long press renames it.
+    /// when there are none or the Mac cannot be reached. A row opens the chat; a long
+    /// press renames it.
     private var sideChatsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             RowDivider()
             MaxTheme.text("Side chats", style: .sectionHeader)
             if sideChats.isEmpty {
-                MaxTheme.text(
-                    sideChatSearchQuery(searchText) == nil
-                        ? "Chats you start show up here." : "No chats match your search.",
-                    style: .rowSubtitle,
-                    color: .textSecondary
-                )
+                MaxTheme.text(emptyCaption, style: .rowSubtitle, color: .textSecondary)
             } else {
                 VStack(spacing: 0) {
                     ForEach(sideChats) { chat in
@@ -176,8 +195,33 @@ struct DrawerView: View {
                 }
             }
             if let failure = sideChatsFailure {
-                MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                failureLine(failure)
             }
+        }
+    }
+
+    private var emptyCaption: LocalizedStringResource {
+        switch chatsAvailability {
+        case .unreachable:
+            return "Your chats show up here when Max is reachable again."
+        case .available:
+            return sideChatSearchQuery(searchText) == nil
+                ? "Chats you start will show up here." : "No chats match your search."
+        }
+    }
+
+    /// A load or rename failure: the red glyph, the owner's words in `caption`.
+    private func failureLine(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            MaxIcon.alert.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .accessibilityHidden(true)
+            MaxTheme.verbatim(text, style: .caption)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -185,17 +229,20 @@ struct DrawerView: View {
         Button {
             onOpenSideChat(chat.id)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(chat.title, style: .body)
-                    .lineLimit(1)
-                if let preview = chat.preview {
-                    MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: MaxTheme.Spacing.drawerRowSpacing) {
+                rowIcon(.chat, size: 20, color: .textSecondary)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
+                VStack(alignment: .leading, spacing: 2) {
+                    MaxTheme.verbatim(chat.title, style: .body)
                         .lineLimit(1)
+                    if let preview = chat.preview {
+                        MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)
+                            .lineLimit(1)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, MaxTheme.Spacing.drawerIconColumn + MaxTheme.Spacing.drawerRowSpacing)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
             .frame(minHeight: DrawerMetrics.rowTouchHeight)
             .contentShape(Rectangle())
         }
@@ -219,6 +266,8 @@ struct DrawerView: View {
 
     // MARK: - Footer
 
+    /// Settings always opens; search and compose need the Mac, so they wait
+    /// for the connection, dimmed, instead of failing on the first send.
     private var footer: some View {
         HStack(spacing: 12) {
             CircleIconButton(
@@ -228,16 +277,22 @@ struct DrawerView: View {
                 action: onSettings
             )
             searchField
+                .disabled(chatsAvailability == .unreachable)
+                .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
             CircleIconButton(
                 icon: .squarePen,
                 label: String(localized: "Start a new chat"),
                 diameter: drawerButtonSize,
                 action: onNewChat
             )
+            .disabled(chatsAvailability == .unreachable)
+            .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
         }
     }
 
-    /// The search capsule, now a real field: typing filters the side chats.
+    /// The search capsule, a real field: typing filters the side chats. The
+    /// same `surface` fill, hairline and shadow as the circles beside it, so
+    /// the footer reads as one family.
     private var searchField: some View {
         HStack(spacing: 8) {
             MaxIcon.search.image
@@ -262,7 +317,15 @@ struct DrawerView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: drawerButtonSize)
-        .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
+        .shadow(
+            color: .black.opacity(MaxTheme.Shadow.circleOpacity),
+            radius: MaxTheme.Shadow.circleRadius,
+            y: MaxTheme.Shadow.circleY
+        )
     }
 
     /// The footer circles, at the sheet's 44 pt size.

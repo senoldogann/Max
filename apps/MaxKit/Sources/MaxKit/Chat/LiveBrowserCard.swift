@@ -9,6 +9,9 @@ import SwiftUI
 /// renders it. No animated transitions: the card appears and leaves with the
 /// transcript's own changes, so Reduce Motion stays still.
 public struct LiveBrowserCard: View {
+    /// The globe tile in the header: smaller than a list avatar, so the
+    /// live frame below stays the card's subject.
+    private static let headerTileSize: CGFloat = 48
     let model: LiveViewModel
     /// The current step in words, for example "youtube.com'da geziniyor".
     let stepText: String
@@ -25,7 +28,7 @@ public struct LiveBrowserCard: View {
             header
             LiveBrowserView(model: model)
             ChatCardButton(
-                title: "Open browser", fill: .surface, ink: .textPrimary, action: onOpenBrowser
+                title: "Open browser", fill: .surfaceMuted, ink: .textPrimary, action: onOpenBrowser
             )
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -44,10 +47,7 @@ public struct LiveBrowserCard: View {
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.link.color)
-                .frame(
-                    width: MaxTheme.Spacing.leadingAvatarSize,
-                    height: MaxTheme.Spacing.leadingAvatarSize
-                )
+                .frame(width: Self.headerTileSize, height: Self.headerTileSize)
                 .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

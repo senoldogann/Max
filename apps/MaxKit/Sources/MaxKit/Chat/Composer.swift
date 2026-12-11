@@ -9,48 +9,62 @@ public enum ComposerSendRule {
     }
 }
 
-/// The message composer: a capsule with the field and `mic` or send on the right.
+/// The message composer: a capsule with the field, `mic` or send, and stop
+/// while Max replies.
 ///
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
 /// through the binding, and the closures say what the controls do. While recording, the
 /// field shows the partial transcript and stays uneditable, and the mic control stays put
-/// instead of switching to send, so tapping it again stops dictation.
+/// instead of switching to send, so tapping it again stops dictation. While a reply runs
+/// and the field is empty, a filled stop circle follows the mic; typed text still sends,
+/// and the engine queues it behind the reply.
+///
+/// The round controls draw at 36 pt inside a 44 pt touch target, so the capsule is 48 pt
+/// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
+/// so its edge shows on the light background too.
 public struct Composer: View {
 
     /// The diameter of the round controls on the right.
     private static let controlSize: CGFloat = 36
 
-    @Environment(\.displayScale) private var displayScale
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     @Binding private var text: String
+    private let placeholder: LocalizedStringResource
     private let onSend: () -> Void
     private let onMic: () -> Void
+    private let onStop: (() -> Void)?
     private let isRecording: Bool
 
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
+    ///   - placeholder: What the empty field says: "Message", or why it is disabled.
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
+    ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
     ///   - isRecording: Dictation is recording; the mic control stops it instead of starting it.
     public init(
         text: Binding<String>,
+        placeholder: LocalizedStringResource,
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
+        onStop: (() -> Void)?,
         isRecording: Bool
     ) {
         _text = text
+        self.placeholder = placeholder
         self.onSend = onSend
         self.onMic = onMic
+        self.onStop = onStop
         self.isRecording = isRecording
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             TextField(localized("Message"), text: $text,
-                prompt: MaxTheme.text(localized("Message"), style: .body, color: .textTertiary),
+                prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
                 axis: .vertical
             )
                 .textFieldStyle(.plain)
@@ -60,18 +74,23 @@ public struct Composer: View {
                 .onSubmit { send() }
                 .disabled(isRecording)
                 .accessibilityLabel(Text(localized("Message")))
-            trailingControl
+            trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .frame(minHeight: Self.controlSize + 12)
+        .padding(.trailing, 2)
+        .padding(.vertical, 2)
+        .frame(minHeight: MaxTheme.Spacing.minTouchTarget + 4)
         .background(MaxTheme.ColorToken.surface.color, in: Capsule())
         .overlay {
             Capsule()
-                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1 / displayScale)
+                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        .shadow(
+            color: .black.opacity(MaxTheme.Shadow.circleOpacity),
+            radius: MaxTheme.Shadow.circleRadius,
+            y: MaxTheme.Shadow.circleY
+        )
     }
 
     /// Sends only when the draft has content.
@@ -81,30 +100,57 @@ public struct Composer: View {
     }
 
     @ViewBuilder
-    private var trailingControl: some View {
+    private var trailingControls: some View {
         if isRecording {
             Button(action: onMic) {
-                icon(.microphone, color: MaxTheme.ColorToken.destructive.color)
-                    .frame(width: Self.controlSize, height: Self.controlSize)
+                target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Stop dictation")))
         } else if ComposerSendRule.canSend(text) {
             Button { send() } label: {
-                icon(.send, color: Color(pair: appearance.tokens.onAccent))
-                    .frame(width: Self.controlSize, height: Self.controlSize)
-                    .background(Color(pair: appearance.tokens.accent), in: Circle())
+                target(
+                    icon(.send, color: Color(pair: appearance.tokens.onAccent))
+                        .frame(width: Self.controlSize, height: Self.controlSize)
+                        .background(Color(pair: appearance.tokens.accent), in: Circle())
+                )
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))
         } else {
-            Button(action: onMic) {
-                icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color)
-                    .frame(width: Self.controlSize, height: Self.controlSize)
+            HStack(spacing: 0) {
+                Button(action: onMic) {
+                    target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(localized("Record a voice message")))
+                if let onStop {
+                    stopButton(onStop)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Record a voice message")))
         }
+    }
+
+    /// A filled circle in the chat accent with a small rounded square: stop.
+    private func stopButton(_ onStop: @escaping () -> Void) -> some View {
+        Button(action: onStop) {
+            target(
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(Color(pair: appearance.tokens.onAccent))
+                    .frame(width: 12, height: 12)
+                    .frame(width: Self.controlSize, height: Self.controlSize)
+                    .background(Color(pair: appearance.tokens.accent), in: Circle())
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(localized("Stop the reply")))
+    }
+
+    /// A control's 44 pt touch target around its smaller drawing.
+    private func target(_ content: some View) -> some View {
+        content
+            .frame(width: MaxTheme.Spacing.minTouchTarget, height: MaxTheme.Spacing.minTouchTarget)
+            .contentShape(Circle())
     }
 
     private func icon(_ icon: MaxIcon, color: Color) -> some View {

@@ -1,14 +1,17 @@
+import CoreGraphics
 import Foundation
-import SwiftUI
 
-/// One block of the Markdown chat and memory documents render: a paragraph,
-/// a list item, or (in documents only) a heading. The text inside a block
-/// still carries its inline Markdown; `MarkdownInline` styles that.
+/// One block of the Markdown chat and memory documents render: a heading, a
+/// paragraph, a list item, a fenced code block or a horizontal rule. The
+/// text inside a heading, paragraph or list item still carries its inline
+/// Markdown; `MarkdownInline` styles that. Code is kept exactly as written.
 enum MarkdownBlock: Equatable {
     case heading(level: Int, text: String)
     case paragraph(String)
     case bullet(text: String, indent: Int)
     case numbered(number: Int, text: String, indent: Int)
+    case code(String)
+    case rule
 }
 
 /// Splits Markdown into blocks, line by line.
@@ -16,12 +19,15 @@ enum MarkdownBlock: Equatable {
 /// "- item", "* item" and "• item" are bullets, "1. item" and "1) item"
 /// keep their number, and leading spaces indent a list item one level per
 /// two spaces. An indented line that starts no item continues the item
-/// above it. Headings parse only where `headings` is set, so a chat bubble
-/// never grows one. Blank lines separate paragraphs. The parser is pure,
-/// so the tests cover it without a view.
-func markdownBlocks(_ content: String, headings: Bool) -> [MarkdownBlock] {
+/// above it. "# Title" to "###### Title" are headings, a line of three or
+/// more `-`, `*` or `_` is a rule, and the lines between two ``` fences
+/// are one code block (an unclosed fence runs to the end). Blank lines
+/// separate paragraphs. The parser is pure, so the tests cover it without
+/// a view.
+func markdownBlocks(_ content: String) -> [MarkdownBlock] {
     var blocks: [MarkdownBlock] = []
     var paragraph: [String] = []
+    var code: [String]?
     var canContinueItem = false
 
     func flushParagraph() {
@@ -34,10 +40,25 @@ func markdownBlocks(_ content: String, headings: Bool) -> [MarkdownBlock] {
     for line in content.components(separatedBy: .newlines) {
         let trimmed = line.drop(while: { $0 == " " })
         let indent = (line.count - trimmed.count) / 2
-        if trimmed.isEmpty {
+        if let open = code {
+            if trimmed.hasPrefix("```") {
+                blocks.append(.code(open.joined(separator: "\n")))
+                code = nil
+            } else {
+                code = open + [line]
+            }
+        } else if trimmed.hasPrefix("```") {
+            flushParagraph()
+            code = []
+            canContinueItem = false
+        } else if trimmed.isEmpty {
             flushParagraph()
             canContinueItem = false
-        } else if headings, let heading = markdownHeading(String(trimmed)) {
+        } else if isMarkdownRule(String(trimmed)) {
+            flushParagraph()
+            blocks.append(.rule)
+            canContinueItem = false
+        } else if let heading = markdownHeading(String(trimmed)) {
             flushParagraph()
             blocks.append(heading)
             canContinueItem = false
@@ -59,7 +80,32 @@ func markdownBlocks(_ content: String, headings: Bool) -> [MarkdownBlock] {
         }
     }
     flushParagraph()
+    if let open = code {
+        blocks.append(.code(open.joined(separator: "\n")))
+    }
     return blocks
+}
+
+/// The space above `block` when `previous` sits right above it: list items
+/// stay close together, a heading stays close to what it introduces, and
+/// every other pair of blocks gets a paragraph gap. Nil above means the
+/// block is the first one.
+func markdownBlockSpacing(above previous: MarkdownBlock?, block: MarkdownBlock) -> CGFloat {
+    guard let previous else { return 0 }
+    switch (previous, block) {
+    case (.bullet, .bullet), (.bullet, .numbered), (.numbered, .bullet), (.numbered, .numbered):
+        return 4
+    case (.heading, _):
+        return 6
+    default:
+        return 10
+    }
+}
+
+private func isMarkdownRule(_ line: String) -> Bool {
+    let marks = line.filter { $0 != " " }
+    guard marks.count >= 3, let first = marks.first, "-*_".contains(first) else { return false }
+    return marks.allSatisfy { $0 == first }
 }
 
 private func markdownHeading(_ line: String) -> MarkdownBlock? {
@@ -90,94 +136,7 @@ private func continuing(_ block: MarkdownBlock, with line: String) -> MarkdownBl
         .bullet(text: text + " " + line, indent: indent)
     case .numbered(let number, let text, let indent):
         .numbered(number: number, text: text + " " + line, indent: indent)
-    case .heading, .paragraph:
+    case .heading, .paragraph, .code, .rule:
         nil
-    }
-}
-
-/// Renders Markdown blocks the same way in a chat bubble and in a memory
-/// document: bullets, numbers, bold, italics and inline code all match.
-struct MarkdownBlocksView: View {
-    let content: String
-    var headings = false
-    /// False renders the whole text as one inline paragraph, list markers
-    /// and all — the owner's bubble.
-    var lists = true
-    var foreground: Color = MaxTheme.TextStyle.body.colorToken.color
-    /// Inline code takes the secondary color, except on the owner's
-    /// inverted bubble, where it keeps the bubble's ink.
-    var codeForeground: Color? = MaxTheme.ColorToken.textSecondary.color
-    /// Links take the `link` token; a chat bubble passes its theme's link color.
-    var linkColor: Color = MaxTheme.ColorToken.link.color
-
-    @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 5
-    @ScaledMetric(relativeTo: .body) private var indentStep: CGFloat = 16
-
-    private var blocks: [MarkdownBlock] {
-        lists ? markdownBlocks(content, headings: headings) : [.paragraph(content)]
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) {
-                _, block in
-                blockView(block)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func blockView(_ block: MarkdownBlock) -> some View {
-        switch block {
-        case .heading(let level, let text):
-            inlineText(text)
-                .font(level == 1 ? MaxTheme.TextStyle.profileName.font : MaxTheme.TextStyle.rowTitle.font)
-        case .paragraph(let text):
-            inlineText(text)
-        case .bullet(let text, let indent):
-            listRow(marker: "•", text: text, indent: indent)
-        case .numbered(let number, let text, let indent):
-            listRow(marker: "\(number).", text: text, indent: indent)
-        }
-    }
-
-    private func listRow(marker: String, text: String, indent: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(marker)
-                .font(MaxTheme.TextStyle.body.font)
-                .foregroundStyle(foreground)
-            inlineText(text)
-        }
-        .padding(.leading, indentStep * CGFloat(indent))
-    }
-
-    private func inlineText(_ text: String) -> some View {
-        Text(styledInline(text))
-            .font(MaxTheme.TextStyle.body.font)
-            .foregroundStyle(foreground)
-            .lineSpacing(lineSpacing)
-    }
-
-    /// The text with its inline Markdown, links in `linkColor` and
-    /// code in the code face.
-    private func styledInline(_ text: String) -> AttributedString {
-        var attributed = MarkdownInline.attributed(text)
-        let references = MarkdownInline.referenceRanges(in: attributed)
-        let runs = attributed.runs.map { ($0.range, $0.link, $0.inlinePresentationIntent) }
-        for (range, link, intent) in runs {
-            if link != nil {
-                attributed[range].foregroundColor = linkColor
-                attributed[range].underlineStyle = .none
-            } else if intent?.contains(.code) == true {
-                attributed[range].font = MaxTheme.TextStyle.code.font
-                if let codeForeground {
-                    attributed[range].foregroundColor = codeForeground
-                }
-            }
-        }
-        for range in references {
-            attributed[range].foregroundColor = linkColor
-        }
-        return attributed
     }
 }

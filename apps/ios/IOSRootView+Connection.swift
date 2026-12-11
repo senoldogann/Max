@@ -21,7 +21,7 @@ extension IOSRootView {
                 let server = try await client.serverInfo()
                 if let side = updateSide(compatibility(server: server, client: .current)) {
                     becomeUnavailable(
-                        reason: IOSConnection.updateReason(side: side, engineAPIVersion: server.apiVersion),
+                        reason: IOSConnection.updateReason(side: side),
                         transition: .unavailableUpdateNeeded(side)
                     )
                     return

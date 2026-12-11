@@ -259,7 +259,7 @@ extension ChatSession {
             if language != nil { stopSpeaking() }
             if isConnectionError(error) {
                 // Let the version watch recover from stored state on reconnect.
-                transcript.isRunning = false
+                transcript = losingRunStream(transcript)
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else {
                 transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
@@ -274,7 +274,22 @@ private func pendingSaveError() -> String {
     String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
 }
 
-private func isEngineStopping(_ error: Error) -> Bool {
+/// Whether maxd answered 503 because it is shutting down.
+func isEngineStopping(_ error: Error) -> Bool {
     guard let clientError = error as? MaxClientError, case .http(503, _) = clientError else { return false }
     return true
+}
+
+/// The transcript after the reply stream dropped with the engine: nothing
+/// on screen says Max is still at work (no running flag, tool, host or
+/// browser card), while the half-collected reply stays hidden and the
+/// owner's message keeps its run, so the reload on reconnect puts the
+/// stored outcome in their place.
+func losingRunStream(_ transcript: ChatTranscript) -> ChatTranscript {
+    var next = transcript
+    next.isRunning = false
+    next.activeToolName = nil
+    next.browserUsedInRun = false
+    next.browserHost = nil
+    return next
 }

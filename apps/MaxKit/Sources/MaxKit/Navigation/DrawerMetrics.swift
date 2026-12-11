@@ -8,8 +8,9 @@ public enum DrawerMetrics {
     /// How far the selected row's capsule reaches left of the row content, past the icon.
     public static let selectedHighlightLeadingOverhang: CGFloat = 10
 
-    /// How far the selected row's capsule stops short of the row's right edge.
-    public static let selectedHighlightTrailingInset: CGFloat = 12
+    /// How far the selected row's capsule reaches right of the row content, so it
+    /// overhangs the label column by the same amount on both sides.
+    public static let selectedHighlightTrailingOverhang: CGFloat = 10
 
     /// A row's touch height: its visual height, at least the smallest touch target.
     public static var rowTouchHeight: CGFloat {

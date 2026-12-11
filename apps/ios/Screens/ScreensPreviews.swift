@@ -34,6 +34,7 @@ private struct DrawerViewPreview: View {
                 DrawerSideChat(id: "2", title: "New chat", preview: nil, activityAt: nil),
             ],
             sideChatsFailure: nil,
+            chatsAvailability: .available,
             searchText: $searchText,
             onSelect: { _ in },
             onSearch: { _ in },

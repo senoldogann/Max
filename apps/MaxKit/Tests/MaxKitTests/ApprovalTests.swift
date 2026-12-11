@@ -82,6 +82,17 @@ final class ApprovalTests: XCTestCase {
         XCTAssertNil(transcript.approvals[0].decisionError)
     }
 
+    func testChatDecisionFailureUsesTheAppsOwnWords() {
+        XCTAssertEqual(
+            approvalDecisionErrorText(
+                for: MaxClientError.http(statusCode: 409, body: #"{"detail":"engine words"}"#)
+            ),
+            String(localized: "This approval is no longer pending.", bundle: .module)
+        )
+        let proxyDown = MaxClientError.http(statusCode: 502, body: "<html>Bad Gateway</html>")
+        XCTAssertEqual(approvalDecisionErrorText(for: proxyDown), ownerFacingErrorText(for: proxyDown))
+    }
+
     func testFailedDecisionKeepsTheCardPendingWithMaxdsMessage() {
         let message = decisionErrorMessage(
             for: MaxClientError.http(

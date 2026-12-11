@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One chat bubble.
 ///
-/// Assistant messages sit on the left in `surfaceMuted` without an avatar; the owner's
+/// Assistant messages sit on the left in `assistantBubble` without an avatar; the owner's
 /// messages sit on the right in the chat theme's bubble color. See `docs/design.md`,
 /// "Screens and components → Chat".
 ///
@@ -53,8 +53,9 @@ public struct MessageBubble: View {
             .accessibilityLabel(spokenText)
     }
 
-    /// Assistant bubbles render Markdown blocks, lists included; the owner's
-    /// stay a single run of inline text.
+    /// Assistant bubbles render Markdown blocks: lists, code, rules and
+    /// headings, every heading at `rowTitle` so a reply never outgrows its
+    /// text. The owner's stay a single run of inline text.
     @ViewBuilder
     private var content: some View {
         if message.role.isOwner {
@@ -66,14 +67,22 @@ public struct MessageBubble: View {
                 linkColor: linkColor
             )
         } else {
-            MarkdownBlocksView(content: message.text, foreground: foregroundColor, linkColor: linkColor)
+            MarkdownBlocksView(
+                content: message.text,
+                headingScale: .bubble,
+                foreground: foregroundColor,
+                // The code face marks inline code; textSecondary would miss
+                // 4.5:1 on the light assistant bubble.
+                codeForeground: nil,
+                linkColor: linkColor
+            )
         }
     }
 
     private var backgroundColor: Color {
         message.role.isOwner
             ? Color(pair: appearance.tokens.userBubble)
-            : MaxTheme.ColorToken.surfaceMuted.color
+            : MaxTheme.ColorToken.assistantBubble.color
     }
 
     private var foregroundColor: Color {
