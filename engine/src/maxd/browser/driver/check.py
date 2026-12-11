@@ -44,6 +44,7 @@ from maxd.browser.driver.check_logic import (
 )
 from maxd.browser.driver.check_probe import FRAME_ON_TOP_SCRIPT, UNDER_SCRIPT
 from maxd.browser.driver.check_scan import (
+    READ_GRACE_S,
     crop_check,
     find_checks,
     frame_offset,
@@ -123,12 +124,15 @@ async def _covered_by(check: Check, point: tuple[float, float]) -> str:
 
 
 async def _confirm_press(
-    page: Page, front: Check, watched: set[Frame]
+    page: Page, front: Check, watched: set[Frame], deadline: float
 ) -> tuple[_Press | None, Reading, str]:
     """Read the page again just before a press: the check must be where it was
     read, or settled in a new place, and be the element under the pixel.
-    Returns what to press, or ``None`` with the reading and why not."""
-    reading: Reading = await find_checks(page, watched)
+    Returns what to press, or ``None`` with the reading and why not. The
+    reads end by ``deadline``, which callers give the poll reads' grace past
+    the attempt's end: an attempt that starts late must not report a
+    readable page as unreadable."""
+    reading: Reading = await find_checks(page, watched, deadline)
     if checks_passed(reading.checks):
         return (None, reading, "it passed before it was pressed")
     now: Check | None = counterpart(reading.checks, front)
@@ -138,7 +142,7 @@ async def _confirm_press(
         if reads > _SETTLE_READS:
             return (None, reading, "it kept moving, so nothing was pressed")
         await asyncio.sleep(_POLL_S)
-        reading = await find_checks(page, watched)
+        reading = await find_checks(page, watched, deadline)
         if checks_passed(reading.checks):
             return (None, reading, "it passed before it was pressed")
         before: Check = now
@@ -175,7 +179,7 @@ async def _hold(
                 # A widget that watches the pointer for a move while it is down sees one.
                 await page.mouse.move(x + 1, y + 1)
                 jiggled = True
-            reading: Reading = await find_checks(page, watched)
+            reading: Reading = await find_checks(page, watched, limit)
             now = next(
                 (
                     one
@@ -285,7 +289,7 @@ async def pass_human_check(
     started: float = time.monotonic()
     deadline: float = started + timeout_s
     watched: set[Frame] = set()
-    reading: Reading = await find_checks(page, watched)
+    reading: Reading = await find_checks(page, watched, deadline)
     outcome, front = await entry(page, reading, started, timeout_s, authorized)
     if outcome is not None:
         return outcome
@@ -297,7 +301,7 @@ async def pass_human_check(
     while attempts < _MAX_ATTEMPTS and time.monotonic() < deadline:
         attempts += 1
         attempt_until = min(deadline, time.monotonic() + timeout_s / _MAX_ATTEMPTS)
-        press, last, why = await _confirm_press(page, front, watched)
+        press, last, why = await _confirm_press(page, front, watched, attempt_until + READ_GRACE_S)
         if press is None:
             left = _MAX_ATTEMPTS - attempts
             outcome = await read_after(

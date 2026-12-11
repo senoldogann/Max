@@ -162,3 +162,15 @@ def test_find_with_no_match_says_so_inside_the_fence() -> None:
     found = render_find(_snapshot(_FIND_PAGE, "https://shop.example/"), "missing", "n1")
     assert "# no matches on this page" in found.text
     assert found.refs == ()
+
+
+def test_find_over_budget_says_search_narrower_and_names_the_limit() -> None:
+    page = "\n".join(
+        f'- button "shoes {"x" * 380} {n}" [ref=e{n}] [box=10,{n * 40},200,32]' for n in range(35)
+    )
+    found = render_find(_snapshot(page, "https://shop.example/"), "shoes", "n1")
+    assert len(found.text) <= VIEW_BUDGET_CHARS
+    assert "# 30 matching lines (the first 30; there may be more)" in found.text
+    assert "# truncated:" in found.text
+    assert "search with narrower text" in found.text
+    assert "scroll, then look again" not in found.text
