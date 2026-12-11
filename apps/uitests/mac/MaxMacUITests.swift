@@ -123,9 +123,10 @@ final class MaxMacUITests: XCTestCase {
     /// Activity has loaded when its refresh button is up and the column
     /// shows the empty state or at least one row. A failed load shows an
     /// error line instead of either, so this fails rather than passing on
-    /// the toolbar alone. Row labels start with the kind ("Zamanlanmış
-    /// iş, …" or "Ana sohbet, …"); the comma keeps the sidebar's own
-    /// "Ana sohbet" row from counting as an activity row.
+    /// the toolbar alone. Row labels start with what was asked and name
+    /// the chat they came from ("…, Ana sohbet · …", "…, Zamanlanmış
+    /// iş · …", or a waiting row's "Onayınızı bekliyor: …"); the " ·"
+    /// keeps the sidebar's own "Ana sohbet" row from counting as a row.
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
         XCTAssertTrue(
@@ -135,11 +136,13 @@ final class MaxMacUITests: XCTestCase {
         // On macOS a plain SwiftUI Text exposes its string as the
         // accessibility value, not the label; rows carry explicit labels.
         let predicate = NSPredicate(
-            format: "label == %@ OR value == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+            format: "label == %@ OR value == %@ OR label CONTAINS %@ OR label CONTAINS %@"
+                + " OR label CONTAINS %@",
             E2EHarness.Label.activityEmpty,
             E2EHarness.Label.activityEmpty,
-            "Zamanlanmış iş,",
-            "\(E2EHarness.Label.mainChat),"
+            "Zamanlanmış iş ·",
+            "\(E2EHarness.Label.mainChat) ·",
+            "Onayınızı bekliyor"
         )
         let loaded = app.descendants(matching: .any).matching(predicate).firstMatch
         if !loaded.waitForExistence(timeout: 15) {

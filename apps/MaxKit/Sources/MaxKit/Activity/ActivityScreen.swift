@@ -91,8 +91,8 @@ public struct ActivityScreen: View {
     }
 }
 
-/// One timeline row: the tinted icon circle, what Max did, the chat title and
-/// the time.
+/// One timeline row: the tinted icon circle, what was asked, which chat it
+/// came from and what Max did, and the time.
 ///
 /// Every row is a button: a row carrying an approval id opens that approval,
 /// every other row opens its conversation.
@@ -160,31 +160,23 @@ private struct ActivityRow: View {
         .accessibilityLabel(accessibilityText(timeText: timeText))
     }
 
-    /// What Max did, in words; the chat's own title sits under it.
+    /// What was asked, so two runs in one chat read differently.
     private var rowTitleText: String {
-        activityActionTitleText(for: item, locale: .current)
+        activityTitleText(for: item, locale: .current)
     }
 
-    /// The chat title under the action words, else the row's detail.
+    /// Which chat it came from and what Max did, else the row's detail.
     private var secondText: String {
         activitySecondaryText(for: item, locale: .current)
             ?? activityDetailText(for: item, locale: .current)
     }
 
     /// The row read as one sentence, so a screen reader does not stop on the glyph.
-    /// The parts are already localized or dynamic, so the sentence itself is verbatim.
+    /// It starts with what was asked, the visible title; the parts are already
+    /// localized or dynamic, so the sentence itself is verbatim.
     private func accessibilityText(timeText: String) -> Text {
         let suffix = secondText.isEmpty ? "" : ", \(secondText)"
-        return Text(verbatim: "\(kindLabel(item.kind)), \(rowTitleText)\(suffix), \(timeText)")
-    }
-
-    private func kindLabel(_ kind: ActivityKind) -> String {
-        switch kind {
-        case .chat: return String(localized: "Chat", bundle: .module)
-        case .scheduled: return String(localized: "Scheduled work", bundle: .module)
-        case .interrupted: return String(localized: "Interrupted", bundle: .module)
-        case .failed: return String(localized: "Failed", bundle: .module)
-        }
+        return Text(verbatim: "\(rowTitleText)\(suffix), \(timeText)")
     }
 }
 

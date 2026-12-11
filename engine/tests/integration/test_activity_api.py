@@ -115,6 +115,33 @@ def test_activity_lists_chat_failed_and_interrupted_runs(tmp_path: Path) -> None
         assert len(limited.json()) == 1
 
 
+def test_activity_names_each_run_by_what_was_asked(tmp_path: Path) -> None:
+    settings, client = _client(tmp_path)
+    with client:
+        created = client.post("/v1/conversations", json={})
+        assert created.status_code == 201
+        conversation_id = str(created.json()["id"])
+        run_ids = []
+        for text in ("browse the news", "browse the weather"):
+            posted = client.post(
+                f"/v1/conversations/{conversation_id}/messages", json={"text": text}
+            )
+            assert posted.status_code == 201
+            run_ids.append(str(posted.json()["run_id"]))
+        for run_id in run_ids:
+            _wait_finished(settings, run_id)
+
+        response = client.get("/v1/activity", params={"limit": 10})
+        assert response.status_code == 200
+        items = cast(list[JsonObject], response.json())
+        by_id = {str(item["id"]): item for item in items}
+        assert by_id[run_ids[0]]["title"] == "browse the news"
+        assert by_id[run_ids[1]]["title"] == "browse the weather"
+        assert by_id[run_ids[0]]["is_main_chat"] is True
+        assert by_id[run_ids[1]]["is_main_chat"] is True
+        assert by_id[run_ids[0]]["conversation_title"] is None
+
+
 def test_activity_requires_auth_and_a_bounded_limit(tmp_path: Path) -> None:
     _, client = _client(tmp_path)
     with client:
