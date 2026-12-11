@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import ImageIO
 import SwiftUI
 
 /// The round Max avatar playing the clip for its state, by the rules in `docs/avatar-motion.md`.
@@ -50,7 +51,8 @@ public struct AvatarView: View {
                 .padding(background == nil ? 0 : size * 0.07)
         }
         .frame(width: size, height: size)
-        .clipShape(Circle())
+        // No clip here: the disc is a circle already and the mascot clips itself, so the
+        // avatar over scrolling content costs one circular clip, not two.
         .overlay {
             if colorScheme == .dark {
                 Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
@@ -125,7 +127,8 @@ private struct StillReaction: Equatable {
     let playsVideo: Bool
 }
 
-/// One state's clip, created when it appears and released when it goes.
+/// One state's clip, taken from the shared players when it appears and handed back when it
+/// goes, so a tab switch pauses and resumes a looping clip instead of rebuilding its player.
 private struct AvatarClipView: View {
     let state: AvatarState
     let onFinished: (AvatarState) -> Void
@@ -145,35 +148,34 @@ private struct AvatarClipView: View {
             }
         }
         .onAppear {
-            let clip = AvatarClipPlayer(state: state)
-            self.clip = clip
-            clip.player.play()
+            clip = AvatarClipPlayers.shared.acquire(state)
         }
         .onDisappear {
-            clip?.player.pause()
+            if let clip {
+                AvatarClipPlayers.shared.release(clip, state: state)
+            }
             clip = nil
         }
     }
 }
 
-/// The static master frame every clip starts and ends on.
+/// The static master frame every clip starts and ends on, at the size the avatar draws it
+/// (see `AvatarMedia.masterImageName`). Decoded once, when first shown, rather than lazily
+/// on a later draw.
 @MainActor
 enum AvatarMaster {
     static let image: Image = {
         guard let url = Bundle.module.url(forResource: AvatarMedia.masterImageName, withExtension: "jpg") else {
             preconditionFailure("MaxKit is missing \(AvatarMedia.masterImageName).jpg")
         }
-        #if os(macOS)
-        guard let image = NSImage(contentsOf: url) else {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(
+                source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+            )
+        else {
             preconditionFailure("MaxKit cannot decode \(url.lastPathComponent)")
         }
-        return Image(nsImage: image)
-        #else
-        guard let image = UIImage(contentsOfFile: url.path) else {
-            preconditionFailure("MaxKit cannot decode \(url.lastPathComponent)")
-        }
-        return Image(uiImage: image)
-        #endif
+        return Image(decorative: image, scale: 1)
     }()
 }
 

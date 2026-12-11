@@ -10,6 +10,7 @@ assets/brand/
 ├── manifest.json                 # Machine-readable registry (15 states)
 ├── avatar/
 │   ├── max-avatar-master.jpg     # 2K (2048x2048) original Pebble keyframe
+│   ├── max-avatar-still-384.jpg  # idle clip's first frame at 384x384, the in-app still under the clips
 │   └── max-avatar-1024.png       # 1024x1024 PNG for iOS/macOS AppIcon & Asset Catalog
 └── animations/
     └── <state>/

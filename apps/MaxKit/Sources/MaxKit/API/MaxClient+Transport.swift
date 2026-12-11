@@ -109,7 +109,7 @@ extension MaxClient {
                 )
                 throw MaxClientError.invalidResponse
             }
-            if method == "GET", route == "v1/version", (200..<300).contains(http.statusCode) {
+            if isReportPoll(method: method, route: route), (200..<300).contains(http.statusCode) {
                 await diagnostics.record(
                     .poll(at: .now, route: route, status: http.statusCode, count: 1)
                 )

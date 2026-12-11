@@ -317,15 +317,7 @@ struct DrawerView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: drawerButtonSize)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
-        .shadow(
-            color: .black.opacity(MaxTheme.Shadow.circleOpacity),
-            radius: MaxTheme.Shadow.circleRadius,
-            y: MaxTheme.Shadow.circleY
-        )
+        .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
     }
 
     /// The footer circles, at the sheet's 44 pt size.

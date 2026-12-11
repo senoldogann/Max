@@ -4,6 +4,16 @@ import XCTest
 
 final class FeedIdeasTests: XCTestCase {
 
+    // MARK: - Reloading on appear
+
+    func testAListReloadsOnAppearOnlyOnceStale() {
+        let loaded = Date(timeIntervalSince1970: 1_767_000_000)
+        XCTAssertTrue(needsReloadOnAppear(loadedAt: nil, now: loaded, maxAge: 60))
+        XCTAssertFalse(needsReloadOnAppear(loadedAt: loaded, now: loaded.addingTimeInterval(59), maxAge: 60))
+        XCTAssertTrue(needsReloadOnAppear(loadedAt: loaded, now: loaded.addingTimeInterval(60), maxAge: 60))
+        XCTAssertTrue(needsReloadOnAppear(loadedAt: loaded, now: loaded.addingTimeInterval(-1), maxAge: 60))
+    }
+
     // MARK: - Feed decoding
 
     func testAFeedRowDecodes() throws {

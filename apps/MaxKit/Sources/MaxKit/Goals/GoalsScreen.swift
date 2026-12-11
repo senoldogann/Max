@@ -23,7 +23,7 @@ public struct GoalsScreen: View {
             }
             content
         }
-        .task { await session.load() }
+        .task { await session.loadIfStale(now: .now) }
         .sheet(item: $creatingCategory) { category in
             CreateGoalSheet(session: session, category: category)
         }
@@ -58,7 +58,9 @@ public struct GoalsScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if session.isLoading && session.goals.isEmpty {
+        // The goals first: with goals on screen a refresh's `isLoading` is
+        // never read, so it cannot redraw the rows twice.
+        if session.goals.isEmpty && session.isLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel(Text(localized("Loading goals")))
@@ -137,7 +139,7 @@ public struct GoalsScreen: View {
     }
 
     private func goalRows(_ goals: [Goal]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(goals) { goal in
                 GoalRow(
                     goal: goal,

@@ -27,6 +27,10 @@ public final class IdeasSession {
     /// list from an unloaded one.
     public private(set) var hasLoaded = false
 
+    /// When the last fetch succeeded; a failed one leaves it, so the next
+    /// appearance tries again. Not observed: no view reads it.
+    @ObservationIgnored private var loadedAt: Date?
+
     private let client: MaxClient
 
     public init(client: MaxClient) {
@@ -51,10 +55,21 @@ public final class IdeasSession {
         do {
             ideas = try await client.ideas()
             hasLoaded = true
+            loadedAt = .now
         } catch {
             failure = ownerFacingErrorText(for: error)
         }
         isLoading = false
+    }
+
+    /// Loads when the screen appears, unless the last load is younger than
+    /// `screenFreshnessInterval`: switching back to the screen shows the
+    /// rows already there instead of fetching and rebuilding them.
+    public func loadIfStale(now: Date) async {
+        guard needsReloadOnAppear(
+            loadedAt: loadedAt, now: now, maxAge: screenFreshnessInterval
+        ) else { return }
+        await load()
     }
 
     /// Accepts one idea and removes its row. Returns what was created, or

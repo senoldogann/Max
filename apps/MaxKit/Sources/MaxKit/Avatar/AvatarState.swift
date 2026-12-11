@@ -81,6 +81,9 @@ public enum AvatarMedia {
         return url
     }
 
-    /// The static master frame every clip starts and ends on, shown under the video.
-    public static let masterImageName = "max-avatar-master"
+    /// The static master frame every clip starts and ends on, shown under the video: the
+    /// 2048 px master scaled once to 384 px, enough for the largest (112 pt) avatar at 3x.
+    /// Decoding the master itself held 16 MB and cost the main thread a full-size JPEG
+    /// decode on the first frame that showed it.
+    public static let masterImageName = "max-avatar-still-384"
 }
