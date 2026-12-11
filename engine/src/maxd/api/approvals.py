@@ -126,8 +126,8 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
                 status_code=403,
                 detail={
                     "code": "needs_device_key",
-                    "error": "Turn on Face ID or Touch ID for Max in Settings"
-                    " to approve from this device.",
+                    "error": "To approve from this device, remove it on your Mac"
+                    " and pair it again with Face ID or Touch ID on.",
                 },
             ) from None
         except DeviceProofError as error:

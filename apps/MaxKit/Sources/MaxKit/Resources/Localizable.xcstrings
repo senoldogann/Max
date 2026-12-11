@@ -3871,18 +3871,18 @@
         }
       }
     },
-    "Turn on Face ID or Touch ID for Max in Settings to approve from this device." : {
+    "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn on Face ID or Touch ID for Max in Settings to approve from this device."
+            "value" : "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihazdan onaylamak için Ayarlar’da Max için Face ID veya Touch ID’yi aç."
+            "value" : "Bu cihazdan onaylamak için onu Mac'inizden kaldırıp Face ID veya Touch ID açıkken yeniden eşleyin."
           }
         }
       }

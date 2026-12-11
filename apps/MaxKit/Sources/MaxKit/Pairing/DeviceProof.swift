@@ -255,7 +255,7 @@ public func deviceProofFailureText(
     case .deviceLocked:
         key = "Unlock this device and try again."
     case .needsDeviceKey:
-        key = "Turn on Face ID or Touch ID for Max in Settings to approve from this device."
+        key = "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
     }
     return String(
         localized: LocalizedStringResource(key, locale: locale, bundle: .module)

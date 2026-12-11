@@ -30,17 +30,17 @@ final class DeviceKeyRequiredTests: XCTestCase {
     func testTheHintInEnglishAndTurkish() {
         XCTAssertEqual(
             deviceProofFailureText(.needsDeviceKey, locale: Locale(identifier: "en")),
-            "Turn on Face ID or Touch ID for Max in Settings to approve from this device."
+            "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
         )
         XCTAssertEqual(
             deviceProofFailureText(.needsDeviceKey, locale: Locale(identifier: "tr")),
-            "Bu cihazdan onaylamak için Ayarlar’da Max için Face ID veya Touch ID’yi aç."
+            "Bu cihazdan onaylamak için onu Mac'inizden kaldırıp Face ID veya Touch ID açıkken yeniden eşleyin."
         )
         XCTAssertEqual(
             looseningFailureText(
                 for: DeviceProofFailure.needsDeviceKey, locale: Locale(identifier: "en")
             ),
-            "Turn on Face ID or Touch ID for Max in Settings to approve from this device."
+            "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
         )
     }
 
