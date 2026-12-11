@@ -1,0 +1,79 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+/// The pure push parts: token hex encoding and the environment mapping.
+/// No APNs, network or notification center.
+final class PushTests: XCTestCase {
+
+    // MARK: - Hex token
+
+    func testHexTokenEncoding() {
+        XCTAssertEqual(hexPushToken(Data([0x00, 0x0f, 0x10, 0xff, 0xab])), "000f10ffab")
+        XCTAssertEqual(hexPushToken(Data([0xde, 0xad, 0xbe, 0xef])), "deadbeef")
+    }
+
+    func testHexTokenEncodingOfEmptyToken() {
+        XCTAssertEqual(hexPushToken(Data()), "")
+    }
+
+    // MARK: - Environment
+
+    func testEnvironmentMapping() {
+        XCTAssertEqual(pushEnvironment(isDebugBuild: true), .sandbox)
+        XCTAssertEqual(pushEnvironment(isDebugBuild: false), .production)
+        XCTAssertEqual(PushEnvironment.sandbox.rawValue, "sandbox")
+        XCTAssertEqual(PushEnvironment.production.rawValue, "production")
+    }
+}
+
+extension PushTests {
+
+    // MARK: - Payload decoding
+
+    func testDecodesApprovalPayload() {
+        let payload: [String: Any] = [
+            "aps": ["category": "APPROVAL", "alert": ["title": "Max", "body": "Pay?"]],
+            "kind": "approval",
+            "approval_id": "appr_123",
+            "summary": "Pay the invoice",
+        ]
+        XCTAssertEqual(
+            pushKind(userInfo: payload),
+            .approval(id: "appr_123", summary: "Pay the invoice")
+        )
+    }
+
+    func testRejectsApprovalCategoryWithoutKind() {
+        let payload: [String: Any] = [
+            "aps": ["category": "APPROVAL"],
+            "approval_id": "appr_9",
+            "summary": "Pay the invoice",
+        ]
+        XCTAssertNil(pushKind(userInfo: payload))
+    }
+
+    func testRejectsNumericApprovalID() {
+        let payload: [String: Any] = [
+            "aps": ["category": "APPROVAL"],
+            "kind": "approval",
+            "approval_id": 42,
+            "summary": "Pay the invoice",
+        ]
+        XCTAssertNil(pushKind(userInfo: payload))
+    }
+
+    func testDecodesRunFinishedAndBlocked() {
+        XCTAssertEqual(pushKind(userInfo: ["kind": "run_finished"]), .runFinished)
+        XCTAssertEqual(pushKind(userInfo: ["kind": "run_blocked"]), .runBlocked)
+    }
+
+    func testRejectsUnknownAndMalformedPayloads() {
+        XCTAssertNil(pushKind(userInfo: [:]))
+        XCTAssertNil(pushKind(userInfo: ["kind": "something_else"]))
+        XCTAssertNil(pushKind(userInfo: ["kind": "approval"]))
+        XCTAssertNil(pushKind(userInfo: ["kind": "approval", "approval_id": ""]))
+        XCTAssertNil(pushKind(userInfo: ["kind": "approval", "approval_id": true]))
+        XCTAssertNil(pushKind(userInfo: ["aps": ["category": "OTHER"]]))
+    }
+}
