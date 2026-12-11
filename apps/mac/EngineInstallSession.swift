@@ -12,8 +12,7 @@ final class EngineInstallSession {
     private let worker = EngineInstaller(
         home: FileManager.default.homeDirectoryForCurrentUser,
         resources: Bundle.main.resourceURL,
-        bundle: Bundle.main.bundleURL,
-        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        bundle: Bundle.main.bundleURL
     )
 
     @ObservationIgnored private var currentTask: Task<Void, Never>?

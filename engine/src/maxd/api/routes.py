@@ -33,6 +33,7 @@ from maxd.api.responses import (
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.api.settings import RestartSignal, register_settings
+from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
@@ -113,6 +114,24 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
+def _version_router() -> APIRouter:
+    # Version discovery stays reachable for an older app (so it can be
+    # told to update), but still device-authenticated as before.
+    versioned = APIRouter(dependencies=[Depends(require_device_token)])
+    engine_build = read_engine_build(ENGINE_BUILD_FILE)
+
+    @versioned.get("/v1/version")
+    def version() -> VersionOut:
+        return VersionOut(
+            api_version=API_VERSION,
+            engine_version=__version__,
+            engine_build=engine_build,
+            chat_queue=True,
+        )
+
+    return versioned
+
+
 def register_routes(
     settings: Settings,
     app: FastAPI,
@@ -129,13 +148,7 @@ def register_routes(
     protected = APIRouter(
         dependencies=[Depends(require_device_token), Depends(require_api_version)]
     )
-    # Version discovery stays reachable for an older app (so it can be
-    # told to update), but still device-authenticated as before.
-    versioned = APIRouter(dependencies=[Depends(require_device_token)])
-
-    @versioned.get("/v1/version")
-    def version() -> VersionOut:
-        return VersionOut(api_version=API_VERSION, engine_version=__version__, chat_queue=True)
+    versioned = _version_router()
 
     register_conversations(protected, parts.conversation_store, parts.run_store)
     _register_message_route(protected, parts.launcher)

@@ -158,6 +158,8 @@ public struct CreatedRun: Codable, Equatable, Sendable {
 public struct VersionOut: Codable, Equatable, Sendable {
     public var apiVersion: Int
     public var engineVersion: String
+    /// The installed engine's build id; absent from older engines and null in a development checkout.
+    public var engineBuild: String?
     public var chatQueue: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
@@ -168,6 +170,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case apiVersion = "api_version"
         case engineVersion = "engine_version"
+        case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
     }
 }

@@ -97,10 +97,15 @@ class StoppedRunsOut(BaseModel):
 
 
 class VersionOut(BaseModel):
-    """The engine and API versions."""
+    """The engine and API versions.
+
+    ``engine_build`` identifies the exact installed engine source; it is null in a
+    development checkout, which has no build id.
+    """
 
     api_version: int
     engine_version: str
+    engine_build: str | None
     chat_queue: bool
 
 

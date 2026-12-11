@@ -22,7 +22,9 @@ public struct EngineInstallLayout: Sendable {
         FileManager.default.isExecutableFile(atPath: engine.appendingPathComponent(".venv/bin/maxd").path)
     }
 
-    public var version: String? { version(in: engine) }
+    /// The installed tree's build id. A tree installed before build ids holds its marketing
+    /// version in the same receipt instead.
+    public var build: String? { build(in: engine) }
     public var isPending: Bool { FileManager.default.fileExists(atPath: pending(in: engine).path) }
 
     public var databaseBackup: URL? {
@@ -37,20 +39,20 @@ public struct EngineInstallLayout: Sendable {
         try url.lastPathComponent.write(to: backupReceipt(in: source), atomically: true, encoding: .utf8)
     }
 
-    public func prepare(_ source: URL, version: String) throws {
-        try version.write(to: receipt(in: source), atomically: true, encoding: .utf8)
+    public func prepare(_ source: URL, build: String) throws {
+        try build.write(to: receipt(in: source), atomically: true, encoding: .utf8)
         try Data().write(to: pending(in: source), options: .atomic)
     }
 
-    public var failedVersion: String? {
+    public var failedBuild: String? {
         try? String(contentsOf: failedReceipt, encoding: .utf8)
     }
 
-    public func recordFailedVersion(_ version: String) throws {
-        try version.write(to: failedReceipt, atomically: true, encoding: .utf8)
+    public func recordFailedBuild(_ build: String) throws {
+        try build.write(to: failedReceipt, atomically: true, encoding: .utf8)
     }
 
-    public func clearFailedVersion() throws {
+    public func clearFailedBuild() throws {
         try removeIfPresent(failedReceipt)
     }
 
@@ -91,7 +93,7 @@ public struct EngineInstallLayout: Sendable {
         return false
     }
 
-    private func version(in directory: URL) -> String? {
+    private func build(in directory: URL) -> String? {
         try? String(contentsOf: receipt(in: directory), encoding: .utf8)
     }
 

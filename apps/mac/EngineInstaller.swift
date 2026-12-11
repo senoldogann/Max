@@ -8,16 +8,14 @@ actor EngineInstaller {
     private let home: URL
     private let resources: URL?
     private let uv: URL
-    private let version: String?
     private let logURL: URL
     private let process = EngineInstallProcess()
 
-    init(home: URL, resources: URL?, bundle: URL, version: String?) {
+    init(home: URL, resources: URL?, bundle: URL) {
         self.home = home
         self.layout = EngineInstallLayout(root: home.appendingPathComponent("Library/Application Support/Max"))
         self.resources = resources
         self.uv = bundle.appendingPathComponent("Contents/Helpers/uv")
-        self.version = version
         self.logURL = home.appendingPathComponent("Library/Logs/Max/agent.log")
     }
 
@@ -34,7 +32,7 @@ actor EngineInstaller {
             _ = await register()
             return .development
         }
-        guard let version, !version.isEmpty else { throw EngineInstallFailure.unavailableBundle }
+        let build = try bundledBuild()
         try FileManager.default.createDirectory(
             at: layout.root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
@@ -42,11 +40,14 @@ actor EngineInstaller {
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw EngineInstallFailure.busy }
 
-        if !layout.isPending && layout.version == version && layout.hasExecutable {
+        let decision = engineInstallDecision(
+            installed: layout.build, bundled: build, pending: layout.isPending, hasExecutable: layout.hasExecutable
+        )
+        if decision == .current {
             _ = await register()
             return .ready
         }
-        if !layout.isPending && !retry && layout.failedVersion == version {
+        if !layout.isPending && !retry && layout.failedBuild == build {
             throw EngineInstallFailure.previousFailure
         }
         let log = try installLog()
@@ -55,14 +56,14 @@ actor EngineInstaller {
             guard await register() == .enabled else { return .awaitingApproval }
             await report(.starting)
             try await verifyOrRollBack(gate: nil, log: log)
-            if layout.version == version { return .ready }
-            if !retry && layout.failedVersion == version {
+            if layout.build == build { return .ready }
+            if !retry && layout.failedBuild == build {
                 throw EngineInstallFailure.previousFailure
             }
         }
 
         await report(.preparing)
-        let gate = try await prepareAndActivate(version: version, log: log)
+        let gate = try await prepareAndActivate(build: build, log: log)
         guard await register() == .enabled else {
             close(gate)
             return .awaitingApproval
@@ -72,7 +73,20 @@ actor EngineInstaller {
         return .ready
     }
 
-    private func prepareAndActivate(version: String, log: FileHandle) async throws -> Int32 {
+    private func bundledBuild() throws -> String {
+        guard let engine = resources?.appendingPathComponent("engine") else {
+            throw EngineInstallFailure.unavailableBundle
+        }
+        do {
+            return try EngineBuild.read(engine: engine)
+        } catch {
+            Logger(subsystem: "dev.senoldogan.max", category: "engine")
+                .error("Cannot read the bundled engine build id: \(error.localizedDescription, privacy: .public)")
+            throw EngineInstallFailure.unavailableBundle
+        }
+    }
+
+    private func prepareAndActivate(build: String, log: FileHandle) async throws -> Int32 {
         guard let source = resources?.appendingPathComponent("engine"),
               FileManager.default.isExecutableFile(atPath: uv.path)
         else { throw EngineInstallFailure.unavailableBundle }
@@ -96,16 +110,16 @@ actor EngineInstaller {
             directory: stage, environment: environment, log: log, timeout: .seconds(300)
         )
         guard sync == 0 else { throw EngineInstallFailure.prepare }
-        try layout.prepare(stage, version: version)
+        try layout.prepare(stage, build: build)
         let gate = try await holdGate()
         do {
             let lock = try await stopAndLockEngine(log: log)
             defer { close(lock) }
             let backups = EngineDatabaseBackup(root: layout.root)
-            if let backup = try backups.save(oldVersion: layout.version, now: Date()) {
+            if let backup = try backups.save(oldVersion: layout.build, now: Date()) {
                 try layout.recordDatabaseBackup(backup, in: stage)
             }
-            if layout.failedVersion == version { try layout.clearFailedVersion() }
+            if layout.failedBuild == build { try layout.clearFailedBuild() }
             try layout.activate(stage)
             return gate
         } catch {
@@ -118,22 +132,22 @@ actor EngineInstaller {
         var heldGate = gate
         defer { if let heldGate { close(heldGate) } }
         try layout.recoverBackup()
-        guard let installed = layout.version else { throw EngineInstallFailure.unavailableBundle }
+        guard let installed = layout.build else { throw EngineInstallFailure.unavailableBundle }
         if let gate = heldGate {
             close(gate)     // Release just before our restart, after the tree is stable.
             heldGate = nil
         }
-        if layout.failedVersion != installed,
-           await kickstartAndVerify(version: installed, currentAPI: true, log: log)
+        if layout.failedBuild != installed,
+           await kickstartAndVerify(build: installed, currentAPI: true, log: log)
         {
             try layout.finish()
             return
         }
         let databaseBackup = layout.databaseBackup
         do {
-            try layout.recordFailedVersion(installed)
+            try layout.recordFailedBuild(installed)
         } catch {
-            writeInstallLog("Could not save failed-version receipt (\((error as NSError).code)).", to: log)
+            writeInstallLog("Could not save failed-build receipt (\((error as NSError).code)).", to: log)
         }
         let restored: Bool
         do {
@@ -142,14 +156,14 @@ actor EngineInstaller {
             throw EngineInstallFailure.rollbackFailed(databaseBackup)
         }
         if restored {
-            guard await kickstartAndVerify(version: layout.version, currentAPI: false, log: log)
+            guard await kickstartAndVerify(build: layout.build, currentAPI: false, log: log)
             else { throw EngineInstallFailure.rollbackFailed(databaseBackup) }
             throw EngineInstallFailure.rolledBack(databaseBackup)
         }
         throw EngineInstallFailure.firstInstallFailed(databaseBackup)
     }
 
-    private func kickstartAndVerify(version: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
+    private func kickstartAndVerify(build: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
         do {
             // A job launchd is throttling (it exited moments ago, e.g. at the gate)
             // makes kickstart wait out ThrottleInterval (10 s) plus the exit
@@ -163,7 +177,7 @@ actor EngineInstaller {
             writeInstallLog("Health not checked: could not kickstart (\((error as NSError).code)).", to: log)
             return false
         }
-        return await engineIsHealthy(version: version, currentAPI: currentAPI, log: log)
+        return await engineIsHealthy(build: build, currentAPI: currentAPI, log: log)
     }
 
     private func stopAndRestore(log: FileHandle) async throws -> Bool {
@@ -209,7 +223,7 @@ actor EngineInstaller {
         }
     }
 
-    private func engineIsHealthy(version: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
+    private func engineIsHealthy(build: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 1
         config.timeoutIntervalForResource = 1
@@ -232,14 +246,16 @@ actor EngineInstaller {
                 let info = try await client.serverInfo()
                 // Log bounded single-line diagnostics without tokens, response bodies or URLs.
                 let actual = String(decoding: info.engineVersion.utf8.prefix(80), as: UTF8.self).debugDescription
-                observed = "observed version=\(actual) api_version=\(info.apiVersion)"
-                if (version == nil || info.engineVersion == version)
-                    && (!currentAPI || info.apiVersion == ClientVersion.current.apiVersion)
-                {
+                let reported = info.engineBuild.map { String(decoding: $0.utf8.prefix(80), as: UTF8.self) }
+                observed = "observed version=\(actual) build=\(reported ?? "none") api_version=\(info.apiVersion)"
+                let sameEngine = build.map {
+                    engineReportMatches(expected: $0, engineVersion: info.engineVersion, engineBuild: info.engineBuild)
+                } ?? true
+                if sameEngine && (!currentAPI || info.apiVersion == ClientVersion.current.apiVersion) {
                     writeInstallLog("Health ok; \(observed).", to: log)
                     return true
                 }
-                lastError = "engine or API version did not match"
+                lastError = "engine build or API version did not match"
             } catch MaxClientError.http(let statusCode, _) {
                 lastError = "\(route) returned HTTP \(statusCode)"
             } catch {
