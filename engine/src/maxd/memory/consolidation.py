@@ -44,7 +44,7 @@ def should_consolidate(
     in_flight: bool,
     last_finished: datetime | None,
     now: datetime,
-    cooldown: timedelta = COOLDOWN,
+    cooldown: timedelta,
 ) -> bool:
     return (
         size > budget
@@ -88,7 +88,7 @@ def back_up(directory: Path, snapshot: bytes, now: datetime) -> None:
 class MemoryConsolidation:
     """Starts at most one tidy run at a time and accepts its single rewrite."""
 
-    def __init__(self, data_dir: Path, files: MemoryFiles, cooldown: timedelta = COOLDOWN) -> None:
+    def __init__(self, data_dir: Path, files: MemoryFiles, cooldown: timedelta) -> None:
         self._data_dir = data_dir
         self._files = files
         self._cooldown = cooldown

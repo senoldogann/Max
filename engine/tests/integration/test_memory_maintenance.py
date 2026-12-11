@@ -22,7 +22,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -64,7 +64,7 @@ class _Setup:
         self.memory = MemoryTools(files, FullAutoGate())
         browser = BrowserService(BrowserConfig.from_settings(settings))
         self.mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
-        consolidation = MemoryConsolidation(tmp_path, files)
+        consolidation = MemoryConsolidation(tmp_path, files, COOLDOWN)
         self.memory.on_memory_change(consolidation.changed)
         self.restricted: ToolRegistry = consolidation_registry(consolidation)
         self.tidy = LocalMcp(browser, self.restricted, RunTokens())
@@ -248,7 +248,7 @@ def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     browser = BrowserService(BrowserConfig.from_settings(settings))
     tokens = RunTokens()
-    consolidation = MemoryConsolidation(tmp_path, files)
+    consolidation = MemoryConsolidation(tmp_path, files, COOLDOWN)
     mcp = LocalMcp(browser, MemoryTools(files, FullAutoGate()).registry(), tokens)
     shared = LocalMcp(browser, consolidation_registry(consolidation), tokens)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)

@@ -12,6 +12,7 @@ from maxd.schedules.slots import next_slot
 from maxd.store.goals import ScheduleStore
 
 _MAX_SLEEP_SECONDS = 60.0
+FAILURE_BACKOFF_SECONDS = 1.0
 _LOG = logging.getLogger(__name__)
 
 
@@ -48,7 +49,7 @@ class Scheduler:
         clock: Clock,
         changed: asyncio.Event,
         check_builtin: Callable[[datetime], None],
-        failure_backoff_seconds: float = 1.0,
+        failure_backoff_seconds: float,
     ) -> None:
         self._store = store
         self._fire = fire

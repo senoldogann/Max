@@ -33,7 +33,7 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.notify.service import build_notifier
 from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -143,7 +143,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     gate = ApprovalGate(broker, tokens)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-        consolidation = MemoryConsolidation(settings.data_dir, memory_files)
+        consolidation = MemoryConsolidation(settings.data_dir, memory_files, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate)
         memory_tools.on_memory_change(consolidation.changed)
         registry = _tool_registry(settings, browser, desktop, gate, memory_tools)
@@ -210,7 +210,7 @@ def report_settings(settings: Settings) -> None:
 
 def main() -> None:
     """Run the engine daemon."""
-    settings = Settings.load()
+    settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)

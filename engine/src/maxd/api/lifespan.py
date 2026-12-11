@@ -13,7 +13,7 @@ from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.pairing.state import Pairing
-from maxd.schedules.scheduler import Clock, Scheduler
+from maxd.schedules.scheduler import FAILURE_BACKOFF_SECONDS, Clock, Scheduler
 from maxd.store.goals import ScheduleStore
 
 
@@ -41,7 +41,14 @@ def engine_lifespan(
             stack.callback(pairing.close)
             pairing.resume()
             runs.resume_queue()
-            scheduler = Scheduler(schedules, runs.scheduled, clock, schedules_changed, ideas.daily)
+            scheduler = Scheduler(
+                schedules,
+                runs.scheduled,
+                clock,
+                schedules_changed,
+                ideas.daily,
+                FAILURE_BACKOFF_SECONDS,
+            )
             worker = asyncio.create_task(scheduler.run(), name="schedule-loop")
             try:
                 yield
