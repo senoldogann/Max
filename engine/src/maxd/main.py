@@ -45,6 +45,7 @@ from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
+from maxd.store.policy import PolicyStore
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +107,7 @@ async def _run_scripted(settings: Settings, config: ScriptedConfig) -> None:
         ApprovalStore(settings.database_path), settings.approval_timeout_seconds
     )
     tokens = RunTokens()
-    gate = ApprovalGate(broker, tokens)
+    gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
     provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
     mcp = LocalMcp(browser, ToolRegistry(()), tokens)
     await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
@@ -140,10 +141,11 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     desktop = DesktopService(MacDriver())
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     tokens = RunTokens()
-    gate = ApprovalGate(broker, tokens)
+    policy = PolicyStore(settings.database_path)
+    gate = ApprovalGate(broker, tokens, policy)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-        consolidation = MemoryConsolidation(settings.data_dir, memory_files, COOLDOWN)
+        consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate)
         memory_tools.on_memory_change(consolidation.changed)
         registry = _tool_registry(settings, browser, desktop, gate, memory_tools)
@@ -153,7 +155,11 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             cwd=config.cwd,
         )
         # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp.
-        tidy = LocalMcp(browser, consolidation_registry(consolidation), RunTokens())
+        # Their gate shares the broker and policy but checks liveness
+        # against the tidy token set, never the chat one.
+        tidy_tokens = RunTokens()
+        tidy_gate = ApprovalGate(broker, tidy_tokens, policy)
+        tidy = LocalMcp(browser, consolidation_registry(consolidation, tidy_gate), tidy_tokens)
         app = create_app_with_maintenance(
             settings, claude_provider, mcp, broker, MemoryMaintenance(consolidation, tidy)
         )

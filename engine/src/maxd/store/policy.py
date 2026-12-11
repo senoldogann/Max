@@ -1,7 +1,7 @@
 """The permission policy store: seven category choices and one revision.
 
-Nothing reads this policy to gate a run yet; this slice only stores it and
-lets a paired device tighten it (see ``docs/permissions.md``). A stored
+The approval gate reads this policy on every check and a paired device
+can tighten it (see ``docs/permissions.md``). A stored
 value outside the validated sets fails closed: reads report it as
 ``invalid`` with an effective Block, never as Allow.
 """

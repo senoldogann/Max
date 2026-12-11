@@ -40,6 +40,9 @@ class ApprovalOut(BaseModel):
     run_id: str
     tool: str
     category: ApprovalCategory
+    #: Every applicable category, catalog order; ``category`` is the
+    #: most specific one, kept for older readers.
+    categories: list[ApprovalCategory] = Field(min_length=1)
     summary: str
     status: ApprovalStatus
     created_at: str

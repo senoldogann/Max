@@ -187,6 +187,47 @@ MIGRATIONS: tuple[str, ...] = (
     ) VALUES (1, 1, 'inherit', 'inherit', 'inherit', 'inherit', 'inherit',
         'inherit', 'inherit');
     """,
+    # Permission enforcement (docs/permissions.md): an approval carries
+    # every applicable category, so rebuild approvals with the widened
+    # category CHECK and the category set. SQLite's documented rebuild
+    # order: foreign_keys off (in migrate, outside the transaction),
+    # create the new table, copy, drop the old, rename, recreate the
+    # indexes, foreign_key_check before commit (also in migrate). Each
+    # old row backfills as the one-element set of its category; ids,
+    # status, timestamps and device decisions are copied unchanged.
+    """
+    CREATE TABLE approvals_new (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        tool TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN (
+            'web_browsing', 'desktop_control', 'memory', 'payment', 'send',
+            'delete', 'system_settings'
+        )),
+        categories_json TEXT NOT NULL CHECK (
+            json_type(categories_json) = 'array'
+            AND json_array_length(categories_json) >= 1
+        ),
+        summary TEXT NOT NULL,
+        target_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied', 'expired')),
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id)
+    );
+    INSERT INTO approvals_new (
+        id, run_id, tool, category, categories_json, summary, target_json,
+        status, created_at, decided_at, decided_by_device
+    )
+    SELECT id, run_id, tool, category, json_array(category), summary,
+        target_json, status, created_at, decided_at, decided_by_device
+    FROM approvals;
+    DROP TABLE approvals;
+    ALTER TABLE approvals_new RENAME TO approvals;
+    CREATE INDEX approvals_status_created ON approvals(status, created_at);
+    CREATE INDEX approvals_run_status ON approvals(run_id, status);
+    CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
+    """,
 )
 
 
@@ -245,14 +286,24 @@ def migrate(connection: sqlite3.Connection) -> None:
         raise NewerDatabaseError(stored, len(MIGRATIONS))
     if stored == len(MIGRATIONS):
         return
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
-        stored = _version(connection)
-        if stored > len(MIGRATIONS):
-            raise NewerDatabaseError(stored, len(MIGRATIONS))
-        for version, sql in enumerate(MIGRATIONS[stored:], start=stored + 1):
-            _execute_migration(connection, sql)
-            connection.execute(f"PRAGMA user_version = {version}")
+    # The documented table-rebuild order needs foreign_keys off before
+    # the transaction starts (the pragma is a no-op inside one) and a
+    # foreign_key_check before commit; it is restored either way.
+    connection.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            stored = _version(connection)
+            if stored > len(MIGRATIONS):
+                raise NewerDatabaseError(stored, len(MIGRATIONS))
+            for version, sql in enumerate(MIGRATIONS[stored:], start=stored + 1):
+                _execute_migration(connection, sql)
+                connection.execute(f"PRAGMA user_version = {version}")
+            violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError("migration left foreign key violations; rolled back")
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
 
 
 def initialize_database(database_path: Path) -> None:

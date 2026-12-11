@@ -1,0 +1,389 @@
+"""Policy enforcement in the gate, on an isolated store (task 156).
+
+Blocked and asking actions go through the real gate, broker and tools;
+the browser/desktop/memory cases also run over a real LocalMcp request.
+"""
+
+import asyncio
+import socket
+import sqlite3
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from mcp import ClientSession, types
+from mcp.client.streamable_http import streamable_http_client
+
+from maxd.action_identity import ActionIdentity
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.approval_gate import ApprovalGate
+from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.desktop import DesktopTools
+from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.memory import MemoryTools
+from maxd.api.app import create_app_with_approvals
+from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
+from maxd.desktop.input import Step
+from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.view import AxNode
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
+from maxd.schedules.models import ApprovalMode
+from maxd.settings import Settings
+from maxd.store import ConversationStore, DeviceTokenStore
+from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import CategoryId, Choice, PolicyStore
+from maxd.store.run_queue import MessageRun, enqueue
+
+_SEND = ToolTarget("https://mail.example/", "click", "button", "Send reply")
+
+
+class _Fixture:
+    def __init__(self, tmp_path: Path, timeout: float) -> None:
+        self.settings = Settings(data_dir=tmp_path)
+        self.policy = PolicyStore(self.settings.database_path)
+        self.store = ApprovalStore(self.settings.database_path)
+        self.broker = ApprovalBroker(self.store, timeout)
+        self.tokens = RunTokens()
+        self.gate = ApprovalGate(self.broker, self.tokens, self.policy)
+        devices = DeviceTokenStore(self.settings.database_path)
+        device_id = devices.device_id(devices.create_device_token("fixture"))
+        assert device_id is not None
+        self.device_id = device_id
+        self._run_tokens: dict[str, str] = {}
+
+    def run(self, mode: ApprovalMode) -> RunContext:
+        conversations = ConversationStore(self.settings.database_path)
+        conversation = conversations.create_conversation("policy fixture")
+        conversations.update_conversation(conversation.id, None, mode)
+        record = enqueue(
+            self.settings.database_path,
+            MessageRun(conversation.id, "fixture", "claude-subscription", mode, None),
+        )
+        assert record is not None
+        run = RunContext(record.id, mode, None)
+        self._run_tokens[run.run_id] = self.tokens.mint(run)
+        return run
+
+    def token_for(self, run: RunContext) -> str:
+        return self._run_tokens[run.run_id]
+
+    def set_policy(self, category: CategoryId, choice: Choice) -> None:
+        self.policy.patch(category, choice, self.policy.read().revision)
+
+
+class _Driver:
+    def __init__(self) -> None:
+        self.applied: list[str] = []
+
+    def identify(self, app: str | None) -> str:
+        return "test.editor"
+
+    def read(self, app: str | None) -> Snapshot:
+        return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Send"), False)
+
+    def focus(self, app: str) -> None:
+        self.applied.append(f"focus:{app}")
+
+    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+        return PreparedControl(
+            ActionIdentity("test.editor", "AXButton", "Send", ()),
+            lambda: self.applied.append("click"),
+        )
+
+
+def test_blocked_desktop_act_applies_no_step(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 3)
+        driver = _Driver()
+        service = DesktopService(driver)
+        try:
+            tools = DesktopTools(service, fixture.gate).registry()
+            run = fixture.run("full_auto")
+            assert not (await tools.call(run, "desktop_look", {})).is_error
+            fixture.set_policy("desktop_control", "block")
+            result = await tools.call(
+                run, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]}
+            )
+            assert result.is_error and "Blocked by permissions: desktop_control" in result.text
+            assert "Do not retry" in result.text
+            assert driver.applied == []
+            look = await tools.call(run, "desktop_look", {})
+            assert look.is_error and "desktop_control" in look.text
+            assert fixture.store.list("pending", 10) == []
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 3)
+        fixture.set_policy("send", "ask")
+        run = fixture.run("full_auto")
+        task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
+        await asyncio.sleep(0.05)
+        [pending] = fixture.store.list("pending", 10)
+        assert pending.category == "send"
+        assert pending.categories == ("web_browsing", "send")
+        assert fixture.broker.decide(pending.id, True, fixture.device_id) is not None
+        assert (await task).allowed
+
+        fixture.set_policy("send", "block")
+        refused = await fixture.gate.check(fixture.run("full_auto"), "browser_act", _SEND)
+        assert not refused.allowed
+        assert "Blocked by permissions: send" in refused.reason
+        assert "Do not retry" in refused.reason
+        assert fixture.store.list("pending", 10) == []
+
+    asyncio.run(scenario())
+
+
+def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 3)
+        target = ToolTarget("", "click", "AXButton", "Send", app_bundle_id="com.apple.mail")
+        # Mac control allowed (Inherit) does not override a Send Ask.
+        fixture.set_policy("send", "ask")
+        run = fixture.run("full_auto")
+        task = asyncio.create_task(fixture.gate.check(run, "desktop_act", target))
+        await asyncio.sleep(0.05)
+        [pending] = fixture.store.list("pending", 10)
+        assert pending.categories == ("desktop_control", "send")
+        assert pending.category == "send"
+        assert fixture.broker.decide(pending.id, False, fixture.device_id) is not None
+        assert not (await task).allowed
+
+        # A Desktop Block refuses without a card, even while Send asks.
+        fixture.set_policy("desktop_control", "block")
+        refused = await fixture.gate.check(fixture.run("full_auto"), "desktop_act", target)
+        assert "Blocked by permissions: desktop_control" in refused.reason
+        assert fixture.store.list("pending", 10) == []
+
+    asyncio.run(scenario())
+
+
+def test_blocked_memory_write_leaves_the_file_unchanged(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 3)
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        before = (tmp_path / "MEMORY.md").read_bytes()
+        fixture.set_policy("memory", "block")
+        tools = MemoryTools(files, fixture.gate).registry()
+        result = await tools.call(
+            fixture.run("full_auto"), "memory_write", {"file": "memory", "content": "new\n"}
+        )
+        assert result.is_error and "Blocked by permissions: memory" in result.text
+        assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+    asyncio.run(scenario())
+
+
+def test_corrupt_policy_fails_closed_for_categorized_tools(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 3)
+        run = fixture.run("full_auto")
+        with sqlite3.connect(fixture.settings.database_path) as connection, connection:
+            connection.execute("DELETE FROM permission_policy WHERE id = 1")
+        refused = await fixture.gate.check(
+            run, "browser_navigate", ToolTarget("https://example.test/", "navigate")
+        )
+        assert not refused.allowed and "unreadable" in refused.reason
+        assert "web_browsing" in refused.reason
+        # Goal tools carry no category; an unreadable policy does not gate them.
+        goal = await fixture.gate.check(run, "goal_list", ToolTarget("", "goal_list"))
+        assert goal.allowed
+
+    asyncio.run(scenario())
+
+
+def test_self_control_is_hard_denied_at_the_gate(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 3)
+        run = fixture.run("full_auto")
+        for bundle in ("dev.senoldogan.max", "dev.senoldogan.max.agent"):
+            refused = await fixture.gate.check(
+                run,
+                "desktop_act",
+                ToolTarget("", "click", "AXButton", "Stop", app_bundle_id=bundle),
+            )
+            assert not refused.allowed and "cannot control itself" in refused.reason
+        # Looking at Max is not controlling it.
+        look = await fixture.gate.check(
+            run, "desktop_look", ToolTarget("", "look", app_bundle_id="dev.senoldogan.max")
+        )
+        assert look.allowed
+        assert fixture.store.list("pending", 10) == []
+
+    asyncio.run(scenario())
+
+
+class _Provider:
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncGenerator[StreamEvent]:
+        yield Done()
+
+
+def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 30)
+        fixture.set_policy("send", "ask")
+        # The app first: startup recovery would expire a card made before it.
+        browser = BrowserService(BrowserConfig(tmp_path / "profile"))
+        registry = MemoryTools(
+            MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate
+        ).registry()
+        mcp = LocalMcp(browser, registry, fixture.tokens)
+        app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)
+        devices = DeviceTokenStore(fixture.settings.database_path)
+        token = devices.create_device_token("phone")
+        run = fixture.run("full_auto")
+        # An allowed decision's live check sees the later Block too.
+        allowed = await fixture.gate.check(
+            run, "browser_navigate", ToolTarget("https://example.test/", "navigate")
+        )
+        assert allowed.allowed and allowed.live is not None and allowed.live()
+        task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
+        await asyncio.sleep(0.05)
+        [pending] = fixture.store.list("pending", 10)
+        revision = fixture.policy.read().revision
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            patched = await client.patch(
+                "/v1/policy/categories/send",
+                json={"choice": "block"},
+                headers={
+                    "X-Max-API": "3",
+                    "Authorization": f"Bearer {token}",
+                    "If-Match": f'"{revision}"',
+                },
+            )
+            assert patched.status_code == 200
+        decision = await asyncio.wait_for(task, 2)
+        assert not decision.allowed
+        assert "Blocked by permissions: send" in decision.reason
+        [expired] = fixture.store.list("expired", 10)
+        assert expired.id == pending.id
+        assert allowed.live is not None and allowed.live()
+        refused = await fixture.gate.check(run, "browser_act", _SEND)
+        assert not refused.allowed and "send" in refused.reason
+        fixture.set_policy("web_browsing", "block")
+        assert allowed.live is not None and not allowed.live()
+
+    asyncio.run(scenario())
+
+
+@asynccontextmanager
+async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
+    server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
+    task = asyncio.create_task(server.serve(sockets=[listener]))
+    try:
+        async with asyncio.timeout(5):
+            while not server.started:
+                await asyncio.sleep(0.01)
+        yield
+    finally:
+        server.should_exit = True
+        await task
+
+
+def _text(result: types.CallToolResult) -> str:
+    return "\n".join(item.text for item in result.content if isinstance(item, types.TextContent))
+
+
+async def _blocked_calls(session: ClientSession, port: int) -> None:
+    navigated = await session.call_tool(
+        "browser_navigate", {"url": f"http://127.0.0.1:{port}/fixture"}
+    )
+    assert navigated.isError and "web_browsing" in _text(navigated)
+    acted = await session.call_tool(
+        "desktop_act", {"steps": [{"action": "focus", "app": "test.editor"}]}
+    )
+    assert acted.isError and "desktop_control" in _text(acted)
+    wrote = await session.call_tool("memory_write", {"file": "memory", "content": "new\n"})
+    assert wrote.isError and "memory" in _text(wrote)
+
+
+def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
+    """Blocked navigation never reaches the fixture server; desktop and
+    memory blocks refuse over the same real MCP transport."""
+
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path, 3)
+        categories: tuple[CategoryId, ...] = ("web_browsing", "desktop_control", "memory")
+        for category in categories:
+            fixture.set_policy(category, "block")
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        before = (tmp_path / "MEMORY.md").read_bytes()
+        driver = _Driver()
+        service = DesktopService(driver)
+        browser = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        registry = (
+            BrowserTools(browser, fixture.gate)
+            .registry()
+            .combined(DesktopTools(service, fixture.gate).registry())
+            .combined(MemoryTools(files, fixture.gate).registry())
+        )
+        mcp = LocalMcp(browser, registry, fixture.tokens)
+        app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)
+        hits: list[str] = []
+
+        @app.get("/fixture")
+        async def page() -> HTMLResponse:
+            hits.append("fixture")
+            return HTMLResponse("<h1>fixture</h1>")
+
+        run = fixture.run("full_auto")
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            async with (
+                _serve(listener, app),
+                httpx.AsyncClient(
+                    headers={"Authorization": f"Bearer {fixture.token_for(run)}"},
+                    trust_env=False,
+                ) as authorized,
+                streamable_http_client(
+                    f"http://127.0.0.1:{port}{MCP_PATH}", http_client=authorized
+                ) as (read, write, _),
+                ClientSession(read, write) as session,
+            ):
+                await session.initialize()
+                await _blocked_calls(session, port)
+        assert hits == []
+        assert driver.applied == []
+        assert (tmp_path / "MEMORY.md").read_bytes() == before
+        await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_unknown_stored_category_fails_closed(tmp_path: Path) -> None:
+    fixture = _Fixture(tmp_path, 3)
+    run = fixture.run("full_auto")
+    with sqlite3.connect(fixture.settings.database_path) as connection, connection:
+        connection.execute(
+            "INSERT INTO approvals (id, run_id, tool, category, categories_json, summary,"
+            " target_json, status, created_at) VALUES ('bogus', ?, 'browser_act', 'send',"
+            " '[\"bogus\"]', 'Send', '{}', 'pending', '2026-12-11')",
+            (run.run_id,),
+        )
+    with pytest.raises(ValueError, match="Unknown approval categor"):
+        fixture.store.list("pending", 10)
+    # A Block expires the unreadable card rather than leaving it allow-able.
+    assert fixture.store.expire_category("send") == ("bogus",)
+    assert fixture.store.list("pending", 10) == []

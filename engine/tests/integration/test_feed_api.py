@@ -43,7 +43,7 @@ def _seed(
     unrelated = runs.create_run(scheduled.conversation_id)
     runs.finish_run(unrelated.id, "done")
     client = cast(httpx.Client, TestClient(app))
-    auth = {"Authorization": f"Bearer {token}"}
+    auth = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     return settings, client, auth, schedules, schedule, scheduled, runs
 
 

@@ -31,6 +31,7 @@ from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 
 
@@ -81,7 +82,7 @@ async def _fixture(
     store = ApprovalStore(settings.database_path)
     broker = ApprovalBroker(store, timeout)
     tokens = RunTokens()
-    fake = _FakeProvider(ApprovalGate(broker, tokens), tokens)
+    fake = _FakeProvider(ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens)
     mcp = LocalMcp(BrowserService(BrowserConfig(tmp_path / "profile")), fake.registry, tokens)
     app = create_app_with_approvals(settings, fake, mcp, broker)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
@@ -91,7 +92,7 @@ async def _fixture(
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
         ) as client,
     ):
         yield client, fake, store, cast("set[asyncio.Task[None]]", app.state.run_tasks)
@@ -118,9 +119,12 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             pending = await client.get("/v1/approvals?status=pending&limit=1")
             [approval] = pending.json()
             assert approval["run_id"] == run and approval["category"] == "send"
+            assert approval["categories"] == ["web_browsing", "send"]
             decision_path = f"/v1/approvals/{approval['id']}/decision"
             unauthorized = await client.post(
-                decision_path, json={"allow": True}, headers={"Authorization": "Bearer invalid"}
+                decision_path,
+                json={"allow": True},
+                headers={"X-Max-API": "3", "Authorization": "Bearer invalid"},
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
@@ -142,6 +146,7 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
                 "event: approval_requested" in events.text
                 and "event: approval_resolved" in events.text
             )
+            assert '"categories":["web_browsing","send"]' in events.text
             assert store.list("pending", 1) == []
             assert len(store.list("allowed" if allow else "denied", 10)) == 1
 
@@ -202,7 +207,11 @@ def test_startup_expires_pending_approval_before_interrupted_event(tmp_path: Pat
     )
     assert record is not None
     approvals = ApprovalStore(settings.database_path)
-    pending = approvals.open(ApprovalRequest(record.id, "browser_act", "send", "Send", {}))
+    pending = approvals.open(
+        ApprovalRequest(
+            record.id, "browser_act", "send", "Send", {}, categories=("web_browsing", "send")
+        )
+    )
     assert pending is not None
     create_app(settings, None)
     [expired] = approvals.list("expired", 10)
@@ -225,7 +234,11 @@ def test_listing_returns_the_newest_approvals_first(tmp_path: Path) -> None:
             MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
         )
         assert record is not None
-        approval = approvals.open(ApprovalRequest(record.id, "browser_act", "send", "Send", {}))
+        approval = approvals.open(
+            ApprovalRequest(
+                record.id, "browser_act", "send", "Send", {}, categories=("web_browsing", "send")
+            )
+        )
         assert approval is not None
         opened.append(approval.id)
     assert [approval.id for approval in approvals.list("pending", 2)] == opened[:0:-1]
@@ -245,7 +258,14 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     )
     assert chat_run is not None
     chat_approval = approvals.open(
-        ApprovalRequest(chat_run.id, "browser_act", "send", "Send the plan", {})
+        ApprovalRequest(
+            chat_run.id,
+            "browser_act",
+            "send",
+            "Send the plan",
+            {},
+            categories=("web_browsing", "send"),
+        )
     )
     assert chat_approval is not None
     at = datetime.fromisoformat("2026-12-10T09:00:00Z")
@@ -259,10 +279,20 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     )
     assert scheduled_run is not None
     scheduled_approval = approvals.open(
-        ApprovalRequest(scheduled_run.id, "browser_act", "send", "Send the summary", {})
+        ApprovalRequest(
+            scheduled_run.id,
+            "browser_act",
+            "send",
+            "Send the summary",
+            {},
+            categories=("web_browsing", "send"),
+        )
     )
     assert scheduled_approval is not None
-    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
     with client:
         rows: list[dict[str, Any]] = client.get("/v1/approvals?status=pending&limit=10").json()
     by_id: dict[str, dict[str, Any]] = {row["id"]: row for row in rows}
@@ -314,7 +344,7 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
         tokens = RunTokens()
         token = tokens.mint(run)
         broker = ApprovalBroker(store, 2)
-        gate = ApprovalGate(broker, tokens)
+        gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
         device_store = DeviceTokenStore(settings.database_path)
         device_id = device_store.device_id(device_store.create_device_token("fixture"))
         assert device_id is not None
@@ -333,6 +363,7 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
         await waiting.wait()
         [pending] = store.list("pending", 1)
         assert pending.category == "system_settings"
+        assert pending.categories == ("system_settings",)
         assert broker.decide(pending.id, True, device_id) is not None
         assert await task
 

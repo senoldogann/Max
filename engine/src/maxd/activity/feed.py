@@ -223,6 +223,16 @@ def _waiting_approval(events: Iterable[RunEvent]) -> tuple[str, str] | None:
     return approval_id, summary
 
 
+def _approval_outcome(events: Iterable[RunEvent]) -> str | None:
+    """The last approval resolution a run recorded, if any."""
+    outcome: str | None = None
+    for event in events:
+        if event.type == "approval_resolved":
+            status = event.data.get("status")
+            outcome = status if isinstance(status, str) else None
+    return outcome
+
+
 def _waiting_item(
     run: Run,
     prompt: str | None,
@@ -271,7 +281,25 @@ def _outcome(
         state: ActivityState = "interrupted" if kind == "interrupted" else "failed"
         return title_kind, title, error_message or "", state, ()
     names = _tool_names(events)
-    return title_kind, title, ", ".join(names), "finished", action_kinds(names)
+    detail = ", ".join(names)
+    actions = action_kinds(names)
+    if title_kind == "memory_tidy":
+        detail, actions = _tidy_detail(events, detail, actions)
+    return title_kind, title, detail, "finished", actions
+
+
+def _tidy_detail(
+    events: list[RunEvent], detail: str, actions: tuple[ActivityActionKind, ...]
+) -> tuple[str, tuple[ActivityActionKind, ...]]:
+    """A tidy whose Memory approval was denied or expired unanswered
+    ends skipped, not failed: the run is done and this line says why
+    MEMORY.md was left alone."""
+    outcome = _approval_outcome(events)
+    if outcome == "expired":
+        return "Skipped: memory approval expired without an answer", ()
+    if outcome == "denied":
+        return "Skipped: memory approval was denied", ()
+    return detail, actions
 
 
 def _item(

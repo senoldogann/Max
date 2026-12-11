@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from html import escape
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
@@ -17,6 +18,12 @@ from maxd.memory.files import (
     normalize_trailing_newline,
 )
 from maxd.providers.base import ChatMessage, StreamEvent, TextDelta, ToolCall
+
+if TYPE_CHECKING:
+    # Runtime import would cycle: store -> conversations ->
+    # engine_message_copy -> this module. The one runtime use imports
+    # lazily in _memory_blocked.
+    from maxd.store.policy import PolicyStore
 
 TITLE = "Tidy up memory"
 PROMPT = (
@@ -88,9 +95,16 @@ def back_up(directory: Path, snapshot: bytes, now: datetime) -> None:
 class MemoryConsolidation:
     """Starts at most one tidy run at a time and accepts its single rewrite."""
 
-    def __init__(self, data_dir: Path, files: MemoryFiles, cooldown: timedelta) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        files: MemoryFiles,
+        policy: "PolicyStore",
+        cooldown: timedelta,
+    ) -> None:
         self._data_dir = data_dir
         self._files = files
+        self._policy = policy
         self._cooldown = cooldown
         self._snapshot: bytes | None = None
         self._active: asyncio.Task[None] | None = None
@@ -130,6 +144,12 @@ class MemoryConsolidation:
         if self._active is not None:
             # _finished re-evaluates; no timer needed while one is in flight.
             return
+        if self._memory_blocked():
+            # Memory Block (or an unreadable policy) skips the tidy
+            # before any backup or dispatch; the next memory change
+            # re-evaluates. Ask is honored at the rewrite, via the gate.
+            _LOG.info("memory_consolidation_skipped_by_policy")
+            return
         if not should_consolidate(
             size, MEMORY_BUDGET_BYTES, False, self._last_finished, now, self._cooldown
         ):
@@ -158,6 +178,16 @@ class MemoryConsolidation:
             self._last_finished = datetime.now(UTC)
             self._arm_recheck(self._cooldown.total_seconds())
             _LOG.exception("memory_consolidation_start_failed")
+
+    def _memory_blocked(self) -> bool:
+        """Whether Memory effectively blocks the tidy run (Full Auto)."""
+        from maxd.store.policy import PolicyCorruptError, effective_result
+
+        try:
+            policy = self._policy.read()
+        except PolicyCorruptError:
+            return True
+        return effective_result("memory", policy.choice_for("memory"), "full_auto") == "block"
 
     def rewrite(self, content: str) -> str | None:
         """Replace MEMORY.md once per tidy run; return why not, or None when written."""

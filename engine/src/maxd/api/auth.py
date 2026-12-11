@@ -1,5 +1,6 @@
 """Resolve a bearer at the device gate; local and paired identities stay distinct."""
 
+from collections.abc import Mapping
 from typing import Annotated, cast
 
 from fastapi import Depends, HTTPException, Request
@@ -8,6 +9,13 @@ from maxd.pairing.sessions import DeviceSessions
 from maxd.store.tokens import Device
 
 WAITING = "waiting for approval on your Mac"
+
+#: The device API version this engine speaks (docs/permissions.md,
+#: release N+1). Protected device routes require it exactly.
+API_VERSION = 3
+API_VERSION_HEADER = "x-max-api"
+API_VERSION_MISMATCH = "api_version_mismatch"
+API_VERSION_ERROR = "This app is too old for your Mac. Update Max and try again."
 
 
 def device_sessions(request: Request) -> DeviceSessions:
@@ -36,6 +44,20 @@ async def require_device(request: Request) -> Device:
 
 async def require_device_token(device: Annotated[Device, Depends(require_device)]) -> int:
     return device.id
+
+
+def api_version_matches(headers: Mapping[str, str]) -> bool:
+    """Whether a header mapping carries exactly ``X-Max-API: 3``."""
+    return headers.get(API_VERSION_HEADER) == str(API_VERSION)
+
+
+async def require_api_version(request: Request) -> None:
+    """Refuse protected device routes without ``X-Max-API: 3`` (426)."""
+    if not api_version_matches(request.headers):
+        raise HTTPException(
+            status_code=426,
+            detail={"code": API_VERSION_MISMATCH, "error": API_VERSION_ERROR},
+        )
 
 
 async def require_local_device(device: Annotated[Device, Depends(require_device)]) -> Device:

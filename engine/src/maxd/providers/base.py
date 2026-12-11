@@ -22,6 +22,7 @@ from maxd.approvals.types import (
     ApprovalRequested,
     ApprovalResolved,
     ApprovalTitleArgs,
+    categories_of,
     category_of,
     icon_of,
     resolution_of,
@@ -170,6 +171,7 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             approval_id=key,
             category=category,
             summary=summary,
+            categories=categories,
             title_key=title_key,
             title_args=title_args,
             icon=icon,
@@ -179,6 +181,7 @@ def event_to_dict(event: RunEvent) -> JsonObject:
                 "type": "approval_requested",
                 "approval_id": key,
                 "category": category,
+                "categories": list(categories),
                 "summary": summary,
                 "title_key": title_key,
                 "title_args": {
@@ -288,10 +291,14 @@ def event_from_dict(data: JsonObject) -> RunEvent:
         case "error":
             return Error(code=_require_error_code(data), message=_require_string(data, "message"))
         case "approval_requested":
+            category = category_of(data.get("category"))
             return ApprovalRequested(
                 _require_string(data, "approval_id"),
-                category_of(data.get("category")),
+                category,
                 _require_string(data, "summary"),
+                # Events stored before the set existed adapt on read to
+                # their one category; the log is never rewritten.
+                categories=categories_of(data.get("categories"), category),
                 title_key=title_key_of(data.get("title_key")),
                 title_args=_approval_title_args(data.get("title_args")),
                 icon=icon_of(data.get("icon")),

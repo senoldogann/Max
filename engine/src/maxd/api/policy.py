@@ -2,8 +2,9 @@
 
 Both listeners mount these on the protected router, so either paired
 device can read and tighten; per-run/MCP tokens and pending or revoked
-devices never pass that router's device dependency. Nothing gates on
-this policy yet. Loosening answers 403 ``needs_device_proof`` until the
+devices never pass that router's device dependency. The gate enforces
+the stored policy; a change to Block expires pending cards in that
+category. Loosening answers 403 ``needs_device_proof`` until the
 separate device-proof task lands.
 """
 
@@ -12,6 +13,7 @@ import re
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
+from maxd.approvals.broker import ApprovalBroker
 from maxd.store.policy import (
     CATEGORIES,
     CHOICES,
@@ -109,7 +111,7 @@ def _expected_revision(request: Request) -> int:
     return int(match.group(1))
 
 
-def register_policy(router: APIRouter, store: PolicyStore) -> None:
+def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroker) -> None:
     """Mount the policy routes on the device-protected router."""
 
     @router.get("/v1/policy")
@@ -143,4 +145,8 @@ def register_policy(router: APIRouter, store: PolicyStore) -> None:
             ) from None
         except PolicyCorruptError:
             raise _corrupt() from None
+        if choice == "block":
+            # A new Block expires pending cards in the category and
+            # wakes their waiters, which then refuse without dispatch.
+            broker.expire_category(category)
         return _out(policy, response)

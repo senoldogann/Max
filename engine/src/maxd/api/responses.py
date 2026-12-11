@@ -177,6 +177,9 @@ class ApprovalRequestedEvent(BaseModel):
     type: Literal["approval_requested"]
     approval_id: str
     category: ApprovalCategory
+    #: Every applicable category, catalog order; ``category`` is the
+    #: most specific one, kept for older readers.
+    categories: list[ApprovalCategory] = Field(min_length=1)
     summary: str
     #: Card presentation, additive: a closed title kind plus typed
     #: arguments the apps word in the owner's language. Generic on
@@ -219,6 +222,12 @@ def run_event_from_json(data: JsonObject) -> RunEventOut:
     Raises ``ValidationError`` when the stored payload does not match the
     published event schema.
     """
+    if data.get("type") == "approval_requested" and "categories" not in data:
+        # Stored before the category set existed: adapt on read to the
+        # one category the event carries, never rewriting the log.
+        category = data.get("category")
+        if isinstance(category, str):
+            data = {**data, "categories": [category]}
     event = _RUN_EVENT_ADAPTER.validate_python(data)
     if isinstance(event, ErrorEvent):
         detail = error_detail(event.code, event.message)

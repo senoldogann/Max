@@ -133,7 +133,10 @@ async def _integration(tmp_path: Path) -> None:
                 wrong_host = await client.post(
                     endpoint,
                     json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-                    headers={"Authorization": f"Bearer {token}", "Host": "not-max.invalid"},
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Host": "not-max.invalid",
+                    },
                 )
                 assert wrong_host.status_code == 421
             async with (
@@ -253,7 +256,8 @@ async def _assert_terminal_revocation(
         assert "event: done" in finished.text
     for credential in credentials:
         refused = await client.post(
-            credential.url, headers={"Authorization": f"Bearer {credential.token}"}
+            credential.url,
+            headers={"Authorization": f"Bearer {credential.token}"},
         )
         assert refused.status_code == 401
 
@@ -286,7 +290,7 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             asyncio.timeout(10),
             httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{settings.port}",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
                 trust_env=False,
             ) as client,
         ):

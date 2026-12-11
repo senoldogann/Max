@@ -14,6 +14,7 @@ def test_approval_run_events_match_maxkit_wire_shape() -> None:
         "approval-id",
         "system_settings",
         'Review "SOUL.md"',
+        categories=("system_settings",),
         title_key="memory_edit",
         title_args=ApprovalTitleArgs(file="SOUL.md"),
         icon="memory",
@@ -27,6 +28,7 @@ def test_approval_run_events_match_maxkit_wire_shape() -> None:
                 "type": "approval_requested",
                 "approval_id": "approval-id",
                 "category": "system_settings",
+                "categories": ["system_settings"],
                 "summary": 'Review "SOUL.md"',
                 "title_key": "memory_edit",
                 "title_args": {
@@ -61,8 +63,10 @@ def test_approval_requested_without_presentation_still_parses() -> None:
     event = event_from_dict(legacy)
     assert isinstance(event, ApprovalRequested)
     assert event.title_key == "generic" and event.icon == "generic" and event.details == ()
+    assert event.categories == ("send",)
     assert run_event_from_json(legacy).model_dump() == {
         **legacy,
+        "categories": ["send"],
         "title_key": "generic",
         "title_args": {"site": "", "app": "", "control": "", "goal": "", "file": ""},
         "icon": "generic",
