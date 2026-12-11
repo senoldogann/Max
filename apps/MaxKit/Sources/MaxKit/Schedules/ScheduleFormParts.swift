@@ -50,9 +50,16 @@ struct ScheduleFormDivider: View {
 
 /// The seven weekdays as equal chips in the calendar's week order; each
 /// one toggles, and a chosen one is filled with the ink of the owner's
-/// bubble.
+/// bubble. An unchosen chip sits inset in the card's page color,
+/// `groupedBackground`: `surfaceMuted` is the card's own color in dark
+/// mode, so a chip filled with it would vanish there.
 struct WeekdayChips: View {
     @Binding var selection: Set<Int>
+
+    /// The chip's fill: the owner's ink when chosen, else the page color.
+    static func fill(chosen: Bool) -> MaxTheme.ColorToken {
+        chosen ? .userBubble : .groupedBackground
+    }
 
     var body: some View {
         HStack(spacing: ScheduleFormMetrics.chipSpacing) {
@@ -70,7 +77,7 @@ struct WeekdayChips: View {
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
                         .background(
-                            (chosen ? MaxTheme.ColorToken.userBubble : MaxTheme.ColorToken.surfaceMuted).color,
+                            Self.fill(chosen: chosen).color,
                             in: Capsule()
                         )
                         .contentShape(Capsule())

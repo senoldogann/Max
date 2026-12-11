@@ -154,6 +154,17 @@ final class ScheduleRecurrenceTests: XCTestCase {
         XCTAssertEqual(scheduleCronWeekday(wednesday, calendar: mondayFirst), 3)
     }
 
+    /// Every weekday chip shows on the grouped card in both appearances,
+    /// so an unchosen one still reads as something to tap.
+    func testWeekdayChipsShowOnTheCardInLightAndDark() {
+        let card = MaxTheme.ColorToken.groupedSurface.pair
+        for chosen in [false, true] {
+            let chip = WeekdayChips.fill(chosen: chosen).pair
+            XCTAssertNotEqual(chip.light, card.light, "chosen: \(chosen)")
+            XCTAssertNotEqual(chip.dark, card.dark, "chosen: \(chosen)")
+        }
+    }
+
     // MARK: - Next run and status
 
     func testNextRunFollowsTheChoice() throws {
