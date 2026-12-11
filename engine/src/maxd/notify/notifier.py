@@ -50,9 +50,13 @@ class PushNotifier:
         )
 
     async def desktop_blocked(self, record: Run, message: str, owner_visible: bool) -> None:
-        """Tell the owner why a desktop run could not start, once per cause."""
+        """Tell the owner why a desktop run could not start, once per cause.
+
+        A desktop readiness failure is never a used-up usage window, so it
+        carries no reset time.
+        """
         if owner_visible and self._claim_desktop_window(message):
-            self._start(lambda: blocked_payload(record.id, message), PLAIN)
+            self._start(lambda: blocked_payload(record.id, message, None), PLAIN)
 
     async def run_ended(
         self, record: Run, event: Done | Error, reply: str, owner_visible: bool
@@ -61,7 +65,7 @@ class PushNotifier:
         if isinstance(event, Error):
             if event.code in BLOCKED_CODES and owner_visible and self._claim_window(event.message):
                 message = event.message
-                self._start(lambda: blocked_payload(record.id, message), PLAIN)
+                self._start(lambda: blocked_payload(record.id, message, event.resets_at), PLAIN)
             return
         # A run that finished means the provider answers again: the usage
         # window is over, so the next used-up window pushes again even when

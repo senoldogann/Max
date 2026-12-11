@@ -89,7 +89,7 @@ def test_a_finished_run_without_a_reply_keeps_its_prompt_title() -> None:
 
 
 def test_a_blocked_run_matches_the_contract_exactly() -> None:
-    payload = blocked_payload("run-1", "The five-hour limit is used up.")
+    payload = blocked_payload("run-1", "The five-hour limit is used up.", None)
     assert payload == {
         "aps": {
             "alert": {
@@ -103,4 +103,11 @@ def test_a_blocked_run_matches_the_contract_exactly() -> None:
     }
     assert set(payload) == {"aps", "kind", "run_id"}
     assert "category" not in _aps(payload)
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
+    payload = blocked_payload("run-1", "The five-hour limit is used up.", 1796883000)
+    assert payload["resets_at"] == 1796883000
+    assert _alert(payload)["body"] == "The five-hour limit is used up."
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES

@@ -148,7 +148,7 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
             assert (tmp_path / "MEMORY.md").read_bytes() == before
             [result] = setup.provider.results
             assert result.isError
-            [expired] = setup.broker.store.list("expired", 10)
+            [expired] = setup.broker.store.list(["expired"], 10)
             assert expired.category == "memory"
             assert expired.categories == ("memory",)
             async with httpx.AsyncClient(
@@ -174,9 +174,9 @@ def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
         setup.set_memory("ask")
         async with setup.serve():
             await setup.write_over_budget()
-            pending = setup.broker.store.list("pending", 10)
+            pending = setup.broker.store.list(["pending"], 10)
             for _ in range(100):
-                pending = setup.broker.store.list("pending", 10)
+                pending = setup.broker.store.list(["pending"], 10)
                 if pending:
                     break
                 await asyncio.sleep(0.05)

@@ -18,15 +18,18 @@ from maxd.store.conversations import EngineTitleKind
 
 
 class ActivityItemOut(BaseModel):
-    """One activity timeline row: what Max did in a finished run.
+    """One activity timeline row: what Max did in a run, or is doing.
 
-    ``approval_id`` names the approval a waiting run asked for, so the
-    apps can open it; every other row carries ``None``.
+    ``approval_id`` names the approval a waiting or running run asked for
+    and has not had answered, so the apps can open it; every other row
+    carries ``None``.
 
     ``state`` says what the row is: ``waiting`` while the approval is
-    pending, then ``finished``, ``failed`` or ``interrupted`` once the run
-    ends. ``approval_summary`` carries the raw approval summary without
-    the English prefix in ``detail``, so the apps can format their own
+    pending, ``running`` while the run is still in flight (only with
+    ``include_running=true``), then ``finished``, ``failed`` or
+    ``interrupted`` once the run ends.
+    ``approval_summary`` carries the raw approval summary without the
+    English prefix in ``detail``, so the apps can format their own
     localized prefix around it; every other row carries ``None``.
     ``detail`` keeps the English sentence for older clients.
 
@@ -73,7 +76,11 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
     @router.get("/v1/activity")
     def list_activity(
         limit: Annotated[int, Query(ge=1, le=200)],
+        include_running: Annotated[bool, Query()] = False,
     ) -> list[ActivityItemOut]:
+        # An app opts in to running rows: one that predates the state
+        # fails to decode the whole feed on it, so it never gets one.
+        items = store.list_items_with_running(limit) if include_running else store.list_items(limit)
         return [
             ActivityItemOut(
                 id=item.id,
@@ -88,7 +95,7 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 state=item.state,
                 approval_summary=item.approval_summary,
                 error_code=item.error_code,
-                error_detail=error_detail(item.error_code, item.detail)
+                error_detail=error_detail(item.error_code, item.detail, item.resets_at)
                 if item.error_code
                 else None,
                 engine_title_kind=item.engine_title_kind,
@@ -96,5 +103,5 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 conversation_title=item.conversation_title,
                 is_main_chat=item.is_main_chat,
             )
-            for item in store.list_items(limit)
+            for item in items
         ]

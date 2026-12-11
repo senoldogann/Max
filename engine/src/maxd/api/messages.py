@@ -64,7 +64,7 @@ def failures_for_messages(
                 result[message.id] = MessageFailureOut(
                     code=failure.code,
                     message=failure.message,
-                    error_detail=error_detail(failure.code, failure.message),
+                    error_detail=error_detail(failure.code, failure.message, None),
                 )
         end = start
     return result
@@ -90,7 +90,7 @@ def conversation_failures(
             failures[message_id] = MessageFailureOut(
                 code=error.code,
                 message=error.message,
-                error_detail=error_detail(error.code, error.message),
+                error_detail=error_detail(error.code, error.message, error.resets_at),
             )
     failures.update(failures_for_messages([m for m in messages if m.run_id is None], legacy))
     return failures

@@ -163,7 +163,7 @@ async def _wait_started(provider: _FakeProvider) -> None:
 async def _wait_pending(approvals: ApprovalStore, run_id: str) -> Approval:
     async with asyncio.timeout(5):
         while True:
-            for approval in approvals.list("pending", 10):
+            for approval in approvals.list(["pending"], 10):
                 if approval.run_id == run_id:
                     return approval
             await asyncio.sleep(0.01)
@@ -224,8 +224,8 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             assert scheduled.provider.effects == ["Send reply"]
             finished = await _wait_finished(scheduled.settings, scheduled.run_id)
             assert finished.status == "done"
-            assert scheduled.approvals.list("pending", 10) == []
-            assert len(scheduled.approvals.list("allowed", 10)) == 1
+            assert scheduled.approvals.list(["pending"], 10) == []
+            assert len(scheduled.approvals.list(["allowed"], 10)) == 1
             # The stream carries the same approval events a chat run does.
             assert _event_types(scheduled.settings, scheduled.run_id) == [
                 "approval_requested",
@@ -259,8 +259,8 @@ def test_a_denied_scheduled_approval_stops_the_run_without_the_action(tmp_path: 
             assert scheduled.provider.effects == []
             finished = await _wait_finished(scheduled.settings, scheduled.run_id)
             assert finished.status == "done"
-            assert scheduled.approvals.list("pending", 10) == []
-            assert len(scheduled.approvals.list("denied", 10)) == 1
+            assert scheduled.approvals.list(["pending"], 10) == []
+            assert len(scheduled.approvals.list(["denied"], 10)) == 1
 
     asyncio.run(scenario())
 
@@ -270,8 +270,8 @@ def test_an_unanswered_scheduled_approval_expires(tmp_path: Path) -> None:
         async with _scheduled_run(Settings(data_dir=tmp_path), 0.02) as scheduled:
             result = await scheduled.provider.results.get()
             assert result.is_error and scheduled.provider.effects == []
-            [expired] = scheduled.approvals.list("expired", 10)
-            assert scheduled.approvals.list("pending", 10) == []
+            [expired] = scheduled.approvals.list(["expired"], 10)
+            assert scheduled.approvals.list(["pending"], 10) == []
             finished = await _wait_finished(scheduled.settings, scheduled.run_id)
             assert finished.status == "done"
             assert _event_types(scheduled.settings, scheduled.run_id)[1] == "approval_resolved"
@@ -288,8 +288,8 @@ def test_stopping_a_scheduled_run_expires_and_ends_it(tmp_path: Path) -> None:
             assert await scheduled.launcher.stop(scheduled.run_id) == "stopped"
 
             assert scheduled.provider.results.empty()
-            assert scheduled.approvals.list("pending", 10) == []
-            [expired] = scheduled.approvals.list("expired", 10)
+            assert scheduled.approvals.list(["pending"], 10) == []
+            [expired] = scheduled.approvals.list(["expired"], 10)
             assert expired.id == pending.id
             run = RunStore(scheduled.settings.database_path).get_run(scheduled.run_id)
             assert run is not None and run.status == "error"
@@ -322,8 +322,8 @@ def test_a_restart_ends_the_run_and_clears_the_pending_approval(tmp_path: Path) 
 
     # The next start recovers the in-flight run before it serves anything.
     create_app(settings, None)
-    assert approvals.list("pending", 10) == []
-    [expired] = approvals.list("expired", 10)
+    assert approvals.list(["pending"], 10) == []
+    [expired] = approvals.list(["expired"], 10)
     assert expired.id == pending.id
     store = RunStore(settings.database_path)
     run = store.get_run(run_id)

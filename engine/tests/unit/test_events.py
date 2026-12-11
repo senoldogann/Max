@@ -2,7 +2,7 @@
 
 import pytest
 
-from maxd.api.responses import run_event_from_json
+from maxd.api.responses import ErrorEvent, run_event_from_json
 from maxd.providers.base import (
     Done,
     Error,
@@ -57,6 +57,40 @@ def test_error_codes_round_trip() -> None:
     ):
         event = Error(code=code, message="failed")
         assert event_from_dict(event_to_dict(event)) == event
+
+
+def test_quota_error_round_trips_its_reset_time() -> None:
+    event = Error(code="quota", message="out of quota", resets_at=1796883000)
+    assert event_to_dict(event) == {
+        "type": "error",
+        "code": "quota",
+        "message": "out of quota",
+        "resets_at": 1796883000,
+    }
+    assert event_from_dict(event_to_dict(event)) == event
+    with pytest.raises(ValueError, match="must be an integer or null"):
+        event_from_dict(
+            {"type": "error", "code": "quota", "message": "out of quota", "resets_at": "soon"}
+        )
+    with pytest.raises(ValueError, match="must be an integer or null"):
+        event_from_dict(
+            {"type": "error", "code": "quota", "message": "out of quota", "resets_at": True}
+        )
+
+
+def test_quota_error_event_carries_its_reset_time_as_detail() -> None:
+    stored = {
+        "type": "error",
+        "code": "quota",
+        "message": "the Claude five-hour limit is used up",
+        "resets_at": 1796883000,
+    }
+    parsed = run_event_from_json(dict(stored))
+    assert isinstance(parsed, ErrorEvent)
+    assert parsed.resets_at == 1796883000
+    assert parsed.error_detail is not None
+    assert parsed.error_detail.kind == "quota"
+    assert parsed.error_detail.resets_at == 1796883000
 
 
 def test_unknown_event_type_rejected() -> None:

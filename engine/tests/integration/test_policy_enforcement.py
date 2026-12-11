@@ -123,7 +123,7 @@ def test_blocked_desktop_act_applies_no_step(tmp_path: Path) -> None:
             assert driver.applied == []
             look = await tools.call(run, "desktop_look", {})
             assert look.is_error and "desktop_control" in look.text
-            assert fixture.store.list("pending", 10) == []
+            assert fixture.store.list(["pending"], 10) == []
         finally:
             await service.close()
 
@@ -137,7 +137,7 @@ def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
         run = fixture.run("full_auto")
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
         await asyncio.sleep(0.05)
-        [pending] = fixture.store.list("pending", 10)
+        [pending] = fixture.store.list(["pending"], 10)
         assert pending.category == "send"
         assert pending.categories == ("web_browsing", "send")
         assert fixture.broker.decide(pending.id, True, fixture.device_id) is not None
@@ -148,7 +148,7 @@ def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
         assert not refused.allowed
         assert "Blocked by permissions: send" in refused.reason
         assert "Do not retry" in refused.reason
-        assert fixture.store.list("pending", 10) == []
+        assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())
 
@@ -162,7 +162,7 @@ def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
         run = fixture.run("full_auto")
         task = asyncio.create_task(fixture.gate.check(run, "desktop_act", target))
         await asyncio.sleep(0.05)
-        [pending] = fixture.store.list("pending", 10)
+        [pending] = fixture.store.list(["pending"], 10)
         assert pending.categories == ("desktop_control", "send")
         assert pending.category == "send"
         assert fixture.broker.decide(pending.id, False, fixture.device_id) is not None
@@ -172,7 +172,7 @@ def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
         fixture.set_policy("desktop_control", "block")
         refused = await fixture.gate.check(fixture.run("full_auto"), "desktop_act", target)
         assert "Blocked by permissions: desktop_control" in refused.reason
-        assert fixture.store.list("pending", 10) == []
+        assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())
 
@@ -228,7 +228,7 @@ def test_self_control_is_hard_denied_at_the_gate(tmp_path: Path) -> None:
             run, "desktop_look", ToolTarget("", "look", app_bundle_id="dev.senoldogan.max")
         )
         assert look.allowed
-        assert fixture.store.list("pending", 10) == []
+        assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())
 
@@ -261,7 +261,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         assert allowed.allowed and allowed.live is not None and allowed.live()
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
         await asyncio.sleep(0.05)
-        [pending] = fixture.store.list("pending", 10)
+        [pending] = fixture.store.list(["pending"], 10)
         revision = fixture.policy.read().revision
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -279,7 +279,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         decision = await asyncio.wait_for(task, 2)
         assert not decision.allowed
         assert "Blocked by permissions: send" in decision.reason
-        [expired] = fixture.store.list("expired", 10)
+        [expired] = fixture.store.list(["expired"], 10)
         assert expired.id == pending.id
         assert allowed.live is not None and allowed.live()
         refused = await fixture.gate.check(run, "browser_act", _SEND)
@@ -387,7 +387,7 @@ def test_unknown_stored_category_fails_closed(tmp_path: Path) -> None:
             (run.run_id,),
         )
     with pytest.raises(ValueError, match="Unknown approval categor"):
-        fixture.store.list("pending", 10)
+        fixture.store.list(["pending"], 10)
     # A Block expires the unreadable card rather than leaving it allow-able.
     assert fixture.store.expire_category("send") == ("bogus",)
-    assert fixture.store.list("pending", 10) == []
+    assert fixture.store.list(["pending"], 10) == []

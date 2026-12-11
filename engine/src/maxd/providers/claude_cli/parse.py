@@ -178,13 +178,20 @@ def _rate_limit(line: JsonObject) -> list[StreamEvent]:
         return []
     window: object = info.get("rateLimitType")
     resets: object = info.get("resetsAt")
+    epoch: int | None = None
+    if isinstance(resets, int) and not isinstance(resets, bool):
+        epoch = resets
     when: str = (
-        datetime.fromtimestamp(resets, UTC).isoformat()
-        if isinstance(resets, int) and not isinstance(resets, bool)
-        else "an unknown time"
+        datetime.fromtimestamp(epoch, UTC).isoformat() if epoch is not None else "an unknown time"
     )
     name: str = window.replace("_", "-") if isinstance(window, str) else "usage"
-    return [Error(code="quota", message=f"the Claude {name} limit is used up; it resets at {when}")]
+    return [
+        Error(
+            code="quota",
+            message=f"the Claude {name} limit is used up; it resets at {when}",
+            resets_at=epoch,
+        )
+    ]
 
 
 def _error_code(status: object) -> ErrorCode:

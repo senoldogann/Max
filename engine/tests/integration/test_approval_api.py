@@ -196,8 +196,8 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
                 and "event: approval_resolved" in events.text
             )
             assert '"categories":["web_browsing","send"]' in events.text
-            assert store.list("pending", 1) == []
-            assert len(store.list("allowed" if allow else "denied", 10)) == 1
+            assert store.list(["pending"], 1) == []
+            assert len(store.list(["allowed" if allow else "denied"], 10)) == 1
 
     asyncio.run(scenario())
 
@@ -209,7 +209,7 @@ def test_full_auto_never_creates_an_approval(tmp_path: Path) -> None:
             result, again = await fake.results.get()
             assert not result.is_error and again is None
             assert fake.effects == ["Send reply"]
-            assert store.list("pending", 1) == []
+            assert store.list(["pending"], 1) == []
 
     asyncio.run(scenario())
 
@@ -234,8 +234,8 @@ def test_expiry_and_cancellation_never_apply_the_action(tmp_path: Path, end: str
             else:
                 result, again = await fake.results.get()
                 assert result.is_error and again is not None and again.is_error
-            [approval] = store.list("expired", 10)
-            assert store.list("pending", 10) == []
+            [approval] = store.list(["expired"], 10)
+            assert store.list(["pending"], 10) == []
             refused = await client.post(
                 f"/v1/approvals/{approval.id}/decision", json={"allow": True}
             )
@@ -263,7 +263,7 @@ def test_startup_expires_pending_approval_before_interrupted_event(tmp_path: Pat
     )
     assert pending is not None
     create_app(settings, None)
-    [expired] = approvals.list("expired", 10)
+    [expired] = approvals.list(["expired"], 10)
     assert expired.id == pending.id
     events = RunStore(settings.database_path).list_events(record.id, 0)
     assert [row.type for row in events] == ["approval_requested", "approval_resolved", "error"]
@@ -290,7 +290,52 @@ def test_listing_returns_the_newest_approvals_first(tmp_path: Path) -> None:
         )
         assert approval is not None
         opened.append(approval.id)
-    assert [approval.id for approval in approvals.list("pending", 2)] == opened[:0:-1]
+    assert [approval.id for approval in approvals.list(["pending"], 2)] == opened[:0:-1]
+
+
+def test_listing_accepts_a_status_list_in_one_request(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    conversations = ConversationStore(settings.database_path)
+    approvals = ApprovalStore(settings.database_path)
+    opened: list[str] = []
+    for index in range(2):
+        conversation = conversations.create_conversation(f"Chat {index}")
+        conversations.update_conversation(conversation.id, None, "ask_risky")
+        record = enqueue(
+            settings.database_path,
+            MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
+        )
+        assert record is not None
+        approval = approvals.open(
+            ApprovalRequest(
+                record.id, "browser_act", "send", "Send", {}, categories=("web_browsing", "send")
+            )
+        )
+        assert approval is not None
+        opened.append(approval.id)
+    with closing(sqlite3.connect(settings.database_path)) as db:
+        db.execute("UPDATE approvals SET status='allowed' WHERE id=?", (opened[0],))
+        db.commit()
+    assert [approval.id for approval in approvals.list(["pending", "allowed"], 10)] == opened[::-1]
+    assert [approval.id for approval in approvals.list(["allowed"], 10)] == [opened[0]]
+    assert approvals.list([], 10) == []
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        rows: list[dict[str, Any]] = client.get(
+            "/v1/approvals?status=pending&status=allowed&limit=10"
+        ).json()
+        assert [row["id"] for row in rows] == opened[::-1]
+        only_allowed: list[dict[str, Any]] = client.get(
+            "/v1/approvals?status=allowed&limit=10"
+        ).json()
+        assert [row["id"] for row in only_allowed] == [opened[0]]
+        still_pending: list[dict[str, Any]] = client.get("/v1/approvals?limit=10").json()
+        assert [row["id"] for row in still_pending] == [opened[1]]
 
 
 def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
@@ -410,7 +455,7 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
 
         task = asyncio.create_task(decide())
         await waiting.wait()
-        [pending] = store.list("pending", 1)
+        [pending] = store.list(["pending"], 1)
         assert pending.category == "system_settings"
         assert pending.categories == ("system_settings",)
         assert broker.decide(pending.id, True, device_id) is not None
