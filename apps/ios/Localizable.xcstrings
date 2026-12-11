@@ -115,6 +115,16 @@
         }
       }
     },
+    "Back" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri"
+          }
+        }
+      }
+    },
     "Browser" : {
       "localizations" : {
         "en" : {

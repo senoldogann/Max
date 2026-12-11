@@ -12,6 +12,9 @@ struct ProfileSheet: View {
     let avatarState: AvatarState
     let connection: IOSConnection
     let chatSession: ChatSession?
+    /// Opens one conversation from an activity row: the sheet closes first, so
+    /// the chat comes up on the screen the feed uses too.
+    let onOpenConversation: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var segment: ProfileSegmentedBar.Segment
@@ -23,11 +26,13 @@ struct ProfileSheet: View {
         avatarState: AvatarState,
         connection: IOSConnection,
         chatSession: ChatSession?,
-        initialSegment: ProfileSegmentedBar.Segment
+        initialSegment: ProfileSegmentedBar.Segment,
+        onOpenConversation: @escaping (String) -> Void
     ) {
         self.avatarState = avatarState
         self.connection = connection
         self.chatSession = chatSession
+        self.onOpenConversation = onOpenConversation
         _segment = State(initialValue: initialSegment)
         if case .connected(let client) = connection {
             _activitySession = State(initialValue: ActivitySession(client: client, limit: 50))
@@ -153,10 +158,15 @@ struct ProfileSheet: View {
                 // again each time the segment appears to keep the rows fresh.
                 // A row waiting on an approval opens the Approvals segment,
                 // the same sheet keyed by segment the root view presents.
-                ActivityScreen(session: activitySession, onOpenApproval: { _ in
-                    segment = .approvals
-                })
-                    .task { await activitySession.load() }
+                ActivityScreen(
+                    session: activitySession,
+                    onOpenApproval: { _ in segment = .approvals },
+                    onOpenConversation: { id in
+                        dismiss()
+                        onOpenConversation(id)
+                    }
+                )
+                .task { await activitySession.load() }
             } else {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }

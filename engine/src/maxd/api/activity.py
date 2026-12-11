@@ -5,7 +5,13 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from maxd.activity import ActivityIcon, ActivityKind, ActivityState, ActivityTitleKind
+from maxd.activity import (
+    ActivityActionKind,
+    ActivityIcon,
+    ActivityKind,
+    ActivityState,
+    ActivityTitleKind,
+)
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.store.activity import ActivityStore
 from maxd.store.conversations import EngineTitleKind
@@ -30,6 +36,11 @@ class ActivityItemOut(BaseModel):
     ``memory_tidy`` for the memory tidy run). The apps format the
     fallbacks from their catalog; ``title`` keeps the English text for
     older clients.
+
+    ``actions`` says what Max did, one kind per kind of tool the run used,
+    in the order it used them; the apps localize the kinds, so no raw tool
+    id reaches the screen. It is empty for a waiting, failed or
+    interrupted row. ``detail`` keeps the raw tool ids for older clients.
     """
 
     id: str
@@ -46,6 +57,7 @@ class ActivityItemOut(BaseModel):
     error_code: str | None
     error_detail: RunErrorDetail | None
     engine_title_kind: EngineTitleKind | None
+    actions: list[ActivityActionKind]
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -73,6 +85,7 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 if item.error_code
                 else None,
                 engine_title_kind=item.engine_title_kind,
+                actions=list(item.actions),
             )
             for item in store.list_items(limit)
         ]

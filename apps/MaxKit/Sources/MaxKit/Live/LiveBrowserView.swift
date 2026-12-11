@@ -32,6 +32,8 @@ public final class LiveViewModel: Identifiable {
     public private(set) var latestFrameImage: CGImage?
     public private(set) var latestFrame: LiveFrame?
     public private(set) var errorMessage: String?
+    /// The stream state folded from live events; the view renders its display.
+    public private(set) var browserState = LiveBrowserStreamState()
 
     private let client: LiveClient
     private let baseURL: URL
@@ -61,14 +63,14 @@ public final class LiveViewModel: Identifiable {
         errorMessage = nil
         streamTask = Task {
             do {
-                for try await frame in client.connect(
+                for try await event in client.connect(
                     baseURL: baseURL,
                     token: token,
                     stream: .browser,
                     maxWidth: maxWidth,
                     maxHeight: maxHeight
                 ) {
-                    handle(frame)
+                    handle(event)
                 }
             } catch is CancellationError {
                 // Stopped: not an error.
@@ -90,8 +92,9 @@ public final class LiveViewModel: Identifiable {
         }
     }
 
-    private func handle(_ frame: LiveFrame) {
-        guard frame.frameType == .jpeg, !decoding else { return }
+    private func handle(_ event: LiveStreamEvent) {
+        browserState.apply(event)
+        guard case .frame(let frame) = event, frame.frameType == .jpeg, !decoding else { return }
         decoding = true
         let payload = frame.payload
         Task {
@@ -113,7 +116,9 @@ public struct LiveBrowserView: View {
 
     public var body: some View {
         Group {
-            if let image = model.latestFrameImage, let frame = model.latestFrame {
+            if let image = model.latestFrameImage, let frame = model.latestFrame,
+                model.browserState.display == .live
+            {
                 VStack(alignment: .leading, spacing: 8) {
                     Image(image, scale: 1, label: Text("Browser", bundle: .module))
                         .resizable()
@@ -124,13 +129,39 @@ public struct LiveBrowserView: View {
             } else if let error = model.errorMessage {
                 MaxTheme.verbatim(error, style: .caption, color: .destructive)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.browserState.display == .idle {
+                idleState
             } else {
-                MaxTheme.text(localized("Max is not using the browser"), style: .caption)
+                MaxTheme.text(localized("Waiting for the browser…"), style: .caption)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task { await model.start() }
         .onDisappear { Task { await model.stop() } }
+    }
+
+    /// The idle state: an icon and one line, and no Live caption. The
+    /// frame is empty on purpose: a blank page is not a live picture.
+    private var idleState: some View {
+        VStack(spacing: 12) {
+            MaxIcon.globe.image
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+                .foregroundStyle(MaxTheme.ColorToken.link.color)
+                .frame(
+                    width: MaxTheme.Spacing.leadingAvatarSize,
+                    height: MaxTheme.Spacing.leadingAvatarSize
+                )
+                .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
+                .accessibilityHidden(true)
+            MaxTheme.text(
+                localized("Max is not using the browser right now"), style: .body
+            )
+            .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func caption(frame: LiveFrame) -> some View {

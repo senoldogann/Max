@@ -148,7 +148,8 @@ struct IOSRootView: View {
                 avatarState: avatarState,
                 connection: connection,
                 chatSession: chatSession,
-                initialSegment: segment
+                initialSegment: segment,
+                onOpenConversation: openConversation
             )
                 .presentationDetents([.large])
         }
@@ -210,7 +211,7 @@ struct IOSRootView: View {
             }
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(.never)
     }
 
     /// The tab's icon, with its title kept for VoiceOver.

@@ -33,22 +33,6 @@
         }
       }
     },
-    "Check this message before resending." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check this message before resending."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tekrar göndermeden önce bu mesajı kontrol et."
-          }
-        }
-      }
-    },
     "Connect your model provider and try again." : {
       "localizations" : {
         "en" : {
@@ -113,22 +97,6 @@
         }
       }
     },
-    "Max couldn’t save this message. Your draft is still here." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max couldn’t save this message. Your draft is still here."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max bu mesajı kaydedemedi. Taslağın hâlâ burada."
-          }
-        }
-      }
-    },
     "Max restarted before this finished." : {
       "localizations" : {
         "en" : {
@@ -141,22 +109,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu iş bitmeden Max yeniden başladı."
-          }
-        }
-      }
-    },
-    "Review draft" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review draft"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Taslağı gözden geçir"
           }
         }
       }
@@ -2011,18 +1963,18 @@
         }
       }
     },
-    "Max is not using the browser" : {
+    "Max is not using the browser right now" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max is not using the browser"
+            "value" : "Max is not using the browser right now"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max tarayıcıyı kullanmıyor"
+            "value" : "Max şu an tarayıcıyı kullanmıyor"
           }
         }
       }
@@ -3443,18 +3395,18 @@
         }
       }
     },
-    "Waiting in line" : {
+    "Waiting for the browser…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Waiting in line"
+            "value" : "Waiting for the browser…"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sırada"
+            "value" : "Tarayıcı bekleniyor…"
           }
         }
       }
@@ -4231,6 +4183,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "genişlik en az 1 olmalı, %lld geldi"
+          }
+        }
+      }
+    },
+    "Check this message before resending." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check this message before resending."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar göndermeden önce bu mesajı kontrol et."
+          }
+        }
+      }
+    },
+    "Max couldn’t save this message. Your draft is still here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t save this message. Your draft is still here."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu mesajı kaydedemedi. Taslağın hâlâ burada."
+          }
+        }
+      }
+    },
+    "Review draft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review draft"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taslağı gözden geçir"
+          }
+        }
+      }
+    },
+    "Waiting in line" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting in line"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sırada"
           }
         }
       }

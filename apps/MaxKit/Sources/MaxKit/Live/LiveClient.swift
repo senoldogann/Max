@@ -41,6 +41,14 @@ public func liveWebSocketBaseURL(from httpURL: URL) -> URL? {
     return components.url
 }
 
+/// One event from the live-view WebSocket: a frame, or the browser going
+/// idle (no page, or only a blank page) and back. The engine reports idle
+/// on the stream, so the view never has to guess from a timer.
+public enum LiveStreamEvent: Sendable, Equatable {
+    case frame(LiveFrame)
+    case browserIdle(Bool)
+}
+
 private struct TokenMessage: Encodable {
     var token: String
 }
@@ -48,6 +56,16 @@ private struct TokenMessage: Encodable {
 private struct ErrorMessage: Decodable {
     var code: String?
     var error: String
+}
+
+/// The engine's `{"browser_idle": true}` state message, sent when the
+/// browser has no page to show and when it has one again.
+private struct BrowserIdleMessage: Decodable {
+    var browserIdle: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case browserIdle = "browser_idle"
+    }
 }
 
 /// An actor over `URLSessionWebSocketTask` for the maxd live-view WebSocket
@@ -65,7 +83,7 @@ public actor LiveClient {
     }
 
     /// Connects, sends the token and the watch message, then streams live
-    /// frames until the connection closes or `stop()` is called. The server
+    /// events until the connection closes or `stop()` is called. The server
     /// closes with code 4401 on a bad token, which surfaces as
     /// `LiveClientError.unauthorized`.
     public nonisolated func connect(
@@ -74,7 +92,7 @@ public actor LiveClient {
         stream: LiveStreamKind,
         maxWidth: Int,
         maxHeight: Int
-    ) -> AsyncThrowingStream<LiveFrame, Error> {
+    ) -> AsyncThrowingStream<LiveStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -127,7 +145,7 @@ public actor LiveClient {
         stream: LiveStreamKind,
         maxWidth: Int,
         maxHeight: Int,
-        continuation: AsyncThrowingStream<LiveFrame, Error>.Continuation
+        continuation: AsyncThrowingStream<LiveStreamEvent, Error>.Continuation
     ) async throws {
         let url = baseURL.appendingPathComponent("v1/live")
         let socket = session.webSocketTask(with: url)
@@ -170,13 +188,27 @@ public actor LiveClient {
             }
             switch message {
             case .data(let data):
-                continuation.yield(try decodeLiveFrame(data))
+                continuation.yield(.frame(try decodeLiveFrame(data)))
             case .string(let text):
-                try handleTextMessage(text)
+                if let idle = Self.browserIdleState(from: text) {
+                    continuation.yield(.browserIdle(idle))
+                } else {
+                    try handleTextMessage(text)
+                }
             @unknown default:
                 break
             }
         }
+    }
+
+    /// The idle state in a `{"browser_idle": ...}` message, or nil when
+    /// the text is not one. Checked before the error path: an idle message
+    /// carries no `error` key, so it is not an error.
+    private static func browserIdleState(from text: String) -> Bool? {
+        guard let data = text.data(using: .utf8),
+            let message = try? JSONDecoder().decode(BrowserIdleMessage.self, from: data)
+        else { return nil }
+        return message.browserIdle
     }
 
     private func handleTextMessage(_ text: String) throws {

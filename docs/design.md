@@ -95,7 +95,7 @@ Line height: system default; chat bubbles use 1.3x.
     `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`.
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
-    `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`.
+    `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back).
 
 ## Screens and components
 
@@ -138,7 +138,10 @@ Line height: system default; chat bubbles use 1.3x.
   capsule), Schedules (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge), Soul and Memory
   (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or speech glyph).
 - **Settings:** sheet with a `surfaceMuted` background, a centered title and a close circle (`surface` fill, hairline
-  border); grouped `surface` cards, 60 pt rows, leading outline icon, `body` label, trailing `chevron-right`.
+  border); grouped `surface` cards, 60 pt rows, leading outline icon, `body` label, trailing `chevron-right`. The
+  system navigation bar stays hidden on the root and on every pushed page; the same header (centered title, one
+  44 pt circle: close on the root, back on a pushed page) is pinned above the scroll view, so the top inset never
+  changes during a push or pop and the header never scrolls away.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left, title centered, edit + more
   capsule on the right; an italic `textSecondary` "About this file" note above the rendered Markdown.
 - **Dark sheets** (e.g. feed instructions editor) use `surface` dark tokens with two equal capsule buttons

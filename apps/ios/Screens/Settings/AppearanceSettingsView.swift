@@ -17,8 +17,12 @@ struct AppearanceSettingsView: View {
         }
         .scrollIndicators(.hidden)
         .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
-        .navigationTitle("Appearance")
-        .navigationBarTitleDisplayMode(.inline)
+        .settingsHeader(
+            title: String(localized: "Appearance"),
+            buttonIcon: .back,
+            buttonLabel: String(localized: "Back"),
+            buttonEdge: .leading
+        )
     }
 
     private var card: some View {

@@ -58,6 +58,7 @@ def test_chat_run_detail_dedupes_tool_names_in_order() -> None:
     assert item.title == "Book the flight"
     assert item.title_kind == "prompt"
     assert item.detail == "browser_navigate, browser_act"
+    assert item.actions == ("browsed_web",)
     assert item.state == "finished"
     assert item.approval_summary is None
     assert item.time == "2026-12-10T02:00:00+00:00"
@@ -108,6 +109,8 @@ def test_failed_and_interrupted_runs_carry_the_error_message() -> None:
     ]
     assert [item.state for item in items] == ["interrupted", "failed"]
     assert [item.approval_summary for item in items] == [None, None]
+    # A failed or interrupted row already says what happened; its actions are empty.
+    assert [item.actions for item in items] == [(), ()]
 
 
 def test_in_flight_runs_are_skipped_and_newest_comes_first() -> None:
@@ -121,6 +124,8 @@ def test_in_flight_runs_are_skipped_and_newest_comes_first() -> None:
     assert [item.id for item in items] == ["new", "old"]
     assert [item.title for item in items] == ["Chat", "Chat"]
     assert [item.title_kind for item in items] == ["chat", "chat"]
+    # Neither run called a tool, so both rows say Max replied.
+    assert [item.actions for item in items] == [("replied",), ("replied",)]
 
 
 def test_runs_without_a_prompt_carry_the_fallback_kind() -> None:
@@ -271,6 +276,7 @@ def test_scheduled_run_waiting_for_an_approval_shows_the_wait() -> None:
     assert item.approval_summary == 'Send: click "Send reply"'
     assert item.time == "2026-12-10T01:00:00+00:00"
     assert item.approval_id == "ap-1"
+    assert item.actions == ()
 
 
 def test_waiting_row_carries_the_last_unresolved_approval_id() -> None:

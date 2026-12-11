@@ -77,7 +77,8 @@ private struct DrawerViewPreview: View {
         avatarState: .sleeping,
         connection: .unavailable("Pair this iPhone with Max on your Mac."),
         chatSession: nil,
-        initialSegment: .activity
+        initialSegment: .activity,
+        onOpenConversation: { _ in }
     )
 }
 
@@ -86,7 +87,8 @@ private struct DrawerViewPreview: View {
         avatarState: .sleeping,
         connection: .unavailable("Pair this iPhone with Max on your Mac."),
         chatSession: nil,
-        initialSegment: .activity
+        initialSegment: .activity,
+        onOpenConversation: { _ in }
     )
         .preferredColorScheme(.dark)
 }

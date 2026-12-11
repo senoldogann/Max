@@ -24,6 +24,26 @@ public enum ActivityState: String, Codable, CaseIterable, Sendable {
     case interrupted
 }
 
+/// The catalog table the action words live in: `ActivityActions.xcstrings`,
+/// so the Activity strings stay together instead of spreading through the
+/// shared `Localizable.xcstrings`.
+let activityActionsTable = "ActivityActions"
+
+/// What Max did in one run, as `GET /v1/activity` names it. Mirrors the
+/// engine's `ActivityActionKind`.
+///
+/// The set is closed: the engine never sends a tool id, so a row can show
+/// words in every language instead of code. A kind this app does not know
+/// fails decoding, the same way the other closed sets do.
+public enum ActivityActionKind: String, Codable, CaseIterable, Sendable {
+    case browsedWeb = "browsed_web"
+    case usedMac = "used_mac"
+    case readGoals = "read_goals"
+    case updatedGoals = "updated_goals"
+    case updatedMemory = "updated_memory"
+    case replied
+}
+
 /// What a row's title is: the run's prompt, or one of the engine's own
 /// fallbacks. Mirrors the engine's `ActivityTitleKind`.
 public enum ActivityTitleKind: String, Codable, CaseIterable, Sendable {
@@ -40,6 +60,7 @@ public enum ActivityMappingError: Error, Equatable {
     case unknownIcon(String)
     case unknownState(String)
     case unknownTitleKind(String)
+    case unknownAction(String)
     case missingApprovalSummary(String)
     case invalidDate(String)
 }
@@ -55,6 +76,12 @@ extension ActivityMappingError: LocalizedError {
             return String(localized: "the activity feed returned an unknown state: \(state)", bundle: .module)
         case .unknownTitleKind(let kind):
             return String(localized: "the activity feed returned an unknown title kind: \(kind)", bundle: .module)
+        case .unknownAction(let action):
+            return String(
+                localized: "the activity feed returned an unknown action: \(action)",
+                table: activityActionsTable,
+                bundle: .module
+            )
         case .missingApprovalSummary(let id):
             return String(
                 localized: "the activity feed returned a waiting row without its approval summary: \(id)",
@@ -95,6 +122,10 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var engineTitleKind: ConversationTitleKind? = nil
     public var errorCode: RunErrorCode? = nil
     public var errorDetail: RunErrorDetail? = nil
+    /// What Max did, in words' worth of kinds: the row's title. Empty for a
+    /// waiting, failed or interrupted row, and for an older maxd that sends
+    /// no `actions` key at all; those rows keep `title` as their title.
+    public var actions: [ActivityActionKind] = []
 
     public init(
         id: String,
@@ -137,6 +168,7 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case engineTitleKind = "engine_title_kind"
         case errorCode = "error_code"
         case errorDetail = "error_detail"
+        case actions
     }
 }
 
@@ -188,6 +220,13 @@ extension ActivityItem: Decodable {
         engineTitleKind = try container.decodeIfPresent(ConversationTitleKind.self, forKey: .engineTitleKind)
         errorCode = try container.decodeIfPresent(RunErrorCode.self, forKey: .errorCode)
         errorDetail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+        let rawActions = try container.decodeIfPresent([String].self, forKey: .actions) ?? []
+        actions = try rawActions.map { rawAction in
+            guard let action = ActivityActionKind(rawValue: rawAction) else {
+                throw ActivityMappingError.unknownAction(rawAction)
+            }
+            return action
+        }
     }
 }
 
@@ -218,6 +257,42 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
     case .memoryTidy:
         return String(localized: LocalizedStringResource("Tidy up memory", locale: locale, bundle: .module))
     }
+}
+
+/// One action kind in words, in the given locale, e.g. "Searched the web".
+public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> String {
+    func word(_ key: String.LocalizationValue) -> String {
+        String(
+            localized: LocalizedStringResource(key, table: activityActionsTable, locale: locale, bundle: .module)
+        )
+    }
+    switch kind {
+    case .browsedWeb: return word("Searched the web")
+    case .usedMac: return word("Used your Mac")
+    case .readGoals: return word("Looked at your goals")
+    case .updatedGoals: return word("Updated your goals")
+    case .updatedMemory: return word("Updated its memory")
+    case .replied: return word("Replied")
+    }
+}
+
+/// What the row says Max did: its action kinds in words, joined for reading.
+///
+/// A row with no actions keeps its own title: a failed run, a waiting
+/// approval, a restart, or an older maxd that sends no `actions` key.
+public func activityActionTitleText(for item: ActivityItem, locale: Locale) -> String {
+    guard !item.actions.isEmpty else {
+        return activityTitleText(for: item, locale: locale)
+    }
+    return item.actions.map { activityActionText(for: $0, locale: locale) }.joined(separator: ", ")
+}
+
+/// The chat's own title, shown as the row's second line under the action
+/// words; nil when the row has no actions, because then the title is the title.
+public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
+    guard !item.actions.isEmpty else { return nil }
+    let title = activityTitleText(for: item, locale: locale)
+    return title.isEmpty ? nil : title
 }
 
 /// The detail a row shows, in the given locale.
