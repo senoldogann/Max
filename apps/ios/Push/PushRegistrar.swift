@@ -13,6 +13,8 @@ enum PushDestination {
     case feed
     /// The profile sheet on its Activity segment.
     case activity
+    /// The profile sheet on its Schedules segment.
+    case schedules
 }
 
 /// Push registration and notification answers for the iOS app.
@@ -279,8 +281,10 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                     self.open(.approvals)
                 case .runFinished:
                     self.open(.feed)
-                case .runBlocked:
+                case .runBlocked, .runFailed:
                     self.open(.activity)
+                case .scheduleDisabled:
+                    self.open(.schedules)
                 case nil:
                     break
                 }

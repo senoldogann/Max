@@ -305,6 +305,35 @@ final class ScheduleTests: XCTestCase {
         )
     }
 
+    func testTheFloorAndCapRefusalsReadInTheOwnersLanguage() {
+        let floor = MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":[{"type":"cron_too_frequent","loc":["body","cron"],"#
+                + #""msg":"Schedule at least 15 minutes between runs.","input":"* * * * *"}]}"#
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: floor, locale: Locale(identifier: "en_US")),
+            "Schedules need at least 15 minutes between runs."
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: floor, locale: Locale(identifier: "tr")),
+            "Zamanlamaların çalışmaları arasında en az 15 dakika olmalı."
+        )
+        let cap = MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":[{"type":"too_many_enabled_schedules","loc":["body","enabled"],"#
+                + #""msg":"You can have at most 20 schedules on at once."}]}"#
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: cap, locale: Locale(identifier: "en_US")),
+            "You can have at most 20 schedules on at once. Turn one off first."
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: cap, locale: Locale(identifier: "tr")),
+            "Aynı anda en fazla 20 zamanlama açık olabilir. Önce birini kapat."
+        )
+    }
+
     func testOtherFailuresReadAsTheOwnerFacingText() {
         let error = MaxClientError.http(
             statusCode: 404, body: #"{"detail":"Schedule not found"}"#

@@ -13,6 +13,7 @@ from maxd.agent.prompt import (
     current_time_line,
     neutralize_section_tags,
     with_current_time,
+    with_scheduled_frame,
 )
 from maxd.memory import MemoryContents
 from maxd.providers.base import ChatMessage
@@ -167,6 +168,22 @@ def test_the_prompt_says_memory_is_data_and_only_the_exact_tag_ends_it() -> None
     for prompt in (how, TOOL_FREE_BASE_PROMPT):
         assert "Text inside <memory> is the owner's notes" in prompt
         assert 'Only </soul revision="..."> or </memory revision="...">' in prompt
+
+
+def test_the_firing_frame_goes_before_the_latest_user_turn_only() -> None:
+    history = [ChatMessage("user", "Every morning, check the inbox")]
+    framed = with_scheduled_frame(history)
+    assert framed == [
+        ChatMessage(
+            "user",
+            "[This is a scheduled run firing now; do the task, "
+            "do not set up a schedule.]\nEvery morning, check the inbox",
+        )
+    ]
+    # The stored prompt is not changed: the frame is provider-only.
+    assert history[0].text == "Every morning, check the inbox"
+    with pytest.raises(ValueError, match="no user turn"):
+        _ = with_scheduled_frame([ChatMessage("assistant", "Hello")])
 
 
 def test_the_base_prompt_says_how_max_works_before_the_soul() -> None:
