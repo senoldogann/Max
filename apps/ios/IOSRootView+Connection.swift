@@ -49,6 +49,12 @@ extension IOSRootView {
                 }
             }
         }
+        // The connection is usable: flush the problem-report outbox.
+        // This runs on launch and on every reconnect that reaches a
+        // usable connection, which is when queued reports can leave.
+        if case .connected(let client, _) = connection {
+            Task { await reportCenter.flush(client: client) }
+        }
         await chatSession?.start()
     }
 

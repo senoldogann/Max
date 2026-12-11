@@ -249,6 +249,14 @@ iOS permissions (`MaxIOSPermissionUITests`, task 161, guarded by
 `MAX_E2E_PERMISSIONS=1`): the same steps as the Mac class, reached through
 Settings → Permissions from the drawer (`settings-row-permissions`).
 
+iOS problem report (`MaxIOSReportUITests`, task 171): Settings → Report a
+problem (`settings-row-report-problem`, the entry XCUITest can reach —
+it cannot shake), type a unique note, Send, and the shared
+`ReportStore` helper (`shared/ReportStore.swift`, agreed with the Mac
+report test) polls the test maxd's `maxd.sqlite3` until the
+`problem_reports` table holds that note. No guard: it runs in the
+shared chat phase and the unique note keeps it independent.
+
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — row buttons are labelled
 per idea ("Yap: …" / "Kapat: …"), dismiss persistence is checked by
