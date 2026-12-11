@@ -1,10 +1,10 @@
 import MaxKit
 import SwiftUI
 
-/// The five icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+/// The four icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
 ///
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
-/// connection they show why. Library still shows sample content.
+/// connection they show why.
 struct IOSRootView: View {
     @State private var connection: IOSConnection
     /// Hands the app back to pairing once this iPhone is no longer paired.
@@ -204,11 +204,6 @@ struct IOSRootView: View {
             } label: {
                 tabLabel(for: .goals)
             }
-            Tab(value: Destination.library) {
-                screen(for: .library)
-            } label: {
-                tabLabel(for: .library)
-            }
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
         .tabBarMinimizeBehavior(.never)
@@ -278,8 +273,6 @@ struct IOSRootView: View {
             } else {
                 IOSUnavailableView(reason: connection.unavailableReason ?? "")
             }
-        case .library:
-            LibraryScreen()
         }
     }
 

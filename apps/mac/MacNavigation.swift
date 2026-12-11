@@ -16,7 +16,6 @@ enum Destination: String, CaseIterable, Identifiable {
     case ideas
     case goals
     case schedules
-    case library
 
     var id: String { rawValue }
 
@@ -28,7 +27,6 @@ enum Destination: String, CaseIterable, Identifiable {
         case .ideas: return String(localized: "Ideas")
         case .goals: return String(localized: "Goals")
         case .schedules: return String(localized: "Schedules")
-        case .library: return String(localized: "Library")
         }
     }
 
@@ -40,7 +38,6 @@ enum Destination: String, CaseIterable, Identifiable {
         case .ideas: return .ideas
         case .goals: return .goals
         case .schedules: return .clockThree
-        case .library: return .library
         }
     }
 }

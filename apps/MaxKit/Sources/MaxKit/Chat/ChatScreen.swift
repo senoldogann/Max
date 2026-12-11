@@ -30,7 +30,6 @@ public struct ChatScreen: View {
                     }
                 },
                 onMic: { Task { await session.toggleDictation() } },
-                onAttach: nil,
                 isRecording: session.dictation.state == .recording
             )
             .padding(MaxTheme.Spacing.screenMargin)

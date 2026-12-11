@@ -2,34 +2,7 @@
 import SwiftUI
 import MaxKit
 
-/// The sample Library screen in light and dark, plus the profile without a connection.
-
-#Preview("Library, light") {
-    NavigationStack {
-        LibraryScreen()
-            .mainScreenChrome(
-                avatarState: .sleeping,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: {},
-                onContext: {}
-            )
-    }
-}
-
-#Preview("Library, dark") {
-    NavigationStack {
-        LibraryScreen()
-            .mainScreenChrome(
-                avatarState: .sleeping,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: {},
-                onContext: {}
-            )
-    }
-    .preferredColorScheme(.dark)
-}
+/// The drawer, the profile without a connection, and settings, in light and dark.
 
 #Preview("Drawer, light") {
     drawerPreview

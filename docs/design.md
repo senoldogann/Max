@@ -99,6 +99,10 @@ Line height: system default; chat bubbles use 1.3x.
 
 ## Screens and components
 
+- **Unbuilt parts stay hidden.** The screens below describe the full design. Until a part works end to end, the
+  apps leave it out instead of showing a placeholder or a dead control. Hidden today: the Library tab and sidebar
+  row, "Create space", the settings rows other than Devices, Permissions and Appearance, the profile's share circle
+  and edit badge, and the composer's `plus`. Each comes back with its working screen.
 - **Main chrome:** top-left menu button, top-center avatar + name pill, top-right context button (more, filters, or
   an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
   the content starts under the chrome on the `background` color. The two circles are 44 pt, and every touch target is
