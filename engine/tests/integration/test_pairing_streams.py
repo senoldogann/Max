@@ -23,6 +23,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.device_proof import encode_base64url
 from maxd.store.local_token import ensure_local_token
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _socket(stack: ExitStack) -> tuple[socket.socket, int]:
@@ -43,13 +44,13 @@ async def _serve(app: FastAPI) -> AsyncGenerator[tuple[str, str]]:
         server = uvicorn.Server(config)
         task = asyncio.create_task(server.serve(sockets=[mac, phone]))
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 while not server.started:
                     await asyncio.sleep(0.01)
             yield f"http://127.0.0.1:{mac_port}", f"http://127.0.0.1:{phone_port}"
         finally:
             server.should_exit = True
-            await asyncio.wait_for(task, 6)
+            await asyncio.wait_for(task, HANG_GUARD_SECONDS)
 
 
 async def _pair(mac: httpx.AsyncClient, phone: httpx.AsyncClient) -> tuple[int, str]:
@@ -81,8 +82,12 @@ def test_removing_a_phone_ends_sse_and_live_websocket(tmp_path: Path) -> None:
         async with _serve(app) as (mac_url, phone_url):
             auth = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
             async with (
-                httpx.AsyncClient(base_url=mac_url, headers=auth, trust_env=False) as mac,
-                httpx.AsyncClient(base_url=phone_url, trust_env=False) as phone,
+                httpx.AsyncClient(
+                    base_url=mac_url, headers=auth, timeout=HANG_GUARD_SECONDS, trust_env=False
+                ) as mac,
+                httpx.AsyncClient(
+                    base_url=phone_url, timeout=HANG_GUARD_SECONDS, trust_env=False
+                ) as phone,
             ):
                 device, token = await _pair(mac, phone)
                 phone_auth = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
@@ -96,7 +101,7 @@ def test_removing_a_phone_ends_sse_and_live_websocket(tmp_path: Path) -> None:
                     assert "expected watch browser" in str(await live.recv())
                     assert sse.status_code == 200
                     lines = sse.aiter_lines()
-                    async with asyncio.timeout(3):
+                    async with asyncio.timeout(HANG_GUARD_SECONDS):
                         async for line in lines:
                             if "Before revoke." in line:
                                 break
@@ -125,13 +130,17 @@ def test_mac_receives_a_pending_pairing_snapshot(tmp_path: Path) -> None:
         async with _serve(app) as (mac_url, phone_url):
             auth = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
             async with (
-                httpx.AsyncClient(base_url=mac_url, headers=auth, trust_env=False) as mac,
-                httpx.AsyncClient(base_url=phone_url, trust_env=False) as phone,
+                httpx.AsyncClient(
+                    base_url=mac_url, headers=auth, timeout=HANG_GUARD_SECONDS, trust_env=False
+                ) as mac,
+                httpx.AsyncClient(
+                    base_url=phone_url, timeout=HANG_GUARD_SECONDS, trust_env=False
+                ) as phone,
                 mac.stream("GET", "/v1/pairing/events") as events,
             ):
                 assert events.status_code == 200
                 lines = events.aiter_lines()
-                async with asyncio.timeout(3):
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
                     async for line in lines:
                         if line.startswith("data:"):
                             assert line == "data: []"
@@ -167,13 +176,17 @@ def test_pending_stream_carries_proof_key(tmp_path: Path) -> None:
         async with _serve(app) as (mac_url, phone_url):
             auth = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
             async with (
-                httpx.AsyncClient(base_url=mac_url, headers=auth, trust_env=False) as mac,
-                httpx.AsyncClient(base_url=phone_url, trust_env=False) as phone,
+                httpx.AsyncClient(
+                    base_url=mac_url, headers=auth, timeout=HANG_GUARD_SECONDS, trust_env=False
+                ) as mac,
+                httpx.AsyncClient(
+                    base_url=phone_url, timeout=HANG_GUARD_SECONDS, trust_env=False
+                ) as phone,
                 mac.stream("GET", "/v1/pairing/events") as events,
             ):
                 assert events.status_code == 200
                 lines = events.aiter_lines()
-                async with asyncio.timeout(3):
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
                     async for line in lines:
                         if line.startswith("data:"):
                             assert line == "data: []"

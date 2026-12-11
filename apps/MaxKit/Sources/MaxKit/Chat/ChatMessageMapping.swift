@@ -32,10 +32,15 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     case "assistant": role = .assistant
     default: throw ChatMappingError.unknownRole(message.role)
     }
+    // Cards are drawn only from the envelope this build knows; anything else
+    // (or a newer schema) leaves the reply as its text, which says it all.
+    let cards = cardLists(from: message)
+    let storedText = message.textKind?.text(locale: locale) ?? message.text
+    let text = cards.isEmpty ? storedText : textWithoutCardFallback(storedText, cardLists: cards)
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
         role: role,
-        text: message.textKind?.text(locale: locale) ?? message.text,
+        text: text,
         date: try isoDate(message.createdAt),
         failure: message.failure.map { runErrorText(for: $0, locale: locale) }
     )
@@ -47,6 +52,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     }
     mapped.runID = message.runID
     mapped.runState = message.runState
+    mapped.cardLists = cards
     return mapped
 }
 

@@ -38,8 +38,8 @@ def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
     already_open = listed[0]
     store.add([already_open.spec], now, "Europe/Istanbul")
     assert store.list_open() == listed
-    assert store.take(already_open.id) == already_open
-    assert store.take(already_open.id) is None
+    assert store.take(already_open.id, ()) == already_open
+    assert store.take(already_open.id, ()) is None
 
 
 def _chat(title: str, prompt: str) -> ChatIdea:
@@ -59,7 +59,7 @@ def test_a_dismissed_idea_does_not_come_back(tmp_path: Path) -> None:
     tea, weekly = IdeaStore(path).list_open()
     assert IdeaStore(path).dismiss(tea.id) == tea
     assert IdeaStore(path).dismiss(tea.id) is None
-    assert IdeaStore(path).take(weekly.id) == weekly  # Accepted, not dismissed.
+    assert IdeaStore(path).take(weekly.id, ()) == weekly  # Accepted, not dismissed.
 
     # The next day's batch, through a reopened store, words the dismissed
     # prompt with other spacing and case.

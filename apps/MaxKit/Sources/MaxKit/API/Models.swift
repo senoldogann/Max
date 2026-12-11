@@ -95,6 +95,38 @@ public struct ConversationOut: Codable, Equatable, Sendable {
 ///
 /// `failure` is set on the owner's message when its run ended in error before
 /// an assistant message was stored.
+/// One result card on a rich reply (docs/rich-replies.md).
+public struct CardOut: Codable, Equatable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var price: String
+    public var url: String
+
+    public init(title: String, subtitle: String, price: String, url: String) {
+        self.title = title
+        self.subtitle = subtitle
+        self.price = price
+        self.url = url
+    }
+}
+
+/// One typed item on a message. v1 carries card lists; a later type joins
+/// this model with its own optional payload, and an unknown type decodes to
+/// an item with no payload and is dropped by the mapper.
+public struct MessageItemOut: Codable, Equatable, Sendable {
+    public var id: String
+    public var type: String
+    public var fallback: String
+    public var cards: [CardOut]?
+
+    public init(id: String, type: String, fallback: String, cards: [CardOut]? = nil) {
+        self.id = id
+        self.type = type
+        self.fallback = fallback
+        self.cards = cards
+    }
+}
+
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -105,6 +137,9 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var textKind: EngineMessageKind?
     public var runID: String?
     public var runState: ChatRunState?
+    /// The typed items envelope. Both are absent on a plain text message.
+    public var itemsSchema: Int?
+    public var items: [MessageItemOut]?
 
     public init(
         id: String,
@@ -132,6 +167,8 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case textKind = "text_kind"
         case runID = "run_id"
         case runState = "run_state"
+        case itemsSchema = "items_schema"
+        case items
     }
 }
 

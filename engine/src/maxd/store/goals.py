@@ -21,6 +21,7 @@ from maxd.schedules.models import (
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES, MAX_ENABLED_SCHEDULES
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.schedule_proof import prove_patch
 
 _LOG = logging.getLogger(__name__)
 #: Schedule ids already logged as invalid, so a bad row logs once per process.
@@ -167,13 +168,10 @@ def _apply_patch(
     schedule_id: str,
     patch: SchedulePatch,
     prior: ScheduleOut,
+    spec: ScheduleSpec,
     now: datetime,
 ) -> ScheduleOut | None:
-    """Merge one patch over the stored spec and write it back."""
-    before = prior.model_dump(include=set(ScheduleSpec.model_fields))
-    spec = ScheduleSpec.model_validate(
-        before | patch.model_dump(exclude_unset=True, exclude={"proof"})
-    )
+    """Write one merged spec back over the stored row."""
     # Only a patch that sets run_at or kind=once revalidates the time,
     # so pausing an old one-off still works.
     rescheduled = "run_at" in patch.model_fields_set or patch.kind == "once"
@@ -321,14 +319,11 @@ class ScheduleStore:
         proof: DeviceProof | None,
         now: datetime,
     ) -> ScheduleOut | None:
-        """Apply a schedule patch, proving an Ask Risky to Full Auto loosening.
+        """Apply a schedule patch, proving a Full Auto loosening or edit.
 
-        A loosening (``docs/device-proof.md`` section 4) needs a valid
-        proof, and a loosening PATCH carries no other change. Anything
-        else applies as before, and a proof attached to a non-loosening
-        change is ignored, never consumed. The check, the challenge
-        consumption and the write share one BEGIN IMMEDIATE transaction,
-        so any failure writes nothing.
+        Which proof a patch needs is ``store/schedule_proof.py``; the
+        check, the challenge consumption and the write share one
+        BEGIN IMMEDIATE transaction, so any failure writes nothing.
         """
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -336,24 +331,8 @@ class ScheduleStore:
             prior = _valid_schedule(row)
             if prior is None:
                 return None
-            new_mode = (
-                patch.approval_mode if patch.approval_mode is not None else prior.approval_mode
-            )
-            if prior.approval_mode == "ask_risky" and new_mode == "full_auto":
-                if patch.model_fields_set - {"approval_mode", "proof"}:
-                    raise ValueError("a loosening changes only the approval mode")
-                if proof is None:
-                    raise DeviceProofError("loosening needs device proof")
-                verify_and_consume_proof(
-                    db,
-                    proof,
-                    f"schedule:{schedule_id}",
-                    prior.approval_mode,
-                    new_mode,
-                    "none",
-                    "schedule_mode",
-                )
-            return _apply_patch(db, schedule_id, patch, prior, now)
+            spec = prove_patch(db, schedule_id, prior, patch, proof)
+            return _apply_patch(db, schedule_id, patch, prior, spec, now)
 
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:

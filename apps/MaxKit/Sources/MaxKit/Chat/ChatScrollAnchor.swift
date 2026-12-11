@@ -74,13 +74,17 @@ func chatScrollTail(_ transcript: ChatTranscript) -> ChatScrollTail {
 }
 
 /// Whether a change at the bottom scrolls to the new target. The owner's
-/// own send always does; what Max adds (a reply, the dots, the card, an
-/// approval, a failure) follows only an owner reading at the bottom, so
-/// scrolling up to read is never interrupted.
+/// own send and a new approval always do: an approval holds the run until
+/// the owner answers it. The rest of what Max adds (a reply, the dots, the
+/// card, a failure) follows only an owner reading at the bottom, so
+/// scrolling up to read is interrupted only for a decision.
 func chatScrollFollowsTail(from old: ChatScrollTail, to new: ChatScrollTail, atBottom: Bool) -> Bool {
     guard new.target != nil else { return false }
     let ownerSent = new.lastOwnerMessageID != nil && new.lastOwnerMessageID != old.lastOwnerMessageID
-    return ownerSent || atBottom
+    // A new approval blocks the run until the owner answers it, so it is
+    // brought into view wherever the owner reads, like their own send.
+    let approvalArrived = new.lastApprovalID != nil && new.lastApprovalID != old.lastApprovalID
+    return ownerSent || approvalArrived || atBottom
 }
 
 /// Only the typing dots glide into view as they start. A bubble pops in on

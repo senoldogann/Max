@@ -89,6 +89,22 @@ final class ChatScrollTargetTests: XCTestCase {
         )
     }
 
+    /// An approval holds the run until the owner answers it, so it comes
+    /// into view even for an owner reading further up; the same approval
+    /// arriving again does not pull them back down.
+    func testANewApprovalPullsAnOwnerReadingAbove() {
+        let started = startingRun(with: "Send it", at: now, in: .idle(messages: []))
+        let collecting = applying(.textDelta("Sending."), at: now, to: started)
+        let waiting = requestingApproval(sendApproval, in: collecting)
+
+        XCTAssertTrue(
+            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: false)
+        )
+        XCTAssertFalse(
+            chatScrollFollowsTail(from: chatScrollTail(waiting), to: chatScrollTail(waiting), atBottom: false)
+        )
+    }
+
     private var sendApproval: ApprovalRequestedEvent {
         ApprovalRequestedEvent(id: "one", category: .send, categories: [.send], summary: "Send")
     }

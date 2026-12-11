@@ -1,7 +1,6 @@
 """Unit tests: ChromeSession close is bounded and context-direct (task 198)."""
 
 import asyncio
-import time
 from pathlib import Path
 from typing import cast
 
@@ -11,6 +10,7 @@ from playwright.async_api import BrowserContext, Page, Playwright
 from maxd.browser.driver import session as session_module
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import BrowserConfig
+from support.virtual_clock import run_on_virtual_clock
 
 
 class _FakePage:
@@ -66,26 +66,24 @@ def test_close_closes_context_directly_without_page_loop(tmp_path: Path) -> None
     assert not cast(_FakePage, context.pages[0]).closed
 
 
-def test_close_gives_up_on_a_wedged_context_and_still_stops_driver(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(session_module, "CONTEXT_CLOSE_TIMEOUT_SECONDS", 0.05)
-    monkeypatch.setattr(session_module, "DRIVER_STOP_TIMEOUT_SECONDS", 0.05)
+async def _close_duration(session: ChromeSession) -> float:
+    """How long the close took on the virtual clock: its bounds, never the machine's load."""
+    started = asyncio.get_running_loop().time()
+    await session.close()
+    return asyncio.get_running_loop().time() - started
+
+
+def test_close_gives_up_on_a_wedged_context_and_still_stops_driver(tmp_path: Path) -> None:
     context, playwright = _FakeContext(hang=True), _FakePlaywright()
     session = _session(tmp_path, context, playwright)
-    started = time.monotonic()
-    asyncio.run(session.close())
-    assert time.monotonic() - started < 1.0
+    took = run_on_virtual_clock(_close_duration(session))
+    assert took == pytest.approx(session_module.CONTEXT_CLOSE_TIMEOUT_SECONDS)
     assert playwright.stopped
 
 
-def test_close_gives_up_on_a_wedged_driver_stop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(session_module, "DRIVER_STOP_TIMEOUT_SECONDS", 0.05)
+def test_close_gives_up_on_a_wedged_driver_stop(tmp_path: Path) -> None:
     context, playwright = _FakeContext(), _FakePlaywright(hang=True)
     session = _session(tmp_path, context, playwright)
-    started = time.monotonic()
-    asyncio.run(session.close())
-    assert time.monotonic() - started < 1.0
+    took = run_on_virtual_clock(_close_duration(session))
+    assert took == pytest.approx(session_module.DRIVER_STOP_TIMEOUT_SECONDS)
     assert context.closed

@@ -16,6 +16,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.gates import FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 _RUN = RunContext("fixture", "full_auto", None)
 
@@ -77,14 +78,19 @@ _HOLD_SLOW = """<!doctype html>
 <button id="hold" style="width:200px;height:60px">Press &amp; Hold</button>
 <div id="out"></div>
 <script>
+  // Takes the hold only once the test releases it (GET /released), so the
+  // check is still running for as long as the test needs, on any machine.
   let timer = null;
   const button = document.getElementById('hold');
-  button.addEventListener('mousedown', () => {
-    timer = setTimeout(() => {
+  const poll = async () => {
+    if ((await (await fetch('/released')).text()) === 'yes') {
       button.style.display = 'none';
       document.getElementById('out').textContent = 'Verified';
-    }, 4000);
-  });
+    } else {
+      timer = setTimeout(poll, 100);
+    }
+  };
+  button.addEventListener('mousedown', () => { navigator.sendBeacon('/pressed'); poll(); });
   button.addEventListener('mouseup', () => { clearTimeout(timer); });
 </script>
 </body></html>
@@ -178,7 +184,7 @@ def _jpeg_size(data: bytes) -> tuple[int, int] | None:
 @contextmanager
 def serve_two() -> Generator[tuple[str, str, dict[str, int]]]:
     """Two origins: the page on one port, its widget frame on the other."""
-    counter: dict[str, int] = {"pressed": 0}
+    counter: dict[str, int] = {"pressed": 0, "released": 0}
     pages: dict[str, str] = {}
     ports: dict[str, int] = {}
 
@@ -187,7 +193,10 @@ def serve_two() -> Generator[tuple[str, str, dict[str, int]]]:
             def do_GET(self) -> None:
                 if self.path == "/recaptcha-hang":
                     time.sleep(30)
-                body = pages.get(self.path, _PLAIN).encode()
+                if self.path == "/released":
+                    body = b"yes" if counter["released"] else b"no"
+                else:
+                    body = pages.get(self.path, _PLAIN).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Content-Length", str(len(body)))
@@ -326,30 +335,35 @@ def test_press_and_hold_passes(tmp_path: Path) -> None:
 def test_a_long_check_in_one_run_does_not_hold_another_run(tmp_path: Path) -> None:
     """Task 196: a run waiting on a hold keeps only its own lock."""
 
-    async def run(url: str) -> None:
+    async def run(url: str, counter: dict[str, int]) -> None:
         service = _service(tmp_path)
         tools = BrowserTools(service, FullAutoGate())
         other = RunContext("other", "full_auto", None)
         try:
             assert not (await tools.navigate(_RUN, {"url": url + "/hold-slow"})).is_error
-            checking = asyncio.create_task(tools.check(_RUN, {}))
-            await asyncio.sleep(0.5)
+            # The longest budget, past the guard: the check keeps holding
+            # until the release, however slow the navigate below is.
+            checking = asyncio.create_task(tools.check(_RUN, {"timeout_s": 120}))
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                while not counter["pressed"]:
+                    await asyncio.sleep(0.02)
+
+            # The check cannot finish until the release below, so a shared
+            # lock would hold this navigate until the guard fails the test.
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                navigated = await tools.navigate(other, {"url": url + "/plain"})
+            assert not navigated.is_error, navigated.text
             assert not checking.done()
 
-            started = time.monotonic()
-            navigated = await tools.navigate(other, {"url": url + "/plain"})
-            elapsed = time.monotonic() - started
-            assert not navigated.is_error, navigated.text
-            assert elapsed < 2.0, f"the other run waited {elapsed:.1f}s on the check"
-
-            passed = await checking
+            counter["released"] = 1
+            passed = await asyncio.wait_for(checking, HANG_GUARD_SECONDS)
             assert not passed.is_error, passed.text
             assert passed.text.startswith("passed:")
         finally:
             await service.close()
 
-    with serve_two() as (base, _other, _counter):
-        asyncio.run(run(base))
+    with serve_two() as (base, _other, counter):
+        asyncio.run(run(base, counter))
 
 
 def test_grid_after_press_returns_challenge(tmp_path: Path) -> None:
