@@ -1,8 +1,8 @@
 """Words, roles, apps and hosts the risk classifier matches on.
 
-Phrases are written in natural Turkish and English; the classifier folds
-them (and element names) to lowercase ASCII before matching, so "ÖDE",
-"Öde" and "Ode" are the same phrase.
+Phrases are written in natural English, Turkish and German; the
+classifier folds them (and element names) to lowercase ASCII before
+matching, so "ÖDE", "Öde" and "Ode" are the same phrase.
 """
 
 # Actions that only look, move focus or navigate within a page or app.
@@ -27,24 +27,13 @@ SUBMIT_ACTIONS = frozenset({"submit", "press enter", "pressenter", "enter"})
 SUBMIT_KEYS = frozenset({"enter", "return"})
 SETTINGS_CHANGE_ACTIONS = frozenset({"toggle", "set value", "setvalue", "select"})
 
-# Roles that cannot commit anything by themselves. "link" is not here:
-# a link styled as a button can pay or send, so the classifier checks
-# link names against the payment and send phrases (and only those).
-PASSIVE_ROLES = frozenset(
-    {
-        "heading",
-        "text",
-        "statictext",
-        "paragraph",
-        "img",
-        "image",
-        "searchbox",
-        "textbox",
-        "combobox",
-        "listbox",
-        "tab",
-    }
-)
+# Input roles: clicking one only focuses it, and its name labels the
+# value, not a commit ("Amount to pay", a search box named "Delete").
+INPUT_ROLES = frozenset({"searchbox", "textbox", "combobox", "listbox"})
+# Roles that only label something. A custom widget can still wrap a
+# commit in one ("Pay now" drawn as a tab or as text), so a label is
+# judged by its name alone, like a link: payment and send phrases pause.
+LABEL_ROLES = frozenset({"heading", "text", "statictext", "paragraph", "img", "image", "tab"})
 # Accessibility role spellings mapped to the ARIA name used above.
 ROLE_ALIASES = {
     "textfield": "textbox",
@@ -67,7 +56,9 @@ MUTATING_ROLES = frozenset(
     }
 )
 
-# Full element names that only back out of a flow.
+# Full element names that only back out of a flow. They are trusted only
+# after the payment checks, and never on a subscription page, where
+# "Cancel" may cancel the subscription.
 BACK_OUT_NAMES = (
     "cancel",
     "back",
@@ -113,26 +104,81 @@ PAYMENT_PHRASES = (
     "rezervasyon yap",
     "rezervasyonu tamamla",
     "bağış yap",
+    "subscribe",
+    "transfer funds",
+    "transfer money",
+    "send money",
+    "make a transfer",
+    "confirm transfer",
+    "abone ol",
+    "para gönder",
+    "havale yap",
+    "eft yap",
+    "transferi onayla",
+    "kaufen",
+    "bezahlen",
+    "bestellen",
+    "buchen",
+    "spenden",
+    "abonnieren",
+    "überweisen",
+    "geld senden",
 )
 SEND_PHRASES = (
     "send",
+    "reply",
+    "publish",
+    "post",
+    "tweet",
+    "retweet",
+    "repost",
     "gönder",
     "yolla",
+    "yanıtla",
+    "cevapla",
+    "yayınla",
+    "senden",
+    "absenden",
+    "antworten",
+    "veröffentlichen",
+    "posten",
+    "twittern",
 )
 # Sending a login or verification code goes to the owner, not to a person.
 SEND_EXEMPT_TOKENS = frozenset(
-    {"code", "otp", "verification", "kod", "kodu", "doğrulama", "dogrulama"}
+    {"code", "otp", "verification", "kod", "kodu", "doğrulama", "dogrulama", "bestätigungscode"}
 )
+# Words that commit a form, a signature or a consent without saying what
+# it is. With no payment, delete or settings context they count as send:
+# they deliver something to someone else.
+GENERIC_COMMIT_PHRASES = (
+    "confirm",
+    "submit",
+    "sign",
+    "onayla",
+    "imzala",
+    "bestätigen",
+    "einreichen",
+    "unterschreiben",
+    "unterzeichnen",
+    "signieren",
+)
+# "Sign in" / "Sign up" open or close a session; they sign nothing.
+GENERIC_COMMIT_EXEMPT_PHRASES = ("sign in", "sign up", "sign out", "sign on")
 # Link names that contain a payment or send word but only navigate or
 # choose: "Pay with PayPal" / "PayPal ile öde" picks a provider whose
 # own confirmation follows, and a "Send feedback" / "Geri bildirim
-# gönder" link opens the form whose button does the sending. These
+# gönder" or "Reply" link opens the form whose button does the sending. These
 # exempt a link (never a button) from the phrases above.
 PAYMENT_LINK_NAVIGATION_PHRASES = ("pay with", "ile öde")
 SEND_LINK_NAVIGATION_PHRASES = (
     "send feedback",
     "geri bildirim gönder",
     "geri bildirim yolla",
+    "reply",
+    "yanıtla",
+    "cevapla",
+    "antworten",
 )
 DELETE_PHRASES = (
     "delete",
@@ -149,6 +195,9 @@ DELETE_PHRASES = (
     "siparişi iptal et",
     "aboneliği iptal et",
     "geçmişi temizle",
+    "löschen",
+    "entfernen",
+    "in den papierkorb",
 )
 # Removing a search filter deletes nothing.
 DELETE_EXEMPT_TOKENS = frozenset({"filter", "filters", "filtre", "filtreyi", "filtreleri"})
@@ -180,21 +229,48 @@ MESSAGE_APP_BUNDLE_IDS = frozenset(
         "com.tinyspeck.slackmacgap",
     }
 )
-# Web apps where Return in the compose box sends.
-MESSAGE_HOSTS = frozenset(
+# Web apps where Return in the compose box sends. A host matches a domain
+# here or any subdomain of it ("messenger.com" covers www.messenger.com).
+MESSAGE_DOMAINS = (
+    "web.whatsapp.com",
+    "web.telegram.org",
+    "mail.google.com",
+    "outlook.live.com",
+    "outlook.office.com",
+    "outlook.office365.com",
+    "app.slack.com",
+    "discord.com",
+    "messenger.com",
+    "teams.microsoft.com",
+    "teams.live.com",
+)
+# Sites where only one section is a messenger: (domain, path prefix).
+MESSAGE_SECTIONS = (
+    ("linkedin.com", "/messaging"),
+    ("x.com", "/messages"),
+    ("twitter.com", "/messages"),
+    ("facebook.com", "/messages"),
+    ("instagram.com", "/direct"),
+)
+# Apps where Return or Run executes a command or script. Running one can
+# change anything on the Mac, so it counts as a system-settings change.
+SCRIPT_APP_BUNDLE_IDS = frozenset(
     {
-        "web.whatsapp.com",
-        "web.telegram.org",
-        "mail.google.com",
-        "outlook.live.com",
-        "outlook.office.com",
-        "outlook.office365.com",
-        "app.slack.com",
-        "discord.com",
-        "www.messenger.com",
-        "teams.microsoft.com",
+        "com.apple.terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.warp-stable",
+        "com.mitchellh.ghostty",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "com.github.wez.wezterm",
+        "com.apple.scripteditor2",
+        "com.apple.shortcuts",
+        "com.apple.automator",
     }
 )
+RUN_PHRASES = ("run", "run script", "run shortcut", "çalıştır", "ausführen")
+# Folded modifier names of a Cmd+R chord, which runs in script apps.
+RUN_KEY_MODIFIERS = frozenset({"cmd", "command", "meta"})
 SETTINGS_BUNDLE_IDS = frozenset({"com.apple.systempreferences", "com.apple.systemsettings"})
 
 # Autocomplete tokens that only appear on payment forms.
@@ -234,4 +310,27 @@ CHECKOUT_EDIT_PHRASES = (
 CHECKOUT_HOST_LABELS = frozenset({"pay", "payment", "checkout", "odeme"})
 CHECKOUT_PATH_SEGMENTS = frozenset(
     {"checkout", "checkouts", "payment", "pay", "billing", "odeme", "place-order", "order-payment"}
+)
+# Cart pages: an unlabelled button there may buy or remove, never back out.
+CART_PATH_SEGMENTS = frozenset(
+    {"cart", "basket", "bag", "shopping-cart", "sepet", "sepetim", "warenkorb"}
+)
+# Folded path tokens of subscription pages, where "Cancel" may cancel it.
+SUBSCRIPTION_PATH_TOKENS = frozenset(
+    {
+        "subscription",
+        "subscriptions",
+        "membership",
+        "memberships",
+        "cancelplan",
+        "abonelik",
+        "aboneligi",
+        "abonelikler",
+        "uyelik",
+        "uyeligi",
+        "abonnement",
+        "abonnements",
+        "abo",
+        "mitgliedschaft",
+    }
 )
