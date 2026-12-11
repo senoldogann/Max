@@ -84,7 +84,12 @@ def test_open_code_selection_does_not_require_claude_cli(
     def no_logging(_level: int, _log_dir: Path) -> None:
         return None
 
+    def fixed_computer_name() -> str:
+        # scutil exists only on macOS; Linux CI has no ComputerName to read.
+        return "Test Mac"
+
     monkeypatch.setattr(main_module, "_claude_executable", unexpected_claude_lookup)
+    monkeypatch.setattr(main_module, "computer_name", fixed_computer_name)
     monkeypatch.setattr(main_module, "_serve", serve)
     monkeypatch.setattr(main_module, "configure_logging", no_logging)
     monkeypatch.setenv("MAX_PROVIDER", "opencode-go")
