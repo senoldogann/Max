@@ -36,7 +36,7 @@ def test_pending_access_expires_and_cannot_be_approved_late(tmp_path: Path) -> N
     store.initialize()
     now = datetime.now(UTC)
     device_id, token = store.create_pending(
-        "Phone", "owner@example.test", now, PAIR_APPROVAL_SECONDS
+        "Phone", "owner@example.test", now, PAIR_APPROVAL_SECONDS, None
     )
     assert not store.verify(token)
     pending = store.lookup(token)
@@ -52,7 +52,9 @@ def test_pending_approval_window_is_configurable(tmp_path: Path) -> None:
     store = DeviceTokenStore(tmp_path / "maxd.sqlite3")
     store.initialize()
     now = datetime.now(UTC)
-    device_id, _ = store.create_pending("Phone", "owner@example.test", now, approval_seconds=5)
+    device_id, _ = store.create_pending(
+        "Phone", "owner@example.test", now, approval_seconds=5, proof_public_key=None
+    )
     assert [row.id for row in store.pending(now + timedelta(seconds=4))] == [device_id]
     assert store.pending(now + timedelta(seconds=5)) == []
     assert not store.decide(device_id, allow=True, now=now + timedelta(seconds=5))
