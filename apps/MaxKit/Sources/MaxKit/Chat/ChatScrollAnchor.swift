@@ -1,11 +1,11 @@
 import Foundation
 
-/// Where the transcript holds its place when its size changes: at the
-/// bottom when the owner was already there, at the topmost visible row
-/// when they had scrolled up. The row itself is held by the scroll
-/// position's identity, so a re-layout (an appearance change recolors
-/// every bubble) keeps the same message in view instead of landing
-/// wherever the lazy stack's estimated heights put the old offset.
+/// Where the transcript holds its place when its content changes size: at
+/// the bottom when the owner was already there, at the top when they had
+/// scrolled up. Only the size-change anchor follows this. The scroll
+/// position's identity always reads the topmost visible row: an anchor that
+/// flips with where the owner reads makes SwiftUI realign the remembered
+/// row to the new anchor, which fights every scroll to the end.
 enum ChatScrollSizeChangeAnchor: Equatable {
     case top
     case bottom
@@ -29,6 +29,12 @@ struct ChatScrollMetrics: Equatable {
     /// The top chrome the transcript scrolls under, between the frame's top
     /// edge and the viewport's.
     var topInset: Double
+    /// The composer bar and, on iOS, the keyboard under the viewport.
+    var bottomInset: Double = 0
+
+    /// The scroll view's whole height, chrome and keyboard included: one
+    /// screen, whether the keyboard is up or down.
+    var screenHeight: Double { topInset + containerHeight + bottomInset }
 }
 
 /// Whether the owner sees the content's end above the composer (and the
@@ -39,38 +45,113 @@ func chatIsAtBottom(_ metrics: ChatScrollMetrics) -> Bool {
 }
 
 /// Whether one geometry change resized the viewport: the keyboard rising
-/// or falling, or the composer growing with a second line. These change
-/// only the scroll view's safe-area insets, so its frame and its content
-/// keep their sizes and SwiftUI's size-change anchor never applies: the
-/// offset stays where it was and the content's end slips under the
-/// composer unless the transcript scrolls it back.
+/// or falling, or the composer growing with a second line.
 func chatScrollViewportResized(from old: ChatScrollMetrics, to new: ChatScrollMetrics) -> Bool {
     abs(new.containerHeight - old.containerHeight) >= 0.5
 }
 
+/// What the scroll view is doing, from SwiftUI's scroll phase: resting,
+/// following the owner's finger, wheel or fling, or animating a scroll.
+enum ChatScrollMotion: Equatable {
+    case idle
+    case owner
+    case animating
+}
+
+/// Who moves the offset during one geometry change.
+enum ChatScrollDriver: Equatable {
+    /// The owner: a drag, a fling, a wheel, or a system scroll such as a
+    /// tap on the status bar.
+    case owner
+    /// The transcript's own animated scroll to its end: the jump circle,
+    /// or the typing dots gliding in.
+    case scrollingToEnd
+    /// Nothing scrolls: only layout (rows measuring, the viewport resizing,
+    /// a scroll view clamping its offset) moves the offset.
+    case atRest
+}
+
+func chatScrollDriver(_ motion: ChatScrollMotion, scrollingToEnd: Bool) -> ChatScrollDriver {
+    if motion == .owner { return .owner }
+    if scrollingToEnd { return .scrollingToEnd }
+    return motion == .animating ? .owner : .atRest
+}
+
+/// Whether an offset moved at rest can be the owner. On iOS every owner
+/// scroll passes through the interacting or decelerating phase, so a
+/// resting scroll view moves only with layout. A Mac mouse wheel may scroll
+/// without a phase, so there a resting move is the owner's unless the
+/// viewport or the content changed size with it.
+#if os(macOS)
+let chatScrollRestingMovesMayBeOwner = true
+#else
+let chatScrollRestingMovesMayBeOwner = false
+#endif
+
+/// Whether the owner moved the offset in one geometry change. The
+/// transcript's own scroll to its end never counts, and neither does
+/// layout: content that shrinks or grows under the offset (a reconnect
+/// reloading the chat, lazy rows taking their real heights) and the
+/// keyboard or the composer resizing the viewport.
+func chatOwnerScrolled(
+    from old: ChatScrollMetrics, to new: ChatScrollMetrics, driver: ChatScrollDriver,
+    restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
+) -> Bool {
+    guard abs(new.contentOffsetY - old.contentOffsetY) >= 0.5 else { return false }
+    switch driver {
+    case .owner: return true
+    case .scrollingToEnd: return false
+    case .atRest:
+        let contentResized = abs(new.contentHeight - old.contentHeight) >= 0.5
+        return restingMovesMayBeOwner && !contentResized && !chatScrollViewportResized(from: old, to: new)
+    }
+}
+
 /// Whether the owner reads at the bottom after one geometry change. Only
-/// the owner scrolling (or a scroll landing) moves the offset under an
-/// unchanged viewport, so only that says where they read now. Content that
-/// grows under a still offset, such as a bubble popping in or the live card
-/// taking its frame's height, keeps the answer from before it grew: the
-/// geometry reports the growth before the transcript's change can scroll to
-/// it, and an owner at the bottom must still be followed. A resized viewport
-/// keeps it too, even when the scroll view clamps its offset to the new
-/// bounds as the keyboard falls. Without a scroll, an end that comes into
-/// view (the viewport growing, rows getting shorter) also counts.
-func chatReadsAtBottom(from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool) -> Bool {
-    let offsetMoved = abs(new.contentOffsetY - old.contentOffsetY) >= 0.5
-    let ownerScrolled = offsetMoved && !chatScrollViewportResized(from: old, to: new)
+/// the owner scrolling says where they read now; anything else keeps the
+/// answer from before, so an owner at the bottom is still followed when a
+/// bubble pops in, the keyboard rises or the chat reloads. Without a
+/// scroll, an end that comes into view also counts.
+func chatReadsAtBottom(
+    from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool, driver: ChatScrollDriver,
+    restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
+) -> Bool {
+    let ownerScrolled = chatOwnerScrolled(
+        from: old, to: new, driver: driver, restingMovesMayBeOwner: restingMovesMayBeOwner
+    )
     return ownerScrolled ? chatIsAtBottom(new) : wasAtBottom || chatIsAtBottom(new)
 }
 
 /// Whether the transcript scrolls its end back into view after one
-/// geometry change: the owner read at the bottom, did not scroll away, and
-/// the end is no longer above the composer. The one rule for the keyboard
-/// rising, the composer growing, and rows taking their real heights after
-/// a chat opens (lazy rows, cards and the live card measure late).
-func chatScrollKeepsEndInView(from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool) -> Bool {
-    chatReadsAtBottom(from: old, to: new, wasAtBottom: wasAtBottom) && !chatIsAtBottom(new)
+/// geometry change: the owner reads at the bottom and the end is no longer
+/// above the composer. The one rule for the keyboard rising, the composer
+/// growing, and rows taking their real heights. Never while the transcript
+/// animates to its end itself: a second scroll would cut the glide short,
+/// and the end is checked again once the scroll comes to rest.
+func chatScrollKeepsEndInView(
+    from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool, driver: ChatScrollDriver,
+    restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
+) -> Bool {
+    guard driver != .scrollingToEnd else { return false }
+    let reads = chatReadsAtBottom(
+        from: old, to: new, wasAtBottom: wasAtBottom, driver: driver, restingMovesMayBeOwner: restingMovesMayBeOwner
+    )
+    return reads && !chatIsAtBottom(new)
+}
+
+/// Whether the transcript scrolls to its end as a scroll comes to rest: an
+/// owner reading at the bottom whose end is not in view (a jump that lazy
+/// rows measuring on the way left short), or an offset resting past the
+/// content's end, which shows an empty transcript.
+func chatScrollSettlesAtEnd(_ metrics: ChatScrollMetrics, atBottom: Bool) -> Bool {
+    (atBottom && !chatIsAtBottom(metrics)) || chatScrollRestsPastEnd(metrics)
+}
+
+/// Whether the viewport's bottom sits below the content's end, beyond the
+/// slack: possible only when the content shrank under a resting offset.
+func chatScrollRestsPastEnd(_ metrics: ChatScrollMetrics) -> Bool {
+    let visibleBottom = metrics.contentOffsetY + metrics.topInset + metrics.containerHeight
+    return metrics.contentHeight > metrics.containerHeight && visibleBottom - metrics.contentHeight > 32
 }
 
 /// How far the content's end sits below the viewport's bottom edge; zero
@@ -80,10 +161,11 @@ func chatScrollDistanceFromEnd(_ metrics: ChatScrollMetrics) -> Double {
     return max(0, metrics.contentHeight - visibleBottom)
 }
 
-/// Whether the jump-to-latest circle shows: only once the owner reads more
-/// than one viewport above the end, so a small scroll never brings it up.
+/// Whether the jump-to-latest circle shows: only once the end is more than
+/// one screen away. A screen is the scroll view's whole height, not the
+/// viewport, so the keyboard or a taller composer never lowers the bar.
 func chatShowsJumpToEnd(_ metrics: ChatScrollMetrics) -> Bool {
-    metrics.containerHeight > 0 && chatScrollDistanceFromEnd(metrics) > metrics.containerHeight
+    metrics.containerHeight > 0 && chatScrollDistanceFromEnd(metrics) > metrics.screenHeight
 }
 
 /// What the bottom of the transcript is made of. A change to it may scroll

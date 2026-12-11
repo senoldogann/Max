@@ -16,11 +16,16 @@ public struct ChatScreen: View {
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
     @State private var transcriptViewportHeight: CGFloat = 0
-    /// The scroll position's identity: the bottom row while the owner reads
-    /// at the bottom, the topmost visible row once they scrolled up, so a
+    /// The scroll position's identity: the topmost visible row, so a
     /// re-layout (an appearance change, a cached chat refreshed) keeps the
-    /// same place in view.
+    /// same place in view. Its anchor never changes (see
+    /// `ChatScrollSizeChangeAnchor`).
     @State private var anchorRowID: ChatTimelineRow.ID?
+    /// What the scroll view is doing, so layout and the transcript's own
+    /// scrolls are never read as the owner scrolling away.
+    @State private var scrollMotion: ChatScrollMotion = .idle
+    /// Whether the transcript is animating to its end itself.
+    @State private var scrollingToEnd = false
     /// Whether the owner is reading at the bottom, where a size change, the
     /// keyboard and the composer keep them and what Max adds scrolls into
     /// view; scrolled up, a size change keeps the top row instead.
@@ -165,16 +170,19 @@ public struct ChatScreen: View {
             // composer (and the keyboard), centered.
             .overlay(alignment: .bottom) {
                 if showsJumpToEnd {
-                    ChatJumpToEndButton { scrollToEnd(proxy, animated: !reduceMotion) }
+                    ChatJumpToEndButton { jumpToEnd(proxy) }
                         .padding(.bottom, 8)
                         .transition(.opacity)
                 }
             }
-            .scrollPosition(id: $anchorRowID, anchor: sizeChangeAnchor)
+            .scrollPosition(id: $anchorRowID, anchor: .top)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(sizeChangeAnchor, for: .sizeChanges)
             .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
                 followGeometry(from: old, to: new, proxy: proxy)
+            }
+            .onScrollPhaseChange { _, phase, context in
+                scrollPhaseChanged(to: phase, metrics: ChatScrollMetrics(context.geometry), proxy: proxy)
             }
             // Opening a chat, switching to another one or coming back to it
             // lands at its end, cached or fresh, short or long.
@@ -205,9 +213,15 @@ public struct ChatScreen: View {
     /// and rows, cards or the live card taking their real heights all keep an
     /// owner reading at the bottom there, through this one rule.
     private func followGeometry(from old: ChatScrollMetrics, to new: ChatScrollMetrics, proxy: ScrollViewProxy) {
-        transcriptViewportHeight = CGFloat(new.containerHeight)
-        let keepsEnd = chatScrollKeepsEndInView(from: old, to: new, wasAtBottom: atBottom)
-        atBottom = chatReadsAtBottom(from: old, to: new, wasAtBottom: atBottom)
+        if abs(transcriptViewportHeight - CGFloat(new.containerHeight)) >= 0.5 {
+            transcriptViewportHeight = CGFloat(new.containerHeight)
+        }
+        let driver = chatScrollDriver(scrollMotion, scrollingToEnd: scrollingToEnd)
+        let keepsEnd = chatScrollKeepsEndInView(from: old, to: new, wasAtBottom: atBottom, driver: driver)
+        atBottom = chatReadsAtBottom(from: old, to: new, wasAtBottom: atBottom, driver: driver)
+        if scrollingToEnd && chatIsAtBottom(new) {
+            scrollingToEnd = false
+        }
         let showsJump = chatShowsJumpToEnd(new)
         if showsJump != showsJumpToEnd {
             withAnimation(.easeOut(duration: 0.2)) { showsJumpToEnd = showsJump }
@@ -217,10 +231,36 @@ public struct ChatScreen: View {
         }
     }
 
+    /// The owner touching the transcript ends its own scroll; a scroll
+    /// coming to rest lands at the end when the owner reads there, or when
+    /// the offset was left past the content's end.
+    private func scrollPhaseChanged(to phase: ScrollPhase, metrics: ChatScrollMetrics, proxy: ScrollViewProxy) {
+        let motion = ChatScrollMotion(phase)
+        scrollMotion = motion
+        guard motion != .animating else { return }
+        scrollingToEnd = false
+        guard motion == .idle else { return }
+        if chatScrollRestsPastEnd(metrics) {
+            atBottom = true
+        }
+        if chatScrollSettlesAtEnd(metrics, atBottom: atBottom) {
+            scrollToEnd(proxy)
+        }
+    }
+
+    /// The jump circle: the owner reads at the bottom from the tap on, so
+    /// rows measuring on the way keep the end in view instead of the row
+    /// the owner was reading.
+    private func jumpToEnd(_ proxy: ScrollViewProxy) {
+        atBottom = true
+        scrollToEnd(proxy, animated: !reduceMotion)
+    }
+
     /// A chat opened or came back: the owner reads at its end again, so the
     /// rows measuring their real heights afterwards keep the end in view.
     private func landAtEnd(_ proxy: ScrollViewProxy) {
         atBottom = true
+        scrollingToEnd = false
         showsJumpToEnd = false
         scrollToEnd(proxy)
     }
@@ -230,6 +270,7 @@ public struct ChatScreen: View {
     private func scrollToEnd(_ proxy: ScrollViewProxy, animated: Bool = false) {
         guard let target = chatScrollTarget(session.transcript) else { return }
         if animated {
+            scrollingToEnd = true
             withAnimation { proxy.scrollTo(target, anchor: .bottom) }
         } else {
             proxy.scrollTo(target, anchor: .bottom)
@@ -303,9 +344,8 @@ public struct ChatScreen: View {
             && !poppedReplyIDs.contains(message.id)
     }
 
-    /// The size-change and scroll-position anchor for where the owner is
-    /// reading: the bottom when they are there, the topmost row when they
-    /// scrolled up.
+    /// The size-change anchor for where the owner is reading: the bottom
+    /// when they are there, the top when they scrolled up.
     private var sizeChangeAnchor: UnitPoint {
         switch chatScrollSizeChangeAnchor(atBottom: atBottom) {
         case .bottom: .bottom
@@ -336,17 +376,5 @@ public struct ChatScreen: View {
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
         ChatNotice(icon: .alert, iconColor: .destructive, text: text, alignment: alignment)
-    }
-}
-
-extension ChatScrollMetrics {
-    /// The geometry's numbers, copied as SwiftUI reports them.
-    init(_ geometry: ScrollGeometry) {
-        self.init(
-            contentOffsetY: Double(geometry.contentOffset.y),
-            containerHeight: Double(geometry.containerSize.height),
-            contentHeight: Double(geometry.contentSize.height),
-            topInset: Double(geometry.contentInsets.top)
-        )
     }
 }
