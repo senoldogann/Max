@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// A top-aligned page on `groupedBackground` under a navigation bar with
 /// Cancel (leading) and Create or Save (trailing, off until the draft can
-/// be saved). The first card is what Max should do, focused when a new
+/// be saved); the centered title heads the page and wraps. The first card is what Max should do, focused when a new
 /// schedule opens; the second is when, in plain choices. The cron, the
 /// time zone (this device's, silently), the goal link and the Mac-screen
 /// check are never asked: `ScheduleDraft` works them out.
@@ -34,11 +34,15 @@ struct ScheduleEditorSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: MaxTheme.Spacing.settingsSectionGap) {
-                    #if os(macOS)
-                        MaxTheme.text(title, style: .sheetTitle)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .accessibilityAddTraits(.isHeader)
-                    #endif
+                    // The title heads the page, not the bar: between Cancel
+                    // and Save an inline bar title truncates ("Zamanlamayı
+                    // düze…"), and at larger Dynamic Type sizes the bar
+                    // cannot grow. Here it wraps instead.
+                    MaxTheme.text(title, style: .sheetTitle)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .accessibilityAddTraits(.isHeader)
                     promptCard
                     ScheduleTimingCard(draft: $draft)
                     notes
@@ -48,7 +52,6 @@ struct ScheduleEditorSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(MaxTheme.ColorToken.groupedBackground.color)
-            .navigationTitle(Text(title))
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
