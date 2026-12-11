@@ -27,7 +27,11 @@ from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
-from maxd.private_data import ensure_private_data_dir, tighten_private_files
+from maxd.private_data import (
+    ensure_private_data_dir,
+    remove_stale_system_prompt_files,
+    tighten_private_files,
+)
 from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
@@ -121,6 +125,11 @@ def _prepare_stores(
     # request or the scheduler starts, so no client waits on an event that
     # will never arrive.
     recover_interrupted_runs(run_store, logger)
+    # A crash also leaves the run's system-prompt file behind; it holds
+    # SOUL.md and MEMORY.md, so sweep it before serving anything.
+    stale_prompts = remove_stale_system_prompt_files(settings.data_dir)
+    if stale_prompts:
+        logger.info("stale_system_prompt_removed", extra={"count": stale_prompts})
     return files, token_store, conversation_store, run_store
 
 

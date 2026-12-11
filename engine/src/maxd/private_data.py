@@ -43,3 +43,32 @@ def tighten_private_files(data_dir: Path) -> None:
             continue
         if stat.S_ISREG(mode):
             path.chmod(PRIVATE_FILE_MODE)
+
+
+# A run writes its system prompt to one of these in the data dir and
+# deletes it when the run ends; a crash leaves it behind holding SOUL.md
+# and MEMORY.md.
+SYSTEM_PROMPT_FILE_PREFIX = ".system-prompt-"
+SYSTEM_PROMPT_FILE_SUFFIX = ".txt"
+
+
+def remove_stale_system_prompt_files(data_dir: Path) -> int:
+    """Delete leftover per-run system-prompt files; return how many went.
+
+    Only one maxd runs per data dir, so at start none of them is owned by
+    a live run. Symlinks are never followed: one is left alone, and only
+    regular files are removed.
+    """
+    pattern = f"{SYSTEM_PROMPT_FILE_PREFIX}*{SYSTEM_PROMPT_FILE_SUFFIX}"
+    removed = 0
+    for path in data_dir.glob(pattern):
+        if path.is_symlink():
+            continue
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(mode):
+            path.unlink()
+            removed += 1
+    return removed

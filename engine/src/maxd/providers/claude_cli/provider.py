@@ -15,6 +15,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, suppress
 from pathlib import Path
 
+from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
@@ -69,7 +70,9 @@ def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
     It carries SOUL and MEMORY, so it never goes on argv; the caller deletes
     the file when the run ends.
     """
-    handle, name = tempfile.mkstemp(dir=directory, prefix=".system-prompt-", suffix=".txt")
+    handle, name = tempfile.mkstemp(
+        dir=directory, prefix=SYSTEM_PROMPT_FILE_PREFIX, suffix=SYSTEM_PROMPT_FILE_SUFFIX
+    )
     path = Path(name)
     try:
         os.fchmod(handle, 0o600)

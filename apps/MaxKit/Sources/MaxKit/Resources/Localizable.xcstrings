@@ -399,18 +399,18 @@
         }
       }
     },
-    "Timed out: the scheduled run did not finish within 30 minutes." : {
+    "Timed out: the scheduled run took too long." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Timed out: the scheduled run did not finish within 30 minutes."
+            "value" : "Timed out: the scheduled run took too long."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zaman aşımı: planlı çalışma 30 dakikada bitmedi."
+            "value" : "Zaman aşımı: planlı çalışma çok uzun sürdü."
           }
         }
       }

@@ -3,7 +3,11 @@
 import stat
 from pathlib import Path
 
-from maxd.private_data import ensure_private_data_dir, tighten_private_files
+from maxd.private_data import (
+    ensure_private_data_dir,
+    remove_stale_system_prompt_files,
+    tighten_private_files,
+)
 
 
 def _mode(path: Path) -> int:
@@ -37,3 +41,26 @@ def test_tighten_private_files_ignores_missing_and_symlinks(tmp_path: Path) -> N
     (tmp_path / "SOUL.md").symlink_to(outside)
     tighten_private_files(tmp_path)
     assert _mode(outside) == 0o644
+
+
+def test_remove_stale_system_prompt_files_removes_only_theirs(tmp_path: Path) -> None:
+    stale = tmp_path / ".system-prompt-abc123.txt"
+    stale.write_text("SOUL", encoding="utf-8")
+    keeper = tmp_path / "MEMORY.md"
+    keeper.write_text("x", encoding="utf-8")
+    assert remove_stale_system_prompt_files(tmp_path) == 1
+    assert not stale.exists()
+    assert keeper.exists()
+
+
+def test_remove_stale_system_prompt_files_ignores_symlinks(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("SOUL", encoding="utf-8")
+    (tmp_path / ".system-prompt-abc123.txt").symlink_to(outside)
+    assert remove_stale_system_prompt_files(tmp_path) == 0
+    assert outside.exists()
+    assert (tmp_path / ".system-prompt-abc123.txt").is_symlink()
+
+
+def test_remove_stale_system_prompt_files_missing_dir_is_zero(tmp_path: Path) -> None:
+    assert remove_stale_system_prompt_files(tmp_path / "no-such-dir") == 0
