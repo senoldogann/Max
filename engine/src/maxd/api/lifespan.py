@@ -1,7 +1,9 @@
 """Order device services and the scheduler around a single ASGI lifespan."""
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable
+import logging
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import FastAPI
@@ -15,6 +17,28 @@ from maxd.live.desktop import DesktopLiveHub
 from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import FAILURE_BACKOFF_SECONDS, Clock, Scheduler
 from maxd.store.goals import ScheduleStore
+
+logger = logging.getLogger(__name__)
+
+
+def timed_step(step: str, close: Callable[[], Awaitable[None]]) -> Callable[[], Awaitable[None]]:
+    """Wrap one shutdown callback so its duration is logged.
+
+    A slow shutdown holds every engine update (the installer waits 30 s), so
+    each step names itself: the next slow exit shows where the time went.
+    """
+
+    async def run() -> None:
+        started = time.monotonic()
+        try:
+            await close()
+        finally:
+            logger.info(
+                "shutdown_step",
+                extra={"step": step, "duration_ms": round((time.monotonic() - started) * 1000, 1)},
+            )
+
+    return run
 
 
 def engine_lifespan(
@@ -32,12 +56,12 @@ def engine_lifespan(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         async with AsyncExitStack() as stack:
-            stack.push_async_callback(browser.close)
-            stack.push_async_callback(live.close)
-            stack.push_async_callback(desktop.close)
+            stack.push_async_callback(timed_step("browser", browser.close))
+            stack.push_async_callback(timed_step("live_browser", live.close))
+            stack.push_async_callback(timed_step("live_desktop", desktop.close))
             for mcp in mcps:
                 await stack.enter_async_context(mcp.sessions.run())
-            stack.push_async_callback(runs.close)
+            stack.push_async_callback(timed_step("runs", runs.close))
             stack.callback(pairing.close)
             pairing.resume()
             runs.resume_queue()

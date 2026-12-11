@@ -37,6 +37,28 @@ async def _cdp_send(cdp: CDPSession, method: str, params: dict[str, object]) -> 
     await send(method, params)
 
 
+def _page_already_closed(error: PlaywrightError) -> bool:
+    """Whether the error just means the page/context/browser is already gone.
+
+    A run's tab closing under the screencast (task 138) makes the stop and
+    detach calls fail this way; that is expected, not a warning.
+    """
+    text = str(error).lower()
+    return "has been closed" in text or "session closed" in text or "target closed" in text
+
+
+async def _stop_step(event: str, work: Awaitable[None]) -> None:
+    """Run one capture-teardown step, bounded and quiet about closed pages."""
+    try:
+        async with asyncio.timeout(STOP_TIMEOUT_SECONDS):
+            await work
+    except TimeoutError:
+        logger.warning(event, extra={"error": "timed out"})
+    except PlaywrightError as error:
+        level = logging.DEBUG if _page_already_closed(error) else logging.WARNING
+        logger.log(level, event, extra={"error": str(error)})
+
+
 async def _cdp_call(cdp: CDPSession, method: str, params: dict[str, object]) -> object:
     """Send one CDP command and return its result."""
     call = cast(
@@ -83,6 +105,9 @@ TARGET_BYTES_PER_SECOND = 245_000
 # browser that closed or restarted under the screencast is noticed even
 # though no frame (and therefore no ack) arrives to fail.
 PROBE_INTERVAL_SECONDS = 1.0
+# Each teardown step gets this long before capture stop gives up on it, so
+# a page that no longer answers cannot stall unsubscribe or shutdown.
+STOP_TIMEOUT_SECONDS = 0.5
 BROWSER_UNAVAILABLE = "browser unavailable"
 
 
@@ -443,14 +468,8 @@ class BrowserLiveHub:
             watchdog.cancel()
         if cdp is None:
             return
-        try:
-            await _cdp_send(cdp, "Page.stopScreencast", {})
-        except PlaywrightError as error:
-            logger.warning("live_browser_stop_failed", extra={"error": str(error)})
-        try:
-            await cdp.detach()
-        except PlaywrightError as error:
-            logger.warning("live_browser_detach_failed", extra={"error": str(error)})
+        await _stop_step("live_browser_stop_failed", _cdp_send(cdp, "Page.stopScreencast", {}))
+        await _stop_step("live_browser_detach_failed", cdp.detach())
 
     async def _capture_is_live(self) -> bool:
         """Whether the CDP session capture runs on still answers."""
