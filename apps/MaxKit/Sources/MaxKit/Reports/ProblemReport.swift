@@ -51,6 +51,23 @@ public func reportConnection(
     }
 }
 
+/// The `device_model` value of a problem report, as a pure function
+/// of the two identifiers a device offers. On the Simulator the
+/// utsname machine is the host architecture ("arm64"), so the
+/// simulated model from `SIMULATOR_MODEL_IDENTIFIER` wins when it is
+/// there; on a device that variable is absent and the utsname
+/// machine (for example "iPhone18,2") is the model. An empty result
+/// reads "unknown", and the value stays inside the report's 1-64
+/// limit.
+public func reportDeviceModel(
+    simulatorModelIdentifier: String?, machine: String
+) -> String {
+    let model = simulatorModelIdentifier.flatMap {
+        $0.isEmpty ? nil : $0
+    } ?? machine
+    return model.isEmpty ? "unknown" : String(model.prefix(64))
+}
+
 /// Whether a screen name matches the engine's pattern
 /// `^[a-z][a-z0-9_.]{0,63}$`: a lowercase letter, then up to 63
 /// lowercase letters, digits, underscores or dots.

@@ -1888,6 +1888,54 @@
           }
         }
       }
+    },
+    "Report saved, but Max on your Mac didn’t accept it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report saved, but Max on your Mac didn’t accept it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor kaydedildi ama Mac’teki Max kabul etmedi"
+          }
+        }
+      }
+    },
+    "Report saved; it will be sent when Max is reachable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report saved; it will be sent when Max is reachable"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor kaydedildi; Max’e ulaşılınca gönderilecek"
+          }
+        }
+      }
+    },
+    "Report sent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report sent"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor gönderildi"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

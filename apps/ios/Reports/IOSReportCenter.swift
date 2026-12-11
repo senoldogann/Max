@@ -73,6 +73,11 @@ final class IOSReportCenter {
     /// a second shake never reopens it over the owner's note.
     var presentation: IOSReportPresentation?
 
+    /// The confirmation toast after a send, while it is up: the
+    /// sheet dismisses onto the chat, so this is the only sign the
+    /// report went anywhere. It clears itself after a few seconds.
+    private(set) var toast: IOSReportToast?
+
     /// The presentation as a sheet binding, so dismissing the sheet
     /// clears it.
     var presentationBinding: Binding<IOSReportPresentation?> {
@@ -151,11 +156,28 @@ final class IOSReportCenter {
             previousSessionEvents: await DiagnosticsLog.shared.previousSessionEvents,
             screenshotJPEG: screenshotJPEG
         )
-        _ = try await outbox.send(
+        let result = try await outbox.send(
             report, client: context.client,
             versionsMatch: context.versionsMatch, now: .now
         )
         await refresh()
+        showToast(for: result)
+    }
+
+    /// Puts the send's confirmation up and takes it down again
+    /// after a few seconds, unless a newer send replaced it. A
+    /// queued report says so: it is saved, not sent yet.
+    private func showToast(for result: ReportSendResult) {
+        let toast = IOSReportToast(
+            id: UUID(), kind: IOSReportToast.kind(for: result)
+        )
+        self.toast = toast
+        Task {
+            try? await Task.sleep(for: .seconds(3.5))
+            if self.toast?.id == toast.id {
+                self.toast = nil
+            }
+        }
     }
 
     /// One Info.plist version field, inside the report's 1–64 limit
@@ -165,15 +187,21 @@ final class IOSReportCenter {
         return value.isEmpty ? "0" : String(value.prefix(64))
     }
 
-    /// The hardware model identifier, for example "iPhone17,1".
+    /// The hardware model identifier, for example "iPhone17,1". On
+    /// the Simulator the utsname machine is the host architecture,
+    /// so `reportDeviceModel` prefers the simulated model there.
     private static var deviceModel: String {
         var system = utsname()
         uname(&system)
-        let model = withUnsafePointer(to: &system.machine) {
+        let machine = withUnsafePointer(to: &system.machine) {
             $0.withMemoryRebound(to: CChar.self, capacity: 1) {
                 String(cString: $0)
             }
         }
-        return model.isEmpty ? "unknown" : String(model.prefix(64))
+        return reportDeviceModel(
+            simulatorModelIdentifier: ProcessInfo.processInfo
+                .environment["SIMULATOR_MODEL_IDENTIFIER"],
+            machine: machine
+        )
     }
 }
