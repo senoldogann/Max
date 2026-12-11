@@ -22,7 +22,7 @@ from maxd.browser.driver import BrowserConfig, ChromeSession, Step
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
-from support.gates import FullAutoGate
+from support.gates import ApprovingAskRiskyGate, FullAutoGate
 
 _RUN = RunContext("fixture", "full_auto", None)
 
@@ -210,7 +210,7 @@ class _PageMutation(Protocol):
     def send(self, method: str, params: dict[str, str]) -> Awaitable[object]: ...
 
 
-class _DuringGate:
+class _DuringGate(FullAutoGate):
     def __init__(self, browser: BrowserService, mode: str, url: str) -> None:
         self.browser = browser
         self.mode = mode
@@ -277,7 +277,7 @@ def test_a_target_changed_during_gate_does_not_click(
 def test_live_form_fields_put_risky_browser_steps_in_their_own_call(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
-        tools = BrowserTools(service, FullAutoGate())
+        tools = BrowserTools(service, ApprovingAskRiskyGate())
         try:
             page = await tools.navigate(_RUN, {"url": url + "pay"})
             button = ref_in_view(page.text, "button", "Continue")
@@ -293,7 +293,7 @@ def test_live_form_fields_put_risky_browser_steps_in_their_own_call(tmp_path: Pa
         asyncio.run(run(url))
 
 
-class _ClassifyingGate:
+class _ClassifyingGate(ApprovingAskRiskyGate):
     """Refuses exactly what the risk classifier flags, recording targets."""
 
     def __init__(self) -> None:

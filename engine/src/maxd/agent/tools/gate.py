@@ -35,3 +35,7 @@ class GateDecision:
 
 class Gate(Protocol):
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision: ...
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        """Whether ``check`` would ask the owner because of the target's risk category."""
+        ...

@@ -125,7 +125,7 @@ class DesktopTools:
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
             ]
-            if risky_batch("desktop_act", approvals):
+            if risky_batch(self._gate, run, "desktop_act", approvals):
                 raise DesktopError(RISKY_BATCH)
             decisions: list[GateDecision] = []
             for approval in approvals:

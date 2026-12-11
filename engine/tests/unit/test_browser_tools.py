@@ -56,6 +56,9 @@ class _RecordingGate:
         self.checks.append((tool, target))
         return GateDecision(True)
 
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
 
 def _tools(gate: _RecordingGate | FullAutoGate) -> BrowserTools:
     return BrowserTools(cast(BrowserService, _Service()), gate)

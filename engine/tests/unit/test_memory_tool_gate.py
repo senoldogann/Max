@@ -20,6 +20,9 @@ class DenyGate:
         self.targets.append((tool, target))
         return GateDecision(False, "Owner approval required.")
 
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
 
 def _files(tmp_path: Path) -> MemoryFiles:
     templates = tmp_path / "defaults"

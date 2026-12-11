@@ -265,8 +265,6 @@ class BrowserTools:
                     fields=live.fields,
                 )
             )
-        if risky_batch("browser_act", targets):
-            return ToolResult(RISKY_BATCH, True)
         return _Plan(view.epoch, tuple(targets), tuple(identities))
 
     async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -280,6 +278,8 @@ class BrowserTools:
                 planned = await self._plan(view, steps)
             if isinstance(planned, ToolResult):
                 return planned
+            if risky_batch(self._gate, run, "browser_act", planned.targets):
+                return ToolResult(RISKY_BATCH, True)
             decisions: list[GateDecision] = []
             for target in planned.targets:
                 decision = await self._gate.check(run, "browser_act", target)
