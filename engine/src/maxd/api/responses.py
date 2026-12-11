@@ -43,6 +43,18 @@ class ConversationOut(BaseModel):
     )
 
 
+class ConversationChangeOut(BaseModel):
+    """The change token of one conversation, for the live-update poll.
+
+    Opaque: a client records it and reloads the conversation when a
+    later token differs. It moves when a message lands and when a run
+    is claimed or finishes, so the bubble, the typing state and the
+    reply each show within one poll of the other device's action.
+    """
+
+    change_token: str
+
+
 class MessageFailureOut(BaseModel):
     """The error that ended the run a user message started, when it left no reply."""
 
@@ -100,13 +112,17 @@ class VersionOut(BaseModel):
     """The engine and API versions.
 
     ``engine_build`` identifies the exact installed engine source; it is null in a
-    development checkout, which has no build id.
+    development checkout, which has no build id. ``conversation_change`` says the
+    engine serves ``GET /v1/conversations/{id}/change``, so a device polls it only
+    when this is true and never reads an older engine's unknown route as a
+    deleted chat.
     """
 
     api_version: int
     engine_version: str
     engine_build: str | None
     chat_queue: bool
+    conversation_change: bool
 
 
 class HealthOut(BaseModel):

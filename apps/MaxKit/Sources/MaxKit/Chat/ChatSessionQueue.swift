@@ -235,6 +235,12 @@ extension ChatSession {
             guard self.replyGeneration == generation else { return }
             self.replyTask = nil
             self.followQueuedReplies()
+            if self.replyTask == nil {
+                // No change poll runs while a reply streams: catch up on
+                // what the other device did meanwhile. A next stream
+                // defers this to its own end.
+                await self.catchUpAfterStream(id: id)
+            }
             self.flushPendingPosts()
         }
     }

@@ -1,5 +1,6 @@
 """Side chat endpoints use the existing device gate and SQLite history."""
 
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -9,10 +10,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.providers.base import Done
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
+from maxd.store.chat_queue import (
+    accept_chat_message,
+    claim_next_chat_message,
+    finish_chat_message,
+)
+from maxd.store.conversation_change import CHANGE_QUERY
+from maxd.store.db import initialize_database
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
 
@@ -216,3 +225,63 @@ def test_a_legacy_scheduled_title_reads_as_no_title(
         [row] = client.get(PATH).json()
     assert row["title"] is None
     assert row["display_title"] == "Summarize"
+
+
+def test_change_token_moves_on_accept_claim_and_finish(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    """The live-update poll: one device watches the token while the
+    other posts, so accept, claim and finish each move it, a quiet
+    chat's token is stable, and a missing chat is 404."""
+    client, store = api
+    chat = store.create_conversation(None)
+    other = store.create_conversation(None)
+    path = f"{PATH}/{chat.id}/change"
+    with client:
+        assert client.get(f"{PATH}/missing/change").status_code == 404
+        first = client.get(path)
+        assert first.status_code == 200
+        baseline = first.json()["change_token"]
+        # No writes: the token is stable across polls.
+        assert client.get(path).json()["change_token"] == baseline
+        # A write to another chat does not move this chat's token.
+        store.add_message(other.id, "user", "Elsewhere")
+        assert client.get(path).json()["change_token"] == baseline
+
+        run_id = accept_chat_message(store.database_path, chat.id, "Hi", "test", None)
+        assert run_id is not None
+        accepted = client.get(path).json()["change_token"]
+        assert accepted != baseline
+
+        run = claim_next_chat_message(store.database_path, chat.id)
+        assert run is not None
+        claimed = client.get(path).json()["change_token"]
+        assert claimed != accepted
+
+        assert finish_chat_message(store.database_path, run, Done(), "Hello")
+        finished = client.get(path).json()["change_token"]
+        assert finished != claimed
+        assert client.get(path).json()["change_token"] == finished
+
+        # A queued run ended before its turn writes no message and still
+        # moves the token.
+        later = accept_chat_message(store.database_path, chat.id, "Later", "test", None)
+        assert later is not None
+        waiting = client.get(path).json()["change_token"]
+        assert RunStore(store.database_path).try_interrupt_run(later, "Stopped")
+        assert client.get(path).json()["change_token"] != waiting
+
+
+def test_change_token_reads_only_covering_indexes(tmp_path: Path) -> None:
+    """The poll runs every two seconds per open chat: each part of the
+    token is a covering-index search, never a table scan or row lookup."""
+    database = tmp_path / "max.db"
+    initialize_database(database)
+    with closing(connect(database)) as connection:
+        plan = cast(
+            "list[tuple[int, int, int, str]]",
+            connection.execute(f"EXPLAIN QUERY PLAN {CHANGE_QUERY}", ("x",)).fetchall(),
+        )
+    steps = [row[3] for row in plan if not row[3].startswith("CORRELATED")]
+    assert len(steps) == 6
+    assert all(step.startswith("SEARCH ") and "COVERING INDEX" in step for step in steps)

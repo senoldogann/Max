@@ -150,6 +150,12 @@ public actor MaxClient {
         try await perform(.get, path: "v1/conversations/\(id)")
     }
 
+    /// One conversation's change token, for the watch's live-update poll.
+    /// maxd answers 404 when the chat no longer exists.
+    public func conversationChange(id: String) async throws -> ConversationChangeOut {
+        try await perform(.get, path: "v1/conversations/\(id)/change")
+    }
+
     public func messages(conversationID: String) async throws -> [MessageOut] {
         try await perform(.get, path: "v1/conversations/\(conversationID)/messages")
     }

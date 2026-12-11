@@ -8,9 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from maxd.api.auth import require_device_token
 from maxd.api.messages import message_responses
-from maxd.api.responses import ConversationOut, MessageOut
+from maxd.api.responses import ConversationChangeOut, ConversationOut, MessageOut
 from maxd.schedules.models import ApprovalMode, ProofBody
 from maxd.store import ConversationStore, RunStore
+from maxd.store.conversation_change import conversation_change_token
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import ConversationSummary
 from maxd.store.device_proof import DeviceProof, DeviceProofError
@@ -141,6 +142,13 @@ def register_conversations(
         device_id: Annotated[int, Depends(require_device_token)],
     ) -> ConversationOut:
         return _apply_patch(conversations, conversation_id, body, device_id)
+
+    @protected.get("/v1/conversations/{conversation_id}/change")
+    def get_conversation_change(conversation_id: str) -> ConversationChangeOut:
+        token = conversation_change_token(conversations.database_path, conversation_id)
+        if token is None:
+            raise HTTPException(status_code=404, detail="conversation not found")
+        return ConversationChangeOut(change_token=token)
 
     @protected.get("/v1/conversations/{conversation_id}/messages")
     def list_messages(conversation_id: str) -> list[MessageOut]:

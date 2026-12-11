@@ -378,7 +378,7 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **Versions:** maxd and the apps exchange one shared API version, currently API 3.
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
-  and `chat_queue`.
+  and the capabilities `chat_queue` and `conversation_change`.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
   `{"detail": {"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}}`.
@@ -424,6 +424,15 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
   no longer accepts asks the app to reconnect with a fresh one instead. The phone over the tailnet behaves the same
   way.
+- **Live updates from the other device:** on the same two-second tick, the session polls the open chat's
+  `GET /v1/conversations/{id}/change` and reloads the chat when the opaque change token moves, so a message posted
+  from the other device, its typing state and its reply each show within one tick, no relaunch. The token is
+  derived from the rows (message count and newest row, run total and queued and running counts, each from a
+  covering index), so no writer bumps anything. Devices poll only when `GET /v1/version` reports
+  `conversation_change`. No poll runs while this device follows a reply stream; when it ends, the session reads the
+  token and the messages once and reloads only if they hold something the screen does not show. Returning to the
+  foreground polls once immediately; a 404 means the chat was deleted elsewhere, so the session leaves it for an
+  empty new chat that says so. Design and the rejected SSE alternative: `docs/chat-live-updates.md`.
 - **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
   device token in the Keychain.
 - **Tailnet exposure:** maxd binds two loopback sockets: the Mac app uses 8770; only `MAX_TAILNET_PORT`

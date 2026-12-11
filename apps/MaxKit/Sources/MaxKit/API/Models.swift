@@ -91,6 +91,22 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     }
 }
 
+/// One conversation's change token, as returned by
+/// `GET /v1/conversations/{id}/change`. Opaque: the chat records it and
+/// reloads when a later token differs, so a message, a claim or a
+/// finish on another device shows within one watch poll.
+public struct ConversationChangeOut: Codable, Equatable, Sendable {
+    public var changeToken: String
+
+    public init(changeToken: String) {
+        self.changeToken = changeToken
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case changeToken = "change_token"
+    }
+}
+
 /// One message, as returned by the message routes.
 ///
 /// `failure` is set on the owner's message when its run ended in error before
@@ -161,6 +177,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The installed engine's build id; absent from older engines and null in a development checkout.
     public var engineBuild: String?
     public var chatQueue: Bool?
+    /// Whether the engine serves `GET /v1/conversations/{id}/change`; absent
+    /// from older engines, which the live-update poll then leaves alone.
+    public var conversationChange: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -172,6 +191,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineVersion = "engine_version"
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
+        case conversationChange = "conversation_change"
     }
 }
 
