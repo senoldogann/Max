@@ -10,6 +10,8 @@ import SwiftUI
 /// timer for the life of the app.
 struct MaxMenuBar: View {
     @Bindable var session: MenuBarSession
+    @Bindable var agent: AgentRegistration
+    let engineInstall: EngineInstallSession
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
 
@@ -22,6 +24,8 @@ struct MaxMenuBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             statusLine
+            agentLine
+            EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
             if let errorText = session.errorText {
                 MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
@@ -102,9 +106,29 @@ struct MaxMenuBar: View {
         .accessibilityLabel(session.status.title)
     }
 
+    /// The background agent's status, under the run status.
+    private var agentLine: some View {
+        HStack(spacing: 8) {
+            MaxIcon.circlePlay.image
+                .frame(width: 16, height: 16)
+                .foregroundStyle(agent.status.colorToken.color)
+            MaxTheme.text("Background agent", style: .caption)
+            Spacer(minLength: 0)
+            MaxTheme.verbatim(
+                agent.status.label, style: .caption, color: agent.status.colorToken
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(String(localized: "Background agent")): \(agent.status.label)"
+        )
+    }
+
     /// Polls while the window is open, then stops when the view goes away.
     private func poll() async {
         while !Task.isCancelled {
+            agent.refresh()
+            engineInstall.startIfNeeded(agent: agent)
             await session.refresh()
             try? await Task.sleep(for: .seconds(3))
         }

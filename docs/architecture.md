@@ -10,9 +10,9 @@ described; everything else describes what the code does today.
 ```text
 iPhone: Max (SwiftUI, iOS 26)                 Mac: Max.app (SwiftUI, macOS 26)
    │ HTTPS via tailscale serve, APNs pushes        │ loopback HTTP      └─ Contents/Library/LoginItems/MaxAgent.app
-   └───────────────────────┬────────────────────────┘                       (planned launcher, LaunchAgent via
+   └───────────────────────┬────────────────────────┘                       (the launcher, LaunchAgent via
                            ▼                                                  SMAppService, holds the privacy grants)
-                 maxd (Python 3.13 daemon, 127.0.0.1:8770; child of MaxAgent once it lands)
+                 maxd (Python 3.13 daemon, 127.0.0.1:8770; child of MaxAgent)
                    ├─ api        REST, resumable SSE, one binary WebSocket for live view
                    ├─ agent      runs, tool registry, approval gate
                    ├─ providers  claude-subscription (CLI), opencode-go (chat only); claude-api planned
@@ -36,9 +36,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   pieces into small files (see "Porting from Dot") and leaves the rest of Dot behind.
 - **Playwright has first-class Python clients, not Swift ones.** A Swift CDP driver costs months for no speed gain;
   the bottleneck is page load and the model, not the driver language.
-- **TCC is solved by the launcher (planned).** macOS attributes the grants of a child process to the app that
-  spawned it, so MaxAgent will start maxd with `posix_spawn` and wait, as Dot's 72-line launcher does. Until it
-  lands, the grants attach to whatever starts maxd.
+- **TCC is solved by the launcher.** macOS attributes the grants of a child process to the app that spawned it,
+  so MaxAgent starts maxd with `posix_spawn` and waits, as Dot's 72-line launcher does. A dev `uv run maxd`
+  gets the grants of the terminal that starts it.
 - **Native SwiftUI** because the owner's design reference is an iOS app and both platforms are Apple only.
 - **Rejected:** a TypeScript daemon (rewrites the proven engine); an all-Swift engine (no Playwright); a Swift helper
   per capability (an IPC hop on every action; revisit only for a TCC problem the launcher cannot solve);
@@ -59,6 +59,12 @@ onboarding below it are built.
   string maxd can trigger, and it has the Apple Events entitlement.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
+  Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
+  build time. On first launch or a version change it prepares a relocatable environment with pinned Python
+  before stopping the old engine. It atomically switches trees, keeps the previous engine until loopback
+  health and the authenticated version match, and restores it if startup fails. Restarting Max resumes
+  verification after an interrupted switch. The installer does not rewrite user data or roll back database
+  migrations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
@@ -340,9 +346,9 @@ onboarding below it are built.
   resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
-- **Crash recovery:** launchd keeps MaxAgent alive once the planned launcher lands; on start maxd marks runs
-  that were in flight as interrupted and tells the owner, and deletes any `.system-prompt-*.txt` a crashed
-  run left in the data dir. Schedules are idempotent per slot.
+- **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
+  interrupted and tells the owner, and deletes any `.system-prompt-*.txt` a crashed run left in the data dir.
+  Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version, currently API 3.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
@@ -355,6 +361,14 @@ onboarding below it are built.
   `{"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}`
   and closes with code 4426 before reading any token. Conversation responses carry
   `title_kind`. A mismatch is handled before loading conversation data.
+  Database migrations are additive only:
+  they may add tables, columns or indexes, but do not drop, rename or rewrite existing data in place.
+  Older maxd versions can open a newer user_version so an engine rollback remains viable. A non-additive
+  change needs a separate owner-approved plan.
+  Before a new engine starts, Max stops the agent and copies maxd.sqlite3 and any WAL/SHM sidecars to
+  `backups/maxd-<previous engine version>.sqlite3` and matching sidecar names in its data directory.
+  The three latest backups are kept. The installer never writes the live database; if health fails, Max
+  rolls back only the engine and shows the backup path. Restoring database data is the owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.
@@ -392,12 +406,13 @@ onboarding below it are built.
 ```text
 engine/            uv project "maxd" (Python 3.13)
   src/maxd/<subsystem>/   one directory per box in the diagram
+  src/maxd/defaults/      SOUL.md and MEMORY.md templates included in the wheel
   tests/unit/             pure functions
   tests/integration/      real Chrome, real API calls; `mac` marker for macOS-only tests
   bench/                  speed budgets, run on the owner's Mac
-apps/project.yml   one XcodeGen project: iOS app, Mac app (embedded MaxAgent planned, task 88)
+apps/project.yml   one XcodeGen project: iOS app, Mac app, embedded MaxAgent
 apps/MaxKit/       Swift package shared by both apps
-apps/ios/, apps/mac/   target sources (apps/agent/, the C launcher, is planned and not in the repo yet)
+apps/ios/, apps/mac/, apps/agent/   target sources (agent = the C launcher)
 defaults/          SOUL.md and MEMORY.md templates
 docs/              architecture.md, design.md, research/
 ```
@@ -409,7 +424,7 @@ Ported (adapted, split into files under 400 lines): browser snapshot pipeline (`
 payment guard (`payment_guard.py`, 358), desktop accessibility, views, input, OCR, screen state and live
 (`ax.py`, `views.py`, `input.py`, `ocr.py`, `screen.py`, `live.py`, about 2,000),
 the Claude Code stream adapter (the core of `claude_code/run.py`), APNs (`notify/apns.py`). Expected total about
-9,000 lines before splitting. Still to port: the launcher (`dot_app.c`, 72), with the planned MaxAgent packaging (task 88).
+9,000 lines before splitting.
 Left behind: roadmap and item machinery, the web UI, Tauri, other providers and
 runtimes, campaign and bot systems, custom merge and test tooling.
 

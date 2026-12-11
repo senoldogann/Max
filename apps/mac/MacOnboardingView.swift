@@ -3,12 +3,15 @@ import Combine
 import MaxKit
 import SwiftUI
 
-/// The first-launch window: the grants maxd needs, then the dictation model.
+/// The first-launch window: the background agent, the grants maxd needs, then
+/// the dictation model.
 ///
 /// It reads `GET /v1/permissions` again whenever Max becomes active, so a grant given
 /// in System Settings shows without a restart.
 struct MacOnboardingView: View {
     @Bindable var session: OnboardingSession
+    @Bindable var agent: AgentRegistration
+    let engineInstall: EngineInstallSession
     @AppStorage(onboardingDismissedKey) private var dismissed = false
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openURL) private var openURL
@@ -17,16 +20,20 @@ struct MacOnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MaxTheme.Spacing.screenMargin) {
             header
+            EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
+            backgroundAgent
             grants
             dictation
             footer
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(minWidth: 520, minHeight: 440)
-        .task { await session.refresh() }
+        .task(id: engineInstall.isReady) { await session.refresh() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in
+            agent.refresh()
+            engineInstall.startIfNeeded(agent: agent)
             Task { await session.refresh() }
         }
     }
@@ -40,6 +47,49 @@ struct MacOnboardingView: View {
             )
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// The background agent: its status, and the way to approve or register it.
+    private var backgroundAgent: some View {
+        HStack(alignment: .top, spacing: 10) {
+            MaxIcon.circlePlay.image
+                .frame(width: 16, height: 16)
+                .foregroundStyle(agent.status.colorToken.color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Start Max in the background")
+                MaxTheme.verbatim(agent.status.detail, style: .caption)
+                MaxTheme.verbatim(
+                    agent.status.label, style: .caption, color: agent.status.colorToken
+                )
+                if let errorText = agent.errorText {
+                    MaxTheme.verbatim(errorText, style: .caption, color: .destructive)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                "\(String(localized: "Start Max in the background")): \(agent.status.label)"
+            )
+            Spacer(minLength: 0)
+            agentControl
+        }
+    }
+
+    /// Approval happens in Login Items; a missing registration retries here.
+    @ViewBuilder
+    private var agentControl: some View {
+        if agent.status.needsApproval {
+            Button("Open System Settings") {
+                agent.openLoginItemsSettings()
+            }
+            .accessibilityLabel("Open System Settings for Login Items")
+        } else if agent.status.canRegister && (engineInstall.isReady || engineInstall.stage == .awaitingApproval) {
+            Button("Start in the background") {
+                agent.register()
+                engineInstall.startIfNeeded(agent: agent)
+            }
+            .accessibilityLabel("Register the background agent")
+        }
     }
 
     /// The grant rows, or one honest line when maxd does not answer.
@@ -173,6 +223,17 @@ struct OnboardingLauncher: ViewModifier {
             await session.refresh()
             guard !dismissed, !session.isComplete else { return }
             openWindow(id: "onboarding")
+        }
+    }
+}
+
+/// The background agent's status color, from the design's tokens.
+extension AgentStatus {
+    var colorToken: MaxTheme.ColorToken {
+        switch self {
+        case .enabled: return .statusGreen
+        case .requiresApproval: return .badgeYellow
+        case .notRegistered, .notFound: return .destructive
         }
     }
 }

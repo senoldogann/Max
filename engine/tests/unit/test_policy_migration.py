@@ -1,4 +1,4 @@
-"""Migrations 12 and 13: the policy table and the approvals rebuild."""
+"""Migrations 12, 13 and 14: the policy table, the approvals rebuild, device proof."""
 
 import sqlite3
 from pathlib import Path
@@ -21,9 +21,9 @@ def _version(connection: sqlite3.Connection) -> int:
 def test_migration_12_on_an_empty_store(tmp_path: Path) -> None:
     path = tmp_path / "maxd.sqlite3"
     db.initialize_database(path)
-    assert len(db.MIGRATIONS) == 13
+    assert len(db.MIGRATIONS) == 14
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 13
+        assert _version(connection) == 14
     policy = PolicyStore(path).read()
     assert policy.revision == 1
     assert [row.category for row in policy.categories] == list(CATEGORIES)
@@ -59,7 +59,7 @@ def test_migration_12_on_a_populated_v11_store(
     monkeypatch.setattr(db, "MIGRATIONS", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 13
+        assert _version(connection) == 14
         assert connection.execute("SELECT title FROM conversations").fetchone() == ("Keep me",)
         columns = [row[1] for row in connection.execute("PRAGMA table_info(approvals)")]
         assert "categories_json" in columns
@@ -67,6 +67,60 @@ def test_migration_12_on_a_populated_v11_store(
             "SELECT category, categories_json, status FROM approvals"
         ).fetchone() == ("send", '["send"]', "denied")
     assert PolicyStore(path).read().revision == 1
+
+
+def test_migration_14_on_an_empty_store(tmp_path: Path) -> None:
+    """The proof column and the challenges table arrive on a fresh store."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    with sqlite3.connect(path) as connection:
+        assert _version(connection) == 14
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(devices)")}
+        assert "proof_public_key" in columns
+        challenge_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(policy_challenges)")
+        }
+        assert challenge_columns == {
+            "challenge_id",
+            "device_id",
+            "nonce",
+            "expires_at",
+            "consumed_at",
+        }
+        assert connection.execute("SELECT COUNT(*) FROM policy_challenges").fetchone() == (0,)
+    assert PolicyStore(path).read().revision == 1
+
+
+def test_migration_14_on_a_populated_v13_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Devices and policy choices survive; old rows stay keyless."""
+    path = tmp_path / "maxd.sqlite3"
+    shipped = db.MIGRATIONS
+    monkeypatch.setattr(db, "MIGRATIONS", shipped[:13])
+    db.initialize_database(path)
+    with sqlite3.connect(path) as connection, connection:
+        assert _version(connection) == 13
+        connection.execute(
+            "INSERT INTO devices (id, name, token_hash, created_at, kind)"
+            " VALUES (1, 'Mac', 'hash', '2026-12-11', 'local')"
+        )
+        connection.execute(
+            "INSERT INTO devices (id, name, token_hash, created_at, kind)"
+            " VALUES (2, 'Phone', 'hash2', '2026-12-11', 'paired')"
+        )
+        connection.execute("UPDATE permission_policy SET \"payment\" = 'ask' WHERE id = 1")
+    monkeypatch.setattr(db, "MIGRATIONS", shipped)
+    db.initialize_database(path)
+    with sqlite3.connect(path) as connection:
+        assert _version(connection) == 14
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert connection.execute(
+            "SELECT id, proof_public_key FROM devices ORDER BY id"
+        ).fetchall() == [(1, None), (2, None)]
+    policy = PolicyStore(path).read()
+    assert policy.revision == 1
+    assert policy.choice_for("payment") == "ask"
 
 
 def test_a_corrupt_stored_choice_reads_as_invalid_and_blocks(tmp_path: Path) -> None:
@@ -140,7 +194,7 @@ def test_migration_13_on_a_populated_v12_store(
     monkeypatch.setattr(db, "MIGRATIONS", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 13
+        assert _version(connection) == 14
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         stored = connection.execute(
             "SELECT id, run_id, category, categories_json, status, created_at,"

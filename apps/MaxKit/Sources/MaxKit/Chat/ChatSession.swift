@@ -45,6 +45,9 @@ public final class ChatSession {
     public internal(set) var lastConnectionError: String?
 
     let client: MaxClient
+    /// How a Full Auto loosening signs its device proof. Live against
+    /// the client and this device's key; tests replace it with a stub.
+    var proofFlow: DeviceProofFlow
     let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
     var speechBuffer = ""
@@ -87,6 +90,7 @@ public final class ChatSession {
     /// directory or nil, so they never touch the owner's cache.
     public init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?) {
         self.client = client
+        self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker
         self.cacheStore = cacheStore
         speaker.onSpeakingChanged = { [weak self] speaking in

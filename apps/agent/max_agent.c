@@ -1,0 +1,254 @@
+/*
+ * MaxAgent: the program of MaxAgent.app, which launchd runs as the Max
+ * LaunchAgent (dev.senoldogan.max.agent). It starts maxd, the Python engine
+ * that lives outside the bundle, as its child and waits for it, so macOS
+ * holds MaxAgent responsible for maxd: its privacy questions and System
+ * Settings name MaxAgent, and the grants the owner gives it survive Python
+ * updates. It never disclaims responsibility, never starts maxd through
+ * `open`, and never double-forks. The signals launchd sends are handed on
+ * to maxd, and the launcher ends as maxd ended, so launchd's KeepAlive
+ * restarts it.
+ *
+ * Ported from Dot's dot_app.c. Dot's launcher was told the program to start;
+ * MaxAgent starts exactly one path, with no candidate list and no fallback:
+ *   ~/Library/Application Support/Max/engine/.venv/bin/maxd
+ * `engine/` is a copy of the repo's engine project with its uv venv (in
+ * development, a symlink to the checkout's `engine/`). A missing or
+ * unexecutable file is a broken install: the launcher prints the full path
+ * to stderr and exits 78 (EX_CONFIG) instead of searching elsewhere, and
+ * the plist's ThrottleInterval keeps KeepAlive from spinning on it.
+ *
+ * The home directory comes from getpwuid, not $HOME, because a launchd agent
+ * can start with a minimal environment. maxd is execed with no arguments
+ * and an explicit, minimal environment: HOME, USER and LOGNAME from the
+ * account, a PATH that can find `claude` and `uv` wherever their installers
+ * put them (~/.local/bin, Homebrew on Apple silicon, Homebrew on Intel),
+ * and LANG copied from this process when set. MAX_DATA_DIR is not honoured
+ * here; maxd's own default is the same directory, and test setups run
+ * maxd directly.
+ *
+ * Stdout and stderr go to ~/Library/Logs/Max/agent.log, which this program
+ * opens itself and dup2s onto 1 and 2 before starting maxd, so maxd
+ * inherits it. The plist carries no StandardOutPath/StandardErrorPath:
+ * launchd does not expand "~" in them (measured on the Mac: the job never
+ * runs, exit 78), and a static plist inside the bundle cannot carry a
+ * per-user absolute path. At start, a log over 10 MB is renamed to
+ * agent.log.1, replacing the old one, so the file cannot grow without
+ * bound. If the directory or file cannot be made, the reason goes to the
+ * original stderr and the launcher exits 73 (EX_CANTCREAT); there is no
+ * fallback to /dev/null.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <pwd.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static const int HANDED_ON[] = {SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2};
+static volatile pid_t child = 0;
+
+static void hand_on(int signal_number) {
+  if (child > 0) {
+    kill(child, signal_number);
+  }
+}
+
+/* One mkdir of a path that may already exist; false, with the reason on the
+ * original stderr, when it cannot be made. */
+static bool make_directory(const char *path) {
+  if (mkdir(path, 0700) == 0 || errno == EEXIST) {
+    return true;
+  }
+  fprintf(stderr, "MaxAgent: cannot create %s: %s\n", path, strerror(errno));
+  return false;
+}
+
+/* Opens ~/Library/Logs/Max/agent.log (rotating it to agent.log.1 first when
+ * it is over 10 MB) and dup2s it onto stdout and stderr. False, with the
+ * reason on the original stderr, when any of that cannot be done. */
+static bool open_log(const char *home) {
+  char directory[PATH_MAX];
+  char log_path[PATH_MAX];
+  char rotated[PATH_MAX];
+  if (snprintf(directory, sizeof directory, "%s/Library/Logs/Max", home) >=
+          (int)sizeof directory ||
+      snprintf(log_path, sizeof log_path, "%s/agent.log", directory) >= (int)sizeof log_path ||
+      snprintf(rotated, sizeof rotated, "%s/agent.log.1", directory) >= (int)sizeof rotated) {
+    fprintf(stderr, "MaxAgent: log path under %s is too long\n", home);
+    return false;
+  }
+  char parent[PATH_MAX];
+  if (snprintf(parent, sizeof parent, "%s/Library", home) >= (int)sizeof parent ||
+      !make_directory(parent) ||
+      snprintf(parent, sizeof parent, "%s/Library/Logs", home) >= (int)sizeof parent ||
+      !make_directory(parent) || !make_directory(directory)) {
+    return false;
+  }
+  struct stat info;
+  if (stat(log_path, &info) == 0 && info.st_size > 10 * 1024 * 1024 &&
+      rename(log_path, rotated) != 0) {
+    fprintf(stderr, "MaxAgent: cannot rotate %s: %s\n", log_path, strerror(errno));
+    return false;
+  }
+  int log = open(log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+  if (log < 0) {
+    fprintf(stderr, "MaxAgent: cannot open %s: %s\n", log_path, strerror(errno));
+    return false;
+  }
+  if (dup2(log, STDOUT_FILENO) < 0 || dup2(log, STDERR_FILENO) < 0) {
+    fprintf(stderr, "MaxAgent: cannot send output to %s: %s\n", log_path, strerror(errno));
+    close(log);
+    return false;
+  }
+  if (log > STDERR_FILENO) {
+    close(log);
+  }
+  return true;
+}
+
+/* Writes "<name>=<value>" into buffer; false when it does not fit. */
+static bool setting(char *buffer, size_t size, const char *name, const char *value) {
+  return snprintf(buffer, size, "%s=%s", name, value) < (int)size;
+}
+
+/* KeepAlive replacements cannot take the running lock while an update holds
+ * the gate. The child inherits the running lock, not the short-lived gate. */
+static int shared_lock(const char *directory, const char *name) {
+  char lock_path[PATH_MAX];
+  if (snprintf(lock_path, sizeof lock_path, "%s/%s", directory, name) >=
+          (int)sizeof lock_path) {
+    return -1;
+  }
+  int fd = open(lock_path, O_NOFOLLOW | O_CREAT | O_RDWR, 0600);
+  if (fd < 0) {
+    return -1;
+  }
+  if (flock(fd, LOCK_SH | LOCK_NB) != 0) {
+    int reason = errno;
+    close(fd);
+    errno = reason;
+    return -1;
+  }
+  return fd;
+}
+
+static int hold_engine_lock(const char *home) {
+  char directory[PATH_MAX];
+  if (snprintf(directory, sizeof directory, "%s/Library/Application Support", home) >=
+          (int)sizeof directory || !make_directory(directory) ||
+      snprintf(directory, sizeof directory, "%s/Library/Application Support/Max", home) >=
+          (int)sizeof directory || !make_directory(directory)) {
+    return -1;
+  }
+  int gate = shared_lock(directory, ".engine-gate.lock");
+  if (gate < 0) {
+    fprintf(stderr, "MaxAgent: cannot enter engine gate: %s\n", strerror(errno));
+    return -1;
+  }
+  int running = shared_lock(directory, ".engine-running.lock");
+  if (running < 0) {
+    fprintf(stderr, "MaxAgent: cannot lock the engine: %s\n", strerror(errno));
+  }
+  close(gate);
+  return running;
+}
+
+int main(void) {
+  struct passwd *account = getpwuid(getuid());
+  if (account == NULL || account->pw_dir == NULL || account->pw_dir[0] == '\0' ||
+      account->pw_name == NULL || account->pw_name[0] == '\0') {
+    fprintf(stderr, "MaxAgent: cannot find the account for uid %d\n", (int)getuid());
+    return 78;
+  }
+  if (!open_log(account->pw_dir)) {
+    return 73;
+  }
+  char program[PATH_MAX];
+  if (snprintf(program, sizeof program,
+               "%s/Library/Application Support/Max/engine/.venv/bin/maxd",
+               account->pw_dir) >= (int)sizeof program) {
+    fprintf(stderr, "MaxAgent: engine path under %s is too long\n", account->pw_dir);
+    return 78;
+  }
+  int engine_lock = hold_engine_lock(account->pw_dir);
+  if (engine_lock < 0) {
+    return 75;
+  }
+  if (access(program, X_OK) != 0) {
+    fprintf(stderr, "MaxAgent: cannot execute %s: %s\n", program, strerror(errno));
+    return 78;
+  }
+  char home[PATH_MAX];
+  char user[256];
+  char logname[256];
+  char path[PATH_MAX];
+  char lang[256];
+  if (!setting(home, sizeof home, "HOME", account->pw_dir) ||
+      !setting(user, sizeof user, "USER", account->pw_name) ||
+      !setting(logname, sizeof logname, "LOGNAME", account->pw_name) ||
+      snprintf(path, sizeof path,
+               "PATH=%s/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+               account->pw_dir) >= (int)sizeof path) {
+    fprintf(stderr, "MaxAgent: environment for %s is too long\n", program);
+    return 78;
+  }
+  char *environment[] = {home, user, logname, path, NULL, NULL};
+  const char *inherited_lang = getenv("LANG");
+  if (inherited_lang != NULL && inherited_lang[0] != '\0' &&
+      setting(lang, sizeof lang, "LANG", inherited_lang)) {
+    environment[4] = lang;
+  }
+  char *arguments[] = {program, NULL};
+  sigset_t handed;
+  sigset_t before;
+  sigemptyset(&handed);
+  struct sigaction action;
+  memset(&action, 0, sizeof action);
+  action.sa_handler = hand_on;
+  sigemptyset(&action.sa_mask);
+  for (size_t index = 0; index < sizeof HANDED_ON / sizeof HANDED_ON[0]; index++) {
+    sigaddset(&handed, HANDED_ON[index]);
+    sigaction(HANDED_ON[index], &action, NULL);
+  }
+  /* A signal that comes while maxd starts waits until it can be handed on; maxd
+   * starts with the signal mask and the actions this program had. */
+  sigprocmask(SIG_BLOCK, &handed, &before);
+  posix_spawnattr_t attributes;
+  posix_spawnattr_init(&attributes);
+  posix_spawnattr_setsigmask(&attributes, &before);
+  posix_spawnattr_setsigdefault(&attributes, &handed);
+  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+  pid_t started = 0;
+  int failed = posix_spawn(&started, program, NULL, &attributes, arguments, environment);
+  posix_spawnattr_destroy(&attributes);
+  if (failed != 0) {
+    fprintf(stderr, "MaxAgent: cannot start %s: %s\n", program, strerror(failed));
+    return 71;
+  }
+  child = started;
+  sigprocmask(SIG_SETMASK, &before, NULL);
+  int status = 0;
+  while (waitpid(started, &status, 0) < 0) {
+    if (errno != EINTR) {
+      fprintf(stderr, "MaxAgent: cannot wait for %s: %s\n", program, strerror(errno));
+      return 71;
+    }
+  }
+  close(engine_lock);
+  if (WIFSIGNALED(status)) {
+    signal(WTERMSIG(status), SIG_DFL);
+    sigprocmask(SIG_SETMASK, &before, NULL);
+    raise(WTERMSIG(status));
+  }
+  return WIFEXITED(status) ? WEXITSTATUS(status) : 70;
+}

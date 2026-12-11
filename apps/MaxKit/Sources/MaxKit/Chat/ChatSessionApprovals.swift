@@ -26,21 +26,51 @@ extension ChatSession {
     /// and shows as `approvalModeError` by the switch. In a new chat the
     /// owner has not sent in yet, this creates its conversation first, so
     /// the choice applies to the first message.
+    ///
+    /// Switching an existing chat from Ask Risky to Full Auto loosens it,
+    /// so the change is signed first (`docs/device-proof.md` section 4):
+    /// a challenge, a Face ID or Touch ID prompt with no passcode
+    /// fallback, then the PATCH with the proof, retried once on a 403
+    /// `needs_device_proof`. Tightening, and a chat created by this very
+    /// switch, send no proof.
     public func setApprovalMode(_ mode: ApprovalMode) async {
         guard approvalMode != mode else { return }
+        let previous = approvalMode
         var target = conversationID
         do {
             let conversationID = try await ensureConversationID()
             target = conversationID
-            let updated = try await client.setApprovalMode(
-                conversationID: conversationID, mode: mode
-            )
+            let updated: ConversationOut
+            if let previous, approvalModeIsLoosening(from: previous, to: mode) {
+                updated = try await proofFlow.loosening(
+                    target: .conversation(id: conversationID),
+                    purpose: .conversationMode,
+                    old: previous.rawValue,
+                    new: mode.rawValue,
+                    revision: nil,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Allow this chat to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.setApprovalMode(
+                            conversationID: conversationID, mode: mode, proof: proof
+                        )
+                    }
+                )
+            } else {
+                updated = try await client.setApprovalMode(
+                    conversationID: conversationID, mode: mode, proof: nil
+                )
+            }
             guard self.conversationID == conversationID else { return }
             approvalMode = conversationApprovalMode(updated) ?? mode
             approvalModeError = nil
         } catch {
             guard conversationID == target else { return }
-            approvalModeError = decisionErrorMessage(for: error)
+            approvalModeError = looseningFailureText(for: error, locale: .current)
         }
     }
 }

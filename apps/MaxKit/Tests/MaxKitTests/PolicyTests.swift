@@ -108,7 +108,7 @@ final class PolicyTests: XCTestCase {
     func testPatchSendsTheRevisionInIfMatch() async throws {
         let client = makeClient()
         PolicyEngine.body = sample
-        _ = try await client.setPolicyChoice(.block, for: .send, revision: 7)
+        _ = try await client.setPolicyChoice(.block, for: .send, revision: 7, proof: nil)
         let request = try XCTUnwrap(PolicyEngine.requests.first)
         XCTAssertEqual(request.method, "PATCH")
         XCTAssertEqual(request.path, "/v1/policy/categories/send")
@@ -160,7 +160,7 @@ final class PolicyTests: XCTestCase {
         PolicyEngine.status = 500
         PolicyEngine.body = #"{"detail":{"code":"boom","error":"server error"}}"#
         do {
-            _ = try await client.setPolicyChoice(.ask, for: .memory, revision: 2)
+            _ = try await client.setPolicyChoice(.ask, for: .memory, revision: 2, proof: nil)
             XCTFail("a 500 must throw")
         } catch let error as MaxClientError {
             guard case .http(let statusCode, _) = error else {
@@ -176,7 +176,7 @@ final class PolicyTests: XCTestCase {
     func testInvalidChoiceThrowsWithoutARequest() async {
         let client = makeClient()
         do {
-            _ = try await client.setPolicyChoice(.invalid, for: .memory, revision: 1)
+            _ = try await client.setPolicyChoice(.invalid, for: .memory, revision: 1, proof: nil)
             XCTFail("an invalid choice must not be sent")
         } catch let error as MaxClientError {
             guard case .policy(let failure) = error else {
@@ -246,7 +246,7 @@ final class PolicyTests: XCTestCase {
         PolicyEngine.status = status
         PolicyEngine.body = body
         do {
-            _ = try await client.setPolicyChoice(.ask, for: .memory, revision: 2)
+            _ = try await client.setPolicyChoice(.ask, for: .memory, revision: 2, proof: nil)
         } catch let error as MaxClientError {
             guard case .policy(let failure) = error else {
                 XCTFail("expected policy, got \(error)")

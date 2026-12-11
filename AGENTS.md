@@ -18,8 +18,8 @@ Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the c
 
 ## Rules
 
-- `defaults/SOUL.md` and `defaults/MEMORY.md` are product content shipped to every new install; change them only in
-  a PR that says why.
+- The SOUL.md and MEMORY.md templates in `engine/src/maxd/defaults/` are product content shipped to every new
+  install; change them only in a PR that says why.
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
 - Speed budgets in `docs/architecture.md` are acceptance criteria for browser and desktop PRs.
@@ -32,7 +32,23 @@ From `engine/`:
 - Test: `uv run pytest`
 - Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
 - Type check: `uv run basedpyright`
-- Run: `uv run maxd` (127.0.0.1:8770; data dir `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`)
+- Run: on the Mac, maxd runs under MaxAgent, the LaunchAgent Max.app registers
+  (`dev.senoldogan.max.agent`); restart it with
+  `launchctl kickstart -k gui/$UID/dev.senoldogan.max.agent`. MaxAgent starts exactly
+  `~/Library/Application Support/Max/engine/.venv/bin/maxd` — no fallback, and `MAX_DATA_DIR` does not
+  move it — so the privacy grants stay with MaxAgent. In development, make `engine` a symlink to the
+  checkout and sync the venv there:
+  `ln -s <repo>/engine "$HOME/Library/Application Support/Max/engine"`, then `uv sync` in the repo.
+  The checkout must sit outside `~/Desktop`, `~/Documents` and `~/Downloads`: MaxAgent has no grant for
+  those folders, so maxd's Python blocks on its first file read there. Both the development checkout and
+  the installed wheel read the memory templates from the maxd package.
+  The agent's stdout and stderr go to `~/Library/Logs/Max/agent.log` (rotated to `agent.log.1` at
+  launcher start when over 10 MB). The plist has no `StandardOutPath`/`StandardErrorPath` — launchd does
+  not expand `~` in them, and a bundled plist cannot carry a per-user absolute path — so MaxAgent opens
+  the log itself and dup2s it onto stdout and stderr before starting maxd.
+  - Running `uv run maxd` directly is still allowed for engine-only work (127.0.0.1:8770; data dir
+    `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`), but macOS then attaches the
+    grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 
@@ -44,9 +60,19 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
 - MaxKit tests: `cd MaxKit && swift test`
 - Build the iOS app without signing:
   `xcodebuild -project Max.xcodeproj -scheme MaxIOS -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
-- Build the Mac app without signing:
+- Build the Mac app without signing (this also builds MaxAgent, the C launcher in `agent/`, and embeds
+  it at `Contents/Library/LoginItems/MaxAgent.app` with its LaunchAgent plist in
+  `Contents/Library/LaunchAgents/`):
   `xcodebuild -project Max.xcodeproj -scheme MaxMac -destination 'generic/platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
 - Signed builds pass the team as a build setting, never in the repo: `MAX_DEVELOPMENT_TEAM=<team id>`
+- The first Mac app build downloads checksum-pinned uv for the target architectures. A new install
+  needs Internet access for the pinned Python and locked runtime dependencies. The Mac app reports
+  installation and startup progress in onboarding and in the menu bar. Installer output is at
+  `~/Library/Logs/Max/engine-install.log`; daemon output remains in `agent.log`.
+  The private uv cache under Application Support is kept to speed up future updates. After an unsuccessful
+  update, Max will not retry that version on every launch; use Try again to retry it.
+  After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
+  engine without starting the owner's daemon or using a real provider.
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.
 
 To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.

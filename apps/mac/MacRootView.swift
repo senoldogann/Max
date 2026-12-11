@@ -7,25 +7,21 @@ struct MacRootView: View {
     /// `MacRootView+Columns.swift`; the sessions below are too.
     @State var selection: Destination? = .chat
     @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
-    /// Guards `connect()` against a second run while one is in flight.
     @State private var isConnecting = false
+    @State private var reconnectWhenIdle = false
     @State var activitySession: ActivitySession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
     @State var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
-    /// The approval an activity row asked the panel to open on, so its row
-    /// scrolls into view and stands out; nil for a plain open.
+    /// Scroll the approvals panel to this request, if any.
     @State private var highlightedApprovalID: String?
-    /// Owned by the app; polls for pending approvals and posts the waiting
-    /// notification. The root only hears its clicks and decisions.
+    /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
-    /// The sidebar's side chats; nil while offline, which hides the section.
+    let engineConnectionGeneration: Int
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
-    /// A retry from a stopped screen is in flight; its buttons are disabled.
     @State private var isRetrying = false
-    /// Owned by the app, so the menu bar item can open the inspector too.
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
@@ -96,7 +92,10 @@ struct MacRootView: View {
                 .accessibilityLabel("New chat")
             }
         }
-        .task { await connect() }
+        .task(id: engineConnectionGeneration) {
+            if isConnecting { reconnectWhenIdle = true } else { await connect() }
+        }
+        .onDisappear { reconnectWhenIdle = false }
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
@@ -119,8 +118,7 @@ struct MacRootView: View {
         }
     }
 
-    /// Reloads the sidebar's chats for the chat that is open now, keeping the
-    /// search text. A no-op while offline, when there is no list.
+    /// Reloads the side chats without changing the search.
     private func reloadSideChats() async {
         await sideChatList?.load(
             openConversationID: connection.session?.openConversationID,
@@ -148,8 +146,7 @@ struct MacRootView: View {
         }
     }
 
-    /// Renames one side chat. `SideChatList.rename` reloads the list itself,
-    /// and keeps its failure visible, so there is no second reload here.
+    /// The list owns the reload and any rename failure.
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
     }
@@ -173,8 +170,16 @@ struct MacRootView: View {
     private func connect() async {
         guard !isConnecting else { return }
         isConnecting = true
-        defer { isConnecting = false }
+        defer {
+            isConnecting = false
+            // An engine change can cancel this task before its replacement can connect.
+            if reconnectWhenIdle {
+                reconnectWhenIdle = false
+                Task { await connect() }
+            }
+        }
         let next = await MacConnection.connect()
+        guard !Task.isCancelled else { return }
         if case .ready(_, _, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
@@ -203,8 +208,7 @@ struct MacRootView: View {
         await reloadSideChats()
     }
 
-    /// Runs the launch check again from a stopped screen; a second click during
-    /// a retry does nothing.
+    /// Runs the launch check again without overlapping a retry.
     private func retry() {
         guard !isRetrying else { return }
         isRetrying = true
@@ -367,6 +371,7 @@ struct MacRootView: View {
 #Preview {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
+        engineConnectionGeneration: 0,
         showInspector: .constant(false),
         inspectorPanel: .constant(.live)
     )

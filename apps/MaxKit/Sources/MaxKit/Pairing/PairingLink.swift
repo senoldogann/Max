@@ -75,10 +75,15 @@ public struct PairingExchangeResult: Codable, Equatable, Sendable {
 private struct PairingExchangeRequest: Encodable {
     var code: String
     var deviceName: String
+    /// The device-proof public key (DER SPKI, base64url without padding),
+    /// or nil when this device could not create one; nil sends no field
+    /// at all, so an older engine still pairs the device.
+    var proofPublicKey: String?
 
     enum CodingKeys: String, CodingKey {
         case code
         case deviceName = "device_name"
+        case proofPublicKey = "proof_public_key"
     }
 }
 
@@ -87,8 +92,12 @@ private struct PairingExchangeRequest: Encodable {
 /// This is the one unauthenticated call, so it does not go through
 /// `MaxClient`, which always sends a device token. The base URL is checked
 /// again here: the code only ever goes to an https `*.ts.net` host.
+/// `proofPublicKey` is the device-proof key from
+/// `DeviceProofKeyStore.publicKeyForPairing()`, or nil when this device
+/// has none; maxd stores it only if the owner allows the pairing.
 public func exchangePairing(
-    baseURL: URL, code: String, name: String, session: URLSession
+    baseURL: URL, code: String, name: String, proofPublicKey: String?,
+    session: URLSession
 ) async throws -> PairingExchangeResult {
     guard tailnetBaseURL(baseURL.absoluteString) != nil else {
         throw MaxClientError.invalidURL(path: "v1/pairing/exchange")
@@ -98,7 +107,7 @@ public func exchangePairing(
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     request.httpBody = try JSONEncoder().encode(
-        PairingExchangeRequest(code: code, deviceName: name)
+        PairingExchangeRequest(code: code, deviceName: name, proofPublicKey: proofPublicKey)
     )
     let (data, response) = try await session.data(for: request)
     guard let http = response as? HTTPURLResponse else {

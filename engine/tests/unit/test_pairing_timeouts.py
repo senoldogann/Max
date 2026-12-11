@@ -37,7 +37,7 @@ def test_code_expires_after_configured_seconds(tmp_path: Path) -> None:
             assert expires == clock.now() + timedelta(seconds=5)
             clock.advance(5)
             with pytest.raises(InvalidCode):
-                await pairing.exchange(code, "Phone", None)
+                await pairing.exchange(code, "Phone", None, None)
         finally:
             pairing.close()
 
@@ -51,7 +51,7 @@ def test_pending_device_expires_after_configured_confirm(tmp_path: Path) -> None
     async def check() -> None:
         try:
             code, _ = await pairing.issue()
-            device_id, _ = await pairing.exchange(code, "Phone", None)
+            device_id, _ = await pairing.exchange(code, "Phone", None, None)
             assert [row.id for row in store.pending(clock.now())] == [device_id]
             clock.advance(5)
             assert store.pending(clock.now()) == []
@@ -71,7 +71,7 @@ def test_defaults_match_the_production_windows(tmp_path: Path) -> None:
             _, expires = await pairing.issue()
             assert expires == clock.now() + timedelta(seconds=300)
             code, _ = await pairing.issue()
-            device_id, _ = await pairing.exchange(code, "Phone", None)
+            device_id, _ = await pairing.exchange(code, "Phone", None, None)
             assert [row.id for row in store.pending(clock.now() + timedelta(seconds=119))] == [
                 device_id
             ]

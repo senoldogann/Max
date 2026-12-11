@@ -78,6 +78,15 @@ enum MacConnection {
                 )
             )
         case nil:
+            // Enroll this Mac's device-proof key once, in the
+            // background: silent when a key already exists, when this
+            // Mac has no Touch ID, and when the engine is too old to
+            // have the route, in which case the next launch retries.
+            Task {
+                _ = await enrollMacProofKey(
+                    client: client, keyStore: DeviceProofKeyStore()
+                )
+            }
             let live = LiveViewModel(
                 client: LiveClient(session: .shared),
                 baseURL: liveBaseURL,

@@ -18,13 +18,15 @@ The public key reaches maxd only inside the existing owner pairing flow. Today `
 
 Existing paired devices enroll later without a weaker path: the owner removes the device (DELETE /v1/devices/{id}) and pairs it again; the new pairing carries the public key. A bearer-only enrollment endpoint is explicitly rejected: a stolen bearer could enroll an attacker's key.
 
+The Mac itself enrolls without pairing, through the local-owner flow: PUT /v1/devices/self/proof-key takes `{proof_public_key}` and writes it only to the calling local device's row. The route requires the local device (`require_local_device` in `api/auth.py`): a paired device gets 403 before any write, so the rejected bearer-only endpoint stays rejected for every remote caller. The local bearer is different, because the local token file on the Mac's disk is already the owner trust root (section 1). The key passes the same strict P-256 SPKI check as the pairing exchange; a bad key is 422 and stores nothing. Re-enrollment replaces the key, so a biometric change that invalidates the old key is recovered by enrolling the new one; the enrollment is logged at info level with only the device id. A successful enrollment answers 200 `{"ok": true}`.
+
 Re-enrollment after a biometric change: `.biometryCurrentSet` invalidates the key, so the device can no longer sign. The app detects the invalid key, deletes the local key reference, and the device is unenrolled until it re-pairs (remove + re-pair). Reinstall, restore, or migration to new hardware also leaves the key unusable (`ThisDeviceOnly`, like the pairing token): re-pair, same as a biometric change. Signing needs an unlocked device. On re-pair maxd creates a new device row; the old row stays revoked.
 
-Device removal revokes the key: DELETE /v1/devices/{id} sets `revoked_at` and clears the stored public key in the same transaction; the old row is kept, revoked. A removed device's bearer is already dead (401); its proof key dies with it. Re-pairing after removal creates a new device row with a fresh key.
+Device removal revokes the key: DELETE /v1/devices/{id} sets `revoked_at` and clears the stored public key in the same transaction; the old row is kept, revoked. A removed device's bearer is already dead (401); its proof key dies with it. Re-pairing after removal creates a new device row with a fresh key. Rotating the local token (`replace_local_token`) and retiring other local rows (`revoke_other_locals`) clear the key the same way, so a rotated local identity never keeps the old key.
 
 ## 3. Challenge
 
-POST /v1/policy/challenges (device-authenticated) returns 201 `{challenge_id, nonce, expires_at}`. `nonce` is 32 random bytes, base64url. TTL is 120 seconds. A challenge is single use, bound to the device that requested it, and stored with `consumed_at` NULL until used.
+POST /v1/policy/challenges (device-authenticated) returns 201 `{challenge_id, nonce, expires_at}`. `nonce` is 32 random bytes, base64url. TTL is 120 seconds. A challenge is single use, bound to the device that requested it, and stored with `consumed_at` NULL until used. Issuing a challenge first deletes the device's expired or consumed rows, and a device holds at most five pending challenges: the sixth ask answers 429 `too_many_challenges` in the `{detail: {code, error}}` shape and writes nothing.
 
 The loosening PATCH carries proof in its body next to the change: `{choice, proof: {challenge_id, signature}}` for policy, and the same `proof` object next to `approval_mode` for the other two routes. The client sends only the new value and `{challenge_id, signature}`; any extra field is 422. maxd derives the target, the old value, the revision and the purpose from the route and its own stored state, builds the canonical bytes below from that state, and verifies the signature over exactly those bytes. The signature is over canonical bytes, UTF-8, LF-separated, trailing LF, no other whitespace:
 
@@ -46,7 +48,7 @@ device-proof/v1
 - `purpose`: `policy` | `conversation_mode` | `schedule_mode`.
 - `nonce`: the base64url nonce from the challenge, exactly as issued.
 
-maxd verifies, in order: the challenge exists, belongs to the calling device, is not expired and not consumed; the signature verifies against the stored public key over exactly these bytes; the `old` value still matches the stored value. Then it consumes the challenge (sets `consumed_at`) and applies the write in the same BEGIN IMMEDIATE transaction as the revision bump. Any failure writes nothing. A missing or invalid proof answers 403 `needs_device_proof` with the error body shape from decision 1040 (`{detail: {code, error}}`). Unknown, expired, consumed and wrong-device challenges all share that one code; the detailed reason goes only to a structured log, never to the client. On 403 the app fetches a new challenge once and prompts again.
+maxd verifies, in order: the challenge exists, belongs to the calling device, is not expired and not consumed; the device is neither revoked nor still pending; the stored public key is a canonical P-256 key and the signature verifies against it over exactly these bytes; the `old` value still matches the stored value. The clock for the expiry check and `consumed_at` is read inside the BEGIN IMMEDIATE transaction, never from the caller. Then it consumes the challenge (sets `consumed_at`) and applies the write in the same BEGIN IMMEDIATE transaction as the revision bump. Any failure writes nothing. A missing or invalid proof answers 403 `needs_device_proof` with the error body shape from decision 1040 (`{detail: {code, error}}`). Unknown, expired, consumed and wrong-device challenges all share that one code; the detailed reason goes only to a structured log, never to the client. On 403 the app fetches a new challenge once and prompts again.
 
 ## 4. Other loosenings that need the same proof
 
@@ -94,6 +96,8 @@ Engine (`engine/src/maxd/`):
 - Policy routes (task #153, patch 147): POST /v1/policy/challenges; PATCH /v1/policy/categories/{id} gains the `proof` field and the verify-and-consume step in the same transaction as the revision bump.
 - `api/conversations.py`: `update_conversation` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
 - `api/goals.py`: `update_schedule` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
+- `api/devices.py`: `PUT /v1/devices/self/proof-key` enrolls the Mac's key, local device only (`require_local_device`); `store/tokens.py` gains `set_proof_key`.
+- `store/device_proof.py`: the shared `DeviceProof` carrier and `verify_and_consume_proof`, used by the policy, conversation and schedule loosening paths; `canonical_proof_bytes` builds the signed bytes for any purpose.
 
 MaxKit (`apps/MaxKit/Sources/MaxKit/`):
 
