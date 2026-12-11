@@ -6,7 +6,7 @@
 
 ## Why
 
-<the problem or task it solves; reference the post office task as "Task #<id>">
+<the problem or task it solves; reference the post office task as "Task <id>", without "#": task and PR numbers overlap, and "Closes #<n>" would close a PR>
 
 ## How it was checked
 
