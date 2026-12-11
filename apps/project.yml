@@ -68,6 +68,13 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
+    # The data-protection Keychain holds the device proof key; macOS lets an
+    # app use it only with an access group, which needs a signed build.
+    entitlements:
+      path: mac/MaxMac.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)dev.senoldogan.max
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
@@ -75,8 +82,13 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Max
         ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    postBuildScripts:
+      - name: Bundle the Max engine
+        script: /bin/bash "$SRCROOT/scripts/bundle_engine.sh"
+        basedOnDependencyAnalysis: false
     dependencies:
       - package: MaxKit
         product: MaxKit
