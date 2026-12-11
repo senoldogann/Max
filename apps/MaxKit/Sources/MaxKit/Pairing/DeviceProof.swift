@@ -164,6 +164,8 @@ public func base64URLEncoded(_ data: Data) -> String {
 /// failure table. `authenticationFailed` and `deviceLocked` are the
 /// local outcomes the table does not name: the prompt returned without
 /// a match, and the Keychain item could not be read while locked.
+/// `needsDeviceKey` is the engine refusing an allow from a device with
+/// no proof key because another of the owner's devices has one.
 public enum DeviceProofFailure: Error, Equatable, Sendable {
     case cancelled
     case authenticationFailed
@@ -176,6 +178,7 @@ public enum DeviceProofFailure: Error, Equatable, Sendable {
     case challengeInvalid
     case staleRevision
     case deviceLocked
+    case needsDeviceKey
 }
 
 /// The failure one `LAError` code means. `userFallback` is a cancel:
@@ -201,13 +204,16 @@ public func deviceProofFailure(for code: LAError.Code) -> DeviceProofFailure {
 /// proof refusal the table names. A 403 `needs_device_proof` covers both
 /// the unenrolled row and the challenge-invalid row, and the engine
 /// deliberately does not say which; the client knows whether it holds a
-/// key, so `hasLocalKey` picks the row.
+/// key, so `hasLocalKey` picks the row. A 403 `needs_device_key` is an
+/// allow from this keyless device while another device has a key.
 public func deviceProofFailure(
     statusCode: Int, code: String?, hasLocalKey: Bool
 ) -> DeviceProofFailure? {
     switch (statusCode, code) {
     case (403, "needs_device_proof"):
         return hasLocalKey ? .challengeInvalid : .unenrolled
+    case (403, "needs_device_key"):
+        return .needsDeviceKey
     case (401, _):
         return .revoked
     case (412, "stale_revision"):
@@ -248,6 +254,8 @@ public func deviceProofFailureText(
         key = "Permissions changed just now. Review the current settings and try again."
     case .deviceLocked:
         key = "Unlock this device and try again."
+    case .needsDeviceKey:
+        key = "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
     }
     return String(
         localized: LocalizedStringResource(key, locale: locale, bundle: .module)

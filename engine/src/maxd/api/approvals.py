@@ -16,6 +16,7 @@ from maxd.approvals.types import (
     DecidedCredentialKind,
 )
 from maxd.schedules.models import ProofBody
+from maxd.store.approval_credential import DeviceKeyRequiredError
 from maxd.store.device_proof import DeviceProof, DeviceProofError
 
 _LOG = logging.getLogger(__name__)
@@ -80,7 +81,8 @@ class DecisionBody(BaseModel):
     allow: StrictBool
     #: The device proof an allow carries when the deciding device has
     #: an enrolled proof key (task 215). A deny never needs one, and a
-    #: device with no key sends none either way.
+    #: device with no key sends none either way: once any device has a
+    #: key, a paired device without one cannot allow (task 279).
     proof: ProofBody | None = None
 
 
@@ -113,6 +115,21 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
         )
         try:
             decided = broker.decide(approval_id, body.allow, device_id, proof)
+        except DeviceKeyRequiredError:
+            # Some device has a proof key, so a bearer alone no longer
+            # allows: this device has none and must enroll one first.
+            _LOG.info(
+                "approval_decision_needs_device_key",
+                extra={"approval_id": approval_id, "device_id": device_id},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "needs_device_key",
+                    "error": "To approve from this device, remove it on your Mac"
+                    " and pair it again with Face ID or Touch ID on.",
+                },
+            ) from None
         except DeviceProofError as error:
             # Every proof failure answers the same 403; the reason goes
             # only to the structured log, never to the client.

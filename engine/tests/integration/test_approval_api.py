@@ -2,8 +2,7 @@
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager, closing
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -12,22 +11,15 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
-from maxd.agent.tools.mcp_server import LocalMcp
-from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app
-from maxd.api.app import create_app_with_approvals
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import ApprovalRequest
-from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
-from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -37,85 +29,12 @@ from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
-from maxd.store.tokens import hash_token
-
-
-class _FakeProvider:
-    def __init__(self, gate: ApprovalGate, tokens: RunTokens) -> None:
-        self.gate = gate
-        self.tokens = tokens
-        self.started = asyncio.Event()
-        self.results: asyncio.Queue[tuple[ToolResult, ToolResult | None]] = asyncio.Queue()
-        self.effects: list[str] = []
-        self.registry = ToolRegistry(
-            ((ToolSpec("fixture_send", "Fixture action.", {"type": "object"}), self._tool),)
-        )
-
-    async def _tool(self, run: RunContext, args: JsonObject) -> ToolResult:
-        label = str(args["name"])
-        decision = await self.gate.check(
-            run, "browser_act", ToolTarget("https://mail.example/", "click", "button", label)
-        )
-        if reason := decision.refusal("The action was not allowed."):
-            return ToolResult(reason, True)
-        self.effects.append(label)
-        return ToolResult("sent in fixture", False)
-
-    async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
-    ) -> AsyncIterator[StreamEvent]:
-        assert mcp is not None
-        run = self.tokens.resolve(mcp.token)
-        assert run is not None
-        self.started.set()
-        result = await self.registry.call(run, "fixture_send", {"name": "Send reply"})
-        again = None
-        if result.is_error:
-            again = await self.registry.call(run, "fixture_send", {"name": "Send message"})
-        await self.results.put((result, again))
-        yield TextDelta(result.text)
-        yield Done()
-
-
-@asynccontextmanager
-async def _fixture(
-    tmp_path: Path, timeout: float
-) -> AsyncGenerator[
-    tuple[httpx.AsyncClient, _FakeProvider, ApprovalStore, set[asyncio.Task[None]]]
-]:
-    settings = Settings(data_dir=tmp_path)
-    store = ApprovalStore(settings.database_path)
-    broker = ApprovalBroker(store, timeout)
-    tokens = RunTokens()
-    fake = _FakeProvider(ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens)
-    mcp = LocalMcp(
-        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
-        fake.registry,
-        tokens,
-    )
-    app = create_app_with_approvals(settings, fake, mcp, broker)
-    token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
-    async with (
-        app.router.lifespan_context(app),
-        asyncio.timeout(5),
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
-        ) as client,
-    ):
-        yield client, fake, store, cast("set[asyncio.Task[None]]", app.state.run_tasks)
-
-
-async def _start(client: httpx.AsyncClient, mode: str) -> tuple[str, str]:
-    conversation = await client.post("/v1/conversations", json={})
-    conversation.raise_for_status()
-    path = "/v1/conversations/" + str(conversation.json()["id"])
-    patched = await client.patch(path, json={"approval_mode": mode})
-    assert patched.json()["approval_mode"] == mode
-    run = await client.post(path + "/messages", json={"text": "test permit"})
-    run.raise_for_status()
-    return path, str(run.json()["run_id"])
+from support.approval_fixture import (
+    approval_fixture,
+    decision_proof,
+    enroll_proof_key,
+    start_run,
+)
 
 
 async def _loosen_with_proof(
@@ -123,23 +42,9 @@ async def _loosen_with_proof(
 ) -> tuple[ec.EllipticCurvePrivateKey, int]:
     """Loosen the conversation with a device proof, as the apps do.
 
-    The fixture phone has no enrolled key, so enroll one for it first:
-    the test owns the store, so it writes the key straight to the row.
+    The fixture phone has no enrolled key, so enroll one for it first.
     """
-    private = ec.generate_private_key(ec.SECP256R1())
-    der = private.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
-    key_text = encode_base64url(der)
-    token = str(client.headers["Authorization"]).removeprefix("Bearer ").strip()
-    database_path = Settings(data_dir=tmp_path).database_path
-    with sqlite3.connect(database_path) as connection, connection:
-        row = connection.execute(
-            "SELECT id FROM devices WHERE token_hash = ?", (hash_token(token),)
-        ).fetchone()
-        assert row is not None
-        device_id = int(row[0])
-        connection.execute(
-            "UPDATE devices SET proof_public_key = ? WHERE id = ?", (key_text, device_id)
-        )
+    private, device_id = enroll_proof_key(client, tmp_path)
     challenge = await client.post("/v1/policy/challenges")
     challenge.raise_for_status()
     payload = challenge.json()
@@ -165,36 +70,11 @@ async def _loosen_with_proof(
     return private, device_id
 
 
-async def _decision_proof(
-    client: httpx.AsyncClient,
-    private: ec.EllipticCurvePrivateKey,
-    device_id: int,
-    approval_id: str,
-    allow: bool,
-) -> dict[str, str]:
-    challenge = await client.post("/v1/policy/challenges")
-    challenge.raise_for_status()
-    payload = challenge.json()
-    canonical = canonical_proof_bytes(
-        device_id,
-        f"approval:{approval_id}",
-        "pending",
-        "allowed" if allow else "denied",
-        "none",
-        "approval_decision",
-        payload["nonce"],
-    )
-    return {
-        "challenge_id": payload["challenge_id"],
-        "signature": encode_base64url(private.sign(canonical, ec.ECDSA(hashes.SHA256()))),
-    }
-
-
 @pytest.mark.parametrize("allow", [True, False])
 def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> None:
     async def scenario() -> None:
-        async with _fixture(tmp_path, 3) as (client, fake, store, _):
-            path, run = await _start(client, "ask_risky")
+        async with approval_fixture(tmp_path, 3) as (client, fake, store, _, _):
+            path, run = await start_run(client, "ask_risky")
             await fake.started.wait()
             assert not fake.effects
             pending = await client.get("/v1/approvals?status=pending&limit=1")
@@ -217,7 +97,7 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
                 refused = await client.post(decision_path, json={"allow": allow})
                 assert refused.status_code == 403, refused.text
                 assert refused.json()["detail"]["code"] == "needs_device_proof"
-                proof = await _decision_proof(client, private, device_id, approval["id"], allow)
+                proof = await decision_proof(client, private, device_id, approval["id"])
                 decision = await client.post(decision_path, json={"allow": allow, "proof": proof})
                 expected_kind = "device_proof"
             else:
@@ -253,8 +133,8 @@ def test_a_device_without_a_proof_key_decides_by_bearer(tmp_path: Path) -> None:
     """No enrolled key, no proof needed, and the row says so (task 215)."""
 
     async def scenario() -> None:
-        async with _fixture(tmp_path, 3) as (client, fake, store, _):
-            await _start(client, "ask_risky")
+        async with approval_fixture(tmp_path, 3) as (client, fake, store, _, _):
+            await start_run(client, "ask_risky")
             await fake.started.wait()
             [approval] = (await client.get("/v1/approvals?status=pending&limit=1")).json()
             decision = await client.post(
@@ -273,8 +153,8 @@ def test_a_device_without_a_proof_key_decides_by_bearer(tmp_path: Path) -> None:
 
 def test_full_auto_never_creates_an_approval(tmp_path: Path) -> None:
     async def scenario() -> None:
-        async with _fixture(tmp_path, 3) as (client, fake, store, _):
-            await _start(client, "full_auto")
+        async with approval_fixture(tmp_path, 3) as (client, fake, store, _, _):
+            await start_run(client, "full_auto")
             result, again = await fake.results.get()
             assert not result.is_error and again is None
             assert fake.effects == ["Send reply"]
@@ -286,13 +166,14 @@ def test_full_auto_never_creates_an_approval(tmp_path: Path) -> None:
 @pytest.mark.parametrize("end", ["timeout", "cancel"])
 def test_expiry_and_cancellation_never_apply_the_action(tmp_path: Path, end: str) -> None:
     async def scenario() -> None:
-        async with _fixture(tmp_path, 0.02 if end == "timeout" else 3) as (
+        async with approval_fixture(tmp_path, 0.02 if end == "timeout" else 3) as (
             client,
             fake,
             store,
             tasks,
+            _,
         ):
-            await _start(client, "ask_risky")
+            await start_run(client, "ask_risky")
             await fake.started.wait()
             if end == "cancel":
                 [task] = tasks

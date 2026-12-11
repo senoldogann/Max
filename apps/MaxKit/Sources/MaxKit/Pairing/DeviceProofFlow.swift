@@ -101,7 +101,10 @@ public struct DeviceProofFlow: Sendable {
     /// key also decides by bearer alone, so its first send carries no
     /// proof and no prompt; a 403 `needs_device_proof` means this
     /// device has a key, and the allow is signed and resent through
-    /// `loosening` (task 215).
+    /// `loosening` (task 215). A 403 `needs_device_key` means this device
+    /// has no key while another of the owner's devices has one, so it
+    /// cannot allow at all: that throws `DeviceProofFailure.needsDeviceKey`
+    /// without a prompt (task 279).
     public func deciding<T>(
         approvalID: String,
         allow: Bool,
@@ -112,6 +115,9 @@ public struct DeviceProofFlow: Sendable {
         do {
             return try await send(nil)
         } catch let error as MaxClientError {
+            if Self.refusalReason(error) == .needsDeviceKey {
+                throw DeviceProofFailure.needsDeviceKey
+            }
             guard Self.isNeedsDeviceProof(error) else { throw error }
         }
         return try await loosening(
@@ -153,20 +159,25 @@ public struct DeviceProofFlow: Sendable {
     }
 
     /// Whether the engine refused for want of a valid proof, the one
-    /// refusal a fresh challenge can cure. The policy route's refusal
-    /// arrives already typed as `.policy`; the chat and schedule routes
-    /// answer the raw HTTP error.
+    /// refusal a fresh challenge can cure.
     static func isNeedsDeviceProof(_ error: MaxClientError) -> Bool {
+        refusalReason(error) == .needsDeviceProof
+    }
+
+    /// The engine's typed reason behind a 403, or nil for any other
+    /// answer. The policy route's refusal arrives already typed; the
+    /// chat, schedule and approval routes answer the raw HTTP error.
+    static func refusalReason(_ error: MaxClientError) -> PolicyFailure.Reason? {
         switch error {
         case .policy(let refusal):
-            return refusal.statusCode == 403 && refusal.reason == .needsDeviceProof
+            return refusal.statusCode == 403 ? refusal.reason : nil
         case .http(let statusCode, let body):
             guard statusCode == 403,
                 let failure = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))
-            else { return false }
-            return failure.reason == .needsDeviceProof
+            else { return nil }
+            return failure.reason
         default:
-            return false
+            return nil
         }
     }
 
