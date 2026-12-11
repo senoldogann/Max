@@ -31,6 +31,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var runID: String?
     var runState: ChatRunState?
     var engineCopy: EngineMessageCopy? = nil
+    /// The card lists this reply carries, in display order. Empty for a plain
+    /// text message and for an unknown items envelope.
+    public internal(set) var cardLists: [CardList] = []
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

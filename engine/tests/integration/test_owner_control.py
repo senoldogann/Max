@@ -116,9 +116,8 @@ class _Driver:
 
 
 def _browser(tmp_path: Path) -> BrowserService:
-    return BrowserService(
-        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
-    )
+    config = BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True)
+    return BrowserService(config, None, HANDOFF_KEEP_SECONDS)
 
 
 def _add_ref(view: str) -> str:
@@ -162,7 +161,7 @@ def test_owner_control_refuses_actions_until_released_and_looked_again(tmp_path:
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, FullAutoGate())
+        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
         try:
             async with _running(app) as port:
                 opened = await tools.call(RUN, "browser_navigate", {"url": url})
@@ -211,7 +210,7 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, FullAutoGate())
+        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
         try:
             async with _running(app) as port:
                 assert not (await tools.call(RUN, "desktop_look", {})).is_error
@@ -255,7 +254,7 @@ def test_control_taken_while_the_gate_waits_refuses_the_act(tmp_path: Path) -> N
         browser = _browser(tmp_path)
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, _TakeOverWhileAsking(browser))
+        tools = controlled_tools(browser, desktop, _TakeOverWhileAsking(browser), home=tmp_path)
         try:
             assert not (await tools.call(RUN, "desktop_look", {})).is_error
             refused = await tools.call(RUN, "desktop_act", CLICK_A1)

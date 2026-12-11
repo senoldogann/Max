@@ -19,6 +19,7 @@ from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import (
     MemoryMaintenance,
@@ -129,9 +130,10 @@ def _tool_registry(
     memory_tools: MemoryTools,
 ) -> ToolRegistry:
     return (
-        controlled_tools(browser, desktop, gate)
+        controlled_tools(browser, desktop, gate, home=Path.home())
         .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
         .combined(memory_tools.registry())
+        .combined(PresentItems().registry())
     )
 
 

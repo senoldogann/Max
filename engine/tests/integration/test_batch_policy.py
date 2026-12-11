@@ -93,7 +93,7 @@ def test_full_auto_runs_type_and_submit_as_one_batch(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = BrowserService(
-            BrowserConfig(tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,
             HANDOFF_KEEP_SECONDS,
         )

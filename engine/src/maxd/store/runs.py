@@ -203,6 +203,25 @@ class RunStore:
         notify_run_changed(self.database_path, run_id)
         return event_id
 
+    def record_prompt_version(self, run_id: str, version: int) -> None:
+        """Record the system prompt version a run was built with."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("UPDATE runs SET prompt_version = ? WHERE id = ?", (version, run_id))
+
+    def prompt_version(self, run_id: str) -> int | None:
+        """The system prompt version a run was built with; ``None`` when it
+        was not built with Max's system prompt, or ran before versions."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            row = cast(
+                "tuple[int | None] | None",
+                connection.execute(
+                    "SELECT prompt_version FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
+        return None if row is None else row[0]
+
     def list_events(self, run_id: str, after_id: int) -> list[RunEvent]:
         """List a run's events with id above ``after_id``, in id order."""
         self.initialize()
@@ -294,7 +313,14 @@ class RunStore:
         notify_run_changed(self.database_path, run_id)
         return True
 
-    def finish_existing_run(self, run: Run, event: Error | Done, reply: str) -> bool:
+    def finish_existing_run(
+        self,
+        run: Run,
+        event: Error | Done,
+        reply: str,
+        items_json: str | None = None,
+        items_schema: int | None = None,
+    ) -> bool:
         """Commit the reply, terminal event and status as one outcome.
 
         The scheduled/private counterpart of the chat path's atomic
@@ -319,8 +345,19 @@ class RunStore:
                 folded, turkish = search_keys(reply)
                 connection.execute(
                     "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                    " search_text, search_text_tr) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?)",
-                    (uuid.uuid4().hex, run.conversation_id, reply, now, run.id, folded, turkish),
+                    " search_text, search_text_tr, items_json, items_schema)"
+                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        uuid.uuid4().hex,
+                        run.conversation_id,
+                        reply,
+                        now,
+                        run.id,
+                        folded,
+                        turkish,
+                        items_json,
+                        items_schema,
+                    ),
                 )
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",

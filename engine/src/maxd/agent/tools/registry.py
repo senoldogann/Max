@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from maxd.agent.run_context import RunContext
 
@@ -18,12 +19,20 @@ class ToolSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolImage:
+    """One image the model can see: encoded bytes and their media type."""
+
+    data: bytes
+    mime_type: Literal["image/jpeg", "image/png"]
+
+
+@dataclass(frozen=True, slots=True)
 class ToolResult:
     text: str
     is_error: bool
-    # JPEG bytes the model can see, in order: the MCP server renders each as
-    # an image block after the text. Empty for text-only results.
-    images: tuple[bytes, ...] = ()
+    # Images the model can see, in order: the MCP server renders each as an
+    # image block after the text. Empty for text-only results.
+    images: tuple[ToolImage, ...] = ()
 
 
 class ToolRegistry:
