@@ -1,4 +1,4 @@
-"""Private screenshot storage. Only the store's writer transaction changes files."""
+"""Private screenshot storage. Files are staged before, and published inside, the writer lock."""
 
 import os
 import sys
@@ -9,6 +9,10 @@ from importlib import import_module
 from pathlib import Path
 from typing import Protocol, cast
 from uuid import UUID
+
+#: A staged screenshot this old was left by a crashed writer; live writers
+#: hold theirs for at most one SQLite busy wait (seconds).
+ABANDONED_STAGE_SECONDS = 600
 
 
 class _URL(Protocol):
@@ -65,14 +69,29 @@ def publish_screenshot(temporary: Path | None, destination: Path) -> None:
         temporary.replace(destination)
 
 
-def remove_abandoned_screenshots(root: Path, known_ids: set[str]) -> None:
-    """Remove only paths used by this store, while no other writer can stage a file."""
+def is_abandoned_stage(modified: float, now: float) -> bool:
+    """A staged file older than ``ABANDONED_STAGE_SECONDS`` belongs to no live writer."""
+    return now - modified > ABANDONED_STAGE_SECONDS
+
+
+def remove_abandoned_screenshots(root: Path, known_ids: set[str], now: float) -> None:
+    """Remove only paths used by this store, inside the store's writer transaction.
+
+    Writers stage before they take the lock, so a fresh staged file may be
+    another writer's (or this one's) and stays; only an old one is left
+    over from a crash.
+    """
     if not root.is_dir():
         return
     if root.is_symlink():
         raise OSError("Report screenshot directory must not be a symlink")
     for path in root.glob(".report-*.tmp"):
-        path.unlink()
+        try:
+            modified = path.stat().st_mtime
+        except FileNotFoundError:
+            continue  # Its writer published or dropped it since the listing.
+        if is_abandoned_stage(modified, now):
+            path.unlink(missing_ok=True)
     for path in root.glob("*.jpg"):
         try:
             key = UUID(path.stem)

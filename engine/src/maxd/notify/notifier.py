@@ -3,14 +3,24 @@
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 
 from maxd.activity import prompt_excerpt
 from maxd.approvals.types import Approval
 from maxd.json_types import JsonObject
-from maxd.notify.payloads import approval_payload, blocked_payload, cut_on_word, finished_payload
+from maxd.notify.payloads import (
+    approval_payload,
+    blocked_payload,
+    cut_on_word,
+    disabled_payload,
+    failed_payload,
+    finished_payload,
+    soul_changed_payload,
+)
 from maxd.notify.sender import PushOptions, PushSender
 from maxd.providers.base import Done, Error
+from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
 
@@ -21,6 +31,21 @@ BLOCKED_CODES: tuple[str, ...] = ("quota", "reset")
 FINISHED_SUMMARY_LIMIT = 160
 #: A push that needs neither an expiry nor a collapse id.
 PLAIN = PushOptions(None, None)
+#: How many recent runs remember that they already pushed a SOUL.md change.
+SOUL_RUNS_REMEMBERED = 64
+
+
+async def drain(tasks: set[asyncio.Task[None]]) -> None:
+    """Wait until no task in the set is still running.
+
+    A finished task leaves the set only when its done callback runs, and
+    gathering tasks that are all finished returns without yielding to the
+    loop, so waiting on the whole set could spin forever. Only unfinished
+    tasks are awaited; a push started meanwhile is picked up by the next
+    pass.
+    """
+    while pending := [task for task in tasks if not task.done()]:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 class PushNotifier:
@@ -40,6 +65,7 @@ class PushNotifier:
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
+        self._soul_runs: deque[str] = deque(maxlen=SOUL_RUNS_REMEMBERED)
 
     async def approval_needed(self, approval: Approval) -> None:
         """Tell every device that this approval waits, until the approval expires."""
@@ -50,18 +76,47 @@ class PushNotifier:
         )
 
     async def desktop_blocked(self, record: Run, message: str, owner_visible: bool) -> None:
-        """Tell the owner why a desktop run could not start, once per cause."""
+        """Tell the owner why a desktop run could not start, once per cause.
+
+        A desktop readiness failure is never a used-up usage window, so it
+        carries no reset time.
+        """
         if owner_visible and self._claim_desktop_window(message):
-            self._start(lambda: blocked_payload(record.id, message), PLAIN)
+            self._start(lambda: blocked_payload(record.id, message, None), PLAIN)
 
     async def run_ended(
-        self, record: Run, event: Done | Error, reply: str, owner_visible: bool
+        self,
+        record: Run,
+        event: Done | Error,
+        reply: str,
+        owner_visible: bool,
+        schedule_failures: int | None = None,
     ) -> None:
-        """Push a blocked run the owner can open, and a scheduled run that finished."""
+        """Push a blocked run the owner can open, and a scheduled run that finished.
+
+        ``schedule_failures`` is the schedule's failure streak after
+        this run, counted by the caller whether or not pushes are on:
+        the first failure after a success pushes once, the rest of
+        the streak stays silent, and the failure that switches the
+        schedule off pushes the final message. A blocked run keeps
+        its own once-per-window push and never feeds the streak.
+        """
         if isinstance(event, Error):
-            if event.code in BLOCKED_CODES and owner_visible and self._claim_window(event.message):
-                message = event.message
-                self._start(lambda: blocked_payload(record.id, message), PLAIN)
+            if not owner_visible:
+                return
+            if event.code in BLOCKED_CODES:
+                if self._claim_window(event.message):
+                    message = event.message
+                    self._start(lambda: blocked_payload(record.id, message, event.resets_at), PLAIN)
+            elif schedule_failures == 1:
+                title = self._title(record)
+                self._start(lambda: failed_payload(record.id, record.schedule_id, title), PLAIN)
+            elif (
+                schedule_failures is not None
+                and schedule_failures >= MAX_CONSECUTIVE_SCHEDULE_FAILURES
+            ):
+                title = self._title(record)
+                self._start(lambda: disabled_payload(record.id, record.schedule_id, title), PLAIN)
             return
         # A run that finished means the provider answers again: the usage
         # window is over, so the next used-up window pushes again even when
@@ -77,10 +132,17 @@ class PushNotifier:
             lambda: finished_payload(record.id, record.conversation_id, title, summary), PLAIN
         )
 
+    def soul_changed(self, run_id: str) -> None:
+        """Tell the owner once per run that it changed SOUL.md; later writes in
+        the same run send nothing."""
+        if run_id in self._soul_runs:
+            return
+        self._soul_runs.append(run_id)
+        self._start(lambda: soul_changed_payload(run_id), PLAIN)
+
     async def wait_idle(self) -> None:
-        """Wait for the pushes still in flight; tests use this."""
-        while self._tasks:
-            await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+        """Wait for the pushes still in flight; tests and close use this."""
+        await drain(self._tasks)
 
     async def close(self) -> None:
         """Finish the pushes in flight, then release the HTTP clients."""

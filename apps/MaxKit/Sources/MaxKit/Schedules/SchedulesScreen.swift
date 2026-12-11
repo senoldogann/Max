@@ -52,7 +52,7 @@ public struct SchedulesScreen: View {
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await session.load() }
-        .task { await session.load() }
+        .task { await session.loadIfStale(now: .now) }
         .sheet(isPresented: $showCreate, onDismiss: session.clearSheetFailure) {
             CreateScheduleSheet(session: session)
         }
@@ -84,7 +84,9 @@ public struct SchedulesScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if session.isLoading && session.schedules.isEmpty {
+        // The schedules first: with rows on screen a refresh's `isLoading`
+        // is never read, so it cannot redraw the rows twice.
+        if session.schedules.isEmpty && session.isLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, MaxTheme.Spacing.sectionGap)
@@ -109,21 +111,23 @@ public struct SchedulesScreen: View {
     }
 
     private var rows: some View {
-        ForEach(session.schedules) { schedule in
-            ScheduleRow(
-                schedule: schedule,
-                subtitle: scheduleSubtitle(
-                    schedule, goals: session.goals, calendar: Calendar.current,
-                    locale: .current
-                ),
-                onEnabled: { enabled in
-                    Task { await session.setEnabled(schedule, enabled: enabled) }
-                },
-                onApprovalMode: { mode in
-                    Task { await session.setApprovalMode(schedule, mode: mode) }
-                },
-                onDelete: { deletingSchedule = schedule }
-            )
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(session.schedules) { schedule in
+                ScheduleRow(
+                    schedule: schedule,
+                    subtitle: scheduleSubtitle(
+                        schedule, goals: session.goals, calendar: Calendar.current,
+                        locale: .current
+                    ),
+                    onEnabled: { enabled in
+                        Task { await session.setEnabled(schedule, enabled: enabled) }
+                    },
+                    onApprovalMode: { mode in
+                        Task { await session.setApprovalMode(schedule, mode: mode) }
+                    },
+                    onDelete: { deletingSchedule = schedule }
+                )
+            }
         }
     }
 

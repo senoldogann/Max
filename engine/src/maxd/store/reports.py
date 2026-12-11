@@ -1,6 +1,7 @@
 """SQLite-backed problem reports shared by the device API and the local CLI."""
 
 import sqlite3
+import time
 from collections.abc import Generator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -133,30 +134,48 @@ class ReportStore:
                 _require_rate(db, device_id, now)
 
     def submit(self, report: ReportSubmission, device_id: int, now: datetime) -> SubmitResult:
+        """Record one report; the screenshot is written and synced before the writer lock.
+
+        Staging a screenshot of up to 4 MiB inside BEGIN IMMEDIATE held every
+        other store writer for its fsync. Inside the lock only the checks, the
+        INSERT and the rename remain; a staged file nobody publishes is
+        removed when the stage ends.
+        """
+        with (
+            stage_screenshot(self.screenshots, report.screenshot) as temporary,
+            self._writer() as db,
+        ):
+            return self._submit_staged(db, report, device_id, now, temporary)
+
+    def _submit_staged(
+        self,
+        db: sqlite3.Connection,
+        report: ReportSubmission,
+        device_id: int,
+        now: datetime,
+        temporary: Path | None,
+    ) -> SubmitResult:
         key = report.body.id
         target = self.screenshot_path(key)
-        with self._writer() as db:
-            existing = _find(db, key)
-            if existing is not None:
-                if existing[0] != report.body_sha256:
-                    return "conflict"
-                # Closing clears the stored size and never permits a replay to
-                # re-create the screenshot, including after a later reopen.
-                if existing[1] and not target.is_file():
-                    self._remove_abandoned(db)
-                    with stage_screenshot(self.screenshots, report.screenshot) as temporary:
-                        publish_screenshot(temporary, target)
-                return "replayed"
-
-            # A second check in this same SQLite writer transaction prevents
-            # concurrent new requests from exceeding either bound.
-            size = len(report.screenshot) if report.screenshot is not None else 0
-            _require_rate(db, device_id, now)
-            _require_capacity(db, size)
-            self._remove_abandoned(db)
-            with stage_screenshot(self.screenshots, report.screenshot) as temporary:
-                _insert(db, report, device_id, now, size)
+        existing = _find(db, key)
+        if existing is not None:
+            if existing[0] != report.body_sha256:
+                return "conflict"
+            # Closing clears the stored size and never permits a replay to
+            # re-create the screenshot, including after a later reopen.
+            if existing[1] and not target.is_file():
+                self._remove_abandoned(db)
                 publish_screenshot(temporary, target)
+            return "replayed"
+
+        # A second check in this same SQLite writer transaction prevents
+        # concurrent new requests from exceeding either bound.
+        size = len(report.screenshot) if report.screenshot is not None else 0
+        _require_rate(db, device_id, now)
+        _require_capacity(db, size)
+        self._remove_abandoned(db)
+        _insert(db, report, device_id, now, size)
+        publish_screenshot(temporary, target)
         return "created"
 
     def _remove_abandoned(self, db: sqlite3.Connection) -> None:
@@ -164,7 +183,7 @@ class ReportStore:
             "list[tuple[str]]",
             db.execute("SELECT id FROM problem_reports WHERE has_screenshot = 1").fetchall(),
         )
-        remove_abandoned_screenshots(self.screenshots, {key for (key,) in rows})
+        remove_abandoned_screenshots(self.screenshots, {key for (key,) in rows}, time.time())
 
     def screenshot_path(self, key: UUID) -> Path:
         return self.screenshots / f"{key}.jpg"

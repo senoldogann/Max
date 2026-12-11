@@ -4,10 +4,10 @@ import MaxKit
 /// The main chrome of every iPhone screen: the menu circle on the left, the avatar with its
 /// name pill in the center, and the context circle on the right.
 ///
-/// The chrome is a tight top safe-area bar, never a toolbar band. The system toolbar clips
-/// the 80 pt avatar to its own bar height and draws its glass capsule behind the circles, which
-/// gives them a second ring. The bar keeps the whole avatar below the status bar, above the
-/// scrolling content.
+/// The chrome sits over a tight top safe-area bar (`TopChromeBar`), never in a toolbar band. The
+/// system toolbar clips the 80 pt avatar to its own bar height and draws its glass capsule behind
+/// the circles, which gives them a second ring. The bar keeps the avatar's square below the status
+/// bar, above the scrolling content; its jumps and rings may draw higher, unclipped.
 ///
 /// The chrome has no background of its own: the content scrolls under it, and each screen
 /// softens its top edge (`scrollEdgeEffectStyle(.soft, for: .top)`). The edge effect only
@@ -30,10 +30,16 @@ struct MainScreenChrome: ViewModifier {
     /// so the circle hides and the avatar is not a button.
     let onContext: (() -> Void)?
 
+    /// Told where the chrome ends, so the report toast floats under it.
+    @Environment(ReportToastAnchor.self) private var toastAnchor: ReportToastAnchor?
+
     func body(content: Content) -> some View {
         content
-            .safeAreaBar(edge: .top, spacing: 0) {
+            .topChromeBar {
                 chrome
+                    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
+                        toastAnchor?.chromeBottom = bottom
+                    }
             }
             // The empty navigation bar would add a band above the chrome.
             .toolbar(.hidden, for: .navigationBar)
@@ -63,6 +69,37 @@ struct MainScreenChrome: ViewModifier {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
         .padding(.bottom, MaxTheme.Spacing.chromeBottomPadding)
+    }
+}
+
+/// A top safe-area bar that reserves the chrome's height and draws the chrome over it.
+///
+/// The bar is what makes the scroll view draw its soft edge under the chrome, but its container
+/// clips whatever draws above it, and the avatar's jumps, rings and sparkles draw past the
+/// avatar's square (`AvatarFraming`). So the bar holds only clear space of the chrome's measured
+/// height, and the chrome itself is an overlay at the same place, where nothing clips it.
+struct TopChromeBar<Chrome: View>: ViewModifier {
+    @ViewBuilder let chrome: () -> Chrome
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaBar(edge: .top, spacing: 0) {
+                Color.clear
+                    .frame(height: height)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .top) {
+                chrome()
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+            }
+    }
+}
+
+extension View {
+    /// Puts `chrome` in a top bar that never clips it (see `TopChromeBar`).
+    func topChromeBar<Chrome: View>(@ViewBuilder _ chrome: @escaping () -> Chrome) -> some View {
+        modifier(TopChromeBar(chrome: chrome))
     }
 }
 
@@ -124,7 +161,7 @@ extension ChatStatusLine {
     }
 }
 
-/// The header avatar (80 pt by default) and the name pill that overlaps its bottom edge by 12 pt.
+/// The header avatar (80 pt by default) and the name pill that tucks under the elf's feet.
 ///
 /// The pill is one rounded shape: "Max" on the first line and, while there is something to
 /// say, the status on a second line in `caption`. Its layout height is always the one-line

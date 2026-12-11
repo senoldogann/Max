@@ -16,20 +16,23 @@ from typing import cast
 import pytest
 
 from maxd.agent.run_tokens import RunTokens
-from maxd.api.run_launch import SCHEDULED_RUN_LIMIT_SECONDS, RunLauncher, RunToolAccess
+from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.notify.notifier import PushNotifier
+from maxd.notify.notifier import PushNotifier, drain
 from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -123,9 +126,16 @@ def _build(
         settings,
         _FinishingProvider(event),
         desktop,
-        RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            RunTokens(),
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
-        SCHEDULED_RUN_LIMIT_SECONDS,
+        RUN_LIMITS,
+        SystemClock().now,
+        None,
     )
     return _Fixture(settings, sender, notifier, launcher, schedules)
 
@@ -136,9 +146,15 @@ def _last_run_id(settings: Settings) -> str:
     return cast(str, row[0])
 
 
+async def _settle(fixture: _Fixture) -> None:
+    """Wait for the run tasks, which push after the run is stored, then their pushes."""
+    await drain(fixture.launcher.tasks)
+    await fixture.notifier.wait_idle()
+
+
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -181,7 +197,7 @@ def test_a_desktop_run_that_cannot_start_pushes_why(tmp_path: Path, reason: str)
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", _ToggleDesktop(reason))
         run_id = _queue(fixture, True)
         run = await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         # The run ends once, with the reason the Mac gave.
         assert run.status == "error"
@@ -203,9 +219,9 @@ def test_a_second_block_before_a_success_adds_no_push(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", _ToggleDesktop(_GRANT))
         await _wait_finished(fixture.settings, _queue(fixture, True))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         second = await _wait_finished(fixture.settings, _queue(fixture, True))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert second.status == "error"
         assert _blocked_bodies(fixture.sender) == [_GRANT]
@@ -218,17 +234,17 @@ def test_a_successful_desktop_run_ends_the_window(tmp_path: Path) -> None:
         desktop = _ToggleDesktop(_LOCKED)
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", desktop)
         await _wait_finished(fixture.settings, _queue(fixture, True))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         # The owner unlocks the Mac, so the next desktop run succeeds.
         desktop.reason = None
         await _wait_finished(fixture.settings, _queue(fixture, True))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         # The grant is lost later on, so the owner hears about it again.
         desktop.reason = _GRANT
         await _wait_finished(fixture.settings, _queue(fixture, True))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert _blocked_bodies(fixture.sender) == [_LOCKED, _GRANT]
 
@@ -240,10 +256,10 @@ def test_a_usage_block_and_a_desktop_block_both_push(tmp_path: Path) -> None:
         quota = Error("quota", "The five-hour limit is used up.")
         fixture = _build(Settings(data_dir=tmp_path), quota, "sent", _ToggleDesktop(None))
         record = await _wait_finished(fixture.settings, _queue(fixture, False))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         await fixture.notifier.desktop_blocked(record, _ASLEEP, True)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert _blocked_bodies(fixture.sender) == [quota.message, _ASLEEP]
 
@@ -254,11 +270,11 @@ def test_an_internal_desktop_run_never_pushes(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), "sent", _ToggleDesktop(None))
         record = await _wait_finished(fixture.settings, _queue(fixture, False))
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
         before = len(fixture.sender.sent)
 
         await fixture.notifier.desktop_blocked(record, _GRANT, False)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert len(fixture.sender.sent) == before
 
@@ -270,7 +286,7 @@ def test_a_failed_push_leaves_the_blocked_run_closed(tmp_path: Path) -> None:
         fixture = _build(Settings(data_dir=tmp_path), Done(), None, _ToggleDesktop(_ASLEEP))
         run_id = _queue(fixture, True)
         run = await _wait_finished(fixture.settings, run_id)
-        await fixture.notifier.wait_idle()
+        await _settle(fixture)
 
         assert run.status == "error"
         assert len(fixture.sender.sent) == 1

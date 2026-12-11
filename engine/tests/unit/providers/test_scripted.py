@@ -19,6 +19,7 @@ from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.waits import HANG_GUARD_SECONDS
 
 _APPROVAL_SCRIPT: dict[str, object] = {
     "turns": [
@@ -102,9 +103,9 @@ def test_approval_without_a_run_is_an_error(tmp_path: Path, mcp: McpConnection |
 
 
 async def _wait_pending(approvals: ApprovalStore) -> Approval:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
-            pending = approvals.list("pending", 10)
+            pending = approvals.list(["pending"], 10)
             if pending:
                 return pending[0]
             await asyncio.sleep(0.01)
@@ -137,10 +138,10 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent
     if allow is not None:
         pending = await _wait_pending(fixture.approvals)
         assert pending.run_id == run.id
-        decided = fixture.broker.decide(pending.id, allow, device_id)
+        decided = fixture.broker.decide(pending.id, allow, device_id, None)
         assert decided is not None
         assert decided.status == ("allowed" if allow else "denied")
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         return await turn
 
 

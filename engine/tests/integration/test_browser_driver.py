@@ -99,7 +99,9 @@ def serve_page() -> Generator[str]:
 
 
 def config(profile_dir: Path) -> BrowserConfig:
-    return BrowserConfig(profile_dir=profile_dir, channel=None, headless=True)
+    return BrowserConfig(
+        profile_dir=profile_dir, runs_dir=profile_dir.parent / "runs", channel=None, headless=True
+    )
 
 
 def ref_for(snapshot_text: str, role: str, name: str) -> str:
@@ -192,6 +194,7 @@ def test_navigation_timeout(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         slow = BrowserConfig(
             profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
             channel=None,
             headless=True,
             navigation_timeout_ms=300,

@@ -29,6 +29,34 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(reportConnection(root: .usable, chat: nil), .live)
     }
 
+    // MARK: - reportDeviceModel
+
+    func testReportDeviceModelPrefersTheSimulatedModel() {
+        // On the Simulator the utsname machine is the host
+        // architecture; the simulated model names the phone.
+        XCTAssertEqual(
+            reportDeviceModel(
+                simulatorModelIdentifier: "iPhone18,2", machine: "arm64"
+            ),
+            "iPhone18,2"
+        )
+    }
+
+    func testReportDeviceModelFallsBackToTheMachine() {
+        XCTAssertEqual(
+            reportDeviceModel(simulatorModelIdentifier: nil, machine: "iPhone17,1"),
+            "iPhone17,1"
+        )
+        XCTAssertEqual(
+            reportDeviceModel(simulatorModelIdentifier: "", machine: "iPhone17,1"),
+            "iPhone17,1"
+        )
+        XCTAssertEqual(
+            reportDeviceModel(simulatorModelIdentifier: nil, machine: ""),
+            "unknown"
+        )
+    }
+
     // MARK: - Decision table
 
     func testOutboxActionDecisionTable() {
@@ -41,8 +69,11 @@ final class ReportTests: XCTestCase {
         }
         XCTAssertEqual(outboxAction(for: .http(status: 401)), .waitForRepair)
         XCTAssertEqual(outboxAction(for: .http(status: 404)), .needsMacUpdate)
+        // 426 is a version mismatch, like 404: keep the entry and
+        // retry once the API versions match, never failed forever.
+        XCTAssertEqual(outboxAction(for: .http(status: 426)), .needsMacUpdate)
         XCTAssertEqual(outboxAction(for: .http(status: 507)), .storeFull)
-        for status in [400, 409, 422, 426, 499] {
+        for status in [400, 409, 422, 499] {
             XCTAssertEqual(
                 outboxAction(for: .http(status: status)), .failed(status: status)
             )

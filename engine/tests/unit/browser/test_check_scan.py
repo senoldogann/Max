@@ -7,8 +7,10 @@ from typing import cast
 import pytest
 from playwright.async_api import Frame, Page
 
+from maxd.browser.driver import check_scan
 from maxd.browser.driver.check_logic import check_from_finding, press_point
 from maxd.browser.driver.check_scan import find_checks, frame_offset
+from support.virtual_clock import LoopTime, run_on_virtual_clock
 
 
 class _FakeElement:
@@ -76,32 +78,40 @@ def _page(frames: list[_FakeFrame]) -> Page:
     return cast(Page, _FakePage(frames))
 
 
+@pytest.fixture
+def virtual_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scan's deadlines read the loop's virtual clock (see ``run_on_virtual_clock``)."""
+    monkeypatch.setattr(check_scan, "time", LoopTime)
+
+
+@pytest.mark.usefixtures("virtual_time")
 def test_many_hanging_frames_finish_within_the_timeout_budget() -> None:
     async def run() -> None:
         main = _main()
         hanging = [_child(main, f"https://ads{n}.example/", True) for n in range(20)]
         timeout_s = 0.5
-        started = time.monotonic()
+        started = LoopTime.monotonic()
         reading = await find_checks(_page([main, *hanging]), set(), started + timeout_s)
-        elapsed = time.monotonic() - started
-        assert elapsed < timeout_s + 1.0
+        # One budget for all twenty frames, not half a second each.
+        assert LoopTime.monotonic() - started == pytest.approx(timeout_s)
         assert reading.checks == ()
         assert not reading.unreadable
         assert reading.viewport == {"width": 1280.0, "height": 800.0}
 
-    asyncio.run(run())
+    run_on_virtual_clock(run())
 
 
+@pytest.mark.usefixtures("virtual_time")
 def test_a_hanging_widget_frame_is_unreadable_within_the_budget() -> None:
     async def run() -> None:
         main = _main()
         widget = _child(main, "https://www.google.com/recaptcha/api2/anchor", True)
-        started = time.monotonic()
+        started = LoopTime.monotonic()
         reading = await find_checks(_page([main, widget]), set(), started + 0.5)
-        assert time.monotonic() - started < 1.5
+        assert LoopTime.monotonic() - started == pytest.approx(0.5)
         assert reading.unreadable
 
-    asyncio.run(run())
+    run_on_virtual_clock(run())
 
 
 def test_a_click_in_a_bordered_padded_iframe_lands_on_the_check() -> None:
@@ -144,20 +154,21 @@ def test_frame_offset_scales_the_inset_with_a_css_scaled_iframe() -> None:
     asyncio.run(run())
 
 
+@pytest.mark.usefixtures("virtual_time")
 def test_a_frame_read_that_raises_leaves_no_read_running() -> None:
     async def run() -> None:
         main = _main()
         hanging = [_child(main, f"https://ads{n}.example/", True) for n in range(5)]
         broken = _FakeFrame(main, "https://shop.example/x", _FLAT, False, RuntimeError("bug"))
         before = asyncio.all_tasks()
-        started = time.monotonic()
+        started = LoopTime.monotonic()
         with pytest.raises(RuntimeError, match="bug"):
             await find_checks(_page([main, *hanging, broken]), set(), started + 5.0)
         # The error comes as itself, at once, and the hanging reads are gone.
-        assert time.monotonic() - started < 1.0
+        assert LoopTime.monotonic() == started
         assert asyncio.all_tasks() == before
 
-    asyncio.run(run())
+    run_on_virtual_clock(run())
 
 
 def test_a_cancelled_read_cancels_every_frame_read() -> None:

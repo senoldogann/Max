@@ -29,14 +29,16 @@ class _FakeSession:
         self.all_closed = True
 
 
-def _service(fake: _FakeSession, keep: float = 0.05) -> BrowserService:
-    config = BrowserConfig(profile_dir=Path("/tmp/max-test-profile"))
+def _service(fake: _FakeSession, keep: float) -> BrowserService:
+    config = BrowserConfig(
+        profile_dir=Path("/tmp/max-test-profile"), runs_dir=Path("/tmp/max-test-runs")
+    )
     return BrowserService(config, cast(ChromeSession, fake), keep)
 
 
 def test_each_run_has_its_own_view_and_tab() -> None:
     fake = _FakeSession()
-    service = _service(fake)
+    service = _service(fake, 0.05)
     assert service.view("run-a") is service.view("run-a")
     assert service.view("run-a") is not service.view("run-b")
     assert service.has_tab("run-a")
@@ -49,7 +51,7 @@ def test_each_run_has_its_own_view_and_tab() -> None:
 def test_a_handoff_keeps_the_tab_until_the_timeout() -> None:
     async def run() -> None:
         fake = _FakeSession()
-        service = _service(fake)
+        service = _service(fake, 0.05)
         service.hold_for_owner("run-a")
         await service.close_run("run-a")
         assert fake.closed == []
@@ -63,7 +65,7 @@ def test_a_handoff_keeps_the_tab_until_the_timeout() -> None:
 def test_engine_close_drops_a_waiting_tab() -> None:
     async def run() -> None:
         fake = _FakeSession()
-        service = _service(fake, keep=60)
+        service = _service(fake, 60)
         service.hold_for_owner("run-a")
         await service.close_run("run-a")
         await service.close()
@@ -76,7 +78,7 @@ def test_engine_close_drops_a_waiting_tab() -> None:
 def test_a_released_hold_closes_the_tab_at_run_end() -> None:
     async def run() -> None:
         fake = _FakeSession()
-        service = _service(fake)
+        service = _service(fake, 0.05)
         service.hold_for_owner("run-a")
         service.release_hold("run-a")
         await service.close_run("run-a")

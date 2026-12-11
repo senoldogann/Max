@@ -1,9 +1,11 @@
 """Derive the activity feed from finished runs and their events.
 
 The feed is a read model over what the store already holds, not a parallel
-log: one item per finished run. A run that edited SOUL.md or MEMORY.md shows
-up through its ``memory_write`` / ``memory_append`` tool calls in the detail,
-so memory changes need no separate item kind.
+log: one item per finished run, and one per run still in flight, so
+in-progress work is visible instead of appearing only once it ends. A run
+that edited SOUL.md or MEMORY.md shows up through its ``memory_write`` /
+``memory_append`` tool calls in the detail, so memory changes need no
+separate item kind.
 
 A run startup recovery interrupted is told to the owner here: recovery
 writes its ``interrupted`` error event (the write stays in the store
@@ -21,28 +23,18 @@ feed never shows the wait and the outcome at once.
 """
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
-from typing import Literal
 
 from maxd.activity.actions import ActivityActionKind, action_kinds
+from maxd.activity.item import (
+    ICONS,
+    ActivityItem,
+    ActivityKind,
+    ActivityState,
+    ActivityTitleKind,
+)
 from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
-from maxd.store.conversations import EngineTitleKind
 from maxd.store.runs import Run, RunEvent
-
-ActivityKind = Literal["chat", "scheduled", "interrupted", "failed"]
-ActivityIcon = Literal["chat", "clock", "alert"]
-
-#: What a row's title is: the run's prompt, or one of the engine's own
-#: fallbacks when no prompt is left. The apps format the fallbacks from
-#: their catalog, so a Turkish screen never shows the English text in
-#: ``title``; ``title`` keeps that English text for older clients.
-ActivityTitleKind = Literal["prompt", "scheduled", "chat", "restarted", "memory_tidy"]
-
-#: What state a row is in: waiting for the owner's decision, or the run's
-#: outcome once it ends. The apps use it to tell a waiting row from a
-#: finished one of the same kind.
-ActivityState = Literal["waiting", "finished", "failed", "interrupted"]
 
 TITLE_LIMIT = 60
 DETAIL_LIMIT = 80
@@ -53,63 +45,6 @@ WAITING_PREFIX = "Waiting for your approval: "
 
 #: The title of the row that tells the owner a restart cut a run short.
 RESTARTED_TITLE = "Max restarted before this finished"
-
-_ICONS: dict[ActivityKind, ActivityIcon] = {
-    "chat": "chat",
-    "scheduled": "clock",
-    "interrupted": "alert",
-    "failed": "alert",
-}
-
-
-@dataclass(frozen=True, slots=True)
-class ActivityItem:
-    """One timeline row: what Max did, in one finished run.
-
-    ``approval_id`` names the approval a waiting run asked for, so the
-    apps can open it; every other row carries ``None``.
-
-    ``state`` says what the row is, so the apps can tell a waiting row
-    from a finished one of the same kind. ``approval_summary`` carries the
-    raw approval summary without the English prefix in ``detail``, so the
-    apps can format their own localized prefix around it; every other row
-    carries ``None``. ``detail`` keeps the English sentence for older
-    clients.
-
-    ``title_kind`` says what ``title`` is: the run's prompt, or one of
-    the engine's own fallbacks (``scheduled`` and ``chat`` when no prompt is
-    left, ``restarted`` when a restart cut the run short, ``memory_tidy``
-    for the memory tidy run). The apps format the fallbacks from their
-    catalog and show a ``prompt`` title as it arrived.
-
-    ``actions`` says what Max did, one kind per kind of tool the run used,
-    in the order it used them. It is empty for a row that is not a finished
-    run (waiting, failed, interrupted): those rows already say what
-    happened. The apps localize the kinds; ``detail`` keeps the raw tool ids
-    for older clients.
-
-    ``conversation_title`` is the side chat's own title, for the row's
-    second line and as the title when the run's message has no text;
-    ``is_main_chat`` says the run belongs to the owner's main chat, so the
-    apps can name that instead. Older clients ignore both.
-    """
-
-    id: str
-    conversation_id: str
-    kind: ActivityKind
-    title: str
-    title_kind: ActivityTitleKind
-    detail: str
-    icon: ActivityIcon
-    time: str
-    approval_id: str | None
-    state: ActivityState
-    approval_summary: str | None
-    error_code: str | None
-    engine_title_kind: EngineTitleKind | None
-    actions: tuple[ActivityActionKind, ...]
-    conversation_title: str | None
-    is_main_chat: bool
 
 
 def _cut(text: str, limit: int) -> str:
@@ -163,18 +98,23 @@ def _tool_names(events: Iterable[RunEvent]) -> list[str]:
     return names
 
 
-def _error(events: Iterable[RunEvent]) -> tuple[str | None, str | None]:
-    """The run's terminal error code and message, if it recorded one."""
+def _error(events: Iterable[RunEvent]) -> tuple[str | None, str | None, int | None]:
+    """The run's terminal error code, message and quota reset, if it recorded one."""
     code: str | None = None
     message: str | None = None
+    resets_at: int | None = None
     for event in events:
         if event.type != "error":
             continue
         raw_code = event.data.get("code")
         raw_message = event.data.get("message")
+        raw_resets = event.data.get("resets_at")
         code = raw_code if isinstance(raw_code, str) else None
         message = raw_message if isinstance(raw_message, str) else None
-    return code, message
+        resets_at = (
+            raw_resets if isinstance(raw_resets, int) and not isinstance(raw_resets, bool) else None
+        )
+    return code, message, resets_at
 
 
 def _kind(run: Run, error_code: str | None) -> ActivityKind | None:
@@ -250,14 +190,53 @@ def _waiting_item(
         title=title,
         title_kind=title_kind,
         detail=_cut(WAITING_PREFIX + summary, WAITING_DETAIL_LIMIT),
-        icon=_ICONS["scheduled"],
+        icon=ICONS["scheduled"],
         time=run.created_at,
         approval_id=approval_id,
         state="waiting",
         approval_summary=summary,
         error_code=None,
+        resets_at=None,
         engine_title_kind=None,
         actions=(),
+        conversation_title=conversation_title,
+        is_main_chat=is_main_chat,
+    )
+
+
+def _running_item(
+    run: Run,
+    prompt: str | None,
+    approval_id: str | None,
+    events: list[RunEvent],
+    conversation_title: str | None,
+    is_main_chat: bool,
+) -> ActivityItem:
+    """The row for a run still in flight: its prompt as the title and the
+    tools it has used so far as the detail, so in-progress work is visible
+    instead of appearing only once it ends."""
+    scheduled = run.schedule_id is not None
+    title_kind, title = _title(prompt, scheduled)
+    names = _tool_names(events)
+    kind: ActivityKind = "scheduled" if scheduled else "chat"
+    return ActivityItem(
+        id=run.id,
+        conversation_id=run.conversation_id,
+        kind=kind,
+        title=title,
+        title_kind=title_kind,
+        detail=", ".join(names),
+        icon=ICONS[kind],
+        time=run.created_at,
+        approval_id=approval_id,
+        state="running",
+        approval_summary=None,
+        error_code=None,
+        resets_at=None,
+        engine_title_kind=None,
+        # No tool yet means nothing to report: the row must not claim Max
+        # replied while the run is still in flight.
+        actions=action_kinds(names) if names else (),
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
     )
@@ -323,7 +302,17 @@ def _item(
             conversation_title,
             is_main_chat,
         )
-    error_code, error_message = _error(events)
+    if run.status in ("queued", "running"):
+        approval_id = waiting[0] if waiting is not None else None
+        return _running_item(
+            run,
+            _prompt(run, run_prompts, schedule_prompts),
+            approval_id,
+            events,
+            conversation_title,
+            is_main_chat,
+        )
+    error_code, error_message, resets_at = _error(events)
     kind = _kind(run, error_code)
     if kind is None:
         return None
@@ -338,12 +327,13 @@ def _item(
         title=title,
         title_kind=title_kind,
         detail=detail,
-        icon=_ICONS[kind],
+        icon=ICONS[kind],
         time=run.finished_at or run.created_at,
         approval_id=None,
         state=state,
         approval_summary=None,
         error_code=error_code if title_kind != "restarted" else None,
+        resets_at=resets_at if title_kind != "restarted" else None,
         engine_title_kind=None,
         actions=actions,
         conversation_title=conversation_title,
@@ -359,15 +349,15 @@ def activity_items(
     conversation_titles: Mapping[str, str | None],
     main_chat_id: str | None,
 ) -> list[ActivityItem]:
-    """One item per finished run, and per scheduled run waiting on an approval.
+    """One item per finished run, per run still in flight, and per scheduled
+    run waiting on an approval.
 
     ``run_prompts`` maps a run id to the owner's message that started it
     (the row title); ``schedule_prompts`` maps a schedule id to its prompt
     (the scheduled title, falling back to the run's message when the
     schedule is gone). ``conversation_titles`` maps a conversation id to
     its own title and ``main_chat_id`` names the owner's main chat, so a
-    row can say which chat it came from. Other runs still in flight
-    produce no item.
+    row can say which chat it came from.
     """
     events_by_run: dict[str, list[RunEvent]] = {}
     for event in sorted(events, key=lambda event: event.id):

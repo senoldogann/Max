@@ -1,6 +1,7 @@
 """Unit tests for the browser tool descriptions, gate path, and closed-page hint."""
 
 import asyncio
+from pathlib import Path
 from typing import cast
 
 from playwright.async_api import Error as PlaywrightError
@@ -20,9 +21,14 @@ _CLOSED = "Target page, context or browser has been closed"
 
 class _ClosedView:
     epoch = 0
+    url = "https://shop.example/"
+    served_from_lan = False
 
     async def current_url(self) -> str:
-        return "https://shop.example/"
+        return self.url
+
+    async def served_locally(self) -> bool:
+        return self.served_from_lan
 
     async def navigate(self, url: str) -> str:
         raise PlaywrightError(_CLOSED)
@@ -38,11 +44,19 @@ class _ClosedView:
 
 class _Service:
     def __init__(self) -> None:
-        self.actions = asyncio.Lock()
-        self._view = _ClosedView()
+        self._locks: dict[str, asyncio.Lock] = {}
+        self.fake_view = _ClosedView()
+        self.engine_ports = frozenset({8770, 8771})
+
+    def actions(self, run_id: str) -> asyncio.Lock:
+        lock = self._locks.get(run_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[run_id] = lock
+        return lock
 
     def view(self, run_id: str) -> BrowserView:
-        return cast(BrowserView, self._view)
+        return cast(BrowserView, self.fake_view)
 
     async def session(self) -> None:
         return None
@@ -56,9 +70,16 @@ class _RecordingGate:
         self.checks.append((tool, target))
         return GateDecision(True)
 
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
 
 def _tools(gate: _RecordingGate | FullAutoGate) -> BrowserTools:
-    return BrowserTools(cast(BrowserService, _Service()), gate)
+    return _tools_on(_Service(), gate)
+
+
+def _tools_on(service: _Service, gate: _RecordingGate | FullAutoGate) -> BrowserTools:
+    return BrowserTools(cast(BrowserService, service), gate)
 
 
 def test_a_closed_page_tells_the_agent_to_navigate_again() -> None:
@@ -88,6 +109,47 @@ def test_find_reads_through_the_same_gate_as_look() -> None:
     asyncio.run(run())
 
 
+def test_maxd_own_pages_are_refused_before_the_gate() -> None:
+    """Task 203: no policy choice or approval opens maxd's own listeners."""
+
+    async def run() -> None:
+        gate = _RecordingGate()
+        service = _Service()
+        tools = _tools_on(service, gate)
+        for url in (
+            "http://127.0.0.1:8770/v1/health",
+            "http://localhost:8771/",
+            "http://[::1]:8770/mcp",
+            "http://2130706433:8770/",
+        ):
+            refused = await tools.navigate(_RUN, {"url": url})
+            assert refused.is_error
+            assert "own engine" in refused.text
+        service.fake_view.url = "http://127.0.0.1:8770/v1/health"
+        looked = await tools.look(_RUN, {})
+        assert looked.is_error
+        assert "own engine" in looked.text
+        assert gate.checks == []
+
+    asyncio.run(run())
+
+
+def test_a_page_served_from_the_lan_reads_through_the_gate_as_local() -> None:
+    """A public name that resolved to a LAN address is judged as a local page."""
+
+    async def run() -> None:
+        gate = _RecordingGate()
+        service = _Service()
+        service.fake_view.served_from_lan = True
+        tools = _tools_on(service, gate)
+        await tools.find(_RUN, {"text": "admin"})
+        assert gate.checks == [
+            ("browser_find", ToolTarget("https://shop.example/", "look", local_network=True))
+        ]
+
+    asyncio.run(run())
+
+
 def test_the_descriptions_say_how_to_work_the_run_tab() -> None:
     specs = {spec.name: spec.description for spec in _tools(FullAutoGate()).registry().specs}
     assert "the run's tab" in specs["browser_navigate"]
@@ -98,7 +160,7 @@ def test_the_descriptions_say_how_to_work_the_run_tab() -> None:
     assert "absolute URLs" in specs["browser_find"]
     assert "one at a time" in specs["browser_act"]
 
-    memory = MemoryTools(cast(MemoryFiles, object()), FullAutoGate())
+    memory = MemoryTools(cast(MemoryFiles, object()), FullAutoGate(), Path("unused"))
     descriptions = {spec.name: spec.description for spec in memory.registry().specs}
     assert descriptions["memory_append"].startswith("Save one lasting fact or preference")
     assert "never store secrets" in descriptions["memory_append"]

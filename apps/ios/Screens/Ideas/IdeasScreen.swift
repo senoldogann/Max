@@ -26,7 +26,7 @@ struct IdeasScreen: View {
             }
             content
         }
-        .task { await session.load() }
+        .task { await session.loadIfStale(now: .now) }
         .sheet(item: $openIdea) { idea in
             IdeaSheet(
                 idea: idea,
@@ -42,7 +42,9 @@ struct IdeasScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if session.isLoading && !session.hasLoaded {
+        // `hasLoaded` first: once loaded, a refresh's `isLoading` is never
+        // read, so it cannot redraw the rows twice.
+        if !session.hasLoaded && session.isLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel("Loading ideas")
@@ -66,7 +68,7 @@ struct IdeasScreen: View {
     }
 
     private var rows: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             if session.isRefreshing {
                 IdeasRefreshingRow()
                 RowDivider()

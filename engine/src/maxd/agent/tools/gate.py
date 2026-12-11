@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.memory.diff import LineChange, LineCounts
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,10 @@ class ToolTarget:
     key: str | None = None
     text: str | None = field(default=None, repr=False)
     fields: tuple[str, ...] = ()
+    #: What a whole-file memory write changes, for the card.
+    change: LineChange | LineCounts | None = field(default=None, repr=False)
+    #: The page was served from a local address though its URL names a public host.
+    local_network: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,3 +40,7 @@ class GateDecision:
 
 class Gate(Protocol):
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision: ...
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        """Whether ``check`` would ask the owner because of the target's risk category."""
+        ...

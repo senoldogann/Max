@@ -57,8 +57,12 @@ final class ApprovalNotifier: NSObject {
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        // Allow brings Max forward: with an enrolled proof key, maxd asks
+        // for Touch ID before it allows (docs/device-proof.md section 4),
+        // and proof prompts come only from the foreground app.
         let allow = UNNotificationAction(
-            identifier: Self.allowActionID, title: String(localized: "Allow"), options: []
+            identifier: Self.allowActionID, title: String(localized: "Allow"),
+            options: [.foreground]
         )
         let deny = UNNotificationAction(
             identifier: Self.denyActionID, title: String(localized: "Deny"), options: [.destructive]
@@ -215,19 +219,42 @@ final class ApprovalNotifier: NSObject {
         await send((id: id, allow: allow), with: client)
     }
 
+    /// An allow on this Mac, whose proof key is enrolled at launch, asks
+    /// for Touch ID when maxd answers 403 `needs_device_proof`; a deny
+    /// never does. A failed or cancelled proof leaves the approval
+    /// pending and opens the Approvals panel. The Mac is the local
+    /// device, so maxd never answers it `needs_device_key`.
     /// A decision that could not reach maxd at all (it is down or still
     /// starting, as when a notification's Allow relaunched Max) is queued
     /// again and sent after the next successful poll. Any other failure,
     /// such as a 409 for an approval decided elsewhere, is final.
     private func send(_ decision: (id: String, allow: Bool), with client: MaxClient) async {
         notifiedIDs.remove(decision.id)
+        let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
-            _ = try await client.decideApproval(id: decision.id, allow: decision.allow)
+            _ = try await flow.deciding(
+                approvalID: decision.id,
+                allow: decision.allow,
+                reason: approvalDecisionReason(),
+                send: { [client] proof in
+                    try await client.decideApproval(
+                        id: decision.id, allow: decision.allow, proof: proof
+                    )
+                }
+            )
         } catch where isConnectionError(error) {
             logger.warning(
                 "approval decision queued, maxd unreachable: \(error.localizedDescription, privacy: .public)"
             )
             queuedDecisions.append(decision)
+            return
+        } catch let failure as DeviceProofFailure {
+            // The approval stays pending: Touch ID was cancelled or the
+            // key is unusable. Open the panel so the owner can decide there.
+            logger.warning(
+                "approval allow needs a device proof that failed: \(String(describing: failure), privacy: .public)"
+            )
+            openApprovals()
             return
         } catch {
             logger.warning(

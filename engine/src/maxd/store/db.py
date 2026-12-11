@@ -264,6 +264,38 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
     CREATE INDEX run_events_run_id ON run_events(run_id, id);
     """,
+    # Approval decisions record how they were decided (task 215): a
+    # decision signed with the device proof, or one a bearer alone
+    # made on a device with no proof key. Additive; old rows keep
+    # NULL, which reads as "not recorded".
+    """
+    ALTER TABLE approvals ADD COLUMN decided_credential_kind TEXT
+        CHECK (decided_credential_kind IN ('bearer', 'device_proof'));
+    """,
+    # Migration 17, after task 215's device-proof migration 16.
+    # Schedule failure rule (task 228): failures in a row per schedule,
+    # reset by a success or by switching the schedule on; at ten the
+    # schedule switches itself off. Additive only; existing schedules
+    # start at zero.
+    """
+    ALTER TABLE schedules ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0
+        CHECK (consecutive_failures >= 0);
+    """,
+    # Rich replies v1 (task 272): one JSON array of typed items per assistant
+    # message, and the envelope version that array was written with.
+    # Nullable and default-less, so every existing row stays a plain text
+    # message. Number 18 by the team decision (215 = 16, 228 = 17, 272 = 18).
+    """
+    ALTER TABLE messages ADD COLUMN items_json TEXT;
+    ALTER TABLE messages ADD COLUMN items_schema INTEGER;
+    """,
+    # Migration 19 (task 285), after task 272's migration 18: the system
+    # prompt version a chat or scheduled run was built with
+    # (maxd.agent.prompt.PROMPT_VERSION). Additive; older runs, and runs on
+    # their own prompt (memory tidy, ideas), keep NULL.
+    """
+    ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);
+    """,
 )
 
 #: The migration that added the folded search columns migrate() backfills.

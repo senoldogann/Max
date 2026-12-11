@@ -17,8 +17,10 @@ public enum ReportOutboxAction: Equatable, Sendable {
     case retryWithBackoff
     /// Keep the entry until the device is paired again.
     case waitForRepair
-    /// The engine has no report intake: Max on the Mac needs an
-    /// update. Keep the entry.
+    /// The engine has no report intake, or its API version does
+    /// not match this app's (426): an update is needed. Keep the
+    /// entry; it retries once the versions match again and never
+    /// sits failed forever.
     case needsMacUpdate
     /// The engine's report store is full. Keep the entry, visible.
     case storeFull
@@ -44,7 +46,7 @@ public func outboxAction(for outcome: ReportSendOutcome) -> ReportOutboxAction {
             return .deleteEntry
         case 401:
             return .waitForRepair
-        case 404:
+        case 404, 426:
             return .needsMacUpdate
         case 507:
             return .storeFull

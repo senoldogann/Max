@@ -25,7 +25,7 @@ from websockets.asyncio.client import connect
 
 from maxd.api import create_app_with_browser
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.live import decode_frame
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -102,8 +102,13 @@ async def bench(
     with tempfile.TemporaryDirectory() as data_dir:
         browser = BrowserService(
             BrowserConfig(
-                profile_dir=Path(data_dir) / "profile", channel=channel, headless=headless
-            )
+                profile_dir=Path(data_dir) / "profile",
+                runs_dir=Path(data_dir) / "runs",
+                channel=channel,
+                headless=headless,
+            ),
+            None,
+            HANDOFF_KEEP_SECONDS,
         )
         async with live_server(browser, Path(data_dir)) as (port, token):
             session = await browser.session()

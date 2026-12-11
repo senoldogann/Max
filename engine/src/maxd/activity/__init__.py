@@ -10,13 +10,15 @@ from maxd.activity.actions import (
 from maxd.activity.feed import (
     RESTARTED_TITLE,
     WAITING_PREFIX,
+    activity_items,
+    prompt_excerpt,
+)
+from maxd.activity.item import (
     ActivityIcon,
     ActivityItem,
     ActivityKind,
     ActivityState,
     ActivityTitleKind,
-    activity_items,
-    prompt_excerpt,
 )
 
 __all__ = [

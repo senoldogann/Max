@@ -57,6 +57,80 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(ring.count, 4)
     }
 
+    /// The Mac's version watch and its approval and pairing notifiers poll
+    /// in turn: they fold per route instead of filling the ring.
+    func testInterleavedPollsFoldPerRoute() {
+        var ring: [ReportEvent] = [screen("chat", after: 0)]
+        for index in 1...30 {
+            for route in ["v1/version", "v1/approvals", "v1/pairing/pending"] {
+                ring = appending(
+                    .poll(at: start.addingTimeInterval(TimeInterval(index)), route: route, status: 200, count: 1),
+                    to: ring, limit: 200
+                )
+            }
+        }
+        XCTAssertEqual(ring.count, 4)
+        guard case .poll(let at, "v1/approvals", 200, let count) = ring[2] else {
+            return XCTFail("expected the folded approvals poll, got \(ring[2])")
+        }
+        XCTAssertEqual(at, start.addingTimeInterval(1))
+        XCTAssertEqual(count, 30)
+    }
+
+    /// While the engine is down, a failed poll the trail already holds is
+    /// dropped; a different failure, or the same one after another event,
+    /// is kept.
+    func testRepeatedFailedPollsAreDropped() {
+        func failed(_ route: String, _ errorCode: String, after seconds: TimeInterval) -> ReportEvent {
+            .http(
+                at: start.addingTimeInterval(seconds), method: "GET", route: route, status: 0,
+                milliseconds: 2, errorCode: errorCode, requestID: UUID()
+            )
+        }
+        var ring: [ReportEvent] = []
+        for index in 0..<20 {
+            ring = appending(failed("v1/version", "url_-1004", after: TimeInterval(index)), to: ring, limit: 200)
+            ring = appending(failed("v1/approvals", "url_-1004", after: TimeInterval(index)), to: ring, limit: 200)
+        }
+        XCTAssertEqual(ring.count, 2)
+        ring = appending(failed("v1/version", "url_-1001", after: 30), to: ring, limit: 200)
+        ring = appending(
+            .connection(at: start.addingTimeInterval(31), from: .live, to: .lost, reason: "unreachable"),
+            to: ring, limit: 200
+        )
+        ring = appending(failed("v1/version", "url_-1004", after: 32), to: ring, limit: 200)
+        XCTAssertEqual(ring.count, 5)
+    }
+
+    /// An older build's world-readable snapshot outside Max's folder moves
+    /// into it on the first read, owner-only, and its old folder goes.
+    func testLegacySnapshotMovesIntoMaxFolderOwnerOnly() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("diagnostics-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let legacy = root.appendingPathComponent("Diagnostics", isDirectory: true)
+        let current = root.appendingPathComponent("Max/Diagnostics", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let legacyFile = legacy.appendingPathComponent(DiagnosticsSnapshotStore.fileName)
+        try JSONEncoder().encode([screen("chat", after: 0)]).write(to: legacyFile)
+        let log = DiagnosticsLog(
+            snapshotStore: DiagnosticsSnapshotStore(directory: current, legacyDirectory: legacy),
+            limit: 200
+        )
+        // Creating the log reads nothing.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: legacyFile.path))
+        let previous = await log.previousSessionEvents
+        XCTAssertEqual(previous, [screen("chat", after: 0)])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+        await log.record(screen("goals", after: 1))
+        await log.writeSnapshot()
+        let file = current.appendingPathComponent(DiagnosticsSnapshotStore.fileName)
+        let fileMode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions]
+        let folderMode = try FileManager.default.attributesOfItem(atPath: current.path)[.posixPermissions]
+        XCTAssertEqual(fileMode as? Int, 0o600)
+        XCTAssertEqual(folderMode as? Int, 0o700)
+    }
+
     func testRouteTemplateForEveryMaxClientRoute() {
         let cases: [(String, String)] = [
             ("v1/health", "v1/health"),

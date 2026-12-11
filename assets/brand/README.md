@@ -1,7 +1,8 @@
-# Max Brand Assets (`pebble`)
+# Max Brand Assets (`plush-elf`)
 
-Static avatar, App Icon master, and 15 state-driven motion clips for Max (`docs/design.md`).
-See [`docs/avatar-motion.md`](../../docs/avatar-motion.md) for the complete state-machine precedence, tool-to-state mapping, and SwiftUI playback rules. Machine-readable registry lives in `manifest.json`.
+Static avatar, App Icon master, and 15 state-driven motion clips for Max (`docs/design.md`): a plush
+elf in a cobalt hood, approved by the owner on 2026-12-11.
+See [`docs/avatar-motion.md`](../../docs/avatar-motion.md) for the complete state-machine precedence, tool-to-state mapping, framing and SwiftUI playback rules. Machine-readable registry lives in `manifest.json`, with the source render of every clip.
 
 ## Directory layout
 
@@ -9,30 +10,35 @@ See [`docs/avatar-motion.md`](../../docs/avatar-motion.md) for the complete stat
 assets/brand/
 ├── manifest.json                 # Machine-readable registry (15 states)
 ├── avatar/
-│   ├── max-avatar-master.jpg     # 2K (2048x2048) original Pebble keyframe
-│   └── max-avatar-1024.png       # 1024x1024 PNG for iOS/macOS AppIcon & Asset Catalog
+│   ├── max-avatar-master.png     # 2048x2048 transparent cutout of the elf
+│   ├── max-avatar-still.png      # 720x720 transparent still, framed exactly like the clips
+│   └── max-avatar-1024.png       # 1024x1024 iOS App Icon: the elf on flat pale cobalt
 └── animations/
     └── <state>/
-        ├── <state>-square.mp4       # 720x720 (1:1), silent H.264 (+faststart) for circular 80pt avatar
-        └── <state>-source-16x9.mp4  # 1280x720 original render (kept outside git)
+        └── <state>-alpha.mov     # 720x720 (1:1), 8 s, silent HEVC with premultiplied alpha
 ```
+
+The source renders (opaque 1280x720 mp4s, alpha versions, contact sheets) live outside git in the
+`elf-mascot-2026-12-10` asset set.
 
 ## All 15 states
 
-| State | Primary clip (1:1) | Playback | Visual cue |
-|---|---|---|---|
-| `idle` | `animations/idle/idle-square.mp4` | Loop | Calm breathing float & blink |
-| `thinking` | `animations/thinking/thinking-square.mp4` | Loop | Curious tilt, blue pulse, orbiting pearls |
-| `searching` | `animations/searching/searching-square.mp4` | Loop | Frosted magnifying lens scanning visor |
-| `browser_use` | `animations/browser_use/browser_use-square.mp4` | Loop | Horizontal sapphire scan beam |
-| `desktop_act` | `animations/desktop_act/desktop_act-square.mp4` | Loop | Crisp micro-bounces + orbiting click ripples |
-| `writing` | `animations/writing/writing-square.mp4` | Loop | Floating silver stylus tracing cobalt strokes |
-| `creating` | `animations/creating/creating-square.mp4` | Loop | Translucent 3D cubes assembling above head |
-| `voice_live` | `animations/voice_live/voice_live-square.mp4` | Loop | Audio wave bars + expanding acoustic rings |
-| `ask_risky` | `animations/ask_risky/ask_risky-square.mp4` | Loop | Forward lean + pulsing warm amber halo |
-| `schedule_run` | `animations/schedule_run/schedule_run-square.mp4` | Loop | Luminous circular clock-orbit arc |
-| `sleeping` | `animations/sleeping/sleeping-square.mp4` | Loop | Closed resting eyes + drifting bubbles |
-| `memory_saving` | `animations/memory_saving/memory_saving-square.mp4` | One-shot | Cobalt-silver orb absorbing into visor |
-| `completed` | `animations/completed/completed-square.mp4` | One-shot | Elastic hop + emerald glow |
-| `goal_achieved` | `animations/goal_achieved/goal_achieved-square.mp4` | One-shot | Rising victory + hovering gold/cobalt crown |
-| `blocked` | `animations/blocked/blocked-square.mp4` | One-shot | Brief horizontal shake + coral-red rim |
+What each clip shows and when it plays: [`docs/avatar-motion.md`](../../docs/avatar-motion.md).
+
+| State | Clip (1:1, transparent) | Playback |
+|---|---|---|
+| `idle` | `animations/idle/idle-alpha.mov` | Loop |
+| `thinking` | `animations/thinking/thinking-alpha.mov` | Loop |
+| `searching` | `animations/searching/searching-alpha.mov` | Loop |
+| `browser_use` | `animations/browser_use/browser_use-alpha.mov` | Loop |
+| `desktop_act` | `animations/desktop_act/desktop_act-alpha.mov` | Loop |
+| `writing` | `animations/writing/writing-alpha.mov` | Loop |
+| `creating` | `animations/creating/creating-alpha.mov` | Loop |
+| `voice_live` | `animations/voice_live/voice_live-alpha.mov` | Loop |
+| `ask_risky` | `animations/ask_risky/ask_risky-alpha.mov` | Loop |
+| `schedule_run` | `animations/schedule_run/schedule_run-alpha.mov` | Loop |
+| `sleeping` | `animations/sleeping/sleeping-alpha.mov` | Loop |
+| `memory_saving` | `animations/memory_saving/memory_saving-alpha.mov` | One-shot |
+| `completed` | `animations/completed/completed-alpha.mov` | One-shot |
+| `goal_achieved` | `animations/goal_achieved/goal_achieved-alpha.mov` | One-shot |
+| `blocked` | `animations/blocked/blocked-alpha.mov` | One-shot |

@@ -1,114 +1,116 @@
 {
   "brand": "Max",
-  "concept": "pebble",
-  "background": "#FAFAFA",
+  "concept": "plush-elf",
+  "transparent": true,
   "docs": "docs/avatar-motion.md",
+  "source_set": "elf-mascot-2026-12-10 (kept outside git)",
   "avatar": {
-    "master": "avatar/max-avatar-master.jpg",
+    "master": "avatar/max-avatar-master.png",
+    "still": "avatar/max-avatar-still.png",
     "app_icon_1024": "avatar/max-avatar-1024.png"
   },
   "states": {
     "idle": {
-      "square": "animations/idle/idle-square.mp4",
-      "source_16x9": "animations/idle/idle-source-16x9.mp4",
+      "clip": "animations/idle/idle-alpha.mov",
+      "source": "flow/idle-v2-alpha.mov",
       "loop": true,
       "accent_token": "statusGreen",
       "when_to_use": "Default ready state when connected to maxd and no run is active."
     },
     "thinking": {
-      "square": "animations/thinking/thinking-square.mp4",
-      "source_16x9": "animations/thinking/thinking-source-16x9.mp4",
+      "clip": "animations/thinking/thinking-alpha.mov",
+      "source": "flow/thinking-v2-alpha.mov",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Model turn in progress (planning, reasoning, waiting for next tool call)."
     },
     "searching": {
-      "square": "animations/searching/searching-square.mp4",
-      "source_16x9": "animations/searching/searching-source-16x9.mp4",
+      "clip": "animations/searching/searching-alpha.mov",
+      "source": "flow/searching-v3-alpha.mov",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Web search, reading pages/docs, grepping files, or gathering context."
     },
     "browser_use": {
-      "square": "animations/browser_use/browser_use-square.mp4",
-      "source_16x9": "animations/browser_use/browser_use-source-16x9.mp4",
+      "clip": "animations/browser_use/browser_use-alpha.mov",
+      "source": "flow/browser_use-v2-alpha.mov",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Active Playwright / Chrome navigation or browser_act interaction."
     },
     "desktop_act": {
-      "square": "animations/desktop_act/desktop_act-square.mp4",
-      "source_16x9": "animations/desktop_act/desktop_act-source-16x9.mp4",
+      "clip": "animations/desktop_act/desktop_act-alpha.mov",
+      "source": "flow/desktop_act-v2-alpha.mov",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Active macOS desktop automation (Accessibility, CGEvent, Vision OCR, desktop_act)."
     },
     "writing": {
-      "square": "animations/writing/writing-square.mp4",
-      "source_16x9": "animations/writing/writing-source-16x9.mp4",
+      "clip": "animations/writing/writing-alpha.mov",
+      "source": "flow/writing-v3-alpha.mov",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Drafting messages, emails, code edits, notes, or streaming long written output."
     },
     "creating": {
-      "square": "animations/creating/creating-square.mp4",
-      "source_16x9": "animations/creating/creating-source-16x9.mp4",
+      "clip": "animations/creating/creating-alpha.mov",
+      "source": "flow/creating-v2-alpha.mov",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Generating new files, artifacts, plans, visuals, or scaffolding new work."
     },
     "voice_live": {
-      "square": "animations/voice_live/voice_live-square.mp4",
-      "source_16x9": "animations/voice_live/voice_live-source-16x9.mp4",
+      "clip": "animations/voice_live/voice_live-alpha.mov",
+      "source": "flow/voice_live-v1.mp4, re-keyed (docs/avatar-motion.md §5)",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Push-to-talk dictation listening or streaming spoken reply playback."
     },
     "ask_risky": {
-      "square": "animations/ask_risky/ask_risky-square.mp4",
-      "source_16x9": "animations/ask_risky/ask_risky-source-16x9.mp4",
+      "clip": "animations/ask_risky/ask_risky-alpha.mov",
+      "source": "flow/ask_risky-v2-alpha.mov",
       "loop": true,
       "accent_token": "badgeYellow",
       "when_to_use": "Run paused at the approval gate waiting for owner confirmation."
     },
     "schedule_run": {
-      "square": "animations/schedule_run/schedule_run-square.mp4",
-      "source_16x9": "animations/schedule_run/schedule_run-source-16x9.mp4",
+      "clip": "animations/schedule_run/schedule_run-alpha.mov",
+      "source": "flow/schedule_run-v2-alpha.mov",
       "loop": true,
       "accent_token": "statusBlue",
       "when_to_use": "Background recurring or one-off scheduled task / goal tracking run."
     },
     "sleeping": {
-      "square": "animations/sleeping/sleeping-square.mp4",
-      "source_16x9": "animations/sleeping/sleeping-source-16x9.mp4",
+      "clip": "animations/sleeping/sleeping-alpha.mov",
+      "source": "flow/sleeping-v2-alpha.mov",
       "loop": true,
       "accent_token": "textTertiary",
       "when_to_use": "Mac unreachable (iOS offline read-only mode), display asleep while idle, or quiet mode."
     },
     "memory_saving": {
-      "square": "animations/memory_saving/memory_saving-square.mp4",
-      "source_16x9": "animations/memory_saving/memory_saving-source-16x9.mp4",
+      "clip": "animations/memory_saving/memory_saving-alpha.mov",
+      "source": "flow/memory_saving-v1.mp4, re-keyed (docs/avatar-motion.md §5)",
       "loop": false,
       "accent_token": "statusBlue",
       "when_to_use": "One-shot confirmation when the agent updates SOUL.md or MEMORY.md."
     },
     "completed": {
-      "square": "animations/completed/completed-square.mp4",
-      "source_16x9": "animations/completed/completed-source-16x9.mp4",
+      "clip": "animations/completed/completed-alpha.mov",
+      "source": "flow/completed-v2-alpha.mov",
       "loop": false,
       "accent_token": "statusGreen",
       "when_to_use": "One-shot celebration when an ordinary run finishes successfully; return to idle."
     },
     "goal_achieved": {
-      "square": "animations/goal_achieved/goal_achieved-square.mp4",
-      "source_16x9": "animations/goal_achieved/goal_achieved-source-16x9.mp4",
+      "clip": "animations/goal_achieved/goal_achieved-alpha.mov",
+      "source": "flow/goal_achieved-v3-alpha.mov",
       "loop": false,
       "accent_token": "badgeYellow",
       "when_to_use": "One-shot victory crown when a Goal transitions to done or a major milestone finishes."
     },
     "blocked": {
-      "square": "animations/blocked/blocked-square.mp4",
-      "source_16x9": "animations/blocked/blocked-source-16x9.mp4",
+      "clip": "animations/blocked/blocked-alpha.mov",
+      "source": "flow/blocked-v2-alpha.mov",
       "loop": false,
       "accent_token": "destructive",
       "when_to_use": "One-shot alert when a run fails or blocks (locked screen, missing grant, error)."

@@ -7,8 +7,11 @@ from maxd.notify.payloads import (
     approval_payload,
     blocked_payload,
     cut_on_word,
+    disabled_payload,
+    failed_payload,
     finished_payload,
     payload_size,
+    soul_changed_payload,
 )
 from maxd.notify.sender import ApnsConfig, ApnsSender, Delivery, PushOptions, PushSender
 from maxd.notify.token import (
@@ -36,7 +39,10 @@ __all__ = [
     "approval_payload",
     "blocked_payload",
     "cut_on_word",
+    "disabled_payload",
+    "failed_payload",
     "finished_payload",
     "payload_size",
     "read_key",
+    "soul_changed_payload",
 ]

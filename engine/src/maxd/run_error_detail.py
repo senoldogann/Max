@@ -8,7 +8,7 @@ nor a user message is interpreted as a template by the client.
 import re
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 STOPPED_MESSAGE = "Stopped by the owner."
 INTERRUPTED_MESSAGE = "maxd stopped before this run finished"
@@ -24,6 +24,7 @@ RunErrorDetailKind = Literal[
     "display_asleep",
     "allow_accessibility",
     "allow_screen_recording",
+    "quota",
 ]
 _ACCESSIBILITY_MESSAGE = (
     "Allow Accessibility for Max in System Settings → Privacy & Security → Accessibility."
@@ -44,9 +45,21 @@ class RunErrorDetail(BaseModel):
     kind: RunErrorDetailKind
     required_provider: str | None
     configured_provider: str | None
+    #: The epoch second a used-up usage window resets, when the provider
+    #: said so. Only a ``quota`` error carries one; the apps format it in
+    #: the owner's language and time zone instead of parsing the message.
+    #: Absent when unknown, so older readers see the same shape as before.
+    resets_at: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-def error_detail(code: str, message: str) -> RunErrorDetail | None:
+def error_detail(code: str, message: str, resets_at: int | None) -> RunErrorDetail | None:
+    if code == "quota" and resets_at is not None:
+        return RunErrorDetail(
+            kind="quota",
+            required_provider=None,
+            configured_provider=None,
+            resets_at=resets_at,
+        )
     if code == "interrupted" and message == STOPPED_MESSAGE:
         return RunErrorDetail(
             kind="owner_stopped", required_provider=None, configured_provider=None

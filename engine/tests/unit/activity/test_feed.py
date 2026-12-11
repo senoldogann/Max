@@ -121,7 +121,7 @@ def test_failed_and_interrupted_runs_carry_the_error_message() -> None:
     assert [item.actions for item in items] == [(), ()]
 
 
-def test_in_flight_runs_are_skipped_and_newest_comes_first() -> None:
+def test_in_flight_runs_show_as_running_and_newest_comes_first() -> None:
     runs = [
         _run("old", "done", "2026-12-10T01:00:00+00:00", None),
         _run("live", "running", None, None),
@@ -129,11 +129,19 @@ def test_in_flight_runs_are_skipped_and_newest_comes_first() -> None:
         _run("new", "done", "2026-12-10T04:00:00+00:00", None),
     ]
     items = _items(runs, [], {}, {})
-    assert [item.id for item in items] == ["new", "old"]
-    assert [item.title for item in items] == ["Chat", "Chat"]
-    assert [item.title_kind for item in items] == ["chat", "chat"]
-    # Neither run called a tool, so both rows say Max replied.
-    assert [item.actions for item in items] == [("replied",), ("replied",)]
+    # Newest first; the three rows sharing one stamp order by id, newest id first.
+    assert [item.id for item in items] == ["new", "queued", "old", "live"]
+    assert [item.state for item in items] == ["finished", "running", "finished", "running"]
+    assert [item.title for item in items] == ["Chat", "Chat", "Chat", "Chat"]
+    assert [item.title_kind for item in items] == ["chat", "chat", "chat", "chat"]
+    # The finished rows say Max replied; the running rows used no tool yet,
+    # so they report nothing instead of claiming a reply.
+    assert [item.actions for item in items] == [
+        ("replied",),
+        (),
+        ("replied",),
+        (),
+    ]
 
 
 def test_runs_without_a_prompt_carry_the_fallback_kind() -> None:
@@ -353,16 +361,55 @@ def test_finished_row_drops_the_approval_id_once_it_resolves() -> None:
     assert items[0].approval_summary is None
 
 
-def test_resolved_approval_leaves_a_running_run_out_of_the_feed() -> None:
+def test_resolved_approval_leaves_a_running_row_without_the_approval_id() -> None:
     runs = [_run("s", "running", None, "sched-1")]
     events = [_requested(1, "s", "ap-1", "Send: click"), _resolved(2, "s", "ap-1")]
-    assert _items(runs, events, {}, {"sched-1": "Check the inbox"}) == []
+    items = _items(runs, events, {}, {"sched-1": "Check the inbox"})
+    assert len(items) == 1
+    assert items[0].state == "running"
+    assert items[0].approval_id is None
 
 
-def test_a_chat_run_waiting_for_an_approval_is_not_in_the_feed() -> None:
+def test_a_chat_run_waiting_for_an_approval_shows_as_running() -> None:
     runs = [_run("c", "running", None, None)]
     events = [_requested(1, "c", "ap-1", "Send: click")]
-    assert _items(runs, events, {"c": "Book it"}, {}) == []
+    items = _items(runs, events, {"c": "Book it"}, {})
+    assert len(items) == 1
+    assert items[0].state == "running"
+    assert items[0].approval_id == "ap-1"
+    assert items[0].title == "Book it"
+
+
+def test_a_running_row_names_the_tools_used_so_far() -> None:
+    runs = [_run("c", "running", None, None)]
+    events = [_tool(1, "c", "browser_navigate"), _tool(2, "c", "browser_act")]
+    items = _items(runs, events, {"c": "Book the flight"}, {})
+    assert len(items) == 1
+    assert items[0].state == "running"
+    assert items[0].detail == "browser_navigate, browser_act"
+    assert items[0].actions == ("browsed_web",)
+
+
+def test_a_failed_quota_row_carries_the_reset_time() -> None:
+    runs = [_run("f", "error", "2026-12-10T02:00:00+00:00", None)]
+    events = [
+        _event(
+            1,
+            "f",
+            "error",
+            {
+                "type": "error",
+                "code": "quota",
+                "message": "the Claude five-hour limit is used up",
+                "resets_at": 1796883000,
+            },
+        )
+    ]
+    items = _items(runs, events, {"f": "Do it"}, {})
+    assert len(items) == 1
+    assert items[0].state == "failed"
+    assert items[0].error_code == "quota"
+    assert items[0].resets_at == 1796883000
 
 
 def test_a_long_waiting_detail_is_trimmed() -> None:

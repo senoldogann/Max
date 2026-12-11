@@ -11,3 +11,9 @@
 ## How it was checked
 
 <commands run and their result, or manual steps on device>
+
+## Merge checklist
+
+- [ ] Rebased on current `main`; the full engine suite passes on the merge result (lead runs it before merging)
+- [ ] App changes: `swift test`, both app builds, and a Simulator or Mac check with screenshots
+- [ ] Every follow-up found while working is a post office task, named here

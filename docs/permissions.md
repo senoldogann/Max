@@ -25,13 +25,13 @@ under the rows says what Default means in each chat mode.
 
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
-| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation. The owner opening a browser is not an agent action. |
+| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
 | `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
-| `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including the bounded nightly consolidation's rewrite. |
+| `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including SOUL.md writes and the bounded nightly consolidation's rewrite. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
-| `send` | Sending / Gönderim | A resolved send or publish control or shortcut. Viewing and draft typing are not sending. |
+| `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
-| `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also a SOUL.md write, which changes standing behavior. |
+| `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
 “Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky
@@ -49,10 +49,12 @@ in-flight tidy write whose commit was not yet authorized; it does not delete mem
 or the backups. Memory Ask is honored through the same broker before a rewrite,
 including a nightly rewrite; if nobody answers, no rewrite occurs. The owner's own
 Memory/Soul editor is not an assistant tool. Existing password/security prompt bans
-and OS grants remain. Hard-deny `desktop_act` against the effective foreground Max
-and MaxAgent bundle IDs, on the initial check and immediately before each native
+and OS grants remain. Hard-deny `desktop_act` whose target is Max or MaxAgent, by
+bundle ID and by process ID, on the initial check and immediately before each native
 input. Use the actual signed app bundle IDs from the build, not a window title. No
-policy choice or approval overrides this restriction.
+policy choice or approval overrides this restriction. Max merely being in front is not
+a reason to refuse: the target app is brought forward for the input and Max is put
+back in front after the batch.
 
 ## Editing permissions
 

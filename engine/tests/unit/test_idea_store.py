@@ -4,8 +4,8 @@ import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from maxd.ideas.models import ChatIdea
-from maxd.ideas.store import IdeaStore
+from maxd.ideas.models import ChatIdea, ScheduleIdea
+from maxd.ideas.store import IdeaStore, remember
 
 
 def test_daily_attempt_survives_reopen(tmp_path: Path) -> None:
@@ -29,13 +29,76 @@ def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
                 for n in range(start, start + 5)
             ],
             now,
+            "Europe/Istanbul",
         )
     listed = store.list_open()
     assert len(listed) == 20
     assert {idea.spec.title for idea in listed} == {f"Idea {n}" for n in range(5, 25)}
     assert not store.reserve(now.date(), False)
     already_open = listed[0]
-    store.add([already_open.spec], now)
+    store.add([already_open.spec], now, "Europe/Istanbul")
     assert store.list_open() == listed
-    assert store.take(already_open.id) == already_open
-    assert store.take(already_open.id) is None
+    assert store.take(already_open.id, ()) == already_open
+    assert store.take(already_open.id, ()) is None
+
+
+def _chat(title: str, prompt: str) -> ChatIdea:
+    return ChatIdea(kind="chat", title=title, why="It saves time.", prompt=prompt)
+
+
+def _weekly(cron: str) -> ScheduleIdea:
+    return ScheduleIdea(kind="schedule", title="Weekly", why="Why.", prompt="Sum up", cron=cron)
+
+
+def test_a_dismissed_idea_does_not_come_back(tmp_path: Path) -> None:
+    path = tmp_path / "ideas.json"
+    now = datetime(2026, 12, 11, 9, tzinfo=UTC)
+    IdeaStore(path).add(
+        [_chat("Tea", "Plan the tea party"), _weekly("0 9 * * 1")], now, "Europe/Istanbul"
+    )
+    tea, weekly = IdeaStore(path).list_open()
+    assert IdeaStore(path).dismiss(tea.id) == tea
+    assert IdeaStore(path).dismiss(tea.id) is None
+    assert IdeaStore(path).take(weekly.id, ()) == weekly  # Accepted, not dismissed.
+
+    # The next day's batch, through a reopened store, words the dismissed
+    # prompt with other spacing and case.
+    again = [_chat("Tea again", "plan  the TEA party"), weekly.spec, _chat("New", "Do new")]
+    IdeaStore(path).add(again, now, "Europe/Istanbul")
+    assert [idea.spec.title for idea in IdeaStore(path).list_open()] == ["Weekly", "New"]
+    assert "tea party" not in path.read_text(encoding="utf-8").casefold()
+
+
+def test_the_same_prompt_with_another_cron_is_another_idea(tmp_path: Path) -> None:
+    store = IdeaStore(tmp_path / "ideas.json")
+    now = datetime(2026, 12, 11, 9, tzinfo=UTC)
+    store.add([_weekly("0 9 * * 1")], now, "Etc/UTC")
+    assert store.dismiss(store.list_open()[0].id) is not None
+    store.add([_weekly("0 9 * * 1"), _weekly("0 8 * * 1")], now, "Etc/UTC")
+    assert [idea.spec.kind == "schedule" and idea.spec.cron for idea in store.list_open()] == [
+        "0 8 * * 1"
+    ]
+
+
+def test_ideas_keep_their_zone_and_an_older_file_still_reads(tmp_path: Path) -> None:
+    path = tmp_path / "ideas.json"
+    # Written before zones and dismissals were kept, when crons were in UTC.
+    _ = path.write_text(
+        '{"version":1,"last_attempt":"2026-12-10","ideas":[{"id":"a",'
+        '"created_at":"2026-12-10T09:00:00Z","spec":{"kind":"schedule","title":"W",'
+        '"why":"Why.","prompt":"Sum up","cron":"0 9 * * 1"}}]}\n',
+        encoding="utf-8",
+    )
+    store = IdeaStore(path)
+    assert store.list_open()[0].timezone == "Etc/UTC"
+    store.add([_chat("Tea", "Plan tea")], datetime(2026, 12, 11, 9, tzinfo=UTC), "Asia/Tokyo")
+    assert [idea.timezone for idea in store.list_open()] == ["Asia/Tokyo", "Etc/UTC"]
+    assert store.dismiss("a") is not None
+    store.add([_weekly("0 9 * * 1")], datetime(2026, 12, 12, 9, tzinfo=UTC), "Asia/Tokyo")
+    assert [idea.spec.title for idea in store.list_open()] == ["Tea"]
+
+
+def test_dismissed_keys_are_bounded_oldest_first() -> None:
+    keys = [f"k{n}" for n in range(500)]
+    assert remember(keys, "new") == [*keys[1:], "new"]
+    assert remember(["a", "b"], "a") == ["b", "a"]

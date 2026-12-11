@@ -20,11 +20,12 @@ from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
 from maxd.api.app import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.local_token import ensure_local_token
+from support.waits import HANG_GUARD_SECONDS
 
 
 def test_health_version_and_auth(tmp_path: Path) -> None:
@@ -38,12 +39,14 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    client = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False)
+    client = httpx.Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=HANG_GUARD_SECONDS, trust_env=False
+    )
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             try:
-                health = client.get("/v1/health", timeout=1)
+                health = client.get("/v1/health", timeout=HANG_GUARD_SECONDS)
                 if health.status_code == 200:
                     break
             except httpx.TransportError:
@@ -54,21 +57,21 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
 
         assert health.json() == {"status": "ok"}
 
-        unauthenticated = client.get("/v1/version", timeout=5)
+        unauthenticated = client.get("/v1/version", timeout=HANG_GUARD_SECONDS)
         assert unauthenticated.status_code == 401
         assert unauthenticated.json() == {"detail": "missing or invalid device token"}
 
         wrong_token = client.get(
             "/v1/version",
             headers={"X-Max-API": "3", "Authorization": "Bearer wrong"},
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert wrong_token.status_code == 401
 
         version = client.get(
             "/v1/version",
             headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert version.status_code == 200
         assert version.json() == {
@@ -82,12 +85,14 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
     finally:
         client.close()
         server.should_exit = True
-        thread.join(timeout=5)
+        thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
-    browser = BrowserService(BrowserConfig(tmp_path / "profile"))
+    browser = BrowserService(
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+    )
     tokens = RunTokens()
     mcp = LocalMcp(browser, ToolRegistry(()), tokens)
     app = create_app_with_mcp(settings, _NullProvider(), mcp)

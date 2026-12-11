@@ -13,6 +13,7 @@ from typing import cast
 import httpx
 import pytest
 
+from maxd.agent.prompt import PROMPT_VERSION, SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
 from maxd.api.run_launch import RunLauncher
@@ -25,6 +26,8 @@ from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore, connect
 from maxd.store.goals import ScheduleStore
+from support.turns import owner_turns
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _time(value: str) -> datetime:
@@ -49,18 +52,20 @@ class FakeClock:
         await self.tick.put(None)
 
     async def slept(self) -> float:
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             return await self.delays.get()
 
 
 class RecordingProvider:
     def __init__(self) -> None:
         self.messages: list[list[ChatMessage]] = []
+        self.raw_messages: list[list[ChatMessage]] = []
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        self.messages.append(messages)
+        self.raw_messages.append(messages)
+        self.messages.append(owner_turns(messages))
         yield TextDelta("done")
         yield Done()
 
@@ -78,7 +83,7 @@ async def _wait_done(settings: Settings, run_id: str) -> None:
     """A run persists its deltas and outcome on worker threads (task 183),
     so completion is observed by polling, not assumed synchronous."""
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -126,9 +131,15 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert await clock.slept() == 60.0
             run_ids = _runs(settings)
             assert len(run_ids) == 2
-            assert provider.messages == [[ChatMessage(role="user", text="Summarize")]] * 2
             for run_id in run_ids:
                 await _wait_done(settings, run_id)
+            assert provider.messages == [[ChatMessage(role="user", text="Summarize")]] * 2
+            # The provider prompt carried the firing frame (task 228).
+            assert all(
+                SCHEDULED_FIRING_FRAME in turn.text
+                for turns in provider.raw_messages
+                for turn in turns
+            )
             store = RunStore(settings.database_path)
             runs = [store.get_run(run_id) for run_id in run_ids]
             assert all(
@@ -137,6 +148,15 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert len({run.conversation_id for run in runs if run}) == 2
         schedule = ScheduleStore(settings.database_path).get(schedule_id)
         assert schedule is not None and schedule.last_slot == _time("2026-12-13T09:00:00Z")
+        # The firing frame reached the provider only, never the transcript.
+        with closing(connect(settings.database_path)) as db:
+            stored = [
+                row[0]
+                for row in db.execute(
+                    "SELECT text FROM messages WHERE role = 'user' ORDER BY rowid"
+                )
+            ]
+        assert stored == ["Summarize", "Summarize"]
 
     asyncio.run(scenario())
 
@@ -175,7 +195,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
             async with app.router.lifespan_context(app):
                 await clock.slept()
                 [run_id] = _runs(settings)
-                async with asyncio.timeout(5):
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
                     stream = await client.get(f"/v1/runs/{run_id}/events")
                 assert stream.status_code == 200
                 events = [
@@ -249,7 +269,7 @@ def test_blocked_schedule_records_error_without_calling_provider(
         async with app.router.lifespan_context(app):
             await clock.slept()
             # The blocked run writes its terminal event on a worker thread.
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 while not _runs(settings):
                     await asyncio.sleep(0.01)
             [run_id] = _runs(settings)
@@ -292,7 +312,6 @@ def test_schedule_mutations_reschedule_without_advancing_clock(
                     "prompt": "Never start",
                     "kind": "once",
                     "run_at": "2026-12-10T09:00:00Z",
-                    "approval_mode": "full_auto",
                 },
             )
             assert created.status_code == 201
@@ -336,7 +355,6 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
                     "prompt": "Call",
                     "kind": "once",
                     "run_at": "2026-12-10T11:00:00+02:00",
-                    "approval_mode": "full_auto",
                 },
             )
             assert created.status_code == 201
@@ -363,13 +381,16 @@ def test_rescheduled_one_off_fires_once_more_at_its_new_time(
         monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
         app = create_app(settings, provider)
         token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        # Ask Risky: moving a Full Auto schedule needs a device proof
+        # (task 278, covered in test_device_proof_schedule_modes.py),
+        # and the mode is not what this test is about.
         schedule_id = _seed(
             settings,
             ScheduleSpec(
                 prompt="Tell me",
                 kind="once",
                 run_at=_time("2026-12-10T09:00:00Z"),
-                approval_mode="full_auto",
+                approval_mode="ask_risky",
             ),
         )
         url = f"/v1/schedules/{schedule_id}"
@@ -405,6 +426,8 @@ def test_rescheduled_one_off_fires_once_more_at_its_new_time(
             await clock.advance("2026-12-10T10:01:00Z")
             assert await clock.slept() == 60.0
             assert len(_runs(settings)) == 2
+            for run_id in _runs(settings):
+                await _wait_done(settings, run_id)
             assert provider.messages == [[ChatMessage(role="user", text="Tell me")]] * 2
             paused_again = await client.patch(url, json={"enabled": False})
             assert paused_again.status_code == 200, paused_again.text
@@ -465,6 +488,7 @@ def test_failed_schedule_is_logged_and_other_schedule_still_runs(
             await _wait_done(settings, run_id)
             run = RunStore(settings.database_path).get_run(run_id)
             assert run is not None and run.schedule_id == good_id and run.status == "done"
+            assert RunStore(settings.database_path).prompt_version(run_id) == PROMPT_VERSION
             assert any(
                 rec.message == f"schedule_{phase}_failed"
                 and getattr(rec, "schedule_id", None) == bad_id
@@ -676,7 +700,7 @@ def test_builtin_and_clock_failures_do_not_stop_the_scheduler(
         with caplog.at_level(logging.ERROR, logger="maxd.schedules.scheduler"):
             task = asyncio.create_task(scheduler.run())
             try:
-                async with asyncio.timeout(2):
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
                     while builtin_calls < 2:
                         await asyncio.sleep(0.01)
                 # The loop survived both failures and ticked again; the

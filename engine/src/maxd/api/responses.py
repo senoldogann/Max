@@ -19,6 +19,7 @@ from maxd.approvals.types import (
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
+from maxd.rich_items import MessageItem
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
@@ -83,6 +84,11 @@ class MessageOut(BaseModel):
     run_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
     text_kind: EngineMessageKind | None = Field(default=None, exclude_if=lambda kind: kind is None)
+    #: The envelope version and the typed items of an assistant reply. Both
+    #: are omitted for a plain text message, so an old app reads the same
+    #: bytes it reads today.
+    items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -170,11 +176,16 @@ class DoneEvent(BaseModel):
 
 
 class ErrorEvent(BaseModel):
-    """The run failed; no more events follow."""
+    """The run failed; no more events follow.
+
+    ``resets_at`` is the epoch second a used-up usage window resets, when
+    the provider said so; only a ``quota`` error carries one.
+    """
 
     type: Literal["error"]
     code: ErrorCode
     message: str
+    resets_at: int | None = Field(default=None, exclude_if=lambda value: value is None)
     error_detail: RunErrorDetail | None = None
 
 
@@ -251,7 +262,7 @@ def run_event_from_json(data: JsonObject) -> RunEventOut:
             data = {**data, "categories": [category]}
     event = _RUN_EVENT_ADAPTER.validate_python(data)
     if isinstance(event, ErrorEvent):
-        detail = error_detail(event.code, event.message)
+        detail = error_detail(event.code, event.message, event.resets_at)
         if detail is not None:
             event.error_detail = detail
     return event

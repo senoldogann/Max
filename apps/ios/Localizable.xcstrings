@@ -351,6 +351,38 @@
         }
       }
     },
+    "This scheduled run failed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This scheduled run failed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış çalışma başarısız oldu."
+          }
+        }
+      }
+    },
+    "It failed 10 times in a row, so Max turned this schedule off." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It failed 10 times in a row, so Max turned this schedule off."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Üst üste 10 kez başarısız olduğu için Max bu zamanlamayı kapattı."
+          }
+        }
+      }
+    },
     "Finished." : {
       "localizations" : {
         "en" : {
@@ -1885,6 +1917,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Hafıza yüklenemedi"
+          }
+        }
+      }
+    },
+    "Report saved, but Max on your Mac didn’t accept it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report saved, but Max on your Mac didn’t accept it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor kaydedildi ama Mac’teki Max kabul etmedi"
+          }
+        }
+      }
+    },
+    "Report saved; it will be sent when Max is reachable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report saved; it will be sent when Max is reachable"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor kaydedildi; Max’e ulaşılınca gönderilecek"
+          }
+        }
+      }
+    },
+    "Report sent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report sent"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapor gönderildi"
           }
         }
       }

@@ -20,6 +20,8 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.recovery import recover_interrupted_runs
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from support.turns import owner_text
+from support.waits import HANG_GUARD_SECONDS
 
 
 class FakeProvider:
@@ -28,7 +30,7 @@ class FakeProvider:
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        if messages[-1].text == "browse the news":
+        if owner_text(messages[-1]) == "browse the news":
             yield ToolCall(id="call-1", name="browser_navigate")
             yield ToolCall(id="call-2", name="browser_navigate")
             yield Done()
@@ -58,7 +60,7 @@ def _post_run(client: httpx.Client, text: str) -> str:
 
 def _wait_finished(settings: Settings, run_id: str) -> None:
     store = RunStore(settings.database_path)
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         run = store.get_run(run_id)
         if run is not None and run.status in ("done", "error"):
@@ -197,3 +199,28 @@ def test_startup_recovery_tells_the_owner_once_in_the_activity_feed(tmp_path: Pa
         assert len(items) == 1
         assert items[0]["id"] == seeded.id
         assert items[0]["title"] == "Max restarted before this finished"
+
+
+def test_running_rows_reach_only_an_app_that_asks_for_them(tmp_path: Path) -> None:
+    settings, client = _client(tmp_path)
+    with client:
+        # Created after startup recovery, so the run stays in flight.
+        conversations = ConversationStore(settings.database_path)
+        conversation = conversations.create_conversation(None)
+        conversations.add_message(conversation.id, "user", "Book the flight")
+        running = RunStore(settings.database_path).create_run(conversation.id)
+        assert running.status == "running"
+
+        # An app that predates the state fails to decode a running row, so
+        # it never gets one.
+        legacy = client.get("/v1/activity", params={"limit": 10})
+        assert legacy.status_code == 200
+        assert legacy.json() == []
+
+        response = client.get("/v1/activity", params={"limit": 10, "include_running": "true"})
+        assert response.status_code == 200
+        items = cast(list[JsonObject], response.json())
+        assert [item["id"] for item in items] == [running.id]
+        assert items[0]["state"] == "running"
+        assert items[0]["title"] == "Book the flight"
+        assert items[0]["actions"] == []

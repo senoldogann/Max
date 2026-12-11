@@ -1,4 +1,4 @@
-"""The three APNs payloads, the word-boundary cut and the size limit."""
+"""The APNs payloads, the word-boundary cut and the size limit."""
 
 from typing import cast
 
@@ -9,8 +9,11 @@ from maxd.notify.payloads import (
     approval_payload,
     blocked_payload,
     cut_on_word,
+    disabled_payload,
+    failed_payload,
     finished_payload,
     payload_size,
+    soul_changed_payload,
 )
 
 
@@ -89,7 +92,7 @@ def test_a_finished_run_without_a_reply_keeps_its_prompt_title() -> None:
 
 
 def test_a_blocked_run_matches_the_contract_exactly() -> None:
-    payload = blocked_payload("run-1", "The five-hour limit is used up.")
+    payload = blocked_payload("run-1", "The five-hour limit is used up.", None)
     assert payload == {
         "aps": {
             "alert": {
@@ -103,4 +106,48 @@ def test_a_blocked_run_matches_the_contract_exactly() -> None:
     }
     assert set(payload) == {"aps", "kind", "run_id"}
     assert "category" not in _aps(payload)
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
+    payload = blocked_payload("run-1", "The five-hour limit is used up.", 1796883000)
+    assert payload["resets_at"] == 1796883000
+    assert _alert(payload)["body"] == "The five-hour limit is used up."
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
+    payload = soul_changed_payload("run-1")
+    assert payload == {
+        "aps": {"alert": {"title-loc-key": "Max changed its SOUL.md"}, "sound": "default"},
+        "kind": "soul_changed",
+        "run_id": "run-1",
+    }
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_failed_run_matches_the_contract_exactly() -> None:
+    payload = failed_payload("run-1", "schedule-1", "Check the inbox")
+    assert payload == {
+        "aps": {
+            "alert": {
+                "title": "Check the inbox",
+                "body-loc-key": "This scheduled run failed.",
+            },
+            "sound": "default",
+        },
+        "kind": "run_failed",
+        "run_id": "run-1",
+        "schedule_id": "schedule-1",
+    }
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_disabled_schedule_pushes_the_final_localized_body() -> None:
+    payload = disabled_payload("run-1", "schedule-1", None)
+    assert _alert(payload) == {
+        "title-loc-key": "Scheduled work",
+        "body-loc-key": "It failed 10 times in a row, so Max turned this schedule off.",
+    }
+    assert payload["kind"] == "schedule_disabled"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES

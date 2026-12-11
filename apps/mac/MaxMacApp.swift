@@ -23,6 +23,10 @@ struct MaxMacApp: App {
     /// The device's appearance settings, injected into every scene so
     /// the main window, Settings and the menu bar recolor together.
     @State private var appearance = AppearanceSettingsStore()
+    /// The problem-report outbox and window, shared by the Help menu,
+    /// the menu bar, Settings and the root (which keeps its connection
+    /// context current and flushes the outbox when Max is usable).
+    @State private var reportCenter = MacReportCenter()
 
     init() {
         let approvalNotifier = ApprovalNotifier()
@@ -38,6 +42,7 @@ struct MaxMacApp: App {
             MacRootView(
                 approvalNotifier: approvalNotifier,
                 engineConnectionGeneration: engineInstall.connectionGeneration,
+                reportCenter: reportCenter,
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )
@@ -61,6 +66,11 @@ struct MaxMacApp: App {
                 }
         }
         .defaultSize(width: 1100, height: 720)
+        .commands {
+            CommandGroup(after: .help) {
+                ReportProblemMenuItem(center: reportCenter)
+            }
+        }
 
         // The welcome window, Settings and the menu bar keep the system
         // accent: the chat theme's accent is for the chat, and with the ink
@@ -73,9 +83,20 @@ struct MaxMacApp: App {
         .defaultSize(width: 600, height: 620)
         .windowResizability(.contentMinSize)
 
+        // Its own window, not a sheet: a sheet inside the menu bar panel
+        // loses clicks, so every entry point opens this one.
+        Window("Report a Problem", id: MacReportCenter.windowID) {
+            MacReportWindowView(center: reportCenter)
+                .appearanceSettings(appearance)
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+        }
+        .defaultSize(width: 520, height: 600)
+        .windowResizability(.contentMinSize)
+
         Settings {
             MacSettingsView(
-                onboarding: onboardingSession, agent: agentRegistration, engineInstall: engineInstall
+                onboarding: onboardingSession, agent: agentRegistration, engineInstall: engineInstall,
+                reportCenter: reportCenter
             )
             .appearanceSettings(appearance)
             .preferredColorScheme(colorScheme(for: appearance.settings.mode))
@@ -87,6 +108,7 @@ struct MaxMacApp: App {
                 session: menuSession,
                 agent: agentRegistration,
                 engineInstall: engineInstall,
+                reportCenter: reportCenter,
                 showInspector: $showInspector,
                 inspectorPanel: $inspectorPanel
             )
@@ -97,5 +119,19 @@ struct MaxMacApp: App {
                 .accessibilityLabel(menuSession.status.title)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Help → Report a Problem…: a view of its own, because the
+/// `openWindow` action lives in the environment of a view, not the app.
+private struct ReportProblemMenuItem: View {
+    let center: MacReportCenter
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Report a Problem…") {
+            openWindow.openReport(center: center)
+        }
+        .accessibilityIdentifier("help-report-problem")
     }
 }

@@ -89,8 +89,8 @@ def test_provider_mismatch_is_structured_in_activity_and_sse(tmp_path: Path) -> 
 
 def test_a_non_engine_diagnostic_is_not_interpreted_as_a_template() -> None:
     message = "Schedule requires claude-subscription; Max is configured for not-a-provider."
-    assert error_detail("unavailable", message) is None
-    assert error_detail("transient", "Stopped by the owner.") is None
+    assert error_detail("unavailable", message, None) is None
+    assert error_detail("transient", "Stopped by the owner.", None) is None
     event = run_event_from_json({"type": "error", "code": "transient", "message": "diagnostic"})
     assert isinstance(event, ErrorEvent)
     assert event.error_detail is None and event.message == "diagnostic"

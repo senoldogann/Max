@@ -10,11 +10,15 @@ JSON object; this module maps the lines that matter to the engine's typed stream
   ``mcp__max__`` prefix and the CLI's own ``WebSearch`` becomes ``web_search``
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
-Model message starts delimit reply turns; other framing lines and whole
-assistant text do not emit events.
+Model message starts delimit reply turns; other framing lines do not emit events on their
+own. A retried stream is one reply, not two: when the CLI retries after a break, the new
+message repeats the fragment (or the whole answer) and ``ReplyStream`` emits only the text
+past what already went out. A message that streamed no deltas still yields its whole
+assistant text, from its ``assistant`` line or, failing that, from the ``result`` line.
 """
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,6 +47,31 @@ MCP_WAIT_MS = 720_000
 #: The one built-in tool Max lets the CLI use: its own web search. Physical browsing
 #: (opening pages, clicking, signing in) stays on Max's browser tools.
 WEB_SEARCH_TOOL = "WebSearch"
+
+#: The oldest CLI Max trusts: the 2.x stream-json output is what the parser is built and
+#: tested against (the owner's installed CLI is 2.1.337). An older major is refused
+#: rather than silently mis-parsed; see ``parse_cli_version``.
+MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 0, 0)
+
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def parse_cli_version(output: str) -> tuple[int, int, int] | None:
+    """The first dotted triple in ``claude --version`` output, or ``None`` when it has none.
+
+    The real CLI prints ``2.1.337 (Claude Code)``; anything without a triple (a broken
+    install, a stand-in executable) is unparseable and the caller decides what to do.
+    """
+    match = _VERSION_RE.search(output)
+    if match is None:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def format_cli_version(version: tuple[int, int, int]) -> str:
+    """A dotted triple back to the ``2.1.337`` form the CLI itself prints."""
+    return ".".join(str(part) for part in version)
+
 
 #: The CLI's built-in tool names as Max's run events and apps name them.
 _BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
@@ -130,23 +159,42 @@ def _int(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def _text_delta(line: JsonObject) -> list[StreamEvent]:
+def _delta_text(line: JsonObject) -> str | None:
+    """The text of a top-level text delta, or ``None`` when the line carries none."""
     if line.get("parent_tool_use_id") is not None:
-        return []
+        return None
     event: JsonObject | None = _object(line.get("event"))
     if event is None or event.get("type") != "content_block_delta":
-        return []
+        return None
     delta: JsonObject | None = _object(event.get("delta"))
     if delta is None or delta.get("type") != "text_delta":
-        return []
+        return None
     text: object = delta.get("text")
-    return [TextDelta(text=text)] if isinstance(text, str) and text else []
+    return text if isinstance(text, str) and text else None
+
+
+def _text_delta(line: JsonObject) -> list[StreamEvent]:
+    text = _delta_text(line)
+    return [TextDelta(text=text)] if text is not None else []
 
 
 def _tool_name(raw_name: str) -> str:
     if raw_name in _BUILT_IN_TOOL_NAMES:
         return _BUILT_IN_TOOL_NAMES[raw_name]
     return raw_name.removeprefix("mcp__max__")
+
+
+def _tool_call(block: JsonObject) -> ToolCall | None:
+    """One content block as a ``ToolCall``, or ``None`` when it is not a usable call."""
+    if block.get("type") != "tool_use":
+        return None
+    call_id = block.get("id")
+    raw_name = block.get("name")
+    name = _tool_name(raw_name) if isinstance(raw_name, str) else ""
+    arguments = _object(block.get("input"))
+    if isinstance(call_id, str) and call_id and name:
+        return ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
+    return None
 
 
 def _tool_calls(line: JsonObject) -> list[StreamEvent]:
@@ -159,16 +207,11 @@ def _tool_calls(line: JsonObject) -> list[StreamEvent]:
     events: list[StreamEvent] = []
     for value in cast("list[object]", content):
         block = _object(value)
-        if block is None or block.get("type") != "tool_use":
+        if block is None:
             continue
-        call_id = block.get("id")
-        raw_name = block.get("name")
-        name = _tool_name(raw_name) if isinstance(raw_name, str) else ""
-        arguments = _object(block.get("input"))
-        if isinstance(call_id, str) and call_id and name:
-            events.append(
-                ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
-            )
+        call = _tool_call(block)
+        if call is not None:
+            events.append(call)
     return events
 
 
@@ -178,13 +221,20 @@ def _rate_limit(line: JsonObject) -> list[StreamEvent]:
         return []
     window: object = info.get("rateLimitType")
     resets: object = info.get("resetsAt")
+    epoch: int | None = None
+    if isinstance(resets, int) and not isinstance(resets, bool):
+        epoch = resets
     when: str = (
-        datetime.fromtimestamp(resets, UTC).isoformat()
-        if isinstance(resets, int) and not isinstance(resets, bool)
-        else "an unknown time"
+        datetime.fromtimestamp(epoch, UTC).isoformat() if epoch is not None else "an unknown time"
     )
     name: str = window.replace("_", "-") if isinstance(window, str) else "usage"
-    return [Error(code="quota", message=f"the Claude {name} limit is used up; it resets at {when}")]
+    return [
+        Error(
+            code="quota",
+            message=f"the Claude {name} limit is used up; it resets at {when}",
+            resets_at=epoch,
+        )
+    ]
 
 
 def _error_code(status: object) -> ErrorCode:
@@ -258,14 +308,39 @@ def _message_start(line: JsonObject) -> JsonObject | None:
     return _object(event.get("message"))
 
 
+def _common_prefix_len(first: str, second: str) -> int:
+    """How many leading characters the two texts share."""
+    length = 0
+    for left, right in zip(first, second, strict=False):
+        if left != right:
+            break
+        length += 1
+    return length
+
+
 class ReplyStream:
-    """One CLI run's text boundaries; streaming stays incremental within a turn."""
+    """One CLI run's text boundaries; streaming stays incremental within a turn.
+
+    A broken stream is still one reply. When the CLI retries after a break, the new
+    message repeats the text already streamed (a fragment, then the full answer, or the
+    whole answer twice); a new message that follows no tool call is such a retry, so its
+    deltas emit only the text past what already went out and never start a new turn.
+    A message that follows a tool call is a genuine later turn and starts one.
+    A message that streamed no deltas still yields its whole assistant text, from its
+    ``assistant`` line or, failing that, from the ``result`` line.
+    """
 
     def __init__(self) -> None:
         self._message_id: str | None = None
         self._has_message_starts = False
         self._has_text = False
         self._starts_turn = False
+        self._tool_call_since_text = False
+        #: Text emitted for the current turn group, across retried messages.
+        self._emitted_text = ""
+        #: Raw deltas of the current message, and how many of them already went out.
+        self._buffer = ""
+        self._buffer_emitted = 0
 
     def parse(self, raw: str) -> list[StreamEvent]:
         line = _decode_line(raw)
@@ -274,20 +349,100 @@ class ReplyStream:
         message = _message_start(line)
         if message is not None:
             self._start_message(message.get("id"))
-        return [self._with_boundary(event) for event in _line_events(line)]
+        return [self._with_boundary(event) for event in self._events_for_line(line)]
+
+    def _events_for_line(self, line: JsonObject) -> list[StreamEvent]:
+        match line.get("type"):
+            case "stream_event":
+                text = _delta_text(line)
+                if text is None:
+                    return []
+                self._buffer += text
+                events, self._buffer_emitted = self._emit_text(self._buffer, self._buffer_emitted)
+                return events
+            case "assistant":
+                return self._assistant_events(line)
+            case "result":
+                events = _line_events(line)
+                if line.get("is_error") is True:
+                    return events
+                result = line.get("result")
+                if not isinstance(result, str) or not result:
+                    return events
+                text_events, _ = self._emit_text(result, 0)
+                return [*text_events, *events]
+            case _:
+                return _line_events(line)
+
+    def _emit_text(self, raw: str, emitted: int) -> tuple[list[StreamEvent], int]:
+        """Emit the part of ``raw`` not already out for this turn group.
+
+        Returns the events and how many characters of ``raw`` have now been emitted.
+        Text already out is the turn group's emitted text; a retried message repeats it,
+        so only the part past the shared prefix goes out.
+        """
+        start = max(_common_prefix_len(self._emitted_text, raw), emitted)
+        if start >= len(raw):
+            return [], emitted
+        text = raw[start:]
+        self._emitted_text += text
+        return [TextDelta(text=text)], len(raw)
+
+    def _assistant_events(self, line: JsonObject) -> list[StreamEvent]:
+        if line.get("parent_tool_use_id") is not None:
+            return []
+        message = _object(line.get("message"))
+        content = message.get("content") if message is not None else None
+        if not isinstance(content, list):
+            return []
+        message_id = message.get("id") if message is not None else None
+        if (
+            self._message_id is not None
+            and isinstance(message_id, str)
+            and message_id
+            and message_id != self._message_id
+        ):
+            # An assistant line for another message: its text belongs to that turn,
+            # not this one. Its tool calls are still exposed, as before.
+            return _tool_calls(line)
+        events: list[StreamEvent] = []
+        for value in cast("list[object]", content):
+            block = _object(value)
+            if block is None:
+                continue
+            if block.get("type") == "text":
+                text = block.get("text")
+                if isinstance(text, str) and text:
+                    text_events, _ = self._emit_text(text, 0)
+                    events.extend(text_events)
+            else:
+                call = _tool_call(block)
+                if call is not None:
+                    events.append(call)
+        return events
 
     def _start_message(self, message_id: object) -> None:
         if isinstance(message_id, str) and message_id and message_id == self._message_id:
             return
+        is_retry = self._has_text and not self._tool_call_since_text
         self._message_id = message_id if isinstance(message_id, str) else None
         self._has_message_starts = True
-        self._starts_turn = self._has_text
+        self._tool_call_since_text = False
+        self._buffer = ""
+        self._buffer_emitted = 0
+        if is_retry:
+            self._starts_turn = False
+        else:
+            self._emitted_text = ""
+            self._starts_turn = self._has_text
 
     def _with_boundary(self, event: StreamEvent) -> StreamEvent:
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
-        if isinstance(event, ToolCall) and not self._has_message_starts:
-            self._starts_turn = self._has_text
+        if isinstance(event, ToolCall):
+            self._tool_call_since_text = True
+            if not self._has_message_starts:
+                self._starts_turn = self._has_text
         if not isinstance(event, TextDelta):
             return event
         self._has_text = True

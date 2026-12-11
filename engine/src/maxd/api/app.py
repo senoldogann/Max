@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from fastapi import FastAPI
 
 from maxd import __version__
+from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
@@ -14,11 +15,11 @@ from maxd.api.listeners import McpTransportRoute
 from maxd.api.parts import EngineParts
 from maxd.api.routes import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
 from maxd.api.routes import register_routes
-from maxd.api.run_launch import SCHEDULED_RUN_LIMIT_SECONDS, RunLauncher, RunToolAccess
+from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
@@ -39,6 +40,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 
 logger = logging.getLogger(__name__)
@@ -51,7 +53,7 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     device-token dependency always applies. ``provider`` is the model
     provider for runs, or ``None`` when none is configured yet.
     """
-    browser = BrowserService(BrowserConfig.from_settings(settings))
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
     return _create_app(settings, provider, browser, None, None, None)
 
 
@@ -100,7 +102,10 @@ def _start_memory_maintenance(
 ) -> None:
     """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
     tidy = RunToolAccess(
-        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}", memory.mcp.tokens, web_search=False
+        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}",
+        memory.mcp.tokens,
+        web_search=False,
+        policy=PolicyStore(settings.database_path),
     )
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
@@ -141,9 +146,15 @@ def _build_launcher(
     mcp: LocalMcp | None,
     broker: ApprovalBroker | None,
     browser: BrowserService,
+    clock: SystemClock,
 ) -> tuple[ApprovalBroker, RunLauncher]:
     access = (
-        RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens, web_search=True)
+        RunToolAccess(
+            f"http://127.0.0.1:{settings.port}{MCP_PATH}",
+            mcp.tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        )
         if mcp
         else None
     )
@@ -156,7 +167,8 @@ def _build_launcher(
         require_desktop_ready,
         access,
         approval_broker,
-        SCHEDULED_RUN_LIMIT_SECONDS,
+        RUN_LIMITS,
+        clock.now,
         browser,
     )
     return approval_broker, launcher
@@ -183,10 +195,16 @@ def _build_parts(
         confirm_seconds=settings.pairing_confirm_seconds,
     )
     sessions = DeviceSessions(token_store, clock.now)
-    approval_broker, launcher = _build_launcher(settings, provider, mcp, broker, browser)
+    approval_broker, launcher = _build_launcher(settings, provider, mcp, broker, browser, clock)
     goals = GoalStore(settings.database_path)
     ideas = IdeaGeneration(
-        IdeaStore(settings.data_dir / "ideas.json"), files, goals, launcher, clock
+        IdeaStore(settings.data_dir / "ideas.json"),
+        files,
+        goals,
+        launcher,
+        clock,
+        system_zone,
+        system_locale,
     )
     if memory is not None:
         _start_memory_maintenance(settings, launcher, memory)
@@ -208,6 +226,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        browser.owner_control,
     )
 
 

@@ -2,8 +2,7 @@
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager, closing
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -12,22 +11,15 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
-from maxd.agent.tools.mcp_server import LocalMcp
-from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app
-from maxd.api.app import create_app_with_approvals
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import ApprovalRequest
-from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
-from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -37,103 +29,22 @@ from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
-from maxd.store.tokens import hash_token
+from support.approval_fixture import (
+    approval_fixture,
+    decision_proof,
+    enroll_proof_key,
+    start_run,
+)
 
 
-class _FakeProvider:
-    def __init__(self, gate: ApprovalGate, tokens: RunTokens) -> None:
-        self.gate = gate
-        self.tokens = tokens
-        self.started = asyncio.Event()
-        self.results: asyncio.Queue[tuple[ToolResult, ToolResult | None]] = asyncio.Queue()
-        self.effects: list[str] = []
-        self.registry = ToolRegistry(
-            ((ToolSpec("fixture_send", "Fixture action.", {"type": "object"}), self._tool),)
-        )
-
-    async def _tool(self, run: RunContext, args: JsonObject) -> ToolResult:
-        label = str(args["name"])
-        decision = await self.gate.check(
-            run, "browser_act", ToolTarget("https://mail.example/", "click", "button", label)
-        )
-        if reason := decision.refusal("The action was not allowed."):
-            return ToolResult(reason, True)
-        self.effects.append(label)
-        return ToolResult("sent in fixture", False)
-
-    async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
-    ) -> AsyncIterator[StreamEvent]:
-        assert mcp is not None
-        run = self.tokens.resolve(mcp.token)
-        assert run is not None
-        self.started.set()
-        result = await self.registry.call(run, "fixture_send", {"name": "Send reply"})
-        again = None
-        if result.is_error:
-            again = await self.registry.call(run, "fixture_send", {"name": "Send message"})
-        await self.results.put((result, again))
-        yield TextDelta(result.text)
-        yield Done()
-
-
-@asynccontextmanager
-async def _fixture(
-    tmp_path: Path, timeout: float
-) -> AsyncGenerator[
-    tuple[httpx.AsyncClient, _FakeProvider, ApprovalStore, set[asyncio.Task[None]]]
-]:
-    settings = Settings(data_dir=tmp_path)
-    store = ApprovalStore(settings.database_path)
-    broker = ApprovalBroker(store, timeout)
-    tokens = RunTokens()
-    fake = _FakeProvider(ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens)
-    mcp = LocalMcp(BrowserService(BrowserConfig(tmp_path / "profile")), fake.registry, tokens)
-    app = create_app_with_approvals(settings, fake, mcp, broker)
-    token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
-    async with (
-        app.router.lifespan_context(app),
-        asyncio.timeout(5),
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
-        ) as client,
-    ):
-        yield client, fake, store, cast("set[asyncio.Task[None]]", app.state.run_tasks)
-
-
-async def _start(client: httpx.AsyncClient, mode: str) -> tuple[str, str]:
-    conversation = await client.post("/v1/conversations", json={})
-    conversation.raise_for_status()
-    path = "/v1/conversations/" + str(conversation.json()["id"])
-    patched = await client.patch(path, json={"approval_mode": mode})
-    assert patched.json()["approval_mode"] == mode
-    run = await client.post(path + "/messages", json={"text": "test permit"})
-    run.raise_for_status()
-    return path, str(run.json()["run_id"])
-
-
-async def _loosen_with_proof(client: httpx.AsyncClient, path: str, tmp_path: Path) -> None:
+async def _loosen_with_proof(
+    client: httpx.AsyncClient, path: str, tmp_path: Path
+) -> tuple[ec.EllipticCurvePrivateKey, int]:
     """Loosen the conversation with a device proof, as the apps do.
 
-    The fixture phone has no enrolled key, so enroll one for it first:
-    the test owns the store, so it writes the key straight to the row.
+    The fixture phone has no enrolled key, so enroll one for it first.
     """
-    private = ec.generate_private_key(ec.SECP256R1())
-    der = private.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
-    key_text = encode_base64url(der)
-    token = str(client.headers["Authorization"]).removeprefix("Bearer ").strip()
-    database_path = Settings(data_dir=tmp_path).database_path
-    with sqlite3.connect(database_path) as connection, connection:
-        row = connection.execute(
-            "SELECT id FROM devices WHERE token_hash = ?", (hash_token(token),)
-        ).fetchone()
-        assert row is not None
-        device_id = int(row[0])
-        connection.execute(
-            "UPDATE devices SET proof_public_key = ? WHERE id = ?", (key_text, device_id)
-        )
+    private, device_id = enroll_proof_key(client, tmp_path)
     challenge = await client.post("/v1/policy/challenges")
     challenge.raise_for_status()
     payload = challenge.json()
@@ -156,13 +67,14 @@ async def _loosen_with_proof(client: httpx.AsyncClient, path: str, tmp_path: Pat
         },
     )
     assert loosened.is_success, loosened.text
+    return private, device_id
 
 
 @pytest.mark.parametrize("allow", [True, False])
 def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> None:
     async def scenario() -> None:
-        async with _fixture(tmp_path, 3) as (client, fake, store, _):
-            path, run = await _start(client, "ask_risky")
+        async with approval_fixture(tmp_path, 3) as (client, fake, store, _, _):
+            path, run = await start_run(client, "ask_risky")
             await fake.started.wait()
             assert not fake.effects
             pending = await client.get("/v1/approvals?status=pending&limit=1")
@@ -177,11 +89,26 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
-            await _loosen_with_proof(client, path, tmp_path)
-            decision = await client.post(decision_path, json={"allow": allow})
+            private, device_id = await _loosen_with_proof(client, path, tmp_path)
+            if allow:
+                # The loosening enrolled a proof key, so allowing now
+                # needs proof too (task 215): the bearer alone is
+                # refused and the approval stays pending.
+                refused = await client.post(decision_path, json={"allow": allow})
+                assert refused.status_code == 403, refused.text
+                assert refused.json()["detail"]["code"] == "needs_device_proof"
+                proof = await decision_proof(client, private, device_id, approval["id"])
+                decision = await client.post(decision_path, json={"allow": allow, "proof": proof})
+                expected_kind = "device_proof"
+            else:
+                # Denying tightens and never needs proof, key or not:
+                # the bearer alone decides and the row says so.
+                decision = await client.post(decision_path, json={"allow": allow})
+                expected_kind = "bearer"
             assert decision.status_code == 200 and isinstance(
                 decision.json()["decided_by_device"], int
             )
+            assert decision.json()["decided_credential_kind"] == expected_kind
             assert (await client.post(decision_path, json={"allow": not allow})).status_code == 409
             result, again = await fake.results.get()
             assert result.is_error != allow
@@ -196,20 +123,42 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
                 and "event: approval_resolved" in events.text
             )
             assert '"categories":["web_browsing","send"]' in events.text
-            assert store.list("pending", 1) == []
-            assert len(store.list("allowed" if allow else "denied", 10)) == 1
+            assert store.list(["pending"], 1) == []
+            assert len(store.list(["allowed" if allow else "denied"], 10)) == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_device_without_a_proof_key_decides_by_bearer(tmp_path: Path) -> None:
+    """No enrolled key, no proof needed, and the row says so (task 215)."""
+
+    async def scenario() -> None:
+        async with approval_fixture(tmp_path, 3) as (client, fake, store, _, _):
+            await start_run(client, "ask_risky")
+            await fake.started.wait()
+            [approval] = (await client.get("/v1/approvals?status=pending&limit=1")).json()
+            decision = await client.post(
+                f"/v1/approvals/{approval['id']}/decision", json={"allow": True}
+            )
+            assert decision.status_code == 200, decision.text
+            assert decision.json()["decided_credential_kind"] == "bearer"
+            [row] = store.list(["allowed"], 10)
+            assert row.decided_credential_kind == "bearer"
+            assert row.decided_by_device == decision.json()["decided_by_device"]
+            result, _ = await fake.results.get()
+            assert not result.is_error and fake.effects == ["Send reply"]
 
     asyncio.run(scenario())
 
 
 def test_full_auto_never_creates_an_approval(tmp_path: Path) -> None:
     async def scenario() -> None:
-        async with _fixture(tmp_path, 3) as (client, fake, store, _):
-            await _start(client, "full_auto")
+        async with approval_fixture(tmp_path, 3) as (client, fake, store, _, _):
+            await start_run(client, "full_auto")
             result, again = await fake.results.get()
             assert not result.is_error and again is None
             assert fake.effects == ["Send reply"]
-            assert store.list("pending", 1) == []
+            assert store.list(["pending"], 1) == []
 
     asyncio.run(scenario())
 
@@ -217,13 +166,14 @@ def test_full_auto_never_creates_an_approval(tmp_path: Path) -> None:
 @pytest.mark.parametrize("end", ["timeout", "cancel"])
 def test_expiry_and_cancellation_never_apply_the_action(tmp_path: Path, end: str) -> None:
     async def scenario() -> None:
-        async with _fixture(tmp_path, 0.02 if end == "timeout" else 3) as (
+        async with approval_fixture(tmp_path, 0.02 if end == "timeout" else 3) as (
             client,
             fake,
             store,
             tasks,
+            _,
         ):
-            await _start(client, "ask_risky")
+            await start_run(client, "ask_risky")
             await fake.started.wait()
             if end == "cancel":
                 [task] = tasks
@@ -234,8 +184,8 @@ def test_expiry_and_cancellation_never_apply_the_action(tmp_path: Path, end: str
             else:
                 result, again = await fake.results.get()
                 assert result.is_error and again is not None and again.is_error
-            [approval] = store.list("expired", 10)
-            assert store.list("pending", 10) == []
+            [approval] = store.list(["expired"], 10)
+            assert store.list(["pending"], 10) == []
             refused = await client.post(
                 f"/v1/approvals/{approval.id}/decision", json={"allow": True}
             )
@@ -263,7 +213,7 @@ def test_startup_expires_pending_approval_before_interrupted_event(tmp_path: Pat
     )
     assert pending is not None
     create_app(settings, None)
-    [expired] = approvals.list("expired", 10)
+    [expired] = approvals.list(["expired"], 10)
     assert expired.id == pending.id
     events = RunStore(settings.database_path).list_events(record.id, 0)
     assert [row.type for row in events] == ["approval_requested", "approval_resolved", "error"]
@@ -290,7 +240,52 @@ def test_listing_returns_the_newest_approvals_first(tmp_path: Path) -> None:
         )
         assert approval is not None
         opened.append(approval.id)
-    assert [approval.id for approval in approvals.list("pending", 2)] == opened[:0:-1]
+    assert [approval.id for approval in approvals.list(["pending"], 2)] == opened[:0:-1]
+
+
+def test_listing_accepts_a_status_list_in_one_request(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    conversations = ConversationStore(settings.database_path)
+    approvals = ApprovalStore(settings.database_path)
+    opened: list[str] = []
+    for index in range(2):
+        conversation = conversations.create_conversation(f"Chat {index}")
+        conversations.update_conversation(conversation.id, None, "ask_risky")
+        record = enqueue(
+            settings.database_path,
+            MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
+        )
+        assert record is not None
+        approval = approvals.open(
+            ApprovalRequest(
+                record.id, "browser_act", "send", "Send", {}, categories=("web_browsing", "send")
+            )
+        )
+        assert approval is not None
+        opened.append(approval.id)
+    with closing(sqlite3.connect(settings.database_path)) as db:
+        db.execute("UPDATE approvals SET status='allowed' WHERE id=?", (opened[0],))
+        db.commit()
+    assert [approval.id for approval in approvals.list(["pending", "allowed"], 10)] == opened[::-1]
+    assert [approval.id for approval in approvals.list(["allowed"], 10)] == [opened[0]]
+    assert approvals.list([], 10) == []
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        rows: list[dict[str, Any]] = client.get(
+            "/v1/approvals?status=pending&status=allowed&limit=10"
+        ).json()
+        assert [row["id"] for row in rows] == opened[::-1]
+        only_allowed: list[dict[str, Any]] = client.get(
+            "/v1/approvals?status=allowed&limit=10"
+        ).json()
+        assert [row["id"] for row in only_allowed] == [opened[0]]
+        still_pending: list[dict[str, Any]] = client.get("/v1/approvals?limit=10").json()
+        assert [row["id"] for row in still_pending] == [opened[1]]
 
 
 def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
@@ -410,10 +405,10 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
 
         task = asyncio.create_task(decide())
         await waiting.wait()
-        [pending] = store.list("pending", 1)
+        [pending] = store.list(["pending"], 1)
         assert pending.category == "system_settings"
-        assert pending.categories == ("system_settings",)
-        assert broker.decide(pending.id, True, device_id) is not None
+        assert pending.categories == ("memory", "system_settings")
+        assert broker.decide(pending.id, True, device_id, None) is not None
         assert await task
 
     asyncio.run(scenario())

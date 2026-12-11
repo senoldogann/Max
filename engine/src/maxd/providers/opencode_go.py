@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import aclosing
+from datetime import datetime
 
 import httpx
 
-from ._opencode_http import GoFailure, stream_go
+from ._opencode_http import GoFailure, QuotaWindow, stream_go
 from ._opencode_stream import GoDone, GoText, GoTool
 from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, ToolCall, Usage
 from .secrets import SecretReadError, Secrets
@@ -82,6 +83,20 @@ def _finish(event: GoDone) -> tuple[StreamEvent, ...]:
     return (*usage, Error("malformed", "OpenCode Go returned an unknown finish reason."))
 
 
+def _blocked_until(windows: tuple[QuotaWindow, ...]) -> int | None:
+    """The epoch second the provider answers again: the latest reset among
+    the used-up windows, since the run stays blocked until every one of
+    them resets. None when any used-up window did not say when it resets.
+
+    ``quota_windows`` keeps only timezone-aware ISO stamps, so each one
+    parses as written.
+    """
+    known = [window.resets_at for window in windows if window.resets_at is not None]
+    if not known or len(known) != len(windows):
+        return None
+    return max(int(datetime.fromisoformat(stamp).timestamp()) for stamp in known)
+
+
 def _error(failure: GoFailure) -> Error:
     match failure.kind:
         case "auth":
@@ -100,7 +115,7 @@ def _error(failure: GoFailure) -> Error:
                     for window in failure.windows
                 ]
                 message = f"{message} {', '.join(limits)}."
-            return Error("quota", message)
+            return Error("quota", message, resets_at=_blocked_until(failure.windows))
         case "transient":
             return Error("transient", "OpenCode Go did not complete the request. Try again.")
         case "protocol":

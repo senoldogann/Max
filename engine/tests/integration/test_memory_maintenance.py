@@ -19,10 +19,10 @@ from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
-from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
+from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -36,6 +36,7 @@ from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 _RUN = RunContext("owner-chat", "full_auto", None)
 
@@ -63,8 +64,9 @@ class _Setup:
     def __init__(self, tmp_path: Path, provider: WaitingProvider) -> None:
         settings = Settings(data_dir=tmp_path)
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
-        self.memory = MemoryTools(files, FullAutoGate())
-        browser = BrowserService(BrowserConfig.from_settings(settings))
+        self.files = files
+        self.memory = MemoryTools(files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME)
+        browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
         self.mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
         policy = PolicyStore(settings.database_path)
         consolidation = MemoryConsolidation(tmp_path, files, policy, COOLDOWN)
@@ -80,7 +82,9 @@ class _Setup:
         )
 
     async def write(self, content: str) -> None:
-        result = await self.memory.memory_write(_RUN, {"file": "memory", "content": content})
+        revision = self.files.snapshot("memory").revision
+        arguments: JsonObject = {"file": "memory", "revision": revision, "content": content}
+        result = await self.memory.memory_write(_RUN, arguments)
         assert not result.is_error
 
     async def append(self, text: str) -> None:
@@ -99,17 +103,22 @@ async def _scenario(tmp_path: Path) -> None:
         transport=httpx.ASGITransport(app=app), base_url="http://max"
     ) as client:
         await setup.write("a" * 16000)
-        soul = await setup.memory.memory_write(_RUN, {"file": "soul", "content": "s" * 17000})
+        soul_now = setup.files.snapshot("soul")
+        soul_text = soul_now.data.decode("utf-8") + "- Be brief.\n"
+        soul = await setup.memory.memory_write(
+            _RUN, {"file": "soul", "revision": soul_now.revision, "content": soul_text}
+        )
         assert not soul.is_error
         assert not app.state.run_tasks
         await setup.append("b" * 500)
         assert len(app.state.run_tasks) == 1
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await provider.started.wait()
-        backups = list((tmp_path / "memory-backups").glob("MEMORY-*.md"))
-        assert len(backups) == 1
-        assert backups[0].read_bytes() == (tmp_path / "MEMORY.md").read_bytes()
-        assert backups[0].stat().st_size > MEMORY_BUDGET_BYTES
+        # One copy from the agent's own write, then the tidy's own.
+        backups = sorted((tmp_path / "memory-backups").glob("MEMORY-*.md"))
+        assert len(backups) == 2
+        assert backups[-1].read_bytes() == (tmp_path / "MEMORY.md").read_bytes()
+        assert backups[-1].stat().st_size > MEMORY_BUDGET_BYTES
         assert 'memory_write(file="memory")' in provider.prompts[0]
         assert "every distinct fact" in provider.prompts[0]
         connection = provider.connections[0]
@@ -151,7 +160,7 @@ async def _scenario(tmp_path: Path) -> None:
     restarted = _Setup(tmp_path, WaitingProvider())
     await restarted.append("still within cooldown")
     assert not restarted.app.state.run_tasks
-    assert len(list((tmp_path / "memory-backups").glob("MEMORY-*.md"))) == 1
+    assert len(list((tmp_path / "memory-backups").glob("MEMORY-*.md"))) == 2
 
 
 def test_crossing_memory_budget_starts_one_visible_run(tmp_path: Path) -> None:
@@ -210,7 +219,7 @@ async def _restricted_scenario(tmp_path: Path) -> None:
     restricted = setup.restricted
     assert [spec.name for spec in restricted.specs] == ["memory_write"]
     await setup.write("a" * 17000)
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         await provider.started.wait()
     soul = await restricted.call(_RUN, "memory_write", {"file": "soul", "content": "no"})
     assert soul.is_error
@@ -255,12 +264,13 @@ def test_growth_during_tidy_warns_without_undoing_owner_edit(
 def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
-    browser = BrowserService(BrowserConfig.from_settings(settings))
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
     tokens = RunTokens()
     consolidation = MemoryConsolidation(
         tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN
     )
-    mcp = LocalMcp(browser, MemoryTools(files, FullAutoGate()).registry(), tokens)
+    memory = MemoryTools(files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME)
+    mcp = LocalMcp(browser, memory.registry(), tokens)
     shared = LocalMcp(browser, consolidation_registry(consolidation, FullAutoGate()), tokens)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     with pytest.raises(ValueError, match="own run tokens"):
@@ -292,7 +302,7 @@ def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> 
         consolidation.start_with(launch, datetime.now(UTC))
         consolidation.changed(17000)
         assert launched == []
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not launched:
                 await asyncio.sleep(0.01)
         assert len(launched) == 1
@@ -332,7 +342,7 @@ def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
         # not retry inside the cooldown.
         consolidation.changed(17000)
         assert attempts == 1
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while attempts < 2:
                 await asyncio.sleep(0.01)
 
@@ -364,7 +374,7 @@ def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path)
         consolidation.start_with(launch, None)
         consolidation.changed(17000)
         assert launched == 1
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while launched < 2:
                 await asyncio.sleep(0.01)
 

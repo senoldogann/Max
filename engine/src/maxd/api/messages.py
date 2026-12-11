@@ -14,6 +14,7 @@ from typing import cast
 from maxd.api.responses import ChatRunState, MessageFailureOut, MessageOut
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
+from maxd.rich_items import decode_items
 from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
@@ -64,7 +65,7 @@ def failures_for_messages(
                 result[message.id] = MessageFailureOut(
                     code=failure.code,
                     message=failure.message,
-                    error_detail=error_detail(failure.code, failure.message),
+                    error_detail=error_detail(failure.code, failure.message, None),
                 )
         end = start
     return result
@@ -90,7 +91,7 @@ def conversation_failures(
             failures[message_id] = MessageFailureOut(
                 code=error.code,
                 message=error.message,
-                error_detail=error_detail(error.code, error.message),
+                error_detail=error_detail(error.code, error.message, error.resets_at),
             )
     failures.update(failures_for_messages([m for m in messages if m.run_id is None], legacy))
     return failures
@@ -121,6 +122,9 @@ def message_responses(
             text_kind=engine_message_kind(
                 conversation.title_kind, position, message.role, message.text
             ),
+            items_schema=message.items_schema if items else None,
+            items=items,
         )
         for position, message in enumerate(messages, start=1)
+        for items in [decode_items(message.items_json, message.items_schema)]
     ]

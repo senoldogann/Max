@@ -38,17 +38,29 @@ public actor ReportOutbox {
         self.directory = directory
     }
 
-    /// The outbox in `Application Support/Reports`, or nil when the
-    /// system gives the app no Application Support directory.
+    /// The outbox in Application Support (see `directory(inApplicationSupport:)`),
+    /// or nil when the system gives the app no Application Support directory.
     public static func inApplicationSupport() -> ReportOutbox? {
         guard let support = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first else {
             return nil
         }
-        return ReportOutbox(
-            directory: support.appendingPathComponent("Reports", isDirectory: true)
-        )
+        return ReportOutbox(directory: directory(inApplicationSupport: support))
+    }
+
+    /// Where the outbox lives inside Application Support. The iPhone's is
+    /// the app's own container, so `Reports` there is Max's alone. The Mac
+    /// app is not sandboxed: its Application Support is the user's shared
+    /// folder, so the outbox goes in Max's own folder, as `ReportOutbox`
+    /// because maxd keeps its stored reports in `reports` there and the
+    /// volume ignores case.
+    public static func directory(inApplicationSupport support: URL) -> URL {
+        #if os(macOS)
+            support.appendingPathComponent("Max/ReportOutbox", isDirectory: true)
+        #else
+            support.appendingPathComponent("Reports", isDirectory: true)
+        #endif
     }
 
     /// Queues one report and, with a client whose API version matches

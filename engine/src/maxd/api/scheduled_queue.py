@@ -1,0 +1,64 @@
+"""Hold due schedule slots beyond the concurrency cap and start them as runs end."""
+
+import logging
+from collections.abc import Callable
+
+from maxd.schedules.due import DueSlot, wait_in_line
+
+logger = logging.getLogger(__name__)
+
+
+class ScheduledQueue:
+    """At most ``limit`` scheduled runs in flight; the rest wait in slot order.
+
+    A waiting slot is not claimed: its schedule's ``last_slot`` is unchanged,
+    so a restart forgets nothing and the next scheduler tick offers it again.
+    A repeat offer of a waiting schedule replaces its slot in place, keeping
+    its turn, so an edited schedule starts from the latest snapshot. Chat
+    runs never pass through here.
+    """
+
+    def __init__(
+        self,
+        limit: int,
+        launch: Callable[[DueSlot], str | None],
+        paused: Callable[[], bool],
+    ) -> None:
+        self._limit = limit
+        self._launch = launch
+        self._paused = paused
+        self._running: set[str] = set()
+        self._waiting: tuple[DueSlot, ...] = ()
+
+    def offer(self, due: DueSlot) -> None:
+        """Start ``due`` now when there is room and nothing waits, else queue it.
+
+        A launch failure propagates to the caller, the scheduler's tick, which
+        logs it per schedule.
+        """
+        if self._waiting or len(self._running) >= self._limit or self._paused():
+            self._waiting = wait_in_line(self._waiting, due)
+            return
+        self._start(due)
+
+    def ended(self, run_id: str) -> None:
+        """Free the run's place, if it held one, and start the next waiting slot."""
+        if run_id in self._running:
+            self._running.discard(run_id)
+            self.drain()
+
+    def drain(self) -> None:
+        """Start waiting slots, oldest first, while there is room."""
+        while self._waiting and len(self._running) < self._limit and not self._paused():
+            due, self._waiting = self._waiting[0], self._waiting[1:]
+            try:
+                self._start(due)
+            except Exception:
+                # Same contract as the scheduler's tick: one schedule failing to
+                # start is logged with its id and must not strand the others.
+                logger.exception("schedule_fire_failed", extra={"schedule_id": due.schedule.id})
+
+    def _start(self, due: DueSlot) -> None:
+        run_id = self._launch(due)
+        if run_id is not None:
+            self._running.add(run_id)

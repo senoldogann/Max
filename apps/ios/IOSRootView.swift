@@ -39,6 +39,8 @@ struct IOSRootView: View {
     @State var isSettingsPresented = false
     /// Problem reports: the outbox, the shake setting and the sheet.
     @State var reportCenter = IOSReportCenter(defaults: .standard)
+    /// Where the main chrome ends, so the report toast floats under it.
+    @State private var toastAnchor = ReportToastAnchor()
     /// A report waiting for the settings or profile sheet to finish
     /// dismissing before it can present.
     @State var pendingReport: IOSReportPresentation?
@@ -77,6 +79,9 @@ struct IOSRootView: View {
                 mainScreen
                 if isDrawerPresented {
                     drawerScrim
+                }
+                MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
+                if isDrawerPresented {
                     drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
                 }
             }
@@ -116,10 +121,13 @@ struct IOSRootView: View {
             openReport(screenshotJPEG: $0.object as? Data)
         }
         .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
+        .environment(toastAnchor)
+        .reportToast(reportCenter.toast, anchor: toastAnchor)
     }
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.
-    /// Closed, it keeps its own shape and safe area, so the tab bar is never clipped at the bottom.
+    /// It is never clipped, so the tab bar keeps its full height, and opening the drawer changes
+    /// only its offset and corners: the one tab view stays, never rebuilt or cross-faded.
     /// A rejected token replaces the whole screen: nothing but pairing again can work.
     @ViewBuilder
     private var mainScreen: some View {
@@ -136,14 +144,14 @@ struct IOSRootView: View {
             .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.size.width }, action: { width in
                 containerWidth = width
             })
-            .offset(
-                x: isDrawerPresented
-                    ? DrawerLayout.mainScreenOffset(containerWidth: containerWidth)
-                    : 0
-            )
-            .modifier(MainScreenClip(isOpen: isDrawerPresented))
+            .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
+    }
+
+    /// How far the live screen and its corners slide right: the drawer's width while it is open.
+    private var mainScreenOffset: CGFloat {
+        isDrawerPresented ? DrawerLayout.mainScreenOffset(containerWidth: containerWidth) : 0
     }
 
     // MARK: - Tabs
@@ -264,7 +272,8 @@ struct IOSRootView: View {
 
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run the Feed tab, a blocked
-    /// run the profile sheet on Activity.
+    /// or failed run the profile sheet on Activity, and a schedule that
+    /// switched itself off the profile sheet on Schedules.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
@@ -273,9 +282,14 @@ struct IOSRootView: View {
             profileSheetSegment = .approvals
         case .feed:
             selection = .feed
+            // The run that just finished is newer than any load the tab still counts as fresh.
+            Task { await feedSession?.load() }
         case .activity:
             isSettingsPresented = false
             profileSheetSegment = .activity
+        case .schedules:
+            isSettingsPresented = false
+            profileSheetSegment = .schedules
         }
     }
 

@@ -13,6 +13,8 @@ from maxd.api import create_app
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, Message, RunStore, connect
+from support.turns import owner_text
+from support.waits import HANG_GUARD_SECONDS
 
 
 class HeldReply:
@@ -25,14 +27,14 @@ class HeldReply:
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        self.histories.append([item.text for item in messages])
-        if messages[-1].text == "first":
+        self.histories.append([owner_text(item) for item in messages])
+        if owner_text(messages[-1]) == "first":
             self.first_started.set()
             await self.finish_first.wait()
             if self.fail_first:
                 yield Error("quota", "test quota")
                 return
-        yield TextDelta(f"reply to {messages[-1].text}")
+        yield TextDelta(f"reply to {owner_text(messages[-1])}")
         yield Done()
 
 
@@ -56,7 +58,7 @@ async def _two_devices_send_into_one_ordered_chat(tmp_path: Path) -> None:
         path = f"/v1/conversations/{created.json()['id']}/messages"
         first = await client.post(path, headers=mac, json={"text": "first"})
         assert first.status_code == 201
-        await asyncio.wait_for(provider.first_started.wait(), 2)
+        await asyncio.wait_for(provider.first_started.wait(), HANG_GUARD_SECONDS)
         second = await client.post(path, headers=phone, json={"text": "second"})
         third = await client.post(path, headers=mac, json={"text": "third"})
         assert second.status_code == third.status_code == 201
@@ -72,7 +74,7 @@ async def _two_devices_send_into_one_ordered_chat(tmp_path: Path) -> None:
         assert queued.status == "queued"
 
         provider.finish_first.set()
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             events = await client.get(f"/v1/runs/{third.json()['run_id']}/events", headers=phone)
         assert events.status_code == 200
         assert provider.histories == [
@@ -109,7 +111,7 @@ async def _restart_interrupts_only_the_started_message(tmp_path: Path) -> None:
         assert created.status_code == 201
         path = f"/v1/conversations/{created.json()['id']}/messages"
         first = await client.post(path, headers=headers, json={"text": "first"})
-        await asyncio.wait_for(held.first_started.wait(), 2)
+        await asyncio.wait_for(held.first_started.wait(), HANG_GUARD_SECONDS)
         second = await client.post(path, headers=headers, json={"text": "second"})
         assert first.status_code == second.status_code == 201
     restarted_provider = HeldReply()
@@ -121,7 +123,7 @@ async def _restart_interrupts_only_the_started_message(tmp_path: Path) -> None:
         ) as client,
     ):
         endpoint = f"/v1/runs/{second.json()['run_id']}/events"
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             events = await client.get(endpoint, params={"include_started": "true"}, headers=headers)
             old_events = await client.get(endpoint, headers=headers)
         assert events.status_code == old_events.status_code == 200
@@ -151,7 +153,7 @@ async def _stopping_all_does_not_dispatch_waiting_messages(tmp_path: Path) -> No
         assert created.status_code == 201
         path = f"/v1/conversations/{created.json()['id']}/messages"
         first = await client.post(path, headers=headers, json={"text": "first"})
-        await asyncio.wait_for(held.first_started.wait(), 2)
+        await asyncio.wait_for(held.first_started.wait(), HANG_GUARD_SECONDS)
         message = {"text": "paused", "message_id": "425d4210-ec49-4394-b701-61e1903e70af"}
         second = await client.post(path, headers=headers, json=message)
         duplicate = await client.post(path, headers=headers, json=message)
@@ -168,7 +170,7 @@ async def _stopping_all_does_not_dispatch_waiting_messages(tmp_path: Path) -> No
         assert stopped.status_code == 200
         assert stopped.json()["stopped"] == [first.json()["run_id"], second.json()["run_id"]]
         third = await client.post(path, headers=headers, json={"text": "next conversation turn"})
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await client.get(f"/v1/runs/{third.json()['run_id']}/events", headers=headers)
         # The stopped, never-started prompt is not instructions for the next run.
         assert held.histories == [["first"], ["first", "next conversation turn"]]
@@ -192,11 +194,11 @@ async def _failure_belongs_to_first_message_and_second_still_runs(tmp_path: Path
         assert created.status_code == 201
         path = f"/v1/conversations/{created.json()['id']}/messages"
         first = await client.post(path, headers=headers, json={"text": "first"})
-        await asyncio.wait_for(held.first_started.wait(), 2)
+        await asyncio.wait_for(held.first_started.wait(), HANG_GUARD_SECONDS)
         second = await client.post(path, headers=headers, json={"text": "second"})
         assert first.status_code == second.status_code == 201
         held.finish_first.set()
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await client.get(f"/v1/runs/{second.json()['run_id']}/events", headers=headers)
         messages = (await client.get(path, headers=headers)).json()
         assert [item["text"] for item in messages] == ["first", "second", "reply to second"]
@@ -263,21 +265,21 @@ async def _start_failure_terminalizes_claim_and_preserves_accepted_response(
         assert failed.json()["run_state"] == "error"
         second = await client.post(path, headers=headers, json={"text": "second"})
         assert second.status_code == 201
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await client.get(f"/v1/runs/{second.json()['run_id']}/events", headers=headers)
         messages = (await client.get(path, headers=headers)).json()
         assert messages[0]["failure"] is not None
         assert messages[-1]["text"] == "reply to second"
 
         first = await client.post(path, headers=headers, json={"text": "first"})
-        await asyncio.wait_for(held.first_started.wait(), 2)
+        await asyncio.wait_for(held.first_started.wait(), HANG_GUARD_SECONDS)
         blocked = await client.post(path, headers=headers, json={"text": "blocked"})
         final = await client.post(path, headers=headers, json={"text": "after blocked"})
         assert first.status_code == blocked.status_code == final.status_code == 201
         # The same failure from a completion callback must advance the queue, too.
         monkeypatch.setattr(ConversationStore, "list_messages", broken_history)
         held.finish_first.set()
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await client.get(f"/v1/runs/{final.json()['run_id']}/events", headers=headers)
         messages = (await client.get(path, headers=headers)).json()
         assert messages[-3]["text"] == "blocked" and messages[-3]["failure"] is not None

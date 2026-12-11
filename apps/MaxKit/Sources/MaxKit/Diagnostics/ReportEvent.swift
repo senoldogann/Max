@@ -107,28 +107,6 @@ public enum ReportEvent: Equatable, Sendable {
     }
 }
 
-/// The ring after one more event, as a pure function: the last `limit`
-/// events, oldest first. A successful poll that follows a `poll` event for
-/// the same route and status folds into it, raising its count and keeping
-/// the first poll's time, so the two-second version watch cannot push the
-/// rest of the trail out of the ring.
-public func appending(_ event: ReportEvent, to ring: [ReportEvent], limit: Int) -> [ReportEvent] {
-    var next = ring
-    if case .poll(_, let route, let status, let count) = event,
-        (200..<300).contains(status),
-        let last = next.last,
-        case .poll(let firstAt, let lastRoute, let lastStatus, let lastCount) = last,
-        lastRoute == route, lastStatus == status
-    {
-        next[next.count - 1] = .poll(
-            at: firstAt, route: route, status: status, count: lastCount + count
-        )
-    } else {
-        next.append(event)
-    }
-    return Array(next.suffix(max(0, limit)))
-}
-
 /// The route template for one concrete MaxClient path, as a pure function:
 /// `v1/conversations/abc/messages` becomes `v1/conversations/{id}/messages`.
 /// Every route MaxClient calls is listed, so an id, a memory file name or

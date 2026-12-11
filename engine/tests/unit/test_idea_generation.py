@@ -1,12 +1,14 @@
 """Ideas: a failed daily attempt costs one try per day, and the owner's language."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION, base_system_prompt
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
@@ -49,12 +51,36 @@ def _generation(tmp_path: Path) -> tuple[IdeaGeneration, _Launcher]:
         cast(GoalStore, _NoGoals()),
         cast(RunLauncher, launcher),
         SystemClock(),
+        partial(str, "Europe/Istanbul"),
+        partial(str, "tr-TR"),
     )
     return generation, launcher
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [record for record in caplog.records if record.getMessage() == "idea_daily_unavailable"]
+
+
+def _unreadable_zone() -> str:
+    raise LocalTimeUnavailable("/etc/localtime points to 'nowhere', not an IANA zone.")
+
+
+def test_an_unreadable_zone_is_logged_once_a_day_not_every_tick(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    generation, launcher = _generation(tmp_path)
+    generation.zone = _unreadable_zone
+
+    with caplog.at_level(logging.WARNING, logger="maxd.api.idea_generation"):
+        for minute in range(0, 24 * 60, 1):
+            generation.daily(_NOW.replace(hour=0) + timedelta(minutes=minute))
+        assert len(_warnings(caplog)) == 1
+        generation.daily(_NOW + timedelta(days=1))
+
+    records = _warnings(caplog)
+    assert len(records) == 2
+    assert records[0].__dict__["error"] == "LocalTimeUnavailable"
+    assert launcher.jobs == []
 
 
 def test_a_failed_daily_job_is_attempted_once_per_day(
@@ -116,5 +142,9 @@ def test_ideas_prompt_carries_the_chat_language_instruction(tmp_path: Path) -> N
 
     assert launcher.jobs
     assert OWNER_LANGUAGE_INSTRUCTION in launcher.jobs[0].system_prompt
+    # The crons are asked for in the owner's zone.
+    assert "Today: Friday, 11 December 2026" in launcher.jobs[0].system_prompt
+    assert "Time zone: Europe/Istanbul (UTC+03:00)" in launcher.jobs[0].system_prompt
+    assert "in UTC" not in launcher.jobs[0].system_prompt
     for provider in ("claude-subscription", "opencode-go", "scripted"):
         assert OWNER_LANGUAGE_INSTRUCTION in base_system_prompt(provider)

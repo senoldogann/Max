@@ -17,6 +17,10 @@ public final class SchedulesSession {
     /// so a refused create does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
 
+    /// When the last fetch succeeded; a failed one leaves it, so the next
+    /// appearance tries again. Not observed: no view reads it.
+    @ObservationIgnored private var loadedAt: Date?
+
     private let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
@@ -38,22 +42,61 @@ public final class SchedulesSession {
             async let loadedGoals = client.listGoals()
             schedules = try await loadedSchedules
             goals = try await loadedGoals
+            loadedAt = .now
         } catch {
             failure = scheduleErrorMessage(for: error)
         }
         isLoading = false
     }
 
+    /// Loads when the screen appears, unless the last load is younger than
+    /// `screenFreshnessInterval`: switching back to the screen shows the
+    /// rows already there instead of fetching and rebuilding them.
+    public func loadIfStale(now: Date) async {
+        guard needsReloadOnAppear(
+            loadedAt: loadedAt, now: now, maxAge: screenFreshnessInterval
+        ) else { return }
+        await load()
+    }
+
     /// Creates a schedule. Returns true when it was created and the sheet
     /// can close; maxd's refusal (its 422 detail) lands in `sheetFailure`.
+    /// A schedule born in Full Auto is signed first (task 215), like the
+    /// mode switch; Ask Risky sends no proof.
     public func create(_ spec: ScheduleSpec) async -> Bool {
         sheetFailure = nil
         do {
-            let created = try await client.createSchedule(spec)
+            let created: Schedule
+            if spec.approvalMode == .fullAuto {
+                created = try await proofFlow.loosening(
+                    target: .newSchedule(
+                        prompt: spec.prompt, cron: spec.cron, timezone: spec.timezone,
+                        approvalMode: spec.approvalMode.rawValue
+                    ),
+                    purpose: .scheduleCreate,
+                    old: "none",
+                    new: spec.approvalMode.rawValue,
+                    revision: nil,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Create this schedule to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.createSchedule(spec, proof: proof)
+                    }
+                )
+            } else {
+                created = try await client.createSchedule(spec, proof: nil)
+            }
             schedules.insert(created, at: 0)
             return true
         } catch {
-            sheetFailure = scheduleErrorMessage(for: error)
+            sheetFailure =
+                error is DeviceProofFailure
+                ? looseningFailureText(for: error, locale: .current)
+                : scheduleErrorMessage(for: error)
             return false
         }
     }
@@ -120,6 +163,73 @@ public final class SchedulesSession {
         }
     }
 
+    /// Edits a schedule. A content edit (prompt, kind, cron, run_at,
+    /// timezone) to a schedule that is or becomes Full Auto is signed
+    /// over the merged spec first (task 278), and a bare loosening
+    /// signs the mode switch, exactly as maxd asks; disabling,
+    /// lowering to Ask Risky and Ask Risky edits send no proof. The
+    /// mode is never silently downgraded: a refused or cancelled
+    /// proof leaves the schedule as it was and lands in `failure`.
+    /// Returns true when the edit was saved.
+    public func update(_ schedule: Schedule, patch: SchedulePatch) async -> Bool {
+        failure = nil
+        let merged = mergedScheduleContent(schedule, patch)
+        do {
+            let updated: Schedule
+            if merged.approvalMode == .fullAuto, merged.contentChanged {
+                updated = try await proofFlow.loosening(
+                    target: .editedSchedule(
+                        id: schedule.id, prompt: merged.prompt, kind: merged.kind.rawValue,
+                        cron: merged.cron, runAt: merged.runAt, timezone: merged.timezone,
+                        approvalMode: merged.approvalMode.rawValue
+                    ),
+                    purpose: .scheduleEdit,
+                    old: schedule.approvalMode.rawValue,
+                    new: merged.approvalMode.rawValue,
+                    revision: nil,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Save this schedule to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.updateSchedule(id: schedule.id, patch, proof: proof)
+                    }
+                )
+            } else if approvalModeIsLoosening(
+                from: schedule.approvalMode, to: merged.approvalMode
+            ) {
+                updated = try await proofFlow.loosening(
+                    target: .schedule(id: schedule.id),
+                    purpose: .scheduleMode,
+                    old: schedule.approvalMode.rawValue,
+                    new: merged.approvalMode.rawValue,
+                    revision: nil,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Allow this schedule to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.updateSchedule(id: schedule.id, patch, proof: proof)
+                    }
+                )
+            } else {
+                updated = try await client.updateSchedule(id: schedule.id, patch, proof: nil)
+            }
+            replace(updated)
+            return true
+        } catch {
+            failure =
+                error is DeviceProofFailure
+                ? looseningFailureText(for: error, locale: .current)
+                : scheduleErrorMessage(for: error)
+            return false
+        }
+    }
+
     /// Deletes a schedule through `deleteSchedule`. Returns true when it
     /// was deleted.
     public func delete(_ schedule: Schedule) async -> Bool {
@@ -137,5 +247,58 @@ public final class SchedulesSession {
     private func replace(_ updated: Schedule) {
         guard let index = schedules.firstIndex(where: { $0.id == updated.id }) else { return }
         schedules[index] = updated
+    }
+}
+
+/// The content one patch would store, merged over the schedule, and
+/// whether it changes what runs or when: the fields maxd binds a
+/// Full Auto edit proof to (task 278). Prompt and cron compare as
+/// maxd stores them (trimmed, whitespace-collapsed) and `runAt` as
+/// an instant, so re-saving the same content asks for no proof.
+struct MergedScheduleContent {
+    var prompt: String
+    var kind: ScheduleKind
+    var cron: String?
+    var runAt: String?
+    var timezone: String
+    var approvalMode: ApprovalMode
+    var contentChanged: Bool
+}
+
+func mergedScheduleContent(_ schedule: Schedule, _ patch: SchedulePatch)
+    -> MergedScheduleContent
+{
+    let prompt = patch.prompt ?? schedule.prompt
+    let kind = patch.kind ?? schedule.kind
+    let cron = patch.cron ?? schedule.cron
+    let runAt = patch.runAt ?? schedule.runAt
+    let timezone = patch.timezone ?? schedule.timezone
+    let sameRunAt: Bool
+    if let runAt, let stored = schedule.runAt,
+        let new = parseISO8601Date(runAt), let old = parseISO8601Date(stored)
+    {
+        sameRunAt = new == old
+    } else {
+        sameRunAt = runAt == schedule.runAt
+    }
+    let contentChanged =
+        prompt.trimmingCharacters(in: scheduleSpecWhitespace) != schedule.prompt
+        || kind != schedule.kind
+        || collapsedCron(cron) != collapsedCron(schedule.cron)
+        || !sameRunAt
+        || timezone != schedule.timezone
+    return MergedScheduleContent(
+        prompt: prompt, kind: kind, cron: cron, runAt: runAt, timezone: timezone,
+        approvalMode: patch.approvalMode ?? schedule.approvalMode,
+        contentChanged: contentChanged
+    )
+}
+
+private func collapsedCron(_ cron: String?) -> String? {
+    cron.map { value in
+        value.unicodeScalars
+            .split(whereSeparator: { scheduleCronWhitespace.contains($0) })
+            .map { String($0) }
+            .joined(separator: " ")
     }
 }

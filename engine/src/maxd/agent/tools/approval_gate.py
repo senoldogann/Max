@@ -4,9 +4,10 @@ The gate reads the policy fresh on every check (docs/permissions.md):
 the applicable categories are the tool's own category plus the resolved
 risk category, and Block beats Ask, which beats Allow, across them. An
 explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
-saved mode deciding. An unreadable policy fails closed for categorized
-tools, and ``live`` re-reads the policy so a mid-run Block refuses the
-next step of a multi-step act.
+saved mode deciding. A SOUL.md write always asks unless blocked. An
+unreadable policy fails closed for categorized tools, and ``live``
+re-reads the policy so a mid-run Block refuses the next step of a
+multi-step act.
 """
 
 from collections.abc import Callable
@@ -41,11 +42,8 @@ _RISK: dict[RiskCategory, CategoryId] = {
 _ENDED = "This run has ended. The action was not taken."
 
 
-def _tool_category(tool: str, target: ToolTarget) -> CategoryId | None:
+def _tool_category(tool: str) -> CategoryId | None:
     """The tool's own category; goal tools have none, risk only."""
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings.
-        return "system_settings"
     if tool.startswith("browser_"):
         return "web_browsing"
     if tool.startswith("desktop_"):
@@ -62,13 +60,22 @@ def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], 
     else the tool category; it drives the card's summary and the single
     ``category`` older readers see.
     """
-    own = _tool_category(tool, target)
+    own = _tool_category(tool)
     if tool == "memory_write" and target.name == "soul":
+        # A SOUL.md write changes standing behavior: system settings on top
+        # of memory, so a Block on either refuses it.
         risk: CategoryId | None = "system_settings"
     else:
         risk = _RISK.get(classify(classifier_target(tool, target)).category)
     found = {category for category in (own, risk) if category is not None}
     return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def _always_asks(tool: str, target: ToolTarget) -> bool:
+    """A SOUL.md write asks in every mode, Full Auto included (owner
+    decision 2026-12-11). A Block still refuses it; an Allow or the mode
+    cannot relax it below Ask."""
+    return tool == "memory_write" and target.name == "soul"
 
 
 def _blocked_reason(category: CategoryId) -> str:
@@ -99,6 +106,27 @@ class ApprovalGate:
             if effective_result(category, policy.choice_for(category), mode) == "block":
                 return category
         return None
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        """Whether ``check`` would ask because of the target's risk category.
+
+        Reads the policy fresh under the run's mode. Full Auto with
+        Inherit never asks, so its batches run whole. A Block or an
+        unreadable policy is not an ask: ``check`` refuses that step.
+        """
+        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+        if risk is None:
+            return False
+        categories, _ = _applicable(tool, target)
+        try:
+            policy = self.policy.read()
+        except PolicyCorruptError:
+            return False
+        results = {
+            category: effective_result(category, policy.choice_for(category), run.approval_mode)
+            for category in categories
+        }
+        return results.get(risk) == "ask" and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         categories, primary = _applicable(tool, target)
@@ -134,7 +162,7 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
-        if "ask" not in results.values():
+        if "ask" not in results.values() and not _always_asks(tool, target):
             if not live():
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)

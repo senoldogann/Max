@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal, Self
 
+from maxd.browser.driver.files_logic import MAX_DOWNLOAD_BYTES
 from maxd.settings import Settings
 
 StepAction = Literal[
@@ -35,6 +36,12 @@ class TargetNotActionableError(BrowserDriverError):
     code: ClassVar[str] = "target_not_actionable"
 
 
+class DownloadStartedError(BrowserDriverError):
+    """The address started a download instead of opening a page."""
+
+    code: ClassVar[str] = "download_started"
+
+
 class ApprovalTargetChangedError(BrowserDriverError):
     """The live browser target no longer matches the gate decision."""
 
@@ -50,17 +57,27 @@ class BrowserConfig:
     """
 
     profile_dir: Path
+    #: Each run's files: ``<runs_dir>/<run_id>/downloads`` and ``/screenshots``.
+    runs_dir: Path
     channel: str | None = "chrome"
     headless: bool = False
     viewport_width: int = 1280
     viewport_height: int = 800
     navigation_timeout_ms: int = 30_000
     action_timeout_ms: int = 5_000
+    #: maxd's own listening ports; the browser never opens a local page on them.
+    engine_ports: frozenset[int] = frozenset()
+    #: The largest download a run keeps; a larger one is cancelled.
+    max_download_bytes: int = MAX_DOWNLOAD_BYTES
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
         """The production config: branded Chrome on the Max profile."""
-        return cls(profile_dir=settings.chrome_profile_dir)
+        return cls(
+            profile_dir=settings.chrome_profile_dir,
+            runs_dir=settings.runs_dir,
+            engine_ports=frozenset({settings.port, settings.tailnet_port}),
+        )
 
 
 @dataclass(frozen=True)
@@ -73,7 +90,7 @@ class ElementRef:
 
 @dataclass(frozen=True)
 class RawSnapshot:
-    """The raw AI aria snapshot, document title and viewport it was read at.
+    """The raw AI aria snapshot, document title, viewport and server it was read at.
 
     The pure snapshot pipeline (task #11) consumes ``text``; the driver does
     not prune or rewrite it.
@@ -86,6 +103,8 @@ class RawSnapshot:
     viewport_height: int
     scroll_x: int
     scroll_y: int
+    #: The IP address the document was served from, when the driver saw it.
+    served_from: str | None = None
 
 
 @dataclass(frozen=True)
