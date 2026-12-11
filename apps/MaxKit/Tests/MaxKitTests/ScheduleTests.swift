@@ -30,26 +30,26 @@ final class ScheduleTests: XCTestCase {
     func testWeekdayCronReadsAsWords() {
         XCTAssertEqual(
             subtitle(schedule(kind: .cron, cron: "0 9 * * 1-5", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
-            "Weekdays at 09:00"
+            "Weekdays at 9:00\u{202F}AM"
         )
         XCTAssertEqual(
             subtitle(schedule(kind: .cron, cron: "30 17 * * 1,2,3,4,5", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
-            "Weekdays at 17:30"
+            "Weekdays at 5:30\u{202F}PM"
         )
     }
 
     func testEveryDayWeekendAndSingleDayCronReadAsWords() {
         XCTAssertEqual(
             subtitle(schedule(kind: .cron, cron: "15 8 * * *", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
-            "Every day at 08:15"
+            "Every day at 8:15\u{202F}AM"
         )
         XCTAssertEqual(
             subtitle(schedule(kind: .cron, cron: "0 10 * * 0,6", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
-            "Weekends at 10:00"
+            "Weekends at 10:00\u{202F}AM"
         )
         XCTAssertEqual(
             subtitle(schedule(kind: .cron, cron: "0 10 * * 1", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
-            "Mondays at 10:00"
+            "Mondays at 10:00\u{202F}AM"
         )
     }
 
@@ -63,8 +63,8 @@ final class ScheduleTests: XCTestCase {
             ("0 * * * *", "Every hour", "Her saat başı"),
             ("30 * * * *", "Every hour at 30 min past", "Her saat başını 30 geçe"),
             ("0 */2 * * *", "Every 2 hours", "2 saatte bir"),
-            ("0 9 1 * *", "Monthly on day 1 at 09:00", "Her ayın 1. günü, saat 09:00"),
-            ("15 8 * * *", "Every day at 08:15", "Her gün saat 08:15"),
+            ("0 9 1 * *", "Monthly on day 1 at 9:00\u{202F}AM", "Her ayın 1. günü, saat 09:00"),
+            ("15 8 * * *", "Every day at 8:15\u{202F}AM", "Her gün saat 08:15"),
         ]
         for (cron, englishText, turkishText) in expected {
             XCTAssertEqual(cronSubtitle(cron, locale: english), englishText, cron)
@@ -86,7 +86,7 @@ final class ScheduleTests: XCTestCase {
             kind: .once, cron: nil, runAt: "2026-12-31T10:00:00Z",
             goalID: nil, timezone: "Europe/Helsinki"
         )
-        XCTAssertEqual(subtitle(once), "Once · 31 Dec 2026 at 12:00")
+        XCTAssertEqual(subtitle(once), "Once · 31 Dec 2026 at 12:00\u{202F}PM")
         XCTAssertEqual(
             scheduleWhenText(
                 once, calendar: Calendar(identifier: .gregorian), locale: Locale(identifier: "tr")

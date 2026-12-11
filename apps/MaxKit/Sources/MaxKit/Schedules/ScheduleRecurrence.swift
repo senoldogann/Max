@@ -122,11 +122,13 @@ public func scheduleRecurrence(cron: String) -> ScheduleRecurrence? {
     return ScheduleRecurrence(repeats: .weekly, hour: hour, minute: minute, weekdays: days)
 }
 
-/// A recurrence in plain words: "Every day at 08:15", "Weekdays at 09:00",
-/// "Mondays at 10:00", "Mon, Wed and Fri at 07:30", "Monthly on day 1 at
-/// 09:00". The weekday names follow the calendar's week order.
+/// A recurrence in plain words: "Every day at 8:15 AM", "Weekdays at
+/// 9:00 AM", "Mondays at 10:00 AM", "Mon, Wed and Fri at 7:30 AM",
+/// "Monthly on day 1 at 9:00 AM" ("Hafta içi saat 09:00" in Turkish). The
+/// time is in the locale's own clock, as the time picker shows it; the
+/// weekday names follow the calendar's week order.
 public func scheduleRecurrenceText(_ recurrence: ScheduleRecurrence, calendar: Calendar, locale: Locale) -> String {
-    let time = "\(padded(recurrence.hour)):\(padded(recurrence.minute))"
+    let time = localeClockText(hour: recurrence.hour, minute: recurrence.minute, locale: locale)
     let days: String
     switch recurrence.repeats {
     case .daily:
@@ -143,11 +145,7 @@ public func scheduleRecurrenceText(_ recurrence: ScheduleRecurrence, calendar: C
     case .once, .custom:
         return scheduleRepeatLabel(recurrence.repeats, locale: locale)
     }
-    return String(
-        localized: LocalizedStringResource(
-            "\(days) at \(padded(recurrence.hour)):\(padded(recurrence.minute))", locale: locale, bundle: .module
-        )
-    )
+    return String(localized: LocalizedStringResource("\(days) at \(time)", locale: locale, bundle: .module))
 }
 
 /// "Weekends", "Mondays", or the short names joined as a list.
@@ -188,10 +186,6 @@ private func plainNumber(_ field: String, in range: ClosedRange<Int>) -> Int? {
         return nil
     }
     return value
-}
-
-private func padded(_ value: Int) -> String {
-    value < 10 ? "0\(value)" : "\(value)"
 }
 
 func scheduleWord(_ key: String.LocalizationValue, locale: Locale) -> String {

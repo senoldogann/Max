@@ -104,23 +104,39 @@ final class ScheduleRecurrenceTests: XCTestCase {
         func text(_ recurrence: ScheduleRecurrence, _ locale: Locale) -> String {
             scheduleRecurrenceText(recurrence, calendar: mondayFirst, locale: locale)
         }
-        XCTAssertEqual(text(ScheduleRecurrence(repeats: .daily, hour: 8, minute: 15), english), "Every day at 08:15")
-        XCTAssertEqual(text(ScheduleRecurrence(repeats: .weekdays, hour: 9, minute: 0), english), "Weekdays at 09:00")
+        XCTAssertEqual(text(ScheduleRecurrence(repeats: .daily, hour: 8, minute: 15), english), "Every day at 8:15\u{202F}AM")
+        XCTAssertEqual(text(ScheduleRecurrence(repeats: .weekdays, hour: 9, minute: 0), english), "Weekdays at 9:00\u{202F}AM")
         XCTAssertEqual(text(ScheduleRecurrence(repeats: .weekdays, hour: 9, minute: 0), turkish), "Hafta içi saat 09:00")
         XCTAssertEqual(
-            text(ScheduleRecurrence(repeats: .weekly, hour: 10, minute: 0, weekdays: [1]), english), "Mondays at 10:00"
+            text(ScheduleRecurrence(repeats: .weekly, hour: 10, minute: 0, weekdays: [1]), english), "Mondays at 10:00\u{202F}AM"
         )
         XCTAssertEqual(
-            text(ScheduleRecurrence(repeats: .weekly, hour: 10, minute: 0, weekdays: [0, 6]), english), "Weekends at 10:00"
+            text(ScheduleRecurrence(repeats: .weekly, hour: 10, minute: 0, weekdays: [0, 6]), english), "Weekends at 10:00\u{202F}AM"
         )
         XCTAssertEqual(
             text(ScheduleRecurrence(repeats: .weekly, hour: 7, minute: 30, weekdays: [5, 1, 3]), english),
-            "Mon, Wed, and Fri at 07:30"
+            "Mon, Wed, and Fri at 7:30\u{202F}AM"
         )
         XCTAssertEqual(
             text(ScheduleRecurrence(repeats: .monthly, hour: 9, minute: 0, dayOfMonth: 1), english),
-            "Monthly on day 1 at 09:00"
+            "Monthly on day 1 at 9:00\u{202F}AM"
         )
+    }
+
+    /// The row's time reads like the time picker: the locale's own clock,
+    /// not a fixed 24-hour pattern.
+    func testRowTimeFollowsTheLocaleClockLikeThePicker() throws {
+        let recurrence = ScheduleRecurrence(repeats: .weekdays, hour: 21, minute: 5)
+        let picker = Date.FormatStyle(date: .omitted, time: .shortened, locale: english, timeZone: mondayFirst.timeZone)
+        let fivePastNine = try date("2026-12-09T21:05:00Z")
+        let words = scheduleRecurrenceText(recurrence, calendar: mondayFirst, locale: english)
+        XCTAssertEqual(words, "Weekdays at \(fivePastNine.formatted(picker))")
+        XCTAssertEqual(words, "Weekdays at 9:05\u{202F}PM")
+        XCTAssertEqual(scheduleRecurrenceText(recurrence, calendar: mondayFirst, locale: turkish), "Hafta içi saat 21:05")
+        let ownerTimeZone = makeSchedule(kind: .cron, cron: "5 21 * * 1-5", runAt: nil)
+        var istanbul = mondayFirst
+        istanbul.timeZone = TimeZone(identifier: "Europe/Istanbul")!
+        XCTAssertEqual(scheduleWhenText(ownerTimeZone, calendar: istanbul, locale: turkish), "Hafta içi saat 21:05")
     }
 
     func testRowWordsFallBackForACustomCron() {
@@ -128,7 +144,7 @@ final class ScheduleRecurrenceTests: XCTestCase {
             let schedule = makeSchedule(kind: .cron, cron: cron, runAt: nil)
             return scheduleWhenText(schedule, calendar: mondayFirst, locale: english)
         }
-        XCTAssertEqual(when("0 9 * * 1,3"), "Mon and Wed at 09:00")
+        XCTAssertEqual(when("0 9 * * 1,3"), "Mon and Wed at 9:00\u{202F}AM")
         XCTAssertEqual(when("0 */2 * * *"), "Every 2 hours")
         XCTAssertEqual(when("0 9 * * 1-3"), "Custom schedule")
     }
@@ -198,11 +214,11 @@ final class ScheduleRecurrenceTests: XCTestCase {
     func testStatusSaysNextRunPausedAndFailures() throws {
         let now = try date("2026-12-09T12:00:00Z")
         var schedule = makeSchedule(kind: .cron, cron: "0 9 * * *", runAt: nil)
-        XCTAssertEqual(scheduleStatusText(schedule, now: now, calendar: mondayFirst, locale: english), "Next: Thu 10 Dec, 09:00")
+        XCTAssertEqual(scheduleStatusText(schedule, now: now, calendar: mondayFirst, locale: english), "Next: Thu 10 Dec, 9:00\u{202F}AM")
         schedule.consecutiveFailures = 2
         XCTAssertEqual(
             scheduleStatusText(schedule, now: now, calendar: mondayFirst, locale: english),
-            "Next: Thu 10 Dec, 09:00 · Last run didn’t finish"
+            "Next: Thu 10 Dec, 9:00\u{202F}AM · Last run didn’t finish"
         )
         schedule.enabled = false
         XCTAssertEqual(scheduleStatusText(schedule, now: now, calendar: mondayFirst, locale: english), "Paused")

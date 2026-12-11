@@ -80,7 +80,7 @@ func nextRun(_ recurrence: ScheduleRecurrence, after now: Date, calendar: Calend
 }
 
 /// The row's line about when it runs next and how the last run went:
-/// "Next: Fri 12 Dec, 09:00", "Last run didn’t finish", both joined by a
+/// "Next: Fri 12 Dec, 9:00 AM", "Last run didn’t finish", both joined by a
 /// dot, "Paused" for a paused schedule, or nil when there is nothing to say.
 /// The engine reports only failures in a row, so a success adds nothing.
 public func scheduleStatusText(_ schedule: Schedule, now: Date, calendar: Calendar, locale: Locale) -> String? {
@@ -91,7 +91,8 @@ public func scheduleStatusText(_ schedule: Schedule, now: Date, calendar: Calend
         if let zone = TimeZone(identifier: schedule.timezone) {
             zoned.timeZone = zone
         }
-        let when = next.formatted(weekdayDayTimeStyle(calendar: zoned, locale: locale))
+        let day = next.formatted(weekdayDayStyle(calendar: zoned, locale: locale))
+        let when = "\(day), \(next.formatted(localeTimeStyle(calendar: zoned, locale: locale)))"
         parts.append(String(localized: LocalizedStringResource("Next: \(when)", locale: locale, bundle: .module)))
     }
     if (schedule.consecutiveFailures ?? 0) > 0 {
@@ -100,13 +101,11 @@ public func scheduleStatusText(_ schedule: Schedule, now: Date, calendar: Calend
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }
 
-/// "Fri 12 Dec, 09:00" on the 24-hour clock, in the calendar's time zone.
-private func weekdayDayTimeStyle(calendar: Calendar, locale: Locale) -> Date.VerbatimFormatStyle {
+/// "Fri 12 Dec" in the calendar's time zone; the time follows in the
+/// locale's own clock.
+private func weekdayDayStyle(calendar: Calendar, locale: Locale) -> Date.VerbatimFormatStyle {
     Date.VerbatimFormatStyle(
-        format: """
-            \(weekday: .abbreviated) \(day: .defaultDigits) \(month: .abbreviated), \
-            \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)
-            """,
+        format: "\(weekday: .abbreviated) \(day: .defaultDigits) \(month: .abbreviated)",
         locale: locale, timeZone: calendar.timeZone, calendar: calendar
     )
 }

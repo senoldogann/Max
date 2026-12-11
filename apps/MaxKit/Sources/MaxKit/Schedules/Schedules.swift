@@ -277,7 +277,8 @@ private func scheduleRefusalCode(in body: String) -> String? {
     return envelope.detail.first?.type
 }
 
-/// "Once · 31 Dec 2026 at 12:00" in the schedule's timezone and locale.
+/// "Once · 31 Dec 2026 at 12:00 PM" in the schedule's timezone and locale,
+/// the time in the locale's own clock.
 private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Locale) -> String {
     guard let runAt = schedule.runAt, let date = parseISO8601(runAt) else {
         return String(localized: LocalizedStringResource("Once", locale: locale, bundle: .module))
@@ -287,7 +288,7 @@ private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Loca
         calendar.timeZone = timeZone
     }
     let dateText = date.formatted(dayMonthYearStyle(calendar: calendar, locale: locale))
-    let timeText = date.formatted(hourMinuteStyle(calendar: calendar, locale: locale))
+    let timeText = date.formatted(localeTimeStyle(calendar: calendar, locale: locale))
     return String(
         localized: LocalizedStringResource(
             "Once · \(dateText) at \(timeText)", locale: locale, bundle: .module

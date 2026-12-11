@@ -1071,22 +1071,6 @@
         }
       }
     },
-    "%@ at %@:%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ at %@:%@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ saat %@:%@"
-          }
-        }
-      }
-    },
     "%@ will be deleted." : {
       "localizations" : {
         "tr" : {
