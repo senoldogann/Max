@@ -107,7 +107,6 @@ final class ChatTranscriptTests: XCTestCase {
         XCTAssertNil(messages[0].rawRole)
         XCTAssertNil(messages[2].rawRole)
     }
-    }
 
     func testAReplyThatNeverArrivedLeavesACaptionOnItsMessage() throws {
         let owner = MessageOut(

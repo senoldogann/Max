@@ -196,8 +196,8 @@ final class UnknownEnumsDecodingTests: XCTestCase {
                 """
         )
         let approval = try XCTUnwrap(approvals.first)
-        XCTAssertEqual(approval.category, .unknown("teleport"))
-        XCTAssertEqual(approval.categories, [.unknown("teleport")])
+        XCTAssertEqual(approval.category, .unknown(raw: "teleport"))
+        XCTAssertEqual(approval.categories, [.unknown(raw: "teleport")])
         XCTAssertEqual(approval.status, .unknown("suspended"))
     }
 

@@ -40,9 +40,11 @@ final class EngineMessageCopyTests: XCTestCase {
         XCTAssertEqual(drawerSideChat(from: row, locale: tr).preview, "Generate ideas")
     }
 
-    func testUnknownMessageAndPreviewKindsCannotDecode() {
-        XCTAssertThrowsError(try message(role: "user", text: "Raw", kind: "future"))
-        XCTAssertThrowsError(try conversation(preview: "Raw", kind: "future"))
+    func testUnknownMessageAndPreviewKindsShowTheStoredText() throws {
+        let item = try message(role: "user", text: "Raw", kind: "future")
+        XCTAssertEqual(try chatMessage(from: item, locale: tr).text, "Raw")
+        let row = try conversation(preview: "Raw", kind: "future")
+        XCTAssertEqual(drawerSideChat(from: row, locale: tr).preview, "Raw")
     }
 
     private func message(role: String, text: String, kind: String?) throws -> MessageOut {
