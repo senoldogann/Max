@@ -441,9 +441,12 @@ def test_mismatched_stored_schedule_is_skipped_without_consuming_its_slot(
             }
         blocked = [record for record in caplog.records if record.message == "schedule_blocked"]
         assert len(blocked) == 1
-        assert blocked[0].schedule_id == schedule_id  # type: ignore[attr-defined]
-        assert blocked[0].provider == "opencode-go"  # type: ignore[attr-defined]
-        assert blocked[0].configured_provider == "claude-subscription"  # type: ignore[attr-defined]
+        # The structured fields arrive through logging's `extra`, so they live
+        # in the record's __dict__ rather than as declared attributes.
+        fields = blocked[0].__dict__
+        assert fields["schedule_id"] == schedule_id
+        assert fields["provider"] == "opencode-go"
+        assert fields["configured_provider"] == "claude-subscription"
 
     asyncio.run(scenario())
 
