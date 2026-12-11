@@ -164,36 +164,6 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(ideas.first).kind, .unknown("goal"))
     }
 
-    func testAnAcceptedChatIdeaDecodes() throws {
-        let json = """
-            {"kind": "chat", "conversation_id": "chat-1", "run_id": "run-1"}
-            """
-        let accepted = try JSONDecoder().decode(
-            AcceptedIdea.self, from: Data(json.utf8)
-        )
-        XCTAssertEqual(accepted, .chat(conversationID: "chat-1", runID: "run-1"))
-    }
-
-    func testAnAcceptedScheduleIdeaDecodes() throws {
-        let json = """
-            {"kind": "schedule", "schedule_id": "schedule-1"}
-            """
-        let accepted = try JSONDecoder().decode(
-            AcceptedIdea.self, from: Data(json.utf8)
-        )
-        XCTAssertEqual(accepted, .schedule(scheduleID: "schedule-1"))
-    }
-
-    func testAnUnknownAcceptedKindDecodesAsUnknown() throws {
-        let json = """
-            {"kind": "goal", "goal_id": "goal-1"}
-            """
-        let accepted = try JSONDecoder().decode(
-            AcceptedIdea.self, from: Data(json.utf8)
-        )
-        XCTAssertEqual(accepted, .unknown("goal"))
-    }
-
     // MARK: - Idea row model
 
     func testAChatIdeaRowCarriesTheChatGlyphAndTheWhy() throws {

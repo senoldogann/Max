@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The rows of the sidebar's "Chats" section: search, then every chat newest
 /// first, with the open one marked. The root owns the list and the actions;
-/// this only draws what `SideChatList` holds and collects a rename.
+/// this only draws what `SideChatList` holds and collects a rename or a delete.
 ///
 /// Text starts at `MacSidebarMetrics.labelInset`, the same inset as the
 /// destination labels above, so the sidebar has one left edge.
@@ -15,10 +15,13 @@ struct MacSidebarChats: View {
     let selectedChatID: String?
     let onOpen: (String) -> Void
     let onRename: (String, String) -> Void
+    let onDelete: (String) -> Void
 
     /// The chat being renamed, and the title the alert's field holds.
     @State private var renamingID: String?
     @State private var renameDraft = ""
+    /// The chat the delete confirmation is asking about.
+    @State private var deletingChat: DrawerSideChat?
 
     var body: some View {
         Group {
@@ -52,6 +55,7 @@ struct MacSidebarChats: View {
         } message: {
             MaxTheme.text("Use 1 to 120 characters.", style: .caption)
         }
+        .deleteChatConfirmation(chat: $deletingChat, onDelete: onDelete)
     }
 
     /// A rounded `surfaceMuted` field with a clear button. Typing drives the
@@ -109,7 +113,7 @@ struct MacSidebarChats: View {
         .padding(.leading, MacSidebarMetrics.labelInset)
     }
 
-    /// A failed load or rename, in words; the next load or search retries.
+    /// A failed load, rename or delete, in words; the next load or search retries.
     private func failureLine(_ failure: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: MacSidebarMetrics.iconGap) {
             MaxIcon.alert.image
@@ -128,7 +132,8 @@ struct MacSidebarChats: View {
     }
 
     /// One chat: its title over a one-line preview. Selecting it opens the
-    /// chat; the context menu renames it.
+    /// chat; the context menu renames or deletes it, and ⌫ on the focused
+    /// row asks to delete it.
     private func row(_ chat: DrawerSideChat) -> some View {
         let isSelected = chat.id == selectedChatID
         return Button {
@@ -152,12 +157,19 @@ struct MacSidebarChats: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Rename…") { beginRename(chat) }
+            Button("Delete chat…", role: .destructive) { deletingChat = chat }
+        }
+        .onDeleteCommand {
+            deletingChat = chat
         }
         .accessibilityLabel(chat.preview.map { "\(chat.title). \($0)" } ?? chat.title)
         .accessibilityHint("Opens the chat")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: "Rename") {
             beginRename(chat)
+        }
+        .accessibilityAction(named: "Delete chat") {
+            deletingChat = chat
         }
     }
 

@@ -6,16 +6,9 @@ import SwiftUI
 /// reach it says so and keeps search and compose waiting.
 extension IOSRootView {
 
-    /// A light dim over the live screen. The drawer slides over the screen, so the screen
-    /// stays visible at the right edge and never turns into a grey blur.
+    /// The dim over the live screen, which also closes the drawer on a tap.
     var drawerScrim: some View {
-        Color.black
-            .opacity(MaxTheme.Shadow.scrimOpacity)
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture(perform: closeDrawer)
-            .accessibilityLabel("Close the menu")
-            .transition(.opacity)
+        DrawerScrim(onClose: closeDrawer)
     }
 
     func drawer(width: CGFloat) -> some View {
@@ -30,6 +23,7 @@ extension IOSRootView {
             onSearch: { text in sideChatList?.setQuery(text) },
             onOpenSideChat: openSideChat,
             onRenameSideChat: renameSideChat,
+            onDeleteSideChat: deleteSideChat,
             onSettings: { openSettingsFromDrawer() },
             onNewChat: { openNewChatFromDrawer() }
         )
@@ -72,6 +66,16 @@ extension IOSRootView {
         Task { await sideChatList?.rename(id: id, title: title) }
     }
 
+    /// Deletes one side chat; when it was somehow the open one, the
+    /// session opens the newest remaining chat or a new one.
+    private func deleteSideChat(id: String) {
+        Task {
+            if await sideChatList?.delete(id: id) == true {
+                await chatSession?.conversationWasDeleted(id: id)
+            }
+        }
+    }
+
     private func openSettingsFromDrawer() {
         closeDrawer()
         isSettingsPresented = true
@@ -89,5 +93,30 @@ extension IOSRootView {
 
     func closeDrawer() {
         isDrawerPresented = false
+    }
+}
+
+/// A black dim over the live screen while the drawer is open, light in light mode and strong in
+/// dark mode, so the pushed-aside screen reads as inactive in both. The screen stays visible at
+/// the right edge and never turns into a grey blur. It is the accessible "Close the menu" button.
+struct DrawerScrim: View {
+    let onClose: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var dim: Double {
+        DrawerLayout.scrimOpacity(for: colorScheme)
+    }
+
+    var body: some View {
+        Color.black
+            .opacity(dim)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onClose)
+            .accessibilityElement()
+            .accessibilityLabel("Close the menu")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onClose() }
+            .transition(.opacity)
     }
 }

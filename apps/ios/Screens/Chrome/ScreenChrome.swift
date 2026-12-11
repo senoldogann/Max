@@ -32,11 +32,15 @@ struct MainScreenChrome: ViewModifier {
 
     /// Told where the chrome ends, so the report toast floats under it.
     @Environment(ReportToastAnchor.self) private var toastAnchor: ReportToastAnchor?
+    /// The open drawer hides the chrome, so only the dimmed content strip shows beside it.
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
 
     func body(content: Content) -> some View {
         content
             .topChromeBar {
                 chrome
+                    .opacity(isBehindDrawer ? 0 : 1)
+                    .accessibilityHidden(isBehindDrawer)
                     .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
                         toastAnchor?.chromeBottom = bottom
                     }

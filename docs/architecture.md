@@ -126,7 +126,14 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/conversations/{conversation_id}`
   returns one conversation as the list shows it, even before its first message, so an app opening a chat reads
-  its approval mode alongside its messages instead of fetching the whole list. `GET /v1/approvals?status=pending` lists
+  its approval mode alongside its messages instead of fetching the whole list.
+  `DELETE /v1/conversations/{conversation_id}` deletes a chat and, in one transaction, everything that belongs
+  to it — messages, runs, run events and approvals — answering 204, 404 for an unknown id, and 409 while the
+  chat has a queued or running run (the client stops it first). That check and the deletes share one write
+  transaction, so a send accepted meanwhile either refuses the delete or finds no chat. Activity and Feed rows
+  are read from runs, so a deleted scheduled chat leaves them too; stream readers of its runs are woken and
+  end. No files belong to a conversation under the data dir, so the rows are all of it.
+  `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   `status` repeats, so one request lists several statuses newest first across them all.
   Each approval carries its run's `conversation_id` and `conversation_title` (the schedule's prompt for
@@ -437,6 +444,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   starter itself, or a daily cron at a 05:00–11:59 hour whose prompt asks for a summary, brief or digest).
   Accepting it is like any recurring idea: a disabled `ask_risky` schedule. An accepted starter counts as
   dismissed, so it is never offered again, even after the owner deletes its schedule.
+  The apps do not accept: tapping an idea, the built-in one included, puts its title and why in the chat
+  composer for the owner to edit and send, and dismisses the idea so it is not offered again.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas

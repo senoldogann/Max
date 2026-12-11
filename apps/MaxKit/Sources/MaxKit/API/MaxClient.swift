@@ -183,6 +183,13 @@ public actor MaxClient {
         )
     }
 
+    /// Deletes one conversation and everything that belongs to it. maxd
+    /// answers 204 with no body, 404 for an unknown id, and 409 while the
+    /// chat has a queued or running run.
+    public func deleteConversation(id: String) async throws {
+        try await performVoid(.delete, path: "v1/conversations/\(id)")
+    }
+
     /// One conversation as the list shows it, with its approval mode, even
     /// before it has a message. maxd answers 404 for an unknown id.
     public func conversation(id: String) async throws -> ConversationOut {
@@ -341,13 +348,6 @@ public actor MaxClient {
     public func refreshIdeas() async throws -> String {
         let created: CreatedRun = try await perform(.post, path: "v1/ideas/refresh", query: [])
         return created.runID
-    }
-
-    /// Accepts one idea: a chat idea starts its conversation, a schedule
-    /// idea is saved disabled with `ask_risky`. maxd answers 404 for an
-    /// unknown id.
-    public func acceptIdea(id: String) async throws -> AcceptedIdea {
-        try await perform(.post, path: "v1/ideas/\(id)/accept", query: [])
     }
 
     /// Dismisses one idea. maxd answers 204 with no body, and 404 for an

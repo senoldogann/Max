@@ -106,7 +106,8 @@ struct MacRootView: View {
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
                         onOpen: openSideChat,
-                        onRename: renameSideChat
+                        onRename: renameSideChat,
+                        onDelete: deleteSideChat
                     )
                 } header: {
                     MaxTheme.text("Chats", style: .sectionHeader)
@@ -154,6 +155,13 @@ struct MacRootView: View {
         }
     }
 
+    /// Switches to the Chat destination with `text` in the composer for
+    /// the owner to edit and send, from a clicked idea.
+    func composeInChat(_ text: String) {
+        selection = .chat
+        connection.session?.insertIntoComposer(text)
+    }
+
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message.
     private func startNewChat() {
@@ -167,6 +175,18 @@ struct MacRootView: View {
     /// The list owns the reload and any rename failure.
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
+    }
+
+    /// Deletes one chat; when it was the open one, the session opens the
+    /// newest remaining chat or a new one, and the list reloads so the
+    /// open chat's row is marked again.
+    private func deleteSideChat(id: String) {
+        Task {
+            if await sideChatList?.delete(id: id) == true {
+                await connection.session?.conversationWasDeleted(id: id)
+                await reloadSideChats()
+            }
+        }
     }
 
     // MARK: - Connection

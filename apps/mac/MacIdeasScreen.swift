@@ -6,25 +6,18 @@ import SwiftUI
 /// title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer
-/// (`IdeasSession`, `ideaRowModel`). A schedule idea also shows its prompt
-/// and its cron in words. Each row's actions sit under its text, Accept
-/// first. Accepting a chat idea opens the new conversation in Chat;
-/// accepting a schedule idea says it was saved paused and offers Schedules.
+/// (`IdeasSession`, `ideaRowModel`, `ideaComposerText`). Each row is one
+/// button: clicking it switches to Chat with the idea in the composer,
+/// focused and not sent, and tells maxd the idea was taken so it is not
+/// offered again. A right click offers "Hide".
 struct MacIdeasScreen: View {
     @Bindable private var session: IdeasSession
-    private var onOpenConversation: (String) -> Void
-    private var onOpenSchedules: () -> Void
-    /// True after a schedule idea was accepted, until the notice is dismissed.
-    @State private var savedScheduleNote = false
+    /// Switches to Chat with this text in the composer.
+    private var onCompose: (String) -> Void
 
-    init(
-        session: IdeasSession,
-        onOpenConversation: @escaping (String) -> Void,
-        onOpenSchedules: @escaping () -> Void
-    ) {
+    init(session: IdeasSession, onCompose: @escaping (String) -> Void) {
         self.session = session
-        self.onOpenConversation = onOpenConversation
-        self.onOpenSchedules = onOpenSchedules
+        self.onCompose = onCompose
     }
 
     var body: some View {
@@ -34,10 +27,6 @@ struct MacIdeasScreen: View {
                 MaxTheme.text("Things Max could do for you, based on your goals.", style: .rowSubtitle)
                     .padding(.top, 4)
                     .padding(.bottom, MaxTheme.Spacing.sectionGap)
-                if savedScheduleNote {
-                    savedNotice
-                        .padding(.bottom, MaxTheme.Spacing.listRowVertical)
-                }
                 if let failure = session.inlineFailure {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, MaxTheme.Spacing.listRowVertical)
@@ -63,35 +52,6 @@ struct MacIdeasScreen: View {
         }
     }
 
-    /// The notice after a schedule idea was accepted: the engine saves it
-    /// paused, so the owner turns it on in Schedules before it can run.
-    private var savedNotice: some View {
-        HStack(spacing: 10) {
-            MaxIcon.check.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 16, height: 16)
-                .foregroundStyle(MaxTheme.ColorToken.statusGreen.color)
-                .accessibilityHidden(true)
-            MaxTheme.text("Added to Schedules, paused until you turn it on.", style: .caption)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Go to Schedules") {
-                savedScheduleNote = false
-                onOpenSchedules()
-            }
-            .buttonStyle(MacSecondaryButtonStyle())
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(
-            MaxTheme.ColorToken.surfaceMuted.color,
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-        )
-        .accessibilityElement(children: .contain)
-    }
-
     @ViewBuilder
     private var content: some View {
         if session.isLoading && !session.hasLoaded {
@@ -112,9 +72,8 @@ struct MacIdeasScreen: View {
             ForEach(session.ideas) { idea in
                 MacIdeaRow(
                     row: ideaRowModel(idea),
-                    schedule: scheduleIdeaPreview(idea),
                     isBusy: session.actingIdeaID != nil,
-                    onAccept: { accept(idea) },
+                    onOpen: { compose(idea) },
                     onHide: { Task { _ = await session.dismiss(idea) } }
                 )
                 Divider().overlay(MaxTheme.ColorToken.separator.color)
@@ -128,68 +87,46 @@ struct MacIdeasScreen: View {
         }
     }
 
-    private func accept(_ idea: Idea) {
-        Task {
-            guard let accepted = await session.accept(idea) else { return }
-            switch accepted {
-            case .chat(let conversationID, _):
-                onOpenConversation(conversationID)
-            case .schedule:
-                savedScheduleNote = true
-            case .unknown:
-                break
-            }
-        }
+    /// Opens Chat with the idea in the composer, then dismisses the idea in
+    /// maxd: dismissing only removes it and keeps it from coming back,
+    /// while accepting would start a run or save a schedule.
+    private func compose(_ idea: Idea) {
+        onCompose(ideaComposerText(idea))
+        Task { _ = await session.dismiss(idea) }
     }
 }
 
-/// What a schedule idea would run. Its time is not shown: the idea's cron
-/// is in UTC, so reading it as local time would be hours off.
-private struct ScheduleIdeaPreview {
-    let prompt: String
-}
-
-/// One idea row: the lightbulb tile, the title, the why, for a schedule
-/// idea its prompt on its own line, then Accept and Hide.
+/// One idea row: the tile, the title and the why, as one plain button over
+/// the whole row. A right click, or a VoiceOver action, hides the idea.
 private struct MacIdeaRow: View {
     let row: IdeaRowModel
-    let schedule: ScheduleIdeaPreview?
     let isBusy: Bool
-    let onAccept: () -> Void
+    let onOpen: () -> Void
     let onHide: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            MacRowTile(icon: row.icon, tint: row.tint)
-            VStack(alignment: .leading, spacing: 4) {
+        Button(action: onOpen) {
+            HStack(alignment: .top, spacing: 12) {
+                MacRowTile(icon: row.icon, tint: row.tint)
                 VStack(alignment: .leading, spacing: 4) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)
                     MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
                         .lineLimit(4)
-                    if let schedule {
-                        MaxTheme.verbatim(schedule.prompt, style: .caption)
-                            .lineLimit(2)
-                    }
                 }
-                .accessibilityElement(children: .combine)
-                HStack(spacing: 8) {
-                    Button("Accept", action: onAccept)
-                        .buttonStyle(MacPrimaryButtonStyle())
-                    Button("Hide", action: onHide)
-                        .buttonStyle(MacSecondaryButtonStyle())
-                }
-                .disabled(isBusy)
-                .padding(.top, 6)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Hide", action: onHide)
+                .disabled(isBusy)
+        }
+        .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
+        .accessibilityHint(Text("Opens the chat with this idea"))
+        .accessibilityAction(named: Text("Hide"), onHide)
     }
-}
-
-/// A schedule idea's prompt; nil for a chat idea.
-private func scheduleIdeaPreview(_ idea: Idea) -> ScheduleIdeaPreview? {
-    guard idea.kind == .schedule else { return nil }
-    return ScheduleIdeaPreview(prompt: idea.prompt)
 }

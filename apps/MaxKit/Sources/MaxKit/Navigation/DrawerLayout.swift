@@ -1,4 +1,5 @@
 import CoreGraphics
+import SwiftUI
 
 /// The drawer's geometry: its share of the screen, the live screen's slide and its corner radius.
 ///
@@ -25,4 +26,16 @@ public enum DrawerLayout {
     public static func mainScreenCornerRadius(isDrawerOpen: Bool) -> CGFloat {
         isDrawerOpen ? openCornerRadius : 0
     }
+
+    /// The black scrim's opacity over the live screen. Light mode keeps the light dim; dark mode
+    /// dims harder, because a light dim over the black chat leaves it at full brightness.
+    public static func scrimOpacity(for colorScheme: ColorScheme) -> Double {
+        colorScheme == .dark ? MaxTheme.Shadow.scrimOpacityDark : MaxTheme.Shadow.scrimOpacityLight
+    }
+}
+
+extension EnvironmentValues {
+    /// True while the drawer covers the live screen. The screen's floating chrome (the top
+    /// circles, the avatar and the composer) hides, so only the dimmed content strip shows.
+    @Entry public var maxIsBehindDrawer = false
 }
