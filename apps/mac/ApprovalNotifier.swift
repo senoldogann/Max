@@ -14,8 +14,9 @@ import os
 /// only Settings or the menu bar is open. It connects on its own and
 /// reconnects when polls keep failing, because maxd may have restarted and
 /// written a new local token. Each approval notifies at most once: its id
-/// is remembered before the notification is posted, and a reconnect keeps
-/// the remembered ids. Permission is asked the first time an approval
+/// is remembered before the notification is posted, and the remembered ids
+/// survive a relaunch in UserDefaults, so a pending approval never
+/// notifies twice. Permission is asked the first time an approval
 /// arrives, never at launch.
 @MainActor
 @Observable
@@ -35,6 +36,8 @@ final class ApprovalNotifier: NSObject {
     private var client: MaxClient?
     private var pollTask: Task<Void, Never>?
     private var failedPolls = 0
+    /// Ids of approvals already seen, so they never notify again; kept in
+    /// UserDefaults, so a relaunch does not re-post every pending approval.
     private var seenIDs: Set<String> = []
     /// Ids with a delivered notification still up, so it can be taken down
     /// once the approval is decided somewhere else.
@@ -47,6 +50,10 @@ final class ApprovalNotifier: NSObject {
     /// the first is awaiting maxd, which would send a decision twice.
     private var isFlushingQueuedDecisions = false
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
+    /// The remembered ids, as UserDefaults keys. Both sets are saved
+    /// together after every poll and every notification decision.
+    private static let seenIDsKey = "approvalNotifier.seenIDs"
+    private static let notifiedIDsKey = "approvalNotifier.notifiedIDs"
 
     private nonisolated static let categoryID = "approval-waiting"
     private static let allowActionID = "approval-allow"
@@ -55,6 +62,9 @@ final class ApprovalNotifier: NSObject {
 
     override init() {
         super.init()
+        let defaults = UserDefaults.standard
+        seenIDs = Set(defaults.stringArray(forKey: Self.seenIDsKey) ?? [])
+        notifiedIDs = Set(defaults.stringArray(forKey: Self.notifiedIDsKey) ?? [])
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         let allow = UNNotificationAction(
@@ -112,15 +122,30 @@ final class ApprovalNotifier: NSObject {
         }
         failedPolls = 0
         pendingCount = pending.count
+        // Saved on every exit below, so a relaunch never re-posts an
+        // approval this poll already remembered.
+        defer { saveRememberedIDs() }
         await flushQueuedDecisions()
         takeDownDecidedNotifications(pending: pending)
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)
         seenIDs.formUnion(fresh.map(\.id))
+        // The remembered ids only cover what is still pending: a decided
+        // approval never comes back, so its id leaves the stored set.
+        seenIDs = seenIDs.intersection(pending.map(\.id))
         guard !fresh.isEmpty, !isMainWindowKey else { return }
         guard await permissionGranted() else { return }
         for approval in fresh {
             await post(approval)
         }
+    }
+
+    /// The remembered ids, as UserDefaults arrays, so a relaunch keeps
+    /// them. An approval that was decided meanwhile leaves `seenIDs` on
+    /// the next poll, which prunes it to the pending list.
+    private func saveRememberedIDs() {
+        let defaults = UserDefaults.standard
+        defaults.set(Array(seenIDs), forKey: Self.seenIDsKey)
+        defaults.set(Array(notifiedIDs), forKey: Self.notifiedIDsKey)
     }
 
     private func takeDownDecidedNotifications(pending: [Approval]) {
@@ -154,7 +179,8 @@ final class ApprovalNotifier: NSObject {
     private func post(_ approval: Approval) async {
         let content = UNMutableNotificationContent()
         content.title = String(localized: "Max is waiting for you")
-        content.body = approval.summary
+        // The localized question, never the engine's English debug summary.
+        content.body = approvalListTitle(for: approval, locale: .current)
         content.sound = .default
         content.categoryIdentifier = Self.categoryID
         content.userInfo = [Self.approvalIDKey: approval.id]
@@ -221,6 +247,7 @@ final class ApprovalNotifier: NSObject {
     /// such as a 409 for an approval decided elsewhere, is final.
     private func send(_ decision: (id: String, allow: Bool), with client: MaxClient) async {
         notifiedIDs.remove(decision.id)
+        saveRememberedIDs()
         do {
             _ = try await client.decideApproval(id: decision.id, allow: decision.allow)
         } catch where isConnectionError(error) {

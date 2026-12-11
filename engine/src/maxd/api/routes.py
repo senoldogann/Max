@@ -115,7 +115,7 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
-def _version_router() -> APIRouter:
+def _version_router(settings: Settings) -> APIRouter:
     # Version discovery stays reachable for an older app (so it can be
     # told to update), but still device-authenticated as before.
     versioned = APIRouter(dependencies=[Depends(require_device_token)])
@@ -128,6 +128,7 @@ def _version_router() -> APIRouter:
             engine_version=__version__,
             engine_build=engine_build,
             chat_queue=True,
+            push_available=settings.apns_configured,
         )
 
     return versioned
@@ -149,7 +150,7 @@ def register_routes(
     protected = APIRouter(
         dependencies=[Depends(require_device_token), Depends(require_api_version)]
     )
-    versioned = _version_router()
+    versioned = _version_router(settings)
 
     register_conversations(protected, parts.conversation_store, parts.run_store)
     _register_message_route(protected, parts.launcher)

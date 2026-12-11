@@ -37,6 +37,7 @@ extension ChatSession {
                 return round.server
             }
             engineHasQueue = info.chatQueue == true
+            enginePushAvailable = info.pushAvailable
         }
         var opened: OpenedConversation?
         let connection: ChatConnection

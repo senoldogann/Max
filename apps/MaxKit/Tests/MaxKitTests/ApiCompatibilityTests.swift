@@ -51,4 +51,22 @@ final class ApiCompatibilityTests: XCTestCase {
         XCTAssertEqual(decoded, server(3))
         XCTAssertEqual(compatibility(server: decoded, client: .current), .ok)
     }
+
+    func testVersionDecodesPushAvailability() throws {
+        let off = Data(
+            #"{"api_version":3,"engine_version":"0.1.0","push_available":false}"#.utf8
+        )
+        XCTAssertEqual(
+            try JSONDecoder().decode(VersionOut.self, from: off).pushAvailable, false
+        )
+        let on = Data(
+            #"{"api_version":3,"engine_version":"0.1.0","push_available":true}"#.utf8
+        )
+        XCTAssertEqual(
+            try JSONDecoder().decode(VersionOut.self, from: on).pushAvailable, true
+        )
+        // An older engine never said: the phone keeps asking as before.
+        let old = Data(#"{"api_version":3,"engine_version":"0.1.0"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(VersionOut.self, from: old).pushAvailable)
+    }
 }

@@ -64,6 +64,7 @@ extension ChatSession {
                 return
             }
             engineHasQueue = info.chatQueue == true
+            enginePushAvailable = info.pushAvailable
             consecutiveFailures = 0
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
             flushPendingPosts()

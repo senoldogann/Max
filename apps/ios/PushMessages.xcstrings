@@ -49,6 +49,22 @@
         }
       }
     },
+    "Notifications are off on your Mac, so Max cannot push to this iPhone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications are off on your Mac, so Max cannot push to this iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler Mac’inde kapalı, bu yüzden Max bu iPhone’a bildirim gönderemiyor."
+          }
+        }
+      }
+    },
     "Turn on" : {
       "localizations" : {
         "en" : {

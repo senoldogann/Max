@@ -27,12 +27,19 @@ public func hexPushToken(_ token: Data) -> String {
 /// (`approval`, `run_finished` or `run_blocked`) at the top level, next to
 /// `aps`; an approval also carries a string `approval_id` and `summary`,
 /// and its `aps.category` is `APPROVAL`; the run kinds carry a string
-/// `run_id`. Decoding lives here alone, so a key change on the engine
-/// side is a one-file change.
+/// `run_id`, and a blocked run also carries an optional integer
+/// `resets_at`, the epoch second its usage window resets, when the
+/// provider said so. A desktop block never carries one. Decoding lives
+/// here alone, so a key change on the engine side is a one-file change.
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
     case runFinished
-    case runBlocked
+    /// A run blocked on a used-up usage window: the reset second is nil
+    /// when the provider did not say, or the block is a desktop one.
+    /// The owner reads it from the blocked run's activity row, which
+    /// formats the same reset from the feed; the push body stays the
+    /// engine's text.
+    case runBlocked(resetsAt: Int?)
 }
 
 /// Decodes a notification's user info into its kind, or nil when the
@@ -46,7 +53,7 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     case "run_finished":
         return .runFinished
     case "run_blocked":
-        return .runBlocked
+        return .runBlocked(resetsAt: userInfo["resets_at"] as? Int)
     case "approval":
         return approvalKind(userInfo: userInfo)
     default:

@@ -227,7 +227,7 @@ public func enrollMacProofKey(
 /// instead of the generic not-available line (section 1).
 public func looseningFailureText(for error: Error, locale: Locale) -> String {
     guard let failure = error as? DeviceProofFailure else {
-        return decisionErrorMessage(for: error)
+        return ownerFacingErrorText(for: error)
     }
     #if os(macOS)
         if failure == .notAvailable {

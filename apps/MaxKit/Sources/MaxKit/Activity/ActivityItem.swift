@@ -15,10 +15,12 @@ public enum ActivityIcon: String, Codable, CaseIterable, Sendable {
     case alert
 }
 
-/// What state a row is in: waiting for the owner's decision, or the run's
-/// outcome once it ends. Mirrors the engine's `ActivityState`.
+/// What state a row is in: waiting for the owner's decision, running
+/// while the run is still in flight, or the run's outcome once it ends.
+/// Mirrors the engine's `ActivityState`.
 public enum ActivityState: String, Codable, CaseIterable, Sendable {
     case waiting
+    case running
     case finished
     case failed
     case interrupted
@@ -101,7 +103,9 @@ extension ActivityMappingError: LocalizedError {
 /// names the approval a waiting run asked for, so the row can open it; every
 /// other row carries nil, and an older maxd sends no key at all. `state`
 /// says what the row is, so a waiting row is told from a finished one of
-/// the same kind, and `approvalSummary` carries the raw approval summary
+/// the same kind, and a running row from either; a running row carries an
+/// `approvalID` while it waits on an approval, and no `approvalSummary`.
+/// `approvalSummary` carries the raw approval summary
 /// without the English prefix in `detail`, so the row can format its own
 /// localized prefix around it; every other row carries nil. `titleKind`
 /// says what `title` is: the run's prompt, or one of the engine's own
@@ -123,8 +127,9 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var errorCode: RunErrorCode? = nil
     public var errorDetail: RunErrorDetail? = nil
     /// What Max did, in words' worth of kinds: the row's second line.
-    /// Empty for a waiting, failed or interrupted row, and for an older
-    /// maxd that sends no `actions` key at all.
+    /// Empty for a waiting, failed or interrupted row, for a running row
+    /// that has not used a tool yet, and for an older maxd that sends no
+    /// `actions` key at all.
     public var actions: [ActivityActionKind] = []
     public var conversationTitle: String? = nil
     public var isMainChat: Bool = false
@@ -316,16 +321,23 @@ public func activityActionsText(for item: ActivityItem, locale: Locale) -> Strin
 
 /// The row's second line under what was asked: which side chat or
 /// schedule the run came from, then what Max did in words. Nil when the
-/// row has no actions, because then the detail (the error, the approval)
-/// is the second line.
+/// row has no actions and is not running, because then the detail (the
+/// error, the approval) is the second line.
 ///
+/// A running row always says so first: with no tool used yet it reads
+/// just "Running", and with tools it reads "Running · Searched the web".
 /// Only what tells rows apart is kept: the owner has one main chat, so it
 /// is never named, and "Replied" is true of every run, so it shows only
 /// beside another action. A main-chat run that only replied has an empty
 /// second line, never the engine's raw tool list.
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
-    guard !item.actions.isEmpty else { return nil }
     var parts: [String] = []
+    if item.state == .running {
+        parts.append(
+            String(localized: LocalizedStringResource("Running", locale: locale, bundle: .module))
+        )
+    }
+    guard !item.actions.isEmpty || item.state == .running else { return nil }
     if let origin = activityOriginText(for: item, locale: locale) { parts.append(origin) }
     let telling = item.actions.filter { $0 != .replied }
     if !telling.isEmpty {
@@ -353,8 +365,10 @@ private func activityOriginText(for item: ActivityItem, locale: Locale) -> Strin
 /// The detail a row shows, in the given locale.
 ///
 /// A waiting row formats the localized prefix around the raw approval
-/// summary. Failed rows localize known run codes; a restarted row keeps
-/// the original owner prompt or localizes the engine-owned label instead.
+/// summary. A running row says it is running, never the engine's raw
+/// tool list in `detail`. Failed rows localize known run codes; a
+/// restarted row keeps the original owner prompt or localizes the
+/// engine-owned label instead.
 public func activityDetailText(for item: ActivityItem, locale: Locale) -> String {
     if item.state == .waiting, let summary = item.approvalSummary {
         return String(
@@ -362,6 +376,9 @@ public func activityDetailText(for item: ActivityItem, locale: Locale) -> String
                 "Waiting for your approval: \(summary)", locale: locale, bundle: .module
             )
         )
+    }
+    if item.state == .running {
+        return String(localized: LocalizedStringResource("Running", locale: locale, bundle: .module))
     }
     if item.titleKind == .restarted {
         if let kind = item.engineTitleKind,

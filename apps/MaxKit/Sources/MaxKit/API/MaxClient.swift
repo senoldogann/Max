@@ -80,7 +80,17 @@ public actor MaxClient {
     }
 
     /// Keep a journal scoped to the paired endpoint; never store the token itself.
+    /// The token stays out of the scope on purpose: maxd rotates it, and a
+    /// rotated token must not orphan the messages still waiting in the journal.
     func pendingChatScope() -> String {
+        let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)".utf8)
+        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The scope older builds kept the journal under: it also hashed the
+    /// device token, so a rotated token orphaned the journal. Read only to
+    /// move that journal into `pendingChatScope()`.
+    func legacyPendingChatScope() -> String {
         let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)\0\(deviceToken)".utf8)
         return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
     }
@@ -187,13 +197,17 @@ public actor MaxClient {
 
     /// The approvals in one status, newest first. maxd takes a limit of 1 to 100.
     public func listApprovals(status: ApprovalStatus, limit: Int) async throws -> [Approval] {
+        try await listApprovals(statuses: [status], limit: limit)
+    }
+
+    /// The approvals in these statuses, newest first across them all, in one
+    /// request instead of one per status. The limit covers the combined list.
+    public func listApprovals(statuses: [ApprovalStatus], limit: Int) async throws -> [Approval] {
         try await perform(
             .get,
             path: "v1/approvals",
-            query: [
-                URLQueryItem(name: "status", value: status.rawValue),
-                URLQueryItem(name: "limit", value: String(limit)),
-            ]
+            query: statuses.map { URLQueryItem(name: "status", value: $0.rawValue) }
+                + [URLQueryItem(name: "limit", value: String(limit))]
         )
     }
 
@@ -246,12 +260,19 @@ public actor MaxClient {
 
     // MARK: - Activity
 
-    /// The newest activity rows, newest first. The engine caps `limit` at 200.
+    /// The newest activity rows, newest first, including runs still in
+    /// flight: the app asks for them with `include_running`, because an
+    /// engine that never got the question sends only finished and waiting
+    /// rows, and an app that cannot decode the state would lose the whole
+    /// feed on one. The engine caps `limit` at 200.
     public func listActivity(limit: Int) async throws -> [ActivityItem] {
         try await perform(
             .get,
             path: "v1/activity",
-            query: [URLQueryItem(name: "limit", value: String(limit))]
+            query: [
+                URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "include_running", value: "true"),
+            ]
         )
     }
 

@@ -24,6 +24,29 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     var phase: Phase = .waiting
 }
 
+/// Moves the messages waiting under this endpoint's legacy journal scope
+/// into the current one. The legacy scope also hashed the device token, so
+/// it is computed from the token in hand: only this endpoint's journal ever
+/// moves, never one kept for another Mac. A missing legacy folder is the
+/// usual case and moves nothing; the folder is removed once it is empty.
+func migrateLegacyPendingChatScope(root: URL, legacyScope: String, currentScope: String) throws {
+    let manager = FileManager.default
+    let legacy = root.appendingPathComponent(legacyScope, isDirectory: true)
+    guard legacyScope != currentScope, manager.fileExists(atPath: legacy.path) else { return }
+    let current = root.appendingPathComponent(currentScope, isDirectory: true)
+    let files = try manager.contentsOfDirectory(at: legacy, includingPropertiesForKeys: nil)
+    for file in files where UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil {
+        try manager.createDirectory(
+            at: current, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        try manager.moveItem(at: file, to: current.appendingPathComponent(file.lastPathComponent))
+    }
+    if try manager.contentsOfDirectory(at: legacy, includingPropertiesForKeys: nil).isEmpty {
+        try manager.removeItem(at: legacy)
+    }
+}
+
 /// Private per-message journal, separate from evictable chat history.
 /// Only a successful engine acknowledgement deletes a submitted message.
 struct PendingChatStore: Sendable {

@@ -198,10 +198,10 @@ private struct ApprovalHistoryRow: View {
     }
 }
 
-/// The words of one approval row: the localized question, the engine's
-/// summary in two lines, the chat or scheduled job it came from, and a
-/// last caption (the time, or the status and time) after an optional
-/// status dot.
+/// The words of one approval row: the localized question, the chat or
+/// scheduled job it came from, and a last caption (the time, or the status
+/// and time) after an optional status dot. The engine's English summary
+/// is never shown.
 private struct ApprovalRowText: View {
     let approval: Approval
     let meta: String
@@ -210,8 +210,6 @@ private struct ApprovalRowText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             MaxTheme.verbatim(approvalListTitle(for: approval, locale: .current), style: .body)
-            MaxTheme.verbatim(approval.summary, style: .rowSubtitle)
-                .lineLimit(2)
             MaxTheme.verbatim(approvalSourceText(for: approval, locale: .current), style: .caption)
                 .lineLimit(1)
             if !meta.isEmpty {

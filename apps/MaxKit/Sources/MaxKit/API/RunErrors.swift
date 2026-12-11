@@ -36,11 +36,26 @@ public struct RunErrorDetail: Codable, Hashable, Sendable {
     public let kind: String
     public let requiredProvider: String?
     public let configuredProvider: String?
+    /// When the provider says the usage limit resets, as epoch seconds.
+    /// Nil when the provider does not say, so older readers see the same
+    /// shape as before.
+    public let resetsAt: Int?
+
+    public init(
+        kind: String, requiredProvider: String? = nil,
+        configuredProvider: String? = nil, resetsAt: Int? = nil
+    ) {
+        self.kind = kind
+        self.requiredProvider = requiredProvider
+        self.configuredProvider = configuredProvider
+        self.resetsAt = resetsAt
+    }
 
     enum CodingKeys: String, CodingKey {
         case kind
         case requiredProvider = "required_provider"
         case configuredProvider = "configured_provider"
+        case resetsAt = "resets_at"
     }
 }
 
@@ -100,6 +115,9 @@ public func runErrorText(for failure: MessageFailureOut, locale: Locale) -> Stri
 private func specificRunError(code: RunErrorCode, detail: RunErrorDetail, locale: Locale) -> String? {
     let copy: LocalizedStringResource
     switch (code, detail.kind) {
+    case (.quota, "quota"):
+        guard let resetsAt = detail.resetsAt else { return nil }
+        return quotaResetText(resetsAt: resetsAt, now: .now, locale: locale)
     case (.interrupted, "owner_stopped"):
         copy = .init("Stopped by the owner.", locale: locale, bundle: .module)
     case (.interrupted, "engine_restarted"):
@@ -122,4 +140,30 @@ private func specificRunError(code: RunErrorCode, detail: RunErrorDetail, locale
         return nil
     }
     return String(localized: copy)
+}
+
+/// The quota sentence with the reset time, in the owner's language: the
+/// provider's reset moment as a relative time, never parsed out of its
+/// English message. A reset that already passed reads as the plain quota
+/// sentence, since no time is left to name.
+public func quotaResetText(resetsAt: Int, now: Date, locale: Locale) -> String {
+    let resetDate = Date(timeIntervalSince1970: TimeInterval(resetsAt))
+    guard resetDate > now else {
+        return String(
+            localized: LocalizedStringResource(
+                "Your model provider’s usage limit was reached.",
+                locale: locale, bundle: .module
+            )
+        )
+    }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = locale
+    formatter.unitsStyle = .full
+    let relative = formatter.localizedString(for: resetDate, relativeTo: now)
+    return String(
+        localized: LocalizedStringResource(
+            "Your model provider’s usage limit was reached. It resets \(relative).",
+            locale: locale, bundle: .module
+        )
+    )
 }

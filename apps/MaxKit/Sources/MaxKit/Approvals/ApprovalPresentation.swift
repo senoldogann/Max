@@ -57,8 +57,7 @@ public func approvalRowPresentation(for approval: Approval) -> ApprovalRowPresen
 
 /// The headline of an approval in the lists: the same localized question
 /// the chat card asks ("Max bu siteyi açsın mı?"), never the engine's own
-/// summary, which stays as the line under it. An older engine that sent no
-/// title key reads as the generic title.
+/// summary. An older engine that sent no title key reads as the generic title.
 public func approvalListTitle(for approval: Approval, locale: Locale) -> String {
     approvalTitleText(
         key: approval.titleKey,
@@ -154,8 +153,10 @@ public func approvalIconGlyph(_ icon: ApprovalIcon) -> MaxIcon {
 }
 
 /// One detail row as the card draws it: a localized label for the labels the
-/// engine is known to send, the value verbatim, and a mask in place of a
-/// sensitive value so a raw secret can never render even if one arrived.
+/// engine is known to send, a value the owner can read (a bundle id as its
+/// app name, an action id as its words, never the raw id), and a mask in
+/// place of a sensitive value so a raw secret can never render even if one
+/// arrived.
 public struct ApprovalDetailRow: Equatable, Sendable {
     public var label: String
     public var value: String
@@ -172,8 +173,22 @@ public func approvalDetailRows(
     details.map { detail in
         ApprovalDetailRow(
             label: approvalDetailLabel(detail.label, locale: locale),
-            value: detail.sensitive ? "••••••••" : detail.value
+            value: approvalDetailValue(detail, locale: locale)
         )
+    }
+}
+
+/// The value the card shows for one detail row: a mask for a sensitive
+/// value, an app name for a bundle id, words for an action id, and any
+/// other value verbatim, since only those two labels carry engine ids.
+private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
+    if detail.sensitive {
+        return "••••••••"
+    }
+    switch detail.label {
+    case "App": return displayName(forBundleID: detail.value)
+    case "Action": return approvalActionLabel(detail.value, locale: locale)
+    default: return detail.value
     }
 }
 

@@ -79,6 +79,10 @@ public final class ChatSession {
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
+    /// Whether the engine reports this Mac can send pushes; nil from an
+    /// older engine, which never said. The iPhone asks for notification
+    /// permission only when pushes can arrive.
+    public internal(set) var enginePushAvailable: Bool?
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
@@ -228,18 +232,4 @@ public final class ChatSession {
         approvalMode = conversationApprovalMode(conversation)
         return conversation.id
     }
-}
-
-/// The message the approval card shows when sending a decision fails: the
-/// `detail` maxd answered with, such as its 409 for an approval that is no
-/// longer pending, and the error's own words otherwise.
-func decisionErrorMessage(for error: Error) -> String {
-    if let clientError = error as? MaxClientError,
-        case .http(_, let body) = clientError,
-        let fields = try? JSONDecoder().decode([String: String].self, from: Data(body.utf8)),
-        let detail = fields["detail"]
-    {
-        return detail
-    }
-    return ownerFacingErrorText(for: error)
 }
