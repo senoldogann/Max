@@ -253,6 +253,27 @@ def _waiting_item(
     )
 
 
+def _outcome(
+    kind: ActivityKind,
+    prompt: str | None,
+    scheduled: bool,
+    error_message: str | None,
+    events: list[RunEvent],
+) -> tuple[ActivityTitleKind, str, str, ActivityState, tuple[ActivityActionKind, ...]]:
+    """A finished row's title, detail, state and actions, by kind."""
+    if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
+        # Startup recovery cut this run short: say so, and show what the
+        # owner had asked for. The row links through conversation_id,
+        # the same way every other row links.
+        return "restarted", RESTARTED_TITLE, prompt_excerpt(prompt), "interrupted", ()
+    title_kind, title = _title(prompt, scheduled)
+    if kind in ("failed", "interrupted"):
+        state: ActivityState = "interrupted" if kind == "interrupted" else "failed"
+        return title_kind, title, error_message or "", state, ()
+    names = _tool_names(events)
+    return title_kind, title, ", ".join(names), "finished", action_kinds(names)
+
+
 def _item(
     run: Run,
     events: list[RunEvent],
@@ -279,28 +300,9 @@ def _item(
     if kind is None:
         return None
     prompt = _prompt(run, run_prompts, schedule_prompts)
-    actions: tuple[ActivityActionKind, ...] = ()
-    if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
-        # Startup recovery cut this run short: say so, and show what the
-        # owner had asked for. The row links through conversation_id,
-        # the same way every other row links.
-        title_kind: ActivityTitleKind = "restarted"
-        title = RESTARTED_TITLE
-        detail = prompt_excerpt(prompt)
-    elif kind in ("failed", "interrupted"):
-        title_kind, title = _title(prompt, run.schedule_id is not None)
-        detail = error_message or ""
-    else:
-        title_kind, title = _title(prompt, run.schedule_id is not None)
-        names = _tool_names(events)
-        detail = ", ".join(names)
-        actions = action_kinds(names)
-    if kind == "interrupted":
-        state: ActivityState = "interrupted"
-    elif kind == "failed":
-        state = "failed"
-    else:
-        state = "finished"
+    title_kind, title, detail, state, actions = _outcome(
+        kind, prompt, run.schedule_id is not None, error_message, events
+    )
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,
