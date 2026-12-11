@@ -282,9 +282,9 @@ class ApprovalStore:
         ``decision_credential`` checks the credential (task 215); it,
         the challenge consumption and the decision share one BEGIN
         IMMEDIATE transaction, the row records which credential decided
-        it, and a proof failure writes nothing and raises
-        ``DeviceProofError``. None when the approval is no longer
-        pending, its run ended, or the device is gone.
+        it, and a refusal writes nothing and raises ``DeviceProofError``
+        or ``DeviceKeyRequiredError``. None when the approval is no
+        longer pending, its run ended, or the device is gone.
         """
         status: ApprovalResolution = "allowed" if allow else "denied"
         now = _now()

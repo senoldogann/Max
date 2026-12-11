@@ -5,6 +5,7 @@ import logging
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.view import BrowserView
+from maxd.live.handoff import OwnerControl
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,10 @@ class BrowserService:
         self._closed = False
         #: maxd's own ports: the browser tools never open a local page on them.
         self.engine_ports = config.engine_ports
+        #: Who holds control of each run's live view. It lives here because the
+        #: live route and the run's tools share this service, and a run's end
+        #: reaches it through ``close_run``.
+        self.owner_control = OwnerControl()
 
     def actions(self, run_id: str) -> asyncio.Lock:
         """The lock for this run's page work.
@@ -92,6 +97,7 @@ class BrowserService:
         A held tab stays for ``handoff_keep_seconds`` and is closed when that
         time runs out, so the owner can finish what the run handed over.
         """
+        self.owner_control.forget(run_id)
         if run_id in self._held and not self._closed:
             self._held.discard(run_id)
             previous = self._keep.pop(run_id, None)
