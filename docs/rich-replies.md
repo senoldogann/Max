@@ -539,25 +539,29 @@ runs after its target is stored.
 Each phase ends with the owner using it in a real chat before the next starts, as the build order in
 `docs/architecture.md` asks. Building starts after the feature freeze.
 
-## Open questions
+## Decisions
 
-1. **Card placement.** Do cards draw inside the bubble at its width, or leave the bubble and draw
-   full width? This note keeps them inside until the owner says otherwise.
-2. **Option count.** Is 2 to 4 right, or should a question allow up to 6?
-3. **Ask again.** May Max ask a second question in a later turn, or is one open question per chat
-   enough?
-4. **Tailoring the answer.** When the owner taps an option, is the sent message exactly the option
-   label, or does the engine add "I choose:" so the transcript reads well?
-5. **Previews on by default.** Is Settings → Privacy enough, or should previews start off and be
-   turned on per conversation?
-6. **Card sources.** May the model pass any `https` image, or only an image from the card's domain?
-   This note accepts any `https` image and lets the guard refuse it.
-7. **A deleted reply target.** Keep the snippet in the reply's own row, or only the id and show
-   "Original message was deleted"?
-8. **What the reply chip shows.** The whole quoted message with its card highlighted, or only the
-   card? This note shows the card.
-9. **Chrome words.** "Update Max", "Open" and "selected" are localized; confirm English and Turkish
-   with the other engine copy.
+Settled by the lead under the owner's delegation (2026-12-11).
+
+1. **Card placement.** Cards draw inside the reply bubble. A bubble that carries cards takes the
+   full column width, so cards are never cramped. Wide content scrolls sideways inside the card,
+   like tables from #233.
+2. **Option count.** 2 to 4 options. Four matches the Mac's 1 to 4 keys. More than four reads as
+   a menu, and the tool description already says to ask only when the options lead to different
+   work.
+3. **Ask again.** Max may ask again in a later turn. Only one question is open at a time: a new
+   question folds the older unanswered one to "Not answered".
+4. **The sent answer.** The sent message is exactly the option label (or the typed "Other" text).
+   `reply_to` links it to the question, so the model has the context. The engine adds no
+   "I choose:" prefix.
+5. **Previews.** Link previews are on by default, with an off switch in Settings → Privacy. The
+   engine fetches them, so the phone's IP address never reaches the site.
+6. **Card images.** Any `https` image is accepted. The engine fetches it through the same network
+   guard as the browser, so local and private addresses are refused.
+7. **A deleted reply target.** Only the id is kept. When the target message is gone, the chip
+   reads "Original message was deleted"; a deleted message leaves no copy behind.
+8. **The reply chip.** It shows only the card that was replied to.
+9. **Chrome words.** "Update Max" / "Max'i güncelle", "Open" / "Aç", "Selected" / "Seçildi".
 
 ## Alternatives considered
 
