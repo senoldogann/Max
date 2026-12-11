@@ -281,6 +281,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 
 - **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
   repo or the phone.
+  The proposed [connector credentials](connectors.md) would also use non-synchronizing,
+  device-bound Mac Keychain items and short-lived maxd memory, never the phone or a model CLI.
+  The account reference in SQLite is not a token; pending revocations use a separate Keychain item.
 - **Settings:** each setting comes from its `MAX_*` environment variable, then `<data_dir>/settings.json`
   (version 1, strict schema), then the default; an empty environment variable or file value counts as unset.
   The file holds only `provider`, `opencode_go_model`, `public_url`, `tailnet_port` and the three APNs ids; it
@@ -297,7 +300,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Versions:** maxd and the apps exchange one shared API version on connect. API 2 requires
   `title_kind` in conversation responses. An API 2 app connected to an API 1 engine asks to update Max
   on the Mac; an API 1 app connected to an API 2 engine asks to update the app. A mismatch is handled
-  before loading conversation data.
+  before loading conversation data. The proposed connector catalog cannot register tools
+  until API 3 and the reviewed [Permissions](permissions.md) registry are active;
+  API 2 advertises no usable connectors.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

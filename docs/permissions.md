@@ -73,6 +73,25 @@ race, no usable key or failed biometric check writes nothing. Security review mu
 validate platform key handling and the trusted enrollment assumptions before code ships;
 a paired bearer alone must never suffice to loosen policy.
 
+## Later: connector policy
+
+The [Connectors proposal](connectors.md) is not part of the seven-row launch. When the
+owner approves that later release, the trusted policy registry adds stable IDs such as
+`connector.google_calendar.read` in the same store and revision, with the same
+conditional category PATCH and biometric proof. Inherit means Ask for connector reads
+in both modes. API 3, the complete registry and a compatible client are prerequisites;
+an incomplete or inactive registry never registers connector tools. No separate policy
+endpoint or alternate grant overrides Block.
+
+Before a connector returns external data to a run, the run authority records that fact.
+This is monotonic for the run, not an owner-editable setting. Browser navigation and
+outbound effects, desktop actions and eligible memory writes then require Ask in either
+mode, even with an Allow on their general category. Block still wins. The dispatch check
+uses both current policy revision and the run's external-data flag; an earlier allowance
+does not apply after the flag changes. Approvals use trusted action and destination
+metadata, not provider text. Automatic memory, Ideas, schedules and helper runs must
+not receive an unmarked copy; the pilot does not export connector results to those inputs.
+
 ## Approvals and running work
 
 The current `ApprovalStore.open` in `store/approvals.py` requires

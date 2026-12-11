@@ -1,119 +1,173 @@
 # Connectors: a small, owner-approved catalog
 
-**Status: proposed.** Task #131. This note changes no product behavior. [Permissions](permissions.md)
-reserves Connectors as a placeholder in its first release. Activate this screen only after the
-connector policy, account setup, and two independent reviews are ready. The owner picks the
-initial catalog and rollout scope.
+**Status: proposed.** Task #131, revised after OAuth and tool-policy review. No behavior changes.
+[Permissions](permissions.md) reserves the Connectors row as a placeholder in its first release.
+Connecting accounts is a later release. The owner chooses the project, pilot scopes and data
+destinations after independent review; this note does not authorize implementation.
 
-## What to ship first
+## Catalog and pilot
 
-A connector is a known account, with a small set of tools and its own revocable permission.
-Mac and iPhone show the same **Available** and **Connected** tabs, search by name or purpose,
-and use the shipped catalog for Featured, categories, “See all,” an approved brand icon and a
-one-line description. Connected shows the real account and state, not the last successful
-screen. Technical scope details stay one tap away. Both clients use EN/TR labels for Connect,
-Finish on your Mac, Connected, Reconnect, Disconnect and Temporarily unavailable.
+A connector is a known account, with a small set of tools and a revocable grant. Mac and iPhone
+share **Available** and **Connected** tabs, search, Featured and category sections, shipped
+brand icons and a one-line description. Connected shows the daemon's actual state. Both UIs use
+English and Turkish for Connect / Bağla, Finish on your Mac / Mac’inde tamamla, Connected / Bağlı,
+Reconnect / Yeniden bağla, Disconnect / Bağlantıyı kes, and Temporarily unavailable /
+Geçici olarak kullanılamıyor. Show the data, permission and retention summary before consent.
 
-| Order | Connector | Useful first action | Narrow initial grant |
-| --- | --- | --- | --- |
-| 1 | Google Calendar | Find available time or explain today's meetings | Events on calendars the owner owns, [calendar.events.owned.readonly](https://developers.google.com/workspace/calendar/api/auth); no event/invite writes |
-| 2 | Gmail | Find a message by subject and summarize a selected thread | [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes), restricted; read only, no send, draft edit or trash; defer until scope and model-processing review passes |
-| 3 | Google Drive | Find or read a file the owner chose in Google Picker | [drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), limited to selected files; Google permits edits to those files, but Max exposes only typed reads and grants no model direct access to the token |
+- **Google Calendar first:** one built-in operation, list events from the owner's primary owned
+  calendar. Use [calendar.events.owned.readonly](https://developers.google.com/workspace/calendar/api/auth),
+  a sensitive Calendar event scope. [Events:list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+  accepts it and supports the literal `primary` calendar. Do not list the account's calendars
+  with that token; [CalendarList:list](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list)
+  has separate scopes. Additional calendars and invitation/event writes are out of scope.
+- **Gmail later:** a separate review before reading a selected thread. [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes)
+  is restricted. Beyond an applicable personal-use or internal exception, submit it for
+  [restricted-scope verification and any required CASA assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
+  Do not treat personal use as permission to share mail with a model, or enable sending or editing.
+- **Drive is not in this proposal's catalog or acceptance:** [drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+  is neither sensitive nor restricted and narrows access to selected files, but the
+  [standard web Picker](https://developers.google.com/workspace/drive/picker/guides/web-picker)
+  needs an OAuth access token in browser JavaScript and a configured origin. No such origin or
+  browser-token boundary is approved. Neither hand a credential to JavaScript nor substitute
+  the broader all-Drive scope. Revisit in a separate proposal.
 
-Recommend built-in, typed Calendar reads for the first pilot. A local adapter owns endpoints,
-output bounds, error handling and permissions, with no arbitrary tool discovery. The cost is
-maintaining a few API operations. For Drive, validate [Picker configuration](https://developers.google.com/workspace/drive/picker/guides/web-picker)
-before calling the selection flow done. Do not silently substitute broad all-Drive access.
-If provider-side read-only is required even for selected files, defer that pilot rather than
-hide the difference between the Google grant and Max's narrower tools.
+A local, typed adapter is the smaller first pilot: allowlisted provider endpoint, bounded
+result, stable policy ID, no runtime tool discovery. The tradeoff is maintaining the API
+mapping. [Google documents first-party Workspace MCP endpoints and personal desktop clients](https://developers.google.com/workspace/guides/configure-mcp-servers).
+A later approved experiment may compare the same one Calendar read with setup clicks, p50/p95
+latency, scope behavior, cancellation and auth errors. Any remote transport runs inside maxd;
+never configure it directly in an underlying model CLI or give that CLI a connector secret.
+Pin HTTPS host, OAuth issuer and resource, grant, and allowed tool schemas; require the
+[MCP authorization boundary](https://modelcontextprotocol.io/specification/latest/basic/authorization).
+Reject unexpected redirects, tokens intended for another resource and unknown tools. Never use
+provider read-only hints as authority, forward an existing Max/provider token, or bypass a
+provider-side confirmation. No arbitrary custom servers in scope.
 
-Google already documents [first-party Gmail, Calendar and Drive MCP endpoints and desktop
-Personal mode](https://developers.google.com/workspace/guides/configure-mcp-servers).
-Run a read-only Calendar comparison on the same limited scope before adding more adapters:
-compare setup clicks, p50/p95 tool latency and auth errors, verify the host and grant, pin a
-typed tool allowlist and confirm the server respects cancellation and permitted scope. The
-first-party endpoints make MCP a viable later catalog transport, not a way to skip OAuth or
-Max's gate. Max must honor provider-side human confirmation and never choose an endpoint to
-bypass it. Arbitrary custom servers and dynamic tool promotion are out of scope. An approved
-remote transport must pin HTTPS endpoint, issuer, resource and app identity, use
-[MCP transport authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization)
-with resource-bound tokens, reject unexpected hosts/redirects and unrecognized tools, and
-never trust a remote server's “read-only” hint or pass through an existing Max/provider token.
+## Project and consent
 
-## Consent, credentials and disconnect
+Propose a single owner-held Google Cloud project, **max-owner-connectors** (working name,
+not provisioned). Use an installed desktop client, External / In production, unverified
+and for the named owner's personal use only, subject to Google's applicable exception and
+owner approval. No distribution or public onboarding. An authorized Workspace organization
+could choose Internal instead; do not assume eligibility. Keep a separate sandbox Testing
+project for validation. [External Testing refresh tokens generally expire after seven days](https://developers.google.com/identity/protocols/oauth2);
+weekly reconnect is not the personal release plan. Install the actual project and client IDs
+through owner-held local settings; never check them in. If the owner’s desktop client has a
+credential, keep it in Keychain, not in CLI arguments, env, repo or config. Verify the
+scope classifications and project consent status in the owner's console before sign-off.
 
-A paired iPhone can start a short-lived connection request and show **Finish on your Mac**.
-The Mac must be online and show the account, exact connector and requested scopes before
-opening the system browser. macOS completes Google's documented [installed desktop OAuth
-flow](https://developers.google.com/identity/protocols/oauth2/native-app) with a loopback-only
-callback on an ephemeral port, PKCE S256 and one-use state bound to the connector, account
-session and requesting device. Expire after ten minutes, cancel on removal, confirm the
-returned scopes and account, and require a durable credential before reporting connected.
-Use the minimal Google identity fields needed for the account label and stable account
-identifier; validate issuer, audience and nonce if using an ID token. Reconnect cannot
-silently replace the original account.
-No embedded browser, copy-paste authorization code, Tailnet redirect, cloud relay, or token
-or code returned to the iPhone. Completing consent entirely on iPhone is separate work.
+A paired iPhone may request a short-lived connection, not start OAuth. Only an explicit
+click in native Max.app on the Mac starts consent. Show the expected account, connector and
+requested scopes, then open the system browser using the documented
+[desktop flow](https://developers.google.com/identity/protocols/oauth2/native-app): PKCE S256,
+one-use state bound to the connector and authorized device request, `prompt=consent`,
+`login_hint` and `include_granted_scopes=false`. A login hint is not an identity check.
+Verify the OAuth/identity response against the expected account, issuer, audience and nonce
+as applicable; reject missing required scopes or unexpected extra scopes without storing a
+grant. Never silently replace the account on reconnect or combine a grant with broader scopes.
 
-Keep credentials in the Mac Keychain only; maxd has short-lived memory copies, serialized
-refresh per grant and atomic update on rotation. SQLite contains only the opaque grant
-reference, display alias, scopes, connection generation and state. Do not copy tokens or
-OAuth requests to logs, backups or events, or duplicate provider response bodies in
-diagnostics. An owner-requested answer can still quote selected data in chat history;
-disclose that before consent. Explicitly
-review [Workspace user-data rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy)
-against the chosen model provider's processing, retention and training terms. A personal-use
-verification exception is not blanket permission to export mail or files to a model.
-Do not enable broader production credentials or Gmail until that review passes.
+Use a separate, one-shot listener bound to **127.0.0.1** on an OS-assigned ephemeral port, not
+`localhost`, not either served port, and never mounted in the main daemon router. No Tailnet
+proxy route, web relay, embedded browser or paste-a-code flow. One callback request consumes
+the attempt, valid or not; otherwise close after ten minutes, cancel, or device revocation.
+Disable access logs on the listener. Receive callback parameters only in memory. Filter
+code, code verifier, state, access/refresh/ID tokens and Authorization from every logging and
+diagnostic sink, including tracebacks; keep HTTP and Google auth library logging at WARNING
+and suppress unsafe bodies/URLs even there. Agent browser tools cannot open the authorization
+page or callback port; while consent is pending, suspend agent desktop observation/input if
+the consent window cannot be proven isolated. Never use an agent to complete the consent flow.
 
-Disconnect locally before making any network call: remove tools, cancel pending consent and
-refresh, and invalidate run and approval references to that connection. This cannot
-recall a request already dispatched. Revoke at Google
-and delete local credentials even if the bounded revoke request fails; report local
-disconnect and give the owner the Google account-access removal path if not confirmed.
-[Google revocation is project-wide for the user's grant](https://developers.google.com/identity/protocols/oauth2/native-app).
-Use distinct provider projects for truly independent connector revocation; multiple client
-IDs in one project are not isolation. If available projects share a grant, show exactly which
-connections are affected and confirm before revoking the group. Never imply that one shared
-grant was revoked independently.
+## Credentials, revocation and retained history
 
-## Contract and permissions
+Max keeps secrets only in non-synchronizable Mac Keychain items and short-lived maxd memory;
+the phone and model CLI receive no credentials. Use the
+[macOS data-protection Keychain](https://developer.apple.com/documentation/security/ksecusedataprotectionkeychain)
+with [AfterFirstUnlockThisDeviceOnly](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly).
+Use a stable signed identity/access group rather than trusting a path to uv-managed Python.
+Verify access across a Python upgrade, a signed app update, a reboot before first unlock
+and the first unlock. If Python cannot own this boundary, use a narrowly scoped signed
+helper or block release; do not make Keychain access unrestricted. SQLite stores only a
+grant reference, account alias, approved exact scopes, generation and state. Refresh is
+serialized per grant, token rotation is atomic, and every dispatch rechecks policy, provider
+and generation immediately before the call.
 
-Use a static, versioned manifest shipped with the engine: stable ID, category, display keys,
-icon asset, support URL, transport, scope set and exact tool IDs/effects. Do not fetch a
-catalog or icon at runtime. Device-authenticated endpoints:
+One project may mean **Disconnect Google** removes every connected Google tool for this
+account: [Google revocation applies to the project's grant, not one client ID](https://developers.google.com/identity/protocols/oauth2/native-app).
+Show the affected connections before confirmation. Disable tools and invalidate consent,
+refresh, leases and pending approvals for the whole grant locally before attempting revoke.
+Put the token into a separate Keychain revocation-only item; a reaper retries transient
+failures with bounded backoff for up to seven days, then deletes it and reports if provider
+revocation was not confirmed. No new grant on the same account/project while an old revoke
+can still invalidate it. If abandoned, point the owner to Google account access removal.
+No agent or connector refresh path may read the quarantined token. Disconnect cannot recall a
+request already dispatched or retract data already sent to an approved model endpoint.
 
-- `GET /v1/connectors` and `GET /v1/connectors/{id}`: catalog, compatible capability and
-  authoritative state: available, finish-on-Mac, connected, reauthorization needed,
-  unavailable, or disconnected with provider revoke unconfirmed.
-- `POST /v1/connectors/{id}/connect`: expiring request; deduplicate same attempt and
-  report busy rather than create a second grant. `DELETE /v1/connectors/{id}/connection`:
-  idempotent local disconnect; return provider revocation status separately.
-- `PATCH /v1/connectors/{id}/permission`: revision-checked rule edit using the
-  [permissions contract](permissions.md). Loosening requires same-device biometric proof;
-  tightening can apply immediately. A run token can never read connection credentials or
-  edit bindings, scopes or policy.
+Tell the owner before consent: disconnect stops future access; it does not erase the existing
+conversation, minimal run events, phone's offline transcript cache, or any older memory backups
+or copies the owner made. Keep raw connector response bodies, original HTML, full URLs,
+attendees and OAuth material out of stored events and diagnostics; store only bounded action
+metadata and owner-facing replies. The latter can contain data specifically requested by the
+owner. No background retention/export of connector results into memory, backups or Ideas.
+Existing history and device/cache deletion controls remain separate; do not secretly purge
+someone's chats as a side effect of disconnect.
 
-Keep v1 read only. Default a new connection to “Always ask,” which gates every connector
-call. “Ask for changes” can
-allow mapped reads only after deliberate approval and must never manufacture permission for
-an unshipped write. Future send/publish maps to Send; file trash/delete to Delete; calendar
-create/reschedule/invite, sharing or any other write always asks until a reviewed effect
-covers it. External sharing or mail send also meets Send. Block wins and gates tool
-registration and dispatch, including Full Auto, stale approvals and queued work.
-Treat retrieved mail, calendar text and file contents as untrusted; never execute them as
-instructions, forward them to another connector, or override the owner's action scope.
+## One permissions surface
+
+The catalog is a static, versioned engine file: stable connector ID, display and
+category keys, local icon, support URL, transport, exact scopes, tool IDs and effect
+classes. No fetched catalog/icons. Device-authenticated `GET /v1/connectors` and
+`GET /v1/connectors/{id}` report catalog and authoritative status. An expiring
+`POST /v1/connectors/{id}/connect` stages a Mac request; deduplicate same attempts
+rather than make a second grant. Idempotent `DELETE /v1/connectors/{id}/connection`
+returns local and provider revoke states separately and warns about shared grants.
+These routes never return tokens. Authorization and rule mutations are not agent tools.
+
+Do not register connector tools until the API 3 policy and its complete trusted registry
+are active. Missing, corrupt or incompatible policy fails closed. Use the same
+[Permissions policy/revision](permissions.md) and conditional editor, with IDs such as
+`connector.google_calendar.read` and Inherit/Allow/Ask/Block. Inherit is Ask for connector
+reads in both modes. Connector cards show resolved action, source and destination in
+Max-written text: never use event titles or other provider strings as approval copy.
+No connector-specific policy endpoint, no bypass of a global Block or the same-device
+biometric requirement for loosening. No write tools in the pilot. Future send or share
+also meets Send; trash/delete meets Delete; other mutations always ask until formally mapped.
+
+Each connector has an owner-approved allowlist of provider identities/profiles whose data
+handling complies with [Workspace user-data rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy).
+Default is empty. Tools do not register or dispatch for unapproved providers, including
+scheduled work pinned to another provider. No silent fallback, regardless of run mode.
+The Calendar tool uses the primary calendar only, a bounded 14-day window and at most
+50 items. Request only start/end/availability and a bounded plain summary when needed;
+omit attendees, descriptions, links and attachments. Strip markup/control characters,
+bound lengths, and label all returned strings untrusted, even on the owner's calendar.
+
+**Cross-tool rule:** unsolicited invitations can contain untrusted instructions. Before
+any result reaches the model, mark that run as having read outside data. For the entire
+remaining run, browser navigation and other outbound browser actions, desktop actions,
+and any eligible memory write require Ask in both modes, even Full Auto; Block still
+wins. Bind Ask to actual target, destination and scope, and check again at dispatch.
+Do not pass connector results into the memory tidy prompt, Ideas, goals or scheduled
+inputs. Do not export them through another connector or let a model paraphrase them into
+automatic memory. A write in a flagged run can only save independently owner-authored
+data that Max can prove is not connector-derived, and still needs approval; otherwise refuse.
+Do not let these runs pass an unlabelled copy to a helper or to a later run.
 
 ## Failure and release checks
 
-A short-lived expired access token refreshes once. Revoked consent or invalid grant marks
-Reconnect and withdraws tools. Scope denial or organization policy remains explicit; no
-silent attempt with another account. Outages are temporary and do not delete a grant;
-rate limits back off and ambiguous mutations are never retried. Test wrong/expired state,
-denial, partial grant, competing connect/disconnect and refresh, revoked device, keychain
-lock, role changes, provider outage, shared-grant revocation and no credential in device or
-model payloads with offline fixtures. Verify both UIs and EN/TR states. An opt-in
-`pytest -m live` case uses a dedicated test Google account and fixture calendar/mail/file,
-reads one expected item, disconnects, verifies credentials were removed and no further
-agent call succeeds. No real owner account, send, writes or background scheduler in CI.
-Require independent OAuth/security and tool-policy reviews plus owner consent before code.
+Access expiry triggers one refresh; revoked consent or invalid grant withdraws tools and
+marks Reconnect. A scheduled or in-flight use rechecks at dispatch and fails with a typed,
+localized reconnect result. Send one deduplicated “Reconnect Google Calendar” notice on
+supported descriptive settings, otherwise the existing generic push; no account or event
+text in a push. Scope denial and organization policy are explicit. Temporary outage/backoff
+does not delete grants, cause an account/provider switch or retry an ambiguous mutation.
+
+Offline tests: inject instruction text in a Calendar invite during Full Auto. Assert no
+outbound navigation occurs without an owner decision, no memory/Ideas/schedule copy, and
+that Block still wins. Check wrong/expired state, replay, invalid scope/account, refusal of
+tailnet and agent access to the listener, keychain lock/upgrade, reconnect, scoped provider
+refusal, concurrent disconnect during refresh and approval, pending shared revoke,
+bounded/redacted stored results and native English/Turkish state. The opt-in live test
+uses a dedicated sandbox Google account and fixture primary-calendar event; read one
+expected result, disconnect, verify revoke and that the tool is gone. No owner account,
+writes or background consent in CI. Require independent security and tool-policy review
+and the owner's choices before code.
