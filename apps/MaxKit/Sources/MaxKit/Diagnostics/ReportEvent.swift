@@ -153,6 +153,7 @@ public func reportRouteTemplate(path: String) -> String {
         ["v1", "pairing"], ["v1", "pairing", "pending"],
         ["v1", "pairing", "pending", "{id}", "decision"],
         ["v1", "devices"], ["v1", "devices", "{id}"],
+        ["v1", "reports", "{id}"],
     ]
     // The template with the most literal segments wins, so
     // `v1/ideas/refresh` is itself and not an idea id.
@@ -184,7 +185,7 @@ public func reportRouteTemplate(path: String) -> String {
         "v1", "health", "version", "permissions", "conversations", "messages",
         "approvals", "decision", "goals", "schedules", "activity", "feed",
         "ideas", "refresh", "accept", "dismiss", "memory", "runs", "active",
-        "stop", "events", "pairing", "pending", "devices",
+        "stop", "events", "pairing", "pending", "devices", "reports",
     ]
     return segments.map { literals.contains($0) ? $0 : "{id}" }.joined(separator: "/")
 }
