@@ -20,6 +20,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.device_proof import encode_base64url
 from maxd.store.local_token import ensure_local_token
+from support.waits import HANG_GUARD_SECONDS
 
 _PAIR = "/v1/pairing"
 
@@ -198,7 +199,7 @@ def test_silence_reaps_a_pending_device_without_a_request(tmp_path: Path) -> Non
             _, token = await pairing.exchange(code, "Phone", None, None)
             changed = pairing.changed
             if store.lookup(token) is not None:
-                await asyncio.wait_for(changed.wait(), 2)
+                await asyncio.wait_for(changed.wait(), HANG_GUARD_SECONDS)
             assert store.lookup(token) is None
         finally:
             pairing.close()

@@ -17,6 +17,7 @@ from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.goals import GoalStore
+from support.waits import HANG_GUARD_SECONDS
 
 _BATCH = [
     {"kind": "chat", "title": "Plan tea", "why": "You host tea.", "prompt": "Make a shopping list"},
@@ -212,7 +213,7 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
         ) as client:
             start = await client.post("/v1/ideas/refresh")
             assert start.status_code == 202
-            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
             again = await client.post("/v1/ideas/refresh")
             assert again.json() == start.json()
             key = start.json()["run_id"]

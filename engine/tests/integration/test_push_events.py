@@ -31,6 +31,7 @@ from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, conne
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -164,7 +165,7 @@ def _last_run_id(settings: Settings) -> str:
 
 
 async def _wait_sends(sender: _RecordingSender, count: int) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while len(sender.sent) < count:
             await asyncio.sleep(0.01)
 
@@ -177,7 +178,7 @@ async def _settle(fixture: _PushFixture) -> None:
 
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):

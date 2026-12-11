@@ -38,6 +38,7 @@ from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from maxd.store.tokens import hash_token
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _FakeProvider:
@@ -97,7 +98,7 @@ async def _fixture(
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
     async with (
         app.router.lifespan_context(app),
-        asyncio.timeout(5),
+        asyncio.timeout(HANG_GUARD_SECONDS),
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
