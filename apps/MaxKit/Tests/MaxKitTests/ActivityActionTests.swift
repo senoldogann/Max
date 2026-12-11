@@ -48,7 +48,7 @@ final class ActivityActionTests: XCTestCase {
         let item = Self.item(actions: [.browsedWeb, .readGoals])
         XCTAssertEqual(
             activityActionsText(for: item, locale: Locale(identifier: "tr")),
-            "Web'de araştırdı, Hedeflerine baktı"
+            "Web’de araştırdı, Hedeflerine baktı"
         )
         XCTAssertEqual(
             activityActionsText(for: item, locale: Locale(identifier: "en_US")),
@@ -61,7 +61,7 @@ final class ActivityActionTests: XCTestCase {
         let turkish = Locale(identifier: "tr")
         let expected: [(ActivityActionKind, String, String)] = [
             (.browsedWeb, "Searched the web", "Web’de araştırdı"),
-            (.usedMac, "Used your Mac", "Mac'ini kullandı"),
+            (.usedMac, "Used your Mac", "Mac’ini kullandı"),
             (.readGoals, "Looked at your goals", "Hedeflerine baktı"),
             (.updatedGoals, "Updated your goals", "Hedeflerini güncelledi"),
             (.updatedMemory, "Updated its memory", "Hafızasını güncelledi"),
