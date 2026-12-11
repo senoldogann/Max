@@ -577,11 +577,13 @@ def test_editing_a_full_auto_schedule_without_proof_is_refused(tmp_path: Path) -
     private, key_text = _key_pair()
     with client:
         device_id, headers = _pair(client, local_auth, "Phone", key_text)
-        schedule_id, run_at, _timezone = _full_auto_schedule(client, headers, private, device_id)
+        schedule_id, run_at, timezone = _full_auto_schedule(client, headers, private, device_id)
+        # The stored zone is the host's own, so pick one that differs from it.
+        other_zone = "Asia/Tokyo" if timezone != "Asia/Tokyo" else "America/New_York"
         for patch in (
             {"prompt": "Other"},
             {"run_at": (run_at + timedelta(days=1)).isoformat()},
-            {"timezone": "Europe/Helsinki"},
+            {"timezone": other_zone},
             {"prompt": "Other", "enabled": False},
         ):
             _refused(client.patch(f"/v1/schedules/{schedule_id}", json=patch, headers=headers))
