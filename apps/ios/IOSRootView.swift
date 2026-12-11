@@ -218,10 +218,8 @@ struct IOSRootView: View {
     /// Why there is no connection, with the "Pair again" button when maxd
     /// rejected the token.
     private var unavailableView: some View {
-        IOSUnavailableView(
-            reason: connection.unavailableReason ?? "",
-            onPairAgain: connection.offersRepairing ? pairAgain : nil
-        )
+        let onPairAgain: (() -> Void)? = connection.offersRepairing ? { pairAgain() } : nil
+        return IOSUnavailableView(reason: connection.unavailableReason ?? "", onPairAgain: onPairAgain)
     }
 
     /// Clears the dead pairing and hands the app back to the pairing
