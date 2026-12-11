@@ -1,0 +1,72 @@
+"""Unit tests for the tool-to-action-kind map.
+
+The map is closed: every tool spec the engine registers has to name a
+kind, so a new tool cannot reach the activity feed as a raw id. The test
+reads the spec names out of the tool modules instead of building the real
+registries, which need a browser, a Mac and a database.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from maxd.activity import TOOL_ACTION_KINDS, action_kind, action_kinds, unmapped_tools
+
+#: The tools the engine registers today, so a scan that silently finds
+#: nothing (a renamed helper, a moved module) fails here instead.
+EXPECTED_TOOLS = {
+    "browser_navigate",
+    "browser_look",
+    "browser_act",
+    "desktop_look",
+    "desktop_act",
+    "goal_list",
+    "goal_update_progress",
+    "memory_write",
+    "memory_append",
+}
+
+_SPEC = re.compile(r'_spec\(\s*"([a-z][a-z_0-9]*)"')
+
+
+def _registered_tool_names() -> set[str]:
+    """Every tool name a ``_spec(...)`` call in the tool modules declares."""
+    tools_dir = Path(__file__).parents[3] / "src" / "maxd" / "agent" / "tools"
+    names: set[str] = set()
+    for path in sorted(tools_dir.glob("*.py")):
+        names.update(_SPEC.findall(path.read_text(encoding="utf-8")))
+    return names
+
+
+def test_the_scan_finds_every_registered_tool() -> None:
+    assert _registered_tool_names() == EXPECTED_TOOLS
+
+
+def test_every_registered_tool_has_an_action_kind() -> None:
+    assert unmapped_tools(_registered_tool_names()) == set()
+
+
+def test_the_map_names_only_registered_tools() -> None:
+    assert set(TOOL_ACTION_KINDS) == EXPECTED_TOOLS
+
+
+def test_a_tool_without_a_kind_raises() -> None:
+    assert unmapped_tools({"browser_navigate", "teleport"}) == {"teleport"}
+    with pytest.raises(KeyError):
+        action_kind("teleport")
+
+
+def test_kinds_keep_the_first_use_order_without_repeats() -> None:
+    assert action_kinds(["goal_list", "browser_navigate", "browser_look"]) == (
+        "read_goals",
+        "browsed_web",
+    )
+    assert action_kinds(["desktop_act", "memory_append", "desktop_look"]) == (
+        "used_mac",
+        "updated_memory",
+    )
+
+
+def test_a_run_without_tools_replied() -> None:
+    assert action_kinds([]) == ("replied",)

@@ -1,0 +1,59 @@
+"""Map the engine's tool ids to the closed set of action kinds.
+
+An activity row tells the owner what Max did in words, never in code: no
+tool id reaches the screen. The engine names the kind and each app formats
+it from its own catalog, so a Turkish row shows a Turkish sentence.
+
+The set is closed on purpose. A tool with no kind is a bug, not a
+fallback: ``test_actions`` reads every tool spec the engine registers and
+fails on the unmapped one, so a new tool has to choose its words.
+"""
+
+from collections.abc import Iterable
+from typing import Literal
+
+#: What an activity row can say Max did. The apps localize each kind.
+ActivityActionKind = Literal[
+    "browsed_web",
+    "used_mac",
+    "read_goals",
+    "updated_goals",
+    "updated_memory",
+    "replied",
+]
+
+#: Every tool the engine registers, mapped to the words the owner reads.
+TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
+    "browser_navigate": "browsed_web",
+    "browser_look": "browsed_web",
+    "browser_act": "browsed_web",
+    "desktop_look": "used_mac",
+    "desktop_act": "used_mac",
+    "goal_list": "read_goals",
+    "goal_update_progress": "updated_goals",
+    "memory_write": "updated_memory",
+    "memory_append": "updated_memory",
+}
+
+
+def action_kind(tool_name: str) -> ActivityActionKind:
+    """The action kind of one tool; a tool with no kind raises ``KeyError``."""
+    return TOOL_ACTION_KINDS[tool_name]
+
+
+def unmapped_tools(tool_names: Iterable[str]) -> set[str]:
+    """The tools that have no action kind yet, for the test that keeps it closed."""
+    return {name for name in tool_names if name not in TOOL_ACTION_KINDS}
+
+
+def action_kinds(tool_names: Iterable[str]) -> tuple[ActivityActionKind, ...]:
+    """The row's action kinds, first use first and each once.
+
+    A run that ran no tool answered the owner, so it reports ``replied``.
+    """
+    kinds: list[ActivityActionKind] = []
+    for name in tool_names:
+        kind = action_kind(name)
+        if kind not in kinds:
+            kinds.append(kind)
+    return tuple(kinds) if kinds else ("replied",)
