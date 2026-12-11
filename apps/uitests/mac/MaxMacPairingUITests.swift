@@ -198,14 +198,21 @@ final class MaxMacPairingUITests: XCTestCase {
         return try PairingAPI()
     }
 
-    /// Opens the Settings window with its standard shortcut and waits for
-    /// the Appearance tab, which Settings opens on.
+    /// Opens the Settings window with its standard shortcut and selects
+    /// the Appearance tab. The window remembers the last tab, so an earlier
+    /// test that left it on General must not decide where this one starts.
     @MainActor
     private func openSettings(in app: XCUIApplication) {
         app.typeKey(",", modifierFlags: .command)
+        let appearanceTab = app.buttons["Görünüm"]
+        XCTAssertTrue(
+            appearanceTab.waitForExistence(timeout: 10),
+            "Settings has no Appearance tab"
+        )
+        E2EHarness.activate(appearanceTab)
         XCTAssertTrue(
             app.scrollViews["appearance-settings"].waitForExistence(timeout: 10),
-            "Settings did not open on the Appearance tab"
+            "Settings did not show the Appearance tab"
         )
     }
 
