@@ -7,6 +7,10 @@ enum ChatTimelineRow: Identifiable, Equatable {
     enum ID: Hashable {
         case message(UUID)
         case approval(String)
+        /// The rows under the last message share the scroll targets'
+        /// identity type, so the scroll position can anchor on any row.
+        case typingIndicator
+        case liveBrowserCard
     }
 
     case message(ChatMessage)

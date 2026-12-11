@@ -13,6 +13,12 @@ public struct ChatScreen: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @State private var transcriptViewportHeight: CGFloat = 0
+    /// The topmost visible row: the scroll position's identity, so a
+    /// re-layout (an appearance change) keeps that row in view.
+    @State private var topRowID: ChatTimelineRow.ID?
+    /// Whether the owner is reading at the bottom, where a size change
+    /// keeps them; scrolled up, a size change keeps the top row instead.
+    @State private var atBottom = true
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
@@ -123,7 +129,7 @@ public struct ChatScreen: View {
                         && !showsLiveBrowserCard(session.transcript)
                     {
                         typingIndicator
-                            .id(Self.typingIndicatorID)
+                            .id(ChatTimelineRow.ID.typingIndicator)
                     }
                     if let failure = session.transcript.failure {
                         failureLine(failure)
@@ -135,13 +141,25 @@ public struct ChatScreen: View {
                 // the scroll anchor's alignment role: on macOS that role draws the rows at the
                 // bottom while clicks still land where they would sit at the top.
                 .frame(minHeight: transcriptViewportHeight, alignment: .bottom)
+                .scrollTargetLayout()
             }
+            .scrollPosition(id: $topRowID, anchor: .top)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.containerSize.height
-            } action: { _, height in
-                transcriptViewportHeight = height
+            .defaultScrollAnchor(sizeChangeAnchor, for: .sizeChanges)
+            .onScrollGeometryChange(for: ChatScrollSnapshot.self) { geometry in
+                ChatScrollSnapshot(
+                    viewportHeight: geometry.containerSize.height,
+                    atBottom: chatIsAtBottom(
+                        visibleBottom: Double(
+                            geometry.contentOffset.y + geometry.containerSize.height
+                                - geometry.contentInsets.bottom
+                        ),
+                        contentHeight: Double(geometry.contentSize.height)
+                    )
+                )
+            } action: { _, snapshot in
+                transcriptViewportHeight = snapshot.viewportHeight
+                atBottom = snapshot.atBottom
             }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
@@ -159,13 +177,15 @@ public struct ChatScreen: View {
             // The dots sit under the owner's bubble; bring them into view when a run starts.
             .onChange(of: showsChatTypingIndicator(session.transcript)) { _, shows in
                 guard shows else { return }
-                withAnimation { proxy.scrollTo(Self.typingIndicatorID, anchor: .bottom) }
+                withAnimation {
+                    proxy.scrollTo(ChatTimelineRow.ID.typingIndicator, anchor: .bottom)
+                }
             }
             // The card is the last item; bring it into view when it shows.
             // No animation: Reduce Motion keeps the transcript still.
             .onChange(of: showsLiveBrowserCard(session.transcript)) { _, shows in
                 guard shows else { return }
-                proxy.scrollTo(Self.liveBrowserCardID, anchor: .bottom)
+                proxy.scrollTo(ChatTimelineRow.ID.liveBrowserCard, anchor: .bottom)
             }
             .onChange(of: session.transcript.approvals.last?.id) { _, last in
                 guard let last else { return }
@@ -222,8 +242,14 @@ public struct ChatScreen: View {
             && !poppedReplyIDs.contains(message.id)
     }
 
-    private static let typingIndicatorID = "typing-indicator"
-    private static let liveBrowserCardID = "live-browser-card"
+    /// The size-change anchor for where the owner is reading: the bottom
+    /// when they are there, the topmost row when they scrolled up.
+    private var sizeChangeAnchor: UnitPoint {
+        switch chatScrollSizeChangeAnchor(atBottom: atBottom) {
+        case .bottom: .bottom
+        case .top: .top
+        }
+    }
 
     /// The live card as the transcript's last item: the run's browser, while
     /// it is still going. Nothing when the run never browsed, or has ended.
@@ -236,7 +262,7 @@ public struct ChatScreen: View {
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
-            .id(Self.liveBrowserCardID)
+            .id(ChatTimelineRow.ID.liveBrowserCard)
         }
     }
 
@@ -251,6 +277,14 @@ public struct ChatScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
     }
+}
+
+/// What the transcript's scroll geometry reports back: the viewport
+/// height the short-chat layout needs, and whether the owner is at the
+/// bottom. Equatable so scrolling only re-renders when one of them flips.
+private struct ChatScrollSnapshot: Equatable {
+    var viewportHeight: CGFloat
+    var atBottom: Bool
 }
 
 /// Three dots pulsing big to small in turn while Max works or a reply is
