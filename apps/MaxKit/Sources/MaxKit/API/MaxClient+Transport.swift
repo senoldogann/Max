@@ -128,6 +128,17 @@ extension MaxClient {
                 milliseconds: Self.milliseconds(since: started),
                 errorCode: Self.errorCode(for: error), requestID: requestID
             )
+            // A name that does not resolve is how an iPhone without
+            // Tailscale meets the Mac's MagicDNS address. The trail keeps
+            // the URLError code; the caller gets the typed failure so every
+            // screen can say what to turn on.
+            if let urlError = error as? URLError,
+                let failure = tailnetUnreachableFailure(
+                    code: urlError.code, host: request.url?.host
+                )
+            {
+                throw failure
+            }
             throw error
         }
     }

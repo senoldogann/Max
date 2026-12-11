@@ -79,6 +79,10 @@ public enum ConnectionAttemptOutcome: Equatable, Sendable {
     /// maxd answered 426: it no longer speaks this build's API version,
     /// so this app must update.
     case updateNeeded
+    /// The Mac's address did not resolve: Tailscale is off on this
+    /// iPhone. Unlike a plain connection error, this state names the
+    /// switch to turn on, and still offers Try again.
+    case tailnetUnreachable
     /// maxd answered another HTTP error.
     case httpError(statusCode: Int)
     /// The attempt failed some other way, such as an undecodable answer.
@@ -98,6 +102,9 @@ public enum ConnectionAttemptTransition: Equatable, Sendable {
     case unavailableHTTPError(statusCode: Int)
     case unavailableOtherError
     case unavailableUpdateNeeded(UpdateSide)
+    /// Unavailable because the Mac's address did not resolve, which needs
+    /// its own heading and body: the owner must turn Tailscale on.
+    case unavailableTailnet
 }
 
 /// The transition for one connection attempt outcome.
@@ -113,6 +120,8 @@ public func resolveConnectionAttempt(
         return .unavailableTokenRejected
     case .updateNeeded:
         return .unavailableUpdateNeeded(.app)
+    case .tailnetUnreachable:
+        return .unavailableTailnet
     case .httpError(let statusCode):
         return .unavailableHTTPError(statusCode: statusCode)
     case .otherError:
@@ -144,7 +153,7 @@ public func unavailableAction(
     case .unavailableTokenRejected:
         return .pairAgain
     case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
-        .openOffline:
+        .unavailableTailnet, .openOffline:
         // After updating Max on the Mac the owner tries again here; an
         // app update relaunches the app anyway.
         return .tryAgain
@@ -158,6 +167,11 @@ public func unavailableAction(
 /// app update, any other HTTP answer keeps its status code, and the rest
 /// is an other error.
 public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutcome {
+    // The tailnet failure is checked first: it counts as a connection error
+    // for the chat watch, but at connect it is its own state.
+    if let clientError = error as? MaxClientError, case .tailnetUnreachable = clientError {
+        return .tailnetUnreachable
+    }
     if isConnectionError(error) {
         return .connectionError
     }

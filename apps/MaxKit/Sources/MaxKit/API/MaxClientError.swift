@@ -9,6 +9,11 @@ public enum MaxClientError: Error, Equatable {
     /// shows at connect; never retried, since the answer cannot change
     /// until the app does. `body` is the engine's own detail.
     case updateNeeded(body: String)
+    /// This device could not resolve the Mac's address, because Tailscale
+    /// is off and its MagicDNS name (`*.ts.net`) has no answer. The app
+    /// says which switch to turn on instead of showing the system's own
+    /// message. Built by `tailnetUnreachableFailure(code:host:)`.
+    case tailnetUnreachable
     case invalidResponse
     /// The request URL for a route could not be built, so the call never left the app.
     case invalidURL(path: String)
@@ -148,6 +153,8 @@ extension MaxClientError: LocalizedError {
             return String(localized: "maxd returned HTTP \(statusCode): \(body)", bundle: .module)
         case .updateNeeded:
             return updateNeededMessage(side: .app)
+        case .tailnetUnreachable:
+            return TailnetUnreachableCopy.body
         case .invalidResponse:
             return String(localized: "maxd returned a response that was not HTTP", bundle: .module)
         case .invalidURL(let path):
@@ -173,5 +180,8 @@ extension MaxClientError: LocalizedError {
 /// connection while maxd is stopped. HTTP and decoding failures are the engine
 /// answering, not a lost connection.
 public func isConnectionError(_ error: Error) -> Bool {
-    error is URLError
+    if let clientError = error as? MaxClientError, case .tailnetUnreachable = clientError {
+        return true
+    }
+    return error is URLError
 }

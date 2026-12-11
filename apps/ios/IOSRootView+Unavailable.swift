@@ -7,6 +7,7 @@ extension IOSRootView {
     /// Why there is no connection, with its way back.
     var unavailableView: some View {
         IOSUnavailableView(
+            title: connection.unavailableTitle,
             reason: connection.unavailableReason ?? "",
             button: unavailableButton(for: connection.unavailableAction, dismissSheet: {})
         )

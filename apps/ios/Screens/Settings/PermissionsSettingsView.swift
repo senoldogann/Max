@@ -33,9 +33,12 @@ struct PermissionsSettingsView: View {
     private var content: some View {
         switch connection {
         case .offline(_, let reason), .unavailable(let reason, _):
-            IOSUnavailableView(reason: reason, button: unavailableButton)
+            IOSUnavailableView(
+                title: connection.unavailableTitle, reason: reason, button: unavailableButton
+            )
         case .unpaired:
             IOSUnavailableView(
+                title: nil,
                 reason: String(localized: "Pair this iPhone with Max on your Mac."),
                 button: nil
             )

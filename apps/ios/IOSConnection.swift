@@ -109,6 +109,19 @@ enum IOSConnection {
         }
     }
 
+    /// The heading a screen without a connection shows above the reason,
+    /// or nil when the reason speaks for itself. The tailnet failure is
+    /// the one state whose reason alone leaves the owner guessing which
+    /// switch to turn on.
+    var unavailableTitle: LocalizedStringResource? {
+        switch self {
+        case .unavailable(_, .unavailableTailnet):
+            return TailnetUnreachableCopy.title
+        case .connected, .unpaired, .offline, .unavailable:
+            return nil
+        }
+    }
+
     /// The way back a screen without a session offers, from the
     /// transition that left the app without one. While offline the chat
     /// keeps its cached history but the other screens have no session,
@@ -137,6 +150,7 @@ struct IOSUnavailableButton {
 /// icon, with the way back as a centered button when there is one: "Pair
 /// again" for a rejected token, "Try again" for another failure.
 struct IOSUnavailableView: View {
+    let title: LocalizedStringResource?
     let reason: String
     let button: IOSUnavailableButton?
 
@@ -149,8 +163,14 @@ struct IOSUnavailableView: View {
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
+            if let title {
+                MaxTheme.text(title, style: .rowTitle)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("unavailable-title")
+            }
             MaxTheme.verbatim(reason, style: .body, color: .textSecondary)
                 .multilineTextAlignment(.center)
+                .accessibilityIdentifier("unavailable-reason")
             if let button {
                 Button(action: button.perform) {
                     MaxTheme.text(button.title, style: .body)
@@ -162,6 +182,7 @@ struct IOSUnavailableView: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("unavailable-button")
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)
