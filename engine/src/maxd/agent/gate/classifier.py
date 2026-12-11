@@ -53,13 +53,16 @@ Decisions worth knowing:
 - Viewing is not acting: opening System Settings or a checkout page is
   fine; toggling a setting or pressing the checkout button is not.
 - Typing pauses only into a card, CVC or IBAN field itself; filling the
-  e-mail or address fields of the same form does not.
+  e-mail or address fields of the same form does not. The exception is a
+  typed newline: in a terminal it runs the line, and in a
+  messaging app or compose page it sends, so it pauses like Return does
+  there. A newline typed anywhere else (Notes, a document) is just text.
 - Matching is whole-token on lowercase ASCII, in English, Turkish and
   German, so "PayPal", "sender" and "silence" do not match "pay", "send"
   or "sil", while "ÖDE", "Ode" and "SIPARISI TAMAMLA" still match.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from maxd.agent.gate import vocabulary as v
@@ -95,6 +98,8 @@ class GateTarget:
     """The resolved target of one tool call, as the gate sees it.
 
     ``key`` is the key a ``press`` action sends ("Enter", "Meta+Enter").
+    ``typed_text`` is the bounded text a typing action sends; it is only
+    classified, never logged, and stays out of the repr.
     """
 
     tool_name: str
@@ -105,6 +110,7 @@ class GateTarget:
     form_fields: tuple[FormField, ...] = ()
     app_bundle_id: str = ""
     key: str = ""
+    typed_text: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -180,8 +186,17 @@ def _is_submit(action: str, key: str) -> bool:
 def _typing_category(target: GateTarget) -> RiskCategory:
     if _is_payment_field_name(target.element_name):
         return RiskCategory.PAYMENT
-    if _bundle(target) in v.SETTINGS_BUNDLE_IDS:
+    bundle_id = _bundle(target)
+    if bundle_id in v.SETTINGS_BUNDLE_IDS:
         return RiskCategory.SYSTEM_SETTINGS
+    # A typed newline commits where Return does: it runs the line in a
+    # terminal and sends in a messaging app or compose page. In a script
+    # app Return only edits, so a typed newline there stays text.
+    if "\n" in target.typed_text or "\r" in target.typed_text:
+        if bundle_id in v.TERMINAL_BUNDLE_IDS:
+            return RiskCategory.SYSTEM_SETTINGS
+        if bundle_id in v.MESSAGE_APP_BUNDLE_IDS or is_message_page(target.url):
+            return RiskCategory.SEND
     return RiskCategory.NONE
 
 
