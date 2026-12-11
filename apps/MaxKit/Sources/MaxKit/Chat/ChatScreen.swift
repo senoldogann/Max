@@ -89,9 +89,8 @@ public struct ChatScreen: View {
     /// The saved-history line under the composer, with a way back to the live chat.
     @ViewBuilder
     private var readOnlyStatus: some View {
-        if session.isReadOnly, let savedAt = session.cacheSavedAt {
+        if session.isReadOnly, session.cacheSavedAt != nil {
             ChatOfflineRow(
-                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
                 isRetrying: session.isLoading,
                 onRetry: { Task { await session.start() } }
             )

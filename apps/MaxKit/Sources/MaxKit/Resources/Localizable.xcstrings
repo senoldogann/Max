@@ -6021,18 +6021,18 @@
         }
       }
     },
-    "Can’t reach Max on your Mac. Showing the chat saved %@." : {
+    "Can’t reach Max on your Mac. Showing the saved chat." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Can’t reach Max on your Mac. Showing the chat saved %@."
+            "value" : "Can’t reach Max on your Mac. Showing the saved chat."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac’teki Max’e ulaşılamıyor. %@ kaydedilen sohbet gösteriliyor."
+            "value" : "Mac’teki Max’e ulaşılamıyor. Kaydedilen sohbet gösteriliyor."
           }
         }
       }

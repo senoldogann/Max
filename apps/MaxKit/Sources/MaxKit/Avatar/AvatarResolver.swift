@@ -1,16 +1,18 @@
 import Foundation
 
 /// A one-shot reaction waiting to play, from highest to lowest priority.
+///
+/// Each case has an event in the chat transcript that fires it: a failed
+/// run, a memory tool call, a finished run. The `goal_achieved` clip has
+/// no reaction because no event the apps receive says a goal was reached.
 public enum AvatarReaction: Int, Comparable, CaseIterable, Sendable {
     case blocked = 0
-    case goalAchieved = 1
-    case memorySaving = 2
-    case completed = 3
+    case memorySaving = 1
+    case completed = 2
 
     public var state: AvatarState {
         switch self {
         case .blocked: return .blocked
-        case .goalAchieved: return .goalAchieved
         case .memorySaving: return .memorySaving
         case .completed: return .completed
         }
@@ -80,7 +82,7 @@ public func avatarState(forTool name: String) -> AvatarState? {
     switch tool {
     case "browser_act", "browser_navigate", "browser_click", "browser_check": return .browserUse
     case "web_search", "browser_read", "browser_look", "browser_find", "read_file", "grep", "find": return .searching
-    case "memory_edit", "soul_edit": return .memorySaving
+    case "memory_write", "memory_append": return .memorySaving
     case "write_file": return .creating
     case "send_message", "edit_file": return .writing
     default: return nil

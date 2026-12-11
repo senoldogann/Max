@@ -9,12 +9,20 @@ public struct ChatCache: Codable, Equatable, Sendable {
     public static let currentVersion = 1
 
     public var version: Int
+    /// The pairing that wrote the cache, as `MaxClient.pendingChatScope()`
+    /// names it, so another Mac's or an earlier pairing's chat is never
+    /// shown. Nil in a cache written before caches were scoped; such a
+    /// cache matches no pairing.
+    public var scope: String?
     public var conversationID: String
     public var messages: [MessageOut]
     public var savedAt: Date
 
-    public init(version: Int, conversationID: String, messages: [MessageOut], savedAt: Date) {
+    public init(
+        version: Int, scope: String?, conversationID: String, messages: [MessageOut], savedAt: Date
+    ) {
         self.version = version
+        self.scope = scope
         self.conversationID = conversationID
         self.messages = messages
         self.savedAt = savedAt
@@ -22,10 +30,20 @@ public struct ChatCache: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case version
+        case scope
         case conversationID = "conversation_id"
         case messages
         case savedAt = "saved_at"
     }
+}
+
+/// The cache a start may show for the pairing `scope`. A cache another
+/// pairing wrote, or one written before caches were scoped, is no cache,
+/// so the start shows only what this pairing's engine answers. A cache
+/// that could not be read stays a failure: it shows no messages.
+public func scopedChatCacheLoad(_ load: ChatCacheLoad, scope: String) -> ChatCacheLoad {
+    guard case .cache(let cache) = load, cache.scope != scope else { return load }
+    return .none
 }
 
 /// Why a cache did not decode.

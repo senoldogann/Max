@@ -1,29 +1,22 @@
 import MaxKit
 import SwiftUI
+import os
 
 /// The push side of the iOS root, next to `IOSDiagnosticsHooks`: it connects
-/// first, then registers for pushes, and opens the screen a tapped
-/// notification asks for.
+/// first, then opens the screen a tapped notification asks for. Push
+/// registration itself starts from every usable connection
+/// (`IOSRootView.startPush(client:)`), not only the first.
 struct IOSPushHooks: ViewModifier {
     let push: PushRegistrar
-    /// Runs before registration, so the sessions and the token exist first.
+    /// Runs before the first tap is opened, so the sessions exist first.
     let onStart: () async -> Void
-    /// The paired client once `onStart` has run. Read here, not passed in,
-    /// because connecting can change the connection after the body is built.
-    let connectedClient: () -> MaxClient?
-    /// Opens the screen the tap asked for: approvals, feed or activity.
+    /// Opens the screen the tap asked for: approvals, a chat or activity.
     let onDestination: (PushDestination) -> Void
 
     func body(content: Content) -> some View {
         content
             .task {
                 await onStart()
-                if let client = connectedClient() {
-                    await push.start(
-                        client: client,
-                        isPaired: (try? PairedDeviceStore.load()) != nil
-                    )
-                }
                 open()
             }
             .onChange(of: push.navigationCount) { _, _ in open() }
@@ -34,5 +27,27 @@ struct IOSPushHooks: ViewModifier {
     private func open() {
         guard let destination = push.consumeDestination() else { return }
         onDestination(destination)
+    }
+}
+
+private let pushStartLogger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
+
+extension IOSRootView {
+    /// Hands a usable connection to the push registrar, on launch and on
+    /// every reconnect, so a token iOS issued while maxd was away is sent
+    /// once it is back. Whether this iPhone is paired comes from the
+    /// Keychain; a Keychain error is not "unpaired": it is logged and this
+    /// connection starts no push, and the next usable connection tries again.
+    func startPush(client: MaxClient) async {
+        let isPaired: Bool
+        do {
+            isPaired = try PairedDeviceStore.load() != nil
+        } catch {
+            pushStartLogger.error(
+                "push start skipped, the pairing could not be read: \(error.localizedDescription, privacy: .public)"
+            )
+            return
+        }
+        await push.start(client: client, isPaired: isPaired)
     }
 }

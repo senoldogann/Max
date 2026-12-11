@@ -46,7 +46,7 @@ Play once from start to finish, then transition cleanly back to the current unde
 |---|---|---|
 | `memory_saving` | Luminous cobalt-silver orb absorbing into visor | Agent invokes a `SOUL.md` or `MEMORY.md` update tool. |
 | `completed` | Joyful elastic hop + emerald glow (`statusGreen`) | Ordinary interactive or scheduled run finishes cleanly. |
-| `goal_achieved` | Triumphant rise + hovering gold/cobalt miniature crown | A Goal transitions to status `done` or a major milestone finishes. |
+| `goal_achieved` | Triumphant rise + hovering gold/cobalt miniature crown | A Goal transitions to status `done` or a major milestone finishes. No event the apps receive says a goal was reached, so the apps never play it. |
 | `blocked` | Brief damped horizontal shake + coral-red rim (`destructive`) | Run fails or blocks (locked screen, expired Screen Recording grant, provider quota exhausted, network failure). |
 
 ## 3. Priority & resolution rules (pure reducer)
@@ -62,7 +62,7 @@ Multiple signals can be true at once (for example, a scheduled run hits the appr
    - `desktop_*` → `desktop_act`
    - `browser_act`, `browser_navigate`, `browser_click` → `browser_use`
    - `web_search`, `browser_read`, `read_file`, `grep`, `find` → `searching`
-   - `memory_edit`, `soul_edit` → `memory_saving` (one-shot)
+   - `memory_write`, `memory_append` → `memory_saving` (one-shot: the tool call also queues the reaction)
    - `write_file`, `create_*`, `generate_*` → `creating`
    - `send_message`, `draft_*`, `edit_file`, or streaming assistant text delta (> 40 chars) → `writing`
 6. **Active run without a specific tool:**

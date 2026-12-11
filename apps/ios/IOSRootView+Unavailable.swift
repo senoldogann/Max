@@ -69,6 +69,6 @@ extension IOSRootView {
             return
         }
         dismissSheet()
-        onUnpaired()
+        Task { await leavePairing() }
     }
 }
