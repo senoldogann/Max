@@ -61,7 +61,10 @@ Safari; both lose on logins, input fidelity, and live view, for reasons below.
   Chrome for Testing is the third option Chrome itself recommends for
   automation scenarios [1].
 - **Bot detection.** No option makes automation invisible, and Max should not
-  try to defeat site protections (no stealth patching, no CAPTCHA solving).
+  try to defeat site protections (no stealth patching). A checkbox human
+  check in the owner's own Chrome is pressed like a person would and the work
+  carries on (see `captcha-handling.md`); image or drag puzzles, blocks, and
+  login walls stay the owner's.
   What legitimately helps is behaving like a real, headed browser on the
   owner's own machine and network: real rendering, real profile with history,
   human-plausible pacing, and — decisively — a human takeover path when a site
@@ -223,13 +226,15 @@ will silently vanish from the model's view.
 Takeover is a designed state, not an error path. Model it explicitly:
 
 - **States:** `agent` (agent acting, human watching), `human` (human acting,
-  agent paused), `blocked` (agent stopped on login/CAPTCHA/confirmation and
-  requested the human). Exactly one actor dispatches input at a time; the
-  driver enforces this, not the prompt.
-- **Triggers to request takeover:** login wall or expired session, CAPTCHA or
-  bot check, passkey/2FA prompt, payment confirmation, or the model reporting
-  it is stuck. The agent stops *before* attempting credentials or challenges,
-  notifies (Mac UI + phone), and shows the live frame with the reason.
+  agent paused), `blocked` (agent stopped on login, an image or drag puzzle,
+  a block, or a confirmation and requested the human). Exactly one actor
+  dispatches input at a time; the driver enforces this, not the prompt.
+- **Triggers to request takeover:** login wall or expired session, an image
+  or drag puzzle, a block, passkey/2FA prompt, payment confirmation, or the
+  model reporting it is stuck. A checkbox human check is pressed first
+  (`browser_check`); the agent stops *before* attempting credentials, image
+  or drag puzzles, blocks, or login walls, notifies (Mac UI + phone), and
+  shows the live frame with the reason.
 - **On the Mac:** bring the Chrome window to front; the owner just uses it.
   The agent must not fight for focus or dispatch input while in `human`.
 - **From the iPhone:** forward taps/keys as CDP `Input.dispatchMouseEvent` /

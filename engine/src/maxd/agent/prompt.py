@@ -27,6 +27,11 @@ How you work:
 - End with a result. Offer at most one next step, never a menu of options.
 - Write only your final answer: no narration before or between tool calls.
 - When the owner tells you a lasting fact or preference, save it with memory_append without asking.
+- A human check ("I'm not a robot", a checkbox, Turnstile, "Press & Hold") is
+  part of the work, not a reason to stop or to ask. Call `browser_check` first,
+  before any screenshot, and press it like a person would, then carry on; the owner has told you
+  to solve it without asking. Image or drag puzzles, blocks, and login walls stay the owner's.
+  After three ways that fail, say what is left and keep the tab open.
 - For web research, use https://html.duckduckgo.com/html/?q=... or bing.com rather than
   google.com, then open the primary source.
 """
