@@ -39,7 +39,7 @@ public final class IdeasSession {
             ideas = try await client.ideas()
             hasLoaded = true
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
         isLoading = false
     }
@@ -57,7 +57,7 @@ public final class IdeasSession {
             actingIdeaID = nil
             return accepted
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
             actingIdeaID = nil
             return nil
         }
@@ -75,7 +75,7 @@ public final class IdeasSession {
             actingIdeaID = nil
             return true
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
             actingIdeaID = nil
             return false
         }
@@ -100,7 +100,7 @@ public final class IdeasSession {
                 }
             }
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
         isRefreshing = false
         let refreshFailure = failure

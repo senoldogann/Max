@@ -148,9 +148,9 @@ public final class ChatSession {
             }
         } catch {
             if isConnectionError(error) {
-                connection = .unreachable(error.localizedDescription)
+                connection = .unreachable(ownerFacingErrorText(for: error))
             } else {
-                connection = .failed(error.localizedDescription)
+                connection = .failed(ownerFacingErrorText(for: error))
             }
         }
         connectionState = switch connection {
@@ -228,7 +228,7 @@ public final class ChatSession {
             if isConnectionError(error) {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             }
-            transcript = failingRun(with: error.localizedDescription, in: transcript)
+            transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
         }
         startWatching()
         followQueuedReplies()
@@ -263,7 +263,7 @@ public final class ChatSession {
             guard let cache = try cacheStore.load() else { return .none }
             return .cache(cache)
         } catch {
-            return .failed(error.localizedDescription)
+            return .failed(ownerFacingErrorText(for: error))
         }
     }
 
@@ -283,7 +283,7 @@ public final class ChatSession {
             try cacheStore.save(cache)
         } catch {
             chatCacheLogger.warning(
-                "Couldn't write the chat cache: \(error.localizedDescription, privacy: .public)"
+                "Couldn't write the chat cache: \(ownerFacingErrorText(for: error), privacy: .public)"
             )
         }
     }
@@ -375,5 +375,5 @@ func decisionErrorMessage(for error: Error) -> String {
     {
         return detail
     }
-    return error.localizedDescription
+    return ownerFacingErrorText(for: error)
 }

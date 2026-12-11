@@ -44,7 +44,7 @@ extension IOSRootView {
             try PairedDeviceStore.clear()
         } catch {
             if case .unavailable(_, let transition) = connection {
-                connection = .unavailable(error.localizedDescription, transition)
+                connection = .unavailable(ownerFacingErrorText(for: error), transition)
             }
             return
         }

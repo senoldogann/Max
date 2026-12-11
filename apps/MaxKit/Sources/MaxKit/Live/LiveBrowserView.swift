@@ -106,7 +106,7 @@ public final class LiveViewModel: Identifiable {
             } catch is CancellationError {
                 // Stopped: not an error.
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = ownerFacingErrorText(for: error)
             }
             streamTask = nil
         }
@@ -121,7 +121,7 @@ public final class LiveViewModel: Identifiable {
         do {
             try await client.stop()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = ownerFacingErrorText(for: error)
         }
     }
 

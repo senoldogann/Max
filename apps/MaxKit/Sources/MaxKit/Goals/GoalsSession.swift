@@ -31,7 +31,7 @@ public final class GoalsSession {
         do {
             goals = try await client.listGoals()
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
         isLoading = false
     }
@@ -42,7 +42,7 @@ public final class GoalsSession {
         do {
             replace(try await client.updateGoal(id: goal.id, GoalPatch(title: nil, category: nil, status: next, progressNote: nil)))
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
     }
 
@@ -59,7 +59,7 @@ public final class GoalsSession {
             goals.insert(created, at: 0)
             return true
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
             return false
         }
     }
@@ -80,7 +80,7 @@ public final class GoalsSession {
             replace(try await client.updateGoal(id: goal.id, patch))
             return true
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
             return false
         }
     }
@@ -95,7 +95,7 @@ public final class GoalsSession {
             goals.removeAll { $0.id == goal.id }
             return true
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
             return false
         }
     }

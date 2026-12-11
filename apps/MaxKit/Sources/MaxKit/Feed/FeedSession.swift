@@ -37,7 +37,7 @@ public final class FeedSession {
             items = try await client.feed(limit: limit)
             hasLoaded = true
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
         isLoading = false
     }

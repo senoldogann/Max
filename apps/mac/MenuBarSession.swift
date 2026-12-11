@@ -39,7 +39,7 @@ final class MenuBarSession {
             errorText = nil
         } catch {
             isConnected = false
-            errorText = error.localizedDescription
+            errorText = ownerFacingErrorText(for: error)
         }
     }
 
@@ -58,7 +58,7 @@ final class MenuBarSession {
         } catch {
             runs = []
             isConnected = false
-            errorText = error.localizedDescription
+            errorText = ownerFacingErrorText(for: error)
         }
         hasPolled = true
     }
@@ -75,7 +75,7 @@ final class MenuBarSession {
                 ? String(localized: "Nothing was running.")
                 : String(localized: "Stopped \(stopped.count) runs.")
         } catch {
-            resultText = error.localizedDescription
+            resultText = ownerFacingErrorText(for: error)
         }
         isStopping = false
         await refresh()

@@ -33,7 +33,7 @@ public final class ActivitySession {
             items = try await client.listActivity(limit: limit)
             hasLoaded = true
         } catch {
-            errorText = error.localizedDescription
+            errorText = ownerFacingErrorText(for: error)
         }
         isLoading = false
     }

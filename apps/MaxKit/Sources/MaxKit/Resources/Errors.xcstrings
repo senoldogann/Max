@@ -1,0 +1,150 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Max is busy right now. Try again in a moment." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max is busy right now. Try again in a moment."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max şu an meşgul. Birazdan yeniden dene."
+          }
+        }
+      }
+    },
+    "Max on your Mac isn't answering. Make sure your Mac is awake and Max is running, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac isn't answering. Make sure your Mac is awake and Max is running, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max yanıt vermiyor. Mac'inin açık ve Max'in çalışır durumda olduğundan emin ol, sonra yeniden dene."
+          }
+        }
+      }
+    },
+    "Max on your Mac no longer accepts this device. Pair it again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac no longer accepts this device. Pair it again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max bu cihazı artık kabul etmiyor. Yeniden eşleştir."
+          }
+        }
+      }
+    },
+    "Max on your Mac sent an answer this app can't read. Update Max on both devices." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac sent an answer this app can't read. Update Max on both devices."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max'in yanıtı bu uygulamada okunamadı. Max'i iki cihazda da güncelle."
+          }
+        }
+      }
+    },
+    "Max ran into a problem on your Mac. Try again, and report it if it keeps happening." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max ran into a problem on your Mac. Try again, and report it if it keeps happening."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max bir sorunla karşılaştı. Yeniden dene; tekrarlarsa bildir."
+          }
+        }
+      }
+    },
+    "Something went wrong. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something went wrong. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir şeyler ters gitti. Yeniden dene."
+          }
+        }
+      }
+    },
+    "This device is offline. Connect to the internet, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device is offline. Connect to the internet, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz çevrimdışı. İnternete bağlan, sonra yeniden dene."
+          }
+        }
+      }
+    },
+    "This is no longer on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is no longer on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu artık Mac'inde yok."
+          }
+        }
+      }
+    },
+    "Your Mac took too long to answer. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac took too long to answer. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'in yanıt vermekte gecikti. Yeniden dene."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
