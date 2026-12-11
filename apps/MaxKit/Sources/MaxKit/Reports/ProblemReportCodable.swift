@@ -143,10 +143,7 @@ extension ProblemReport: Codable {
     /// One UTC stamp as the engine requires it: ISO 8601 with fractional
     /// seconds and a `Z`, never a local offset.
     private static func stamp(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.string(from: date)
+        iso8601UTCString(date)
     }
 
     /// The date of one UTC stamp, with or without fractional seconds.
@@ -157,14 +154,7 @@ extension ProblemReport: Codable {
         guard stamp.hasSuffix("Z") || stamp.hasSuffix("+00:00") else {
             throw ProblemReportError.invalidField("created_at")
         }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: stamp) {
-            return date
-        }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = plain.date(from: stamp) else {
+        guard let date = parseISO8601Date(stamp) else {
             throw ProblemReportError.invalidField("created_at")
         }
         return date

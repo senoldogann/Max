@@ -102,9 +102,5 @@ public func memoryCardDateText(updatedAt: String, calendar: Calendar) -> String?
 }
 
 private func memoryDocumentDate(updatedAt: String) -> Date? {
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let whole = ISO8601DateFormatter()
-    whole.formatOptions = [.withInternetDateTime]
-    return fractional.date(from: updatedAt) ?? whole.date(from: updatedAt)
+    parseISO8601Date(updatedAt)
 }

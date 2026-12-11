@@ -105,3 +105,13 @@ public struct MessageBubble: View {
             ? String(localized: "You: \(message.text)", bundle: .module) : message.text
     }
 }
+
+extension MessageBubble: Equatable {
+    /// Bubbles compare by what they draw, so a transcript change elsewhere
+    /// skips this body. `onPopped` is left out: the screen builds a new
+    /// closure on every body, and what it does depends only on the
+    /// message's id.
+    public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
+        lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
+    }
+}

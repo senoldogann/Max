@@ -91,7 +91,5 @@ public func messageOut(from message: ChatMessage, conversationID: String) -> Mes
 
 /// The date as ISO 8601 with fractional seconds, as the engine writes it.
 public func iso8601String(_ date: Date) -> String {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter.string(from: date)
+    iso8601UTCString(date)
 }

@@ -122,21 +122,10 @@ public func relativeTimeText(_ date: Date, now: Date, calendar: Calendar, locale
 
 /// The time of day as 24-hour `HH:mm`, the form the design uses.
 private func clockText(_ date: Date, calendar: Calendar, locale: Locale) -> String {
-    formatted(date, format: "HH:mm", calendar: calendar, locale: locale)
+    date.formatted(hourMinuteStyle(calendar: calendar, locale: locale))
 }
 
 /// The day as `d MMM yyyy`, in the locale's month name, for rows older than yesterday.
 private func dayText(_ date: Date, calendar: Calendar, locale: Locale) -> String {
-    formatted(date, format: "d MMM yyyy", calendar: calendar, locale: locale)
-}
-
-/// A formatter in the caller's locale, so the words stay English only when the
-/// locale is English and the tests do not depend on where this machine is.
-private func formatted(_ date: Date, format: String, calendar: Calendar, locale: Locale) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.calendar = calendar
-    formatter.timeZone = calendar.timeZone
-    formatter.dateFormat = format
-    return formatter.string(from: date)
+    date.formatted(dayMonthYearStyle(calendar: calendar, locale: locale))
 }

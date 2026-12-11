@@ -17,9 +17,11 @@ import MaxKit
 /// See `docs/design.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
-    let avatarState: AvatarState
-    /// What Max is doing, inside the name pill; nil when there is nothing to say.
-    let statusLine: ChatStatusLine?
+    /// The open chat, whose run the avatar and the name pill follow; nil
+    /// without a connection.
+    let chatSession: ChatSession?
+    /// Whether the app has a live connection; without one the pill says so.
+    let isConnected: Bool
     let contextIcon: MaxIcon
     let contextLabel: String
     let onMenu: () -> Void
@@ -56,7 +58,7 @@ struct MainScreenChrome: ViewModifier {
                     )
                 }
             }
-            TopBarIdentity(avatarState: avatarState, statusLine: statusLine, onOpen: onContext)
+            ChatTopBarIdentity(chatSession: chatSession, isConnected: isConnected, onOpen: onContext)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -67,8 +69,8 @@ struct MainScreenChrome: ViewModifier {
 extension View {
     /// Puts the main chrome on a screen that sits in a `NavigationStack`.
     func mainScreenChrome(
-        avatarState: AvatarState,
-        statusLine: ChatStatusLine?,
+        chatSession: ChatSession?,
+        isConnected: Bool,
         contextIcon: MaxIcon,
         contextLabel: String,
         onMenu: @escaping () -> Void,
@@ -76,14 +78,49 @@ extension View {
     ) -> some View {
         modifier(
             MainScreenChrome(
-                avatarState: avatarState,
-                statusLine: statusLine,
+                chatSession: chatSession,
+                isConnected: isConnected,
                 contextIcon: contextIcon,
                 contextLabel: contextLabel,
                 onMenu: onMenu,
                 onContext: onContext
             )
         )
+    }
+}
+
+/// The chrome's avatar and name pill for the open chat.
+///
+/// The transcript is read here, not in the root or the chrome, so a run
+/// moving on redraws only this view, never the tabs and screens around it.
+struct ChatTopBarIdentity: View {
+
+    let chatSession: ChatSession?
+    let isConnected: Bool
+    let onOpen: (() -> Void)?
+
+    var body: some View {
+        TopBarIdentity(avatarState: avatarState, statusLine: statusLine, onOpen: onOpen)
+    }
+
+    /// The chat session's live state, sleeping without a connection.
+    private var avatarState: AvatarState {
+        chatSession?.avatarState ?? .sleeping
+    }
+
+    /// "Not connected" while the app has no live connection, else what the
+    /// open chat's run is doing.
+    private var statusLine: ChatStatusLine? {
+        guard isConnected else { return .notConnected }
+        guard let chatSession else { return nil }
+        return chatStatusLine(for: chatSession.transcript, locale: .current)
+    }
+}
+
+extension ChatStatusLine {
+    /// The status under the name pill while the app has no live connection.
+    static var notConnected: ChatStatusLine {
+        ChatStatusLine(text: String(localized: "Not connected"), needsApproval: false)
     }
 }
 

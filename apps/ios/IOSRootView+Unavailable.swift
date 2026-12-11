@@ -22,7 +22,7 @@ extension IOSRootView {
         VStack(spacing: 0) {
             TopBarIdentity(
                 avatarState: .sleeping,
-                statusLine: notConnectedStatusLine,
+                statusLine: .notConnected,
                 onOpen: nil
             )
             .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -30,11 +30,6 @@ extension IOSRootView {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MaxTheme.ColorToken.background.color)
-    }
-
-    /// The status under the name pill while the app has no live connection.
-    var notConnectedStatusLine: ChatStatusLine {
-        ChatStatusLine(text: String(localized: "Not connected"), needsApproval: false)
     }
 
     /// The one way back, built here so the main screen and the sheets offer

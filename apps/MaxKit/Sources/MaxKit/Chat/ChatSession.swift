@@ -57,6 +57,11 @@ public final class ChatSession {
     let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
     var speechBuffer = ""
+    /// Reply text the hidden segment holds that the transcript does not
+    /// publish yet; see `streaming(_:at:into:pending:locale:)`.
+    @ObservationIgnored var pendingReply = ChatPendingReply.empty
+    /// The last cache write, which the next one waits for so writes land in order.
+    @ObservationIgnored var cacheWrite: Task<Void, Never>?
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
     let cacheStore: ChatCacheStore?
     var conversationID: String?
@@ -280,27 +285,6 @@ public final class ChatSession {
             return .cache(cache)
         } catch {
             return .failed(ownerFacingErrorText(for: error))
-        }
-    }
-
-    /// Saves the transcript for the next unreachable start. A cache that cannot be
-    /// written does not break the chat: the next start simply has no cache.
-    func writeCache() {
-        guard let cacheStore, let conversationID else { return }
-        let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
-        let messages = transcript.messages.filter { !unaccepted.contains($0.id) }
-        let cache = ChatCache(
-            version: ChatCache.currentVersion,
-            conversationID: conversationID,
-            messages: messages.map { messageOut(from: $0, conversationID: conversationID) },
-            savedAt: .now
-        )
-        do {
-            try cacheStore.save(cache)
-        } catch {
-            chatCacheLogger.warning(
-                "Couldn't write the chat cache: \(ownerFacingErrorText(for: error), privacy: .public)"
-            )
         }
     }
 

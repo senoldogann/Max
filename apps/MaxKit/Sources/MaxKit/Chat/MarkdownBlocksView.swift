@@ -31,25 +31,21 @@ struct MarkdownBlocksView: View {
     @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 1
     @ScaledMetric(relativeTo: .body) private var indentStep: CGFloat = 16
 
-    private var blocks: [MarkdownBlock] {
-        lists ? markdownBlocks(content) : [.paragraph(content)]
-    }
-
     var body: some View {
-        let blocks = blocks
+        let rows = MarkdownRenderCache.rows(
+            for: content,
+            style: MarkdownStyle(lists: lists, linkColor: linkColor, codeForeground: codeForeground)
+        )
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                blockView(block)
-                    .padding(
-                        .top,
-                        markdownBlockSpacing(above: index > 0 ? blocks[index - 1] : nil, block: block)
-                    )
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                blockView(row.block)
+                    .padding(.top, row.spacingAbove)
             }
         }
     }
 
     @ViewBuilder
-    private func blockView(_ block: MarkdownBlock) -> some View {
+    private func blockView(_ block: StyledMarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
             inlineText(text)
@@ -81,7 +77,7 @@ struct MarkdownBlocksView: View {
         }
     }
 
-    private func listRow(marker: String, text: String, indent: Int) -> some View {
+    private func listRow(marker: String, text: AttributedString, indent: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(marker)
                 .font(MaxTheme.TextStyle.body.font)
@@ -113,33 +109,10 @@ struct MarkdownBlocksView: View {
         }
     }
 
-    private func inlineText(_ text: String) -> some View {
-        Text(styledInline(text))
+    private func inlineText(_ text: AttributedString) -> some View {
+        Text(text)
             .font(MaxTheme.TextStyle.body.font)
             .foregroundStyle(foreground)
             .lineSpacing(lineSpacing)
-    }
-
-    /// The text with its inline Markdown, links in `linkColor` and
-    /// code in the code face.
-    private func styledInline(_ text: String) -> AttributedString {
-        var attributed = MarkdownInline.attributed(text)
-        let references = MarkdownInline.referenceRanges(in: attributed)
-        let runs = attributed.runs.map { ($0.range, $0.link, $0.inlinePresentationIntent) }
-        for (range, link, intent) in runs {
-            if link != nil {
-                attributed[range].foregroundColor = linkColor
-                attributed[range].underlineStyle = .none
-            } else if intent?.contains(.code) == true {
-                attributed[range].font = MaxTheme.TextStyle.code.font
-                if let codeForeground {
-                    attributed[range].foregroundColor = codeForeground
-                }
-            }
-        }
-        for range in references {
-            attributed[range].foregroundColor = linkColor
-        }
-        return attributed
     }
 }

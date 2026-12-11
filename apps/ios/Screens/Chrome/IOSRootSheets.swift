@@ -6,7 +6,6 @@ import SwiftUI
 /// its unpair path. Both get the root's way back for an unavailable
 /// connection; `unavailableButton` takes what closes the sheet first.
 struct IOSRootSheets: ViewModifier {
-    let avatarState: AvatarState
     let connection: IOSConnection
     let chatSession: ChatSession?
     @Binding var profileSheetSegment: ProfileSegmentedBar.Segment?
@@ -25,7 +24,6 @@ struct IOSRootSheets: ViewModifier {
         content
             .sheet(item: $profileSheetSegment, onDismiss: onSheetDismissed) { segment in
                 ProfileSheet(
-                    avatarState: avatarState,
                     connection: connection,
                     chatSession: chatSession,
                     initialSegment: segment,

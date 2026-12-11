@@ -75,12 +75,10 @@ struct MacRootView: View {
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
         }
-        .onChange(of: connection.session?.transcript.isRunning) { wasRunning, isRunning in
-            // A send finished (or its chat was left): titles and previews moved.
-            if wasRunning == true && isRunning == false {
-                Task { await reloadSideChats() }
-            }
-        }
+        // A send finished (or its chat was left): titles and previews moved.
+        .modifier(ChatRunFinishedHook(session: connection.session) {
+            Task { await reloadSideChats() }
+        })
     }
 
     // MARK: - Sidebar
@@ -112,9 +110,7 @@ struct MacRootView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            MacSidebarIdentity(avatarState: avatarState, statusLine: statusLine) { state in
-                connection.session?.reactionFinished(state)
-            }
+            MacSidebarLiveIdentity(session: connection.session)
         }
         // Side chats scroll under the avatar; the soft edge fades them instead of
         // cutting them off.
@@ -167,17 +163,6 @@ struct MacRootView: View {
     /// The list owns the reload and any rename failure.
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
-    }
-
-    private var avatarState: AvatarState {
-        connection.session?.avatarState ?? .sleeping
-    }
-
-    /// The chat run's status line, under the sidebar avatar for now: the Mac
-    /// redesign will place it for good once the owner approves it.
-    private var statusLine: ChatStatusLine? {
-        guard let session = connection.session else { return nil }
-        return chatStatusLine(for: session.transcript, locale: .current)
     }
 
     // MARK: - Connection
