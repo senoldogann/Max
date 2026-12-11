@@ -42,7 +42,7 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
     async def scenario() -> None:
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
         launcher = RunLauncher(
-            settings, provider, _desktop_ready, access, broker, RUN_LIMITS, SystemClock().now
+            settings, provider, _desktop_ready, access, broker, RUN_LIMITS, SystemClock().now, None
         )
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None

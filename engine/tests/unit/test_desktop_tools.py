@@ -9,6 +9,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopError, DesktopService, PreparedControl, Snapshot
 from maxd.desktop.view import AxNode
+from support.gates import FullAutoGate
 
 _RUN = RunContext("fixture", "full_auto", None)
 
@@ -124,11 +125,6 @@ def test_refresh_during_approval_never_retargets_or_presses() -> None:
     asyncio.run(scenario())
 
 
-class AllowAll:
-    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        return GateDecision(True)
-
-
 def test_a_focus_step_restores_under_the_lock_and_says_so() -> None:
     async def scenario() -> None:
         driver = Driver()
@@ -136,7 +132,7 @@ def test_a_focus_step_restores_under_the_lock_and_says_so() -> None:
         service = DesktopService(driver)
         driver.service = service
         try:
-            tools = DesktopTools(service, AllowAll()).registry()
+            tools = DesktopTools(service, FullAutoGate()).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "focus", "app": "test.other"}]}
             )
@@ -157,7 +153,7 @@ def test_a_failed_restore_is_reported_in_the_step_text() -> None:
         service = DesktopService(driver)
         driver.service = service
         try:
-            tools = DesktopTools(service, AllowAll()).registry()
+            tools = DesktopTools(service, FullAutoGate()).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "focus", "app": "test.other"}]}
             )
@@ -178,7 +174,7 @@ def test_a_failed_restore_never_replaces_the_original_error() -> None:
         service = DesktopService(driver)
         driver.service = service
         try:
-            tools = DesktopTools(service, AllowAll()).registry()
+            tools = DesktopTools(service, FullAutoGate()).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "focus", "app": "test.other"}]}
             )
