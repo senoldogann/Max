@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from maxd.browser.driver import RawSnapshot
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
-from maxd.browser.view import RenderedView, render_view
+from maxd.browser.view import RenderedView, render_find, render_view
 
 _PAGE: str = """\
 - generic [active] [ref=e1] [box=0,0,1280,800]:
@@ -137,3 +137,28 @@ def test_document_title_changes_never_remove_control_refs() -> None:
     assert after.is_diff
     assert "# document title: More parts" in after.text
     assert "removed refs" not in after.text
+
+
+_FIND_PAGE: str = """\
+- main [ref=e1] [box=0,0,1280,800]:
+  - heading "Shop" [level=1] [ref=e2] [box=10,10,200,40]
+  - link "Cheap shoes" [ref=e3] [cursor=pointer] [box=10,5000,120,24]:
+    - /url: /shoes?sort=price
+  - button "Far below" [ref=e4] [box=10,5100,80,32]
+"""
+
+
+def test_find_searches_the_whole_page_and_resolves_link_targets() -> None:
+    found = render_find(_snapshot(_FIND_PAGE, "https://shop.example/cart"), "shoes", "n1")
+    assert found.text.startswith('<web_content nonce="n1" url="https://shop.example/cart">')
+    assert found.text.endswith('</web_content nonce="n1">')
+    assert len(found.text) <= VIEW_BUDGET_CHARS
+    assert '- link "Cheap shoes" [ref=e3]' in found.text
+    assert "e3  Cheap shoes -> https://shop.example/shoes?sort=price" in found.text
+    assert found.refs == ("e3",)
+
+
+def test_find_with_no_match_says_so_inside_the_fence() -> None:
+    found = render_find(_snapshot(_FIND_PAGE, "https://shop.example/"), "missing", "n1")
+    assert "# no matches on this page" in found.text
+    assert found.refs == ()

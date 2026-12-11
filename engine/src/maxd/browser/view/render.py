@@ -17,8 +17,10 @@ from maxd.browser.snapshot import (
     ViewDiff,
     diff_views,
     fence_untrusted,
+    find_lines,
     fit_to_budget,
     fold_options,
+    link_lines,
     overlay_lines,
     parse_snapshot,
     prefer_diff,
@@ -47,6 +49,15 @@ class RenderedView:
     text: str
     previous: PreviousView
     is_diff: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedFind:
+    """What ``browser_find`` reads, and the refs it showed, so the adapter can
+    make exactly those refs actable."""
+
+    text: str
+    refs: tuple[str, ...]
 
 
 def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
@@ -146,3 +157,36 @@ def render_view(snapshot: RawSnapshot, previous: PreviousView | None, nonce: str
 def _body_budget(snapshot: RawSnapshot, nonce: str) -> int:
     """Characters the unfenced body may use so the fenced result fits the budget."""
     return VIEW_BUDGET_CHARS - len(fence_untrusted(snapshot.url, "", nonce))
+
+
+_FIND_LIMIT = 30
+
+
+def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
+    """The lines and links of the whole page that contain ``needle``.
+
+    Unlike the budgeted view this searches past the viewport and the
+    truncation point, so a control the view dropped can still be found by
+    name. At most ``_FIND_LIMIT`` lines and ``_FIND_LIMIT`` links, fenced as
+    untrusted and fitted to the same budget as a view.
+    """
+    lines = fold_options(parse_snapshot(snapshot.text))
+    hits = find_lines(lines, needle, _FIND_LIMIT)
+    links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT)
+    if not hits and not links:
+        body = "# no matches on this page; try different text, or browser_look"
+    else:
+        parts = [f"# {len(hits)} matching lines, {len(links)} matching links", *hits]
+        if links:
+            parts += ["# links:", *links]
+        body = "\n".join(parts)
+    text = _fenced(snapshot.url, body, nonce)
+    # Only refs that survived the budget fit are shown, so only those are actable.
+    shown = [line.ref for line in parse_snapshot(text) if line.ref is not None]
+    link_refs = {link.split(maxsplit=1)[0] for link in links}
+    shown += [
+        line.split(maxsplit=1)[0]
+        for line in text.splitlines()
+        if " -> " in line and line.split(maxsplit=1)[0] in link_refs
+    ]
+    return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))

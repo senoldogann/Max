@@ -217,7 +217,9 @@ onboarding below it are built.
   logs in inside Max's window when a site rotates a session. Attaching to the owner's running Chrome
   (`DevToolsActivePort`) is an opt-in for interactive runs only, never for schedules, because Chrome asks for
   permission on every new connection. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper strip →
-  overlays first → diff → 9,000 character budget, all pure functions. `browser_act` runs up to 10 steps and returns
+  overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
+  past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
+  through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
   the settled diff. The document title is labeled separately from visible headings, inside the same untrusted
   view and budget. Screenshots with ref labels only on request. The tools and live view share one session.
   When its page closes, crashes, or disconnects, they discard the dead handles and open a fresh page on the same

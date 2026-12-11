@@ -93,6 +93,7 @@ final class AvatarTests: XCTestCase {
             ("mcp__max__desktop_look", .desktopAct),
             ("browser_navigate", .browserUse),
             ("browser_look", .searching),
+            ("browser_find", .searching),
             ("web_search", .searching),
             ("memory_edit", .memorySaving),
             ("create_goal", .creating),

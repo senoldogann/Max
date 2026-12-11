@@ -214,6 +214,7 @@ final class ChatLiveBrowserTests: XCTestCase {
         let expected: [String: ActivityActionKind] = [
             "browser_navigate": .browsedWeb,
             "browser_look": .browsedWeb,
+            "browser_find": .browsedWeb,
             "browser_act": .browsedWeb,
             "desktop_look": .usedMac,
             "desktop_act": .usedMac,

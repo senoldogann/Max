@@ -179,7 +179,7 @@ def approval_presentation(
     match tool:
         case "browser_navigate":
             return _browser(category, target, "browser_open_site")
-        case "browser_look":
+        case "browser_look" | "browser_find":
             return _browser(category, target, "browser_read_site")
         case "browser_act":
             # Acting on a form's fields submits it; any other act uses the

@@ -18,6 +18,7 @@ from maxd.activity import TOOL_ACTION_KINDS, action_kind, action_kinds, unmapped
 EXPECTED_TOOLS = {
     "browser_navigate",
     "browser_look",
+    "browser_find",
     "browser_act",
     "desktop_look",
     "desktop_act",

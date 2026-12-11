@@ -1,6 +1,7 @@
 """Browser tools with one shared view and a gate before browser actions."""
 
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import cast
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.browser.driver import BrowserDriverError, Step
 from maxd.browser.service import BrowserService
+from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
 
 _LOG = logging.getLogger(__name__)
@@ -26,6 +28,10 @@ class _NoArguments(BaseModel):
 
 class _Navigate(_NoArguments):
     url: str = Field(min_length=1, max_length=4096)
+
+
+class _Find(_NoArguments):
+    text: str = Field(min_length=1, max_length=500)
 
 
 class _Act(_NoArguments):
@@ -57,6 +63,9 @@ def _result(text: str) -> ToolResult:
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
 
 
+_CLOSED_REASON = "browser closed before the operation finished"
+
+
 def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
     # Playwright's raw exception can include a typed value or a URL query. Preserve
     # the traceback frames and a safe cause without copying those values into logs.
@@ -66,7 +75,7 @@ def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
     elif "timeout" in raw or "timed out" in raw:
         reason = "browser operation timed out"
     elif "has been closed" in raw or "browser closed" in raw:
-        reason = "browser closed before the operation finished"
+        reason = _CLOSED_REASON
     elif "singletonlock" in raw or "processsingleton" in raw or "profile is in use" in raw:
         reason = "the browser profile is already in use"
     elif "permission denied" in raw or "access denied" in raw:
@@ -80,6 +89,13 @@ def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
         exc_info=(PlaywrightError, safe_error, error.__traceback__),
     )
     return reason
+
+
+def _closed_hint(reason: str) -> str:
+    """A closed browser is recoverable by navigating again, which opens a fresh page."""
+    if reason != _CLOSED_REASON:
+        return ""
+    return " Call browser_navigate again; it opens a fresh page."
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,14 +118,44 @@ class BrowserTools:
         return ToolRegistry(
             (
                 (
-                    _spec("browser_navigate", "Open a web page and read it.", _Navigate),
+                    _spec(
+                        "browser_navigate",
+                        "Open a web page in the run's tab and read it. Prefer the site's home "
+                        "page or a search result over a guessed deep URL, then click through "
+                        "its menus. An Access Denied or block page comes from the site: try its "
+                        "menus, another page, or another source.",
+                        _Navigate,
+                    ),
                     self.navigate,
                 ),
-                (_spec("browser_look", "Read the current web page.", _NoArguments), self.look),
+                (
+                    _spec(
+                        "browser_look",
+                        f"Read the current page in the run's tab ({VIEW_BUDGET_CHARS:,} "
+                        "characters; '# truncated' means scroll with browser_act, then look "
+                        "again). Use browser_find to search the whole page for text, a control, "
+                        "or a link.",
+                        _NoArguments,
+                    ),
+                    self.look,
+                ),
+                (
+                    _spec(
+                        "browser_find",
+                        "Search the whole current page for text: matching lines with their "
+                        "refs and matching links with absolute URLs, up to 30 each. Use it "
+                        "when the view is truncated or the control you need is not in it.",
+                        _Find,
+                    ),
+                    self.find,
+                ),
                 (
                     _spec(
                         "browser_act",
-                        "Batch up to ten steps. Send any risky step on its own.",
+                        "Batch up to ten steps using refs from the latest view or "
+                        "browser_find. Use the site's own menus, search, filters and sort. "
+                        "Call browser tools one at a time and read each result first. Send any "
+                        "risky step on its own.",
                         _Act,
                     ),
                     self.act,
@@ -142,13 +188,36 @@ class BrowserTools:
                 return _result(await view.navigate(url))
             except PlaywrightError as error:
                 reason = _log_browser_failure("browser_navigate", error)
-                return ToolResult(f"The browser could not open this page: {reason}.", True)
+                return ToolResult(
+                    f"The browser could not open this page: {reason}.{_closed_hint(reason)}", True
+                )
 
     async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             _NoArguments.model_validate(arguments)
         except ValidationError:
             return ToolResult("browser_look takes no arguments.", True)
+        return await self._gated_read(
+            run, "browser_look", "Max did not allow this look.", lambda view: view.look()
+        )
+
+    async def find(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        try:
+            text = _Find.model_validate(arguments).text
+        except ValidationError:
+            return ToolResult("Give browser_find the text to search for.", True)
+        return await self._gated_read(
+            run, "browser_find", "Max did not allow this search.", lambda view: view.find(text)
+        )
+
+    async def _gated_read(
+        self,
+        run: RunContext,
+        tool: str,
+        refusal: str,
+        read: Callable[[BrowserView], Awaitable[str]],
+    ) -> ToolResult:
+        """Read the current page through the gate, the way browser_look always has."""
         async with self._browser.actions:
             view = self._browser.view()
             previous_epoch = view.epoch
@@ -156,30 +225,28 @@ class BrowserTools:
                 url = await view.current_url()
             except BrowserDriverError:
                 url = None  # The lazy browser has not started yet.
-        decision = await self._gate.check(
-            run, "browser_look", ToolTarget(url or "about:blank", "look")
-        )
+        decision = await self._gate.check(run, tool, ToolTarget(url or "about:blank", "look"))
         async with self._browser.actions:
             if view.epoch != previous_epoch:
                 return _changed()
             try:
-                if denied := decision.refusal("Max did not allow this look."):
+                if denied := decision.refusal(refusal):
                     return ToolResult(denied, True)
                 await self._browser.session()
                 if url is not None and (
                     view.epoch != previous_epoch or await view.current_url() != url
                 ):
                     return _changed()
-                if denied := decision.refusal("Max did not allow this look."):
+                if denied := decision.refusal(refusal):
                     return ToolResult(denied, True)
-                return _result(await view.look())
+                return _result(await read(view))
             except PlaywrightError as error:
-                reason = _log_browser_failure("browser_look", error)
-                return ToolResult(f"The browser could not read this page: {reason}.", True)
-            except BrowserDriverError as error:
-                _LOG.warning(
-                    "browser_tool_failed", extra={"tool": "browser_look", "error": str(error)}
+                reason = _log_browser_failure(tool, error)
+                return ToolResult(
+                    f"The browser could not read this page: {reason}.{_closed_hint(reason)}", True
                 )
+            except BrowserDriverError as error:
+                _LOG.warning("browser_tool_failed", extra={"tool": tool, "error": str(error)})
                 return ToolResult(f"The browser could not read this page: {error}.", True)
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
