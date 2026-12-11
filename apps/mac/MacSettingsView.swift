@@ -10,7 +10,7 @@ struct MacSettingsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
-    @State private var selection: Section = .devices
+    @State private var selection: Pane = .devices
     @State private var rows: [PermissionRow] = []
     @State private var loading = false
     @State private var issue: String?
@@ -18,7 +18,7 @@ struct MacSettingsView: View {
 
     /// One sidebar section. The first three mirror the iOS Settings rows;
     /// Dictation and Setup exist only on the Mac.
-    enum Section: String, CaseIterable, Identifiable {
+    enum Pane: String, CaseIterable, Identifiable {
         case devices
         case permissions
         case appearance
@@ -69,13 +69,13 @@ struct MacSettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                SwiftUI.Section {
-                    ForEach([Section.devices, .permissions, .appearance]) { section in
+                Section {
+                    ForEach([Pane.devices, .permissions, .appearance]) { section in
                         sidebarRow(section)
                     }
                 }
-                SwiftUI.Section {
-                    ForEach([Section.dictation, .setup]) { section in
+                Section {
+                    ForEach([Pane.dictation, .setup]) { section in
                         sidebarRow(section)
                     }
                 }
@@ -89,7 +89,7 @@ struct MacSettingsView: View {
         .task { await refresh() }
     }
 
-    private func sidebarRow(_ section: Section) -> some View {
+    private func sidebarRow(_ section: Pane) -> some View {
         Label {
             Text(verbatim: section.title)
         } icon: {

@@ -93,10 +93,24 @@ public struct PairedKeychainError: Error, Equatable, Sendable {
 
 extension PairedKeychainError: LocalizedError {
     public var errorDescription: String? {
-        String(
-            localized: "The pairing could not be read from the Keychain (error \(Int(status))).",
-            bundle: .module
-        )
+        let code = String(status)
+        switch operation {
+        case .read:
+            return String(
+                localized: "The pairing could not be read from the Keychain (error \(code)).",
+                bundle: .module
+            )
+        case .write:
+            return String(
+                localized: "The pairing could not be saved to the Keychain (error \(code)).",
+                bundle: .module
+            )
+        case .delete:
+            return String(
+                localized: "The pairing could not be removed from the Keychain (error \(code)).",
+                bundle: .module
+            )
+        }
     }
 }
 

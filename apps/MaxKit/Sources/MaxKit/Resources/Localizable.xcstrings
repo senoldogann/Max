@@ -209,12 +209,32 @@
         }
       }
     },
-    "The pairing could not be read from the Keychain (error %lld)." : {
+    "The pairing could not be read from the Keychain (error %@)." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleştirme Anahtar Zinciri'nden okunamadı (hata %lld)."
+            "value" : "Eşleştirme Anahtar Zinciri'nden okunamadı (hata %@)."
+          }
+        }
+      }
+    },
+    "The pairing could not be removed from the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri'nden kaldırılamadı (hata %@)."
+          }
+        }
+      }
+    },
+    "The pairing could not be saved to the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri'ne kaydedilemedi (hata %@)."
           }
         }
       }
