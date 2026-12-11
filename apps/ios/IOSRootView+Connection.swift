@@ -88,6 +88,8 @@ extension IOSRootView {
     private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
         let draft = chatSession?.draft
         let dictated = chatSession?.draftIsDictated == true
+        let previousChat = chatSession
+        let previousPhase = connection.livePhase
         chatSession?.stopWatching()
         switch IOSConnection.connect() {
         case .connected(let client, let token):
@@ -102,6 +104,7 @@ extension IOSRootView {
             }
             currentToken = token
             let sessions = IOSSessions.make(client: client)
+            keepChatLiveBrowser(from: previousChat, in: sessions.chat, phase: previousPhase)
             chatSession = sessions.chat
             sideChatList = sessions.sideChats
             goalsSession = sessions.goals
@@ -129,6 +132,20 @@ extension IOSRootView {
             chatSession?.restoreDraft(draft, dictated: dictated)
         }
         return false
+    }
+
+    /// Back after offline: the new chat takes over the open browser sheet's
+    /// stream from the chat it replaced, before it replaces it, so the
+    /// sheet never loses its model, and the stream resumes if it ended.
+    private func keepChatLiveBrowser(
+        from previous: ChatSession?, in next: ChatSession?, phase: LiveConnectionPhase
+    ) {
+        guard let previous, let next else { return }
+        let open: LiveOpenSurfaces = previous.liveBrowserModel == nil ? [] : .browser
+        guard LiveOfflineHold.resumes(from: phase, to: .connected, open: open),
+            let model = next.adoptLiveBrowserModel(from: previous)
+        else { return }
+        Task { await model.resumeAfterReconnect() }
     }
 
     /// Moves a live chat that lost maxd to the offline state: the other tabs

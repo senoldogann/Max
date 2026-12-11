@@ -132,6 +132,19 @@ public final class ChatSession {
         return model
     }
 
+    /// Takes over the shared browser stream of the session this one
+    /// replaces when maxd is back after a short restart, so an open
+    /// browser sheet keeps its stream; returns the model taken over, for
+    /// the caller to resume. Only on the same maxd and token; a session
+    /// that already has a model keeps its own.
+    public func adoptLiveBrowserModel(from previous: ChatSession) -> LiveViewModel? {
+        guard liveBrowserModel == nil, let model = previous.liveBrowserModel,
+            client.servesSameEndpoint(as: previous.client)
+        else { return nil }
+        liveBrowserModel = model
+        return model
+    }
+
     /// The conversation the transcript shows, or nil before the first start.
     public var openConversationID: String? { conversationID }
 

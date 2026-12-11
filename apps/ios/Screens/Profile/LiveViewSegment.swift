@@ -8,6 +8,12 @@ import MaxKit
 /// it disappears). "Show desktop" starts the Mac's desktop stream in place
 /// of the preview; "Stop", leaving the segment or closing the sheet stops
 /// it the same way, so capture ends on the Mac.
+///
+/// A short engine restart closes neither: while the app is offline the
+/// profile keeps this segment with what it has open (`LiveOfflineHold`),
+/// each stream keeps retrying with its backoff and shows that it is
+/// reconnecting, and when maxd is back a stream that ended meanwhile
+/// opens again.
 struct LiveViewSegment: View {
 
     /// Where the desktop card is: a preview, starting, the live stream, or
@@ -20,6 +26,10 @@ struct LiveViewSegment: View {
     }
 
     let client: MaxClient
+    /// The app's connection, so a return from offline resumes the streams.
+    let phase: LiveConnectionPhase
+    /// What this segment has open, for the profile's offline decision.
+    @Binding var open: LiveOpenSurfaces
 
     @State private var liveBrowser: LiveViewModel?
     @State private var browserFailed = false
@@ -38,6 +48,34 @@ struct LiveViewSegment: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .sheet(item: $liveBrowser) { model in
             ChatBrowserSheet(model: model)
+        }
+        .onChange(of: openSurfaces, initial: true) { _, surfaces in open = surfaces }
+        .onChange(of: phase) { previous, current in
+            guard LiveOfflineHold.resumes(from: previous, to: current, open: openSurfaces) else {
+                return
+            }
+            Task { await resumeStreams() }
+        }
+    }
+
+    /// The streams the owner has open: the browser sheet, and the desktop
+    /// card once it is starting or live.
+    private var openSurfaces: LiveOpenSurfaces {
+        var surfaces: LiveOpenSurfaces = []
+        if liveBrowser != nil { surfaces.insert(.browser) }
+        switch desktop {
+        case .connecting, .live: surfaces.insert(.desktop)
+        case .preview, .failed: break
+        }
+        return surfaces
+    }
+
+    /// maxd is back after being offline: each open stream that ended
+    /// while it was away opens again on the same model.
+    private func resumeStreams() async {
+        await liveBrowser?.resumeAfterReconnect()
+        if case .live(let model) = desktop {
+            await model.resumeAfterReconnect()
         }
     }
 
