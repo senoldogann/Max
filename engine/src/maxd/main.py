@@ -98,27 +98,43 @@ async def _serve(settings: Settings, app: FastAPI) -> None:
     await serve_listeners(settings, app, cast(FastAPI, app.state.tailnet_app))
 
 
-async def _run(
-    settings: Settings, config: ClaudeConfig | OpenCodeGoConfig | ScriptedConfig
-) -> None:
-    if isinstance(config, ScriptedConfig):
-        # Test mode only (settings refuse it otherwise): replay the script,
-        # with approval steps asked through the real gate and broker.
-        browser = BrowserService(BrowserConfig.from_settings(settings))
-        broker = ApprovalBroker(
-            ApprovalStore(settings.database_path), settings.approval_timeout_seconds
-        )
-        tokens = RunTokens()
-        gate = ApprovalGate(broker, tokens)
-        provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
-        mcp = LocalMcp(browser, ToolRegistry(()), tokens)
-        await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
-        return
-    if isinstance(config, OpenCodeGoConfig):
-        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
-            provider = OpenCodeGo(client, Secrets.system(), config.model, ())
-            await _serve(settings, create_app(settings, provider))
-        return
+async def _run_scripted(settings: Settings, config: ScriptedConfig) -> None:
+    # Test mode only (settings refuse it otherwise): replay the script,
+    # with approval steps asked through the real gate and broker.
+    browser = BrowserService(BrowserConfig.from_settings(settings))
+    broker = ApprovalBroker(
+        ApprovalStore(settings.database_path), settings.approval_timeout_seconds
+    )
+    tokens = RunTokens()
+    gate = ApprovalGate(broker, tokens)
+    provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
+    mcp = LocalMcp(browser, ToolRegistry(()), tokens)
+    await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
+
+
+async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None:
+    async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+        provider = OpenCodeGo(client, Secrets.system(), config.model, ())
+        await _serve(settings, create_app(settings, provider))
+
+
+def _tool_registry(
+    settings: Settings,
+    browser: BrowserService,
+    desktop: DesktopService,
+    gate: ApprovalGate,
+    memory_tools: MemoryTools,
+) -> ToolRegistry:
+    return (
+        BrowserTools(browser, gate)
+        .registry()
+        .combined(DesktopTools(desktop, gate).registry())
+        .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
+        .combined(memory_tools.registry())
+    )
+
+
+async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings))
     desktop = DesktopService(MacDriver())
@@ -130,13 +146,7 @@ async def _run(
         consolidation = MemoryConsolidation(settings.data_dir, memory_files)
         memory_tools = MemoryTools(memory_files, gate)
         memory_tools.on_memory_change(consolidation.changed)
-        registry = (
-            BrowserTools(browser, gate)
-            .registry()
-            .combined(DesktopTools(desktop, gate).registry())
-            .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
-            .combined(memory_tools.registry())
-        )
+        registry = _tool_registry(settings, browser, desktop, gate, memory_tools)
         mcp = LocalMcp(browser, registry, tokens)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
@@ -163,6 +173,18 @@ async def _run(
                 await notifier.close()
     finally:
         await desktop.close()
+
+
+async def _run(
+    settings: Settings, config: ClaudeConfig | OpenCodeGoConfig | ScriptedConfig
+) -> None:
+    if isinstance(config, ScriptedConfig):
+        await _run_scripted(settings, config)
+        return
+    if isinstance(config, OpenCodeGoConfig):
+        await _run_opencode_go(settings, config)
+        return
+    await _run_claude(settings, config)
 
 
 def report_settings(settings: Settings) -> None:

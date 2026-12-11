@@ -1,0 +1,161 @@
+"""Route registration for the engine and tailnet surfaces."""
+
+from typing import cast
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from pydantic import UUID4, BaseModel, Field
+
+from maxd import __version__
+from maxd.api.activity import register_activity
+from maxd.api.approvals import register_approvals
+from maxd.api.auth import require_device_token
+from maxd.api.conversations import register_conversations
+from maxd.api.devices import register_push_token
+from maxd.api.feed import register_feed
+from maxd.api.goals import register_goals, register_schedules
+from maxd.api.ideas import register_ideas
+from maxd.api.live import register_live_route
+from maxd.api.memory import register_memory
+from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
+from maxd.api.parts import EngineParts
+from maxd.api.permissions import register_permissions
+from maxd.api.reports import register_reports
+from maxd.api.responses import (
+    ActiveRunOut,
+    ActiveRunState,
+    ChatRunState,
+    CreatedRun,
+    HealthOut,
+    StoppedRunsOut,
+    VersionOut,
+)
+from maxd.api.run_events import register_run_events
+from maxd.api.run_launch import EngineClosing, RunLauncher
+from maxd.api.settings import RestartSignal, register_settings
+from maxd.settings import Settings
+from maxd.store import RunStore
+from maxd.store.activity import ActivityStore
+from maxd.store.chat_queue import MessageIDConflict
+
+API_VERSION = 2
+
+# One message is at most this many characters; over it the route answers 422.
+MAX_MESSAGE_TEXT_LENGTH = 100_000
+
+
+class MessageText(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
+
+
+class CreateMessageBody(MessageText):
+    """Body of POST /v1/conversations/{id}/messages."""
+
+    message_id: UUID4 | None = None
+
+
+def _admit_message(
+    launcher: RunLauncher, conversation_id: str, text: str, message_id: UUID4 | None
+) -> CreatedRun:
+    try:
+        run_id = launcher.interactive(conversation_id, text, message_id.hex if message_id else None)
+    except EngineClosing:
+        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except MessageIDConflict:
+        raise HTTPException(status_code=409, detail="message id already used") from None
+    if run_id is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    run = RunStore(launcher.settings.database_path).get_run(run_id)
+    state = cast(ChatRunState, run.status) if run else None
+    return CreatedRun(run_id=run_id, run_state=state)
+
+
+def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
+    @protected.post("/v1/conversations/{conversation_id}/messages", status_code=201)
+    async def create_message(conversation_id: str, body: CreateMessageBody) -> CreatedRun:
+        return _admit_message(launcher, conversation_id, body.text, body.message_id)
+
+    @protected.put("/v1/conversations/{conversation_id}/messages/{message_id}", status_code=201)
+    async def put_message(conversation_id: str, message_id: UUID4, body: MessageText) -> CreatedRun:
+        # Distinct route so rollback between discovery and retry cannot submit
+        # a duplicate to the older POST handler that ignores message_id.
+        return _admit_message(launcher, conversation_id, body.text, message_id)
+
+
+def _register_run_stop_routes(
+    protected: APIRouter, launcher: RunLauncher, run_store: RunStore
+) -> None:
+    """Register the active-runs list and the stop and kill-switch routes."""
+
+    @protected.get("/v1/runs/active")
+    def list_active_runs() -> list[ActiveRunOut]:
+        return [
+            ActiveRunOut(
+                id=run.id,
+                conversation_id=run.conversation_id,
+                schedule_id=run.schedule_id,
+                status=cast(ActiveRunState, run.status),
+                created_at=run.created_at,
+            )
+            for run in run_store.list_in_flight()
+        ]
+
+    @protected.post("/v1/runs/stop")
+    async def stop_all_runs() -> StoppedRunsOut:
+        return StoppedRunsOut(stopped=await launcher.stop_all())
+
+    @protected.post("/v1/runs/{run_id}/stop", status_code=204)
+    async def stop_run(run_id: str) -> Response:
+        outcome = await launcher.stop(run_id)
+        if outcome == "unknown":
+            raise HTTPException(status_code=404, detail="run not found")
+        if outcome == "finished":
+            raise HTTPException(status_code=409, detail="This run has already finished.")
+        return Response(status_code=204)
+
+
+def register_routes(
+    settings: Settings,
+    app: FastAPI,
+    tailnet: FastAPI,
+    parts: EngineParts,
+    restart: RestartSignal,
+) -> None:
+    public = APIRouter()
+
+    @public.get("/v1/health")
+    def health() -> HealthOut:
+        return HealthOut(status="ok")
+
+    protected = APIRouter(dependencies=[Depends(require_device_token)])
+
+    @protected.get("/v1/version")
+    def version() -> VersionOut:
+        return VersionOut(api_version=API_VERSION, engine_version=__version__, chat_queue=True)
+
+    register_conversations(protected, parts.conversation_store, parts.run_store)
+    _register_message_route(protected, parts.launcher)
+    register_run_events(protected, parts.run_store, settings)
+    _register_run_stop_routes(protected, parts.launcher, parts.run_store)
+    register_live_route(app, parts.sessions, parts.live_hub, parts.desktop)
+    register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop)
+    register_approvals(protected, parts.approval_broker)
+    register_goals(protected, parts.goals)
+    register_schedules(
+        protected, parts.schedules, parts.schedules_changed, parts.clock, settings.provider
+    )
+    register_activity(protected, ActivityStore(settings.database_path))
+    register_feed(protected, settings.database_path)
+    register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
+    register_memory(protected, parts.files)
+    register_permissions(protected)
+    register_push_token(protected, parts.token_store)
+    register_reports(protected, settings)
+
+    register_devices(protected, parts.sessions, parts.pairing)
+    for surface in (app, tailnet):
+        surface.include_router(public)
+        surface.include_router(protected)
+    register_local_pairing(app.router, parts.pairing, settings.public_url)
+    register_settings(app.router, settings, parts.run_store, restart)
+    register_exchange(app.router, parts.pairing, False)
+    register_exchange(tailnet.router, parts.pairing, True)
