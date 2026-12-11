@@ -12,6 +12,11 @@ public func approvalTitleText(
     category: ApprovalCategory,
     locale: Locale
 ) -> String {
+    // A category this build does not know cannot be described, so no
+    // title key may word it as a specific action.
+    if category.isUnknown {
+        return titleText("Approval needed", locale: locale)
+    }
     switch key ?? .generic {
     case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm:
         return browserTitleText(key ?? .generic, args: args, locale: locale)
@@ -138,5 +143,7 @@ private func genericTitleText(category: ApprovalCategory, locale: Locale) -> Str
         return titleText("Allow Max to delete this?", locale: locale)
     case .systemSettings:
         return titleText("Allow Max to change system settings?", locale: locale)
+    case .unknown:
+        return titleText("Approval needed", locale: locale)
     }
 }

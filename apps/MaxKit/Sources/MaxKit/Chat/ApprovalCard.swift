@@ -39,19 +39,15 @@ public struct ApprovalCard: View {
         HStack(alignment: .top, spacing: 12) {
             ChatCardIcon(icon: cardIcon)
             VStack(alignment: .leading, spacing: 4) {
-                if approval.category.isUnknown {
-                    MaxTheme.text(localized("Approval needed"), style: .rowTitle)
-                } else {
-                    MaxTheme.verbatim(
-                        approvalTitleText(
-                            key: approval.titleKey,
-                            args: approval.titleArgs,
-                            category: approval.category,
-                            locale: locale
-                        ),
-                        style: .rowTitle
-                    )
-                }
+                MaxTheme.verbatim(
+                    approvalTitleText(
+                        key: approval.titleKey,
+                        args: approval.titleArgs,
+                        category: approval.category,
+                        locale: locale
+                    ),
+                    style: .rowTitle
+                )
                 summary
             }
         }
