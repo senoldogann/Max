@@ -6896,7 +6896,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihazdan onaylamak için onu Mac'inizden kaldırıp Face ID veya Touch ID açıkken yeniden eşleyin."
+            "value" : "Bu cihazdan onaylamak için onu Mac’inden kaldırıp Face ID veya Touch ID açıkken yeniden eşle."
           }
         }
       }
