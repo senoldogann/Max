@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// `.system` follows the device; `.light` and `.dark` pin Max to one side
 /// of the `docs/design.md` tokens whatever the device does.
-public enum AppearanceChoice: String, CaseIterable, Sendable {
+public enum AppearanceChoice: String, CaseIterable, Codable, Sendable {
     case system
     case light
     case dark

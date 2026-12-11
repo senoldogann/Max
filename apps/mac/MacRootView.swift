@@ -26,6 +26,7 @@ struct MacRootView: View {
     /// Owned by the app, so the menu bar item can open the inspector too.
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
         NavigationSplitView {
@@ -54,7 +55,8 @@ struct MacRootView: View {
                 }
             }
             .safeAreaInset(edge: .top) {
-                AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { state in
+                AvatarView(state: avatarState, size: appearance.tokens.avatarDiameter,
+                           background: appearance.tokens.avatarBackground.map { Color(pair: $0) }) { state in
                     connection.session?.reactionFinished(state)
                 }
                 .padding(.vertical, 12)

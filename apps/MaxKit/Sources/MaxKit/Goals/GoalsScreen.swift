@@ -5,6 +5,7 @@ import SwiftUI
 /// its category rows. See `docs/design.md`, "Screens and components → Goals".
 public struct GoalsScreen: View {
     @Bindable private var session: GoalsSession
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
     @State private var creatingCategory: GoalCategory?
     @State private var editingGoal: Goal?
     @State private var deletingGoal: Goal?
@@ -100,7 +101,7 @@ public struct GoalsScreen: View {
             } label: {
                 MaxTheme.verbatim(section.title, style: .rowTitle)
             }
-            .tint(MaxTheme.ColorToken.textPrimary.color)
+            .tint(Color(pair: appearance.tokens.accent))
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 GoalSectionHeader(section: section)

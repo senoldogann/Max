@@ -3,12 +3,16 @@ import SwiftUI
 
 @main
 struct MaxIOSApp: App {
-    @AppStorage("appearance") private var appearance: AppearanceChoice = .system
+    /// The device's appearance settings, injected at the root so every
+    /// screen reads the same tokens and recolors together.
+    @State private var appearance = AppearanceSettingsStore()
 
     var body: some Scene {
         WindowGroup {
             IOSAppRoot(connection: IOSConnection.connect())
-                .preferredColorScheme(colorScheme(for: appearance))
+                .appearanceSettings(appearance)
+                .tint(Color(pair: appearance.tokens.accent))
+                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
     }
 }

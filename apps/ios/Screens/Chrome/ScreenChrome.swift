@@ -72,17 +72,24 @@ extension View {
     }
 }
 
-/// The 80 pt avatar and the name pill that overlaps its bottom edge by 12 pt.
+/// The header avatar (80 pt by default) and the name pill that overlaps its bottom edge by 12 pt.
 ///
 /// The stack is fixed to its ideal size, so the pill never shrinks and the name never cuts.
 struct TopBarIdentity: View {
 
     let avatarState: AvatarState
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+
 
     var body: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
             // Reactions are dropped until the iOS app has a client that queues them.
-            AvatarView(state: avatarState, size: MaxTheme.Spacing.avatarSize) { _ in }
+            // The size and disc come from Appearance settings.
+            AvatarView(
+                state: avatarState,
+                size: appearance.tokens.avatarDiameter,
+                background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
+            ) { _ in }
             namePill
         }
         .fixedSize()
