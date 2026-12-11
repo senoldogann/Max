@@ -306,10 +306,13 @@ final class MaxMacApprovalUITests: XCTestCase {
     }
 
     /// Clicks the card's `label` button once it can take the click; the
-    /// card may still be animating in when its buttons first exist.
+    /// card may still be animating in when its buttons first exist. The
+    /// Approvals inspector, left open by the ask-first switch, lists the same
+    /// approval with its own Allow and Deny buttons; the chat column comes
+    /// first in the accessibility tree, so the first match is the card's.
     @MainActor
     private func decide(_ label: String, in app: XCUIApplication) {
-        let button = app.buttons[label]
+        let button = app.buttons[label].firstMatch
         let hittable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"),
             object: button
