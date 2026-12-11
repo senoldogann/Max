@@ -27,6 +27,11 @@ def test_a_preexisting_exact_title_stays_owner_text_on_migration(tmp_path: Path)
             "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
             ("old", "Generate ideas", "2026-12-10T00:00:00+00:00"),
         )
+        connection.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            ("m1", "old", "user", "Generate ideas", "2026-12-10T00:00:00+00:00"),
+        )
     initialize_database(db)
     rows = ConversationStore(db).list_conversations(None)
     assert rows[0].display_title == "Generate ideas"
@@ -40,6 +45,7 @@ def test_rename_replaces_the_title_kind_even_when_the_english_text_matches(
     app = create_app(settings, None)
     store = ConversationStore(settings.database_path)
     chat = store.create_engine_conversation("Tidy up memory", "memory_tidy")
+    store.add_message(chat.id, "user", "Tidy up memory")
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"})

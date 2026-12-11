@@ -4,11 +4,13 @@ import asyncio
 import sqlite3
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager, closing
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
@@ -23,9 +25,12 @@ from maxd.approvals.types import ApprovalRequest
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
+from maxd.schedules.due import DueSlot
+from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.approvals import ApprovalStore
+from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
 
 
@@ -224,6 +229,51 @@ def test_listing_returns_the_newest_approvals_first(tmp_path: Path) -> None:
         assert approval is not None
         opened.append(approval.id)
     assert [approval.id for approval in approvals.list("pending", 2)] == opened[:0:-1]
+
+
+def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    conversations = ConversationStore(settings.database_path)
+    approvals = ApprovalStore(settings.database_path)
+    chat = conversations.create_conversation("Trip plan")
+    conversations.update_conversation(chat.id, None, "ask_risky")
+    chat_run = enqueue(
+        settings.database_path,
+        MessageRun(chat.id, "Plan the trip", "claude-subscription", "ask_risky", None),
+    )
+    assert chat_run is not None
+    chat_approval = approvals.open(
+        ApprovalRequest(chat_run.id, "browser_act", "send", "Send the plan", {})
+    )
+    assert chat_approval is not None
+    at = datetime.fromisoformat("2026-12-10T09:00:00Z")
+    schedule = ScheduleStore(settings.database_path).create(
+        ScheduleSpec(prompt="Summarize", kind="once", run_at=at, approval_mode="ask_risky"),
+        datetime(2026, 12, 10, 8, 0, tzinfo=UTC),
+    )
+    scheduled_run = enqueue(
+        settings.database_path,
+        MessageRun(None, schedule.prompt, schedule.provider, "ask_risky", DueSlot(schedule, at)),
+    )
+    assert scheduled_run is not None
+    scheduled_approval = approvals.open(
+        ApprovalRequest(scheduled_run.id, "browser_act", "send", "Send the summary", {})
+    )
+    assert scheduled_approval is not None
+    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    with client:
+        rows: list[dict[str, Any]] = client.get("/v1/approvals?status=pending&limit=10").json()
+    by_id: dict[str, dict[str, Any]] = {row["id"]: row for row in rows}
+    chat_row = by_id[chat_approval.id]
+    assert chat_row["conversation_id"] == chat.id
+    assert chat_row["conversation_title"] == "Trip plan"
+    assert chat_row["schedule_id"] is None
+    scheduled_row = by_id[scheduled_approval.id]
+    assert scheduled_row["conversation_id"] == scheduled_run.conversation_id
+    assert scheduled_row["conversation_title"] == "Summarize"
+    assert scheduled_row["schedule_id"] == schedule.id
 
 
 def test_approval_schema_upgrade_preserves_conversations_and_runs(tmp_path: Path) -> None:

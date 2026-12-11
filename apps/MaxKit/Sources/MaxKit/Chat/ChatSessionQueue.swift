@@ -21,9 +21,23 @@ extension ChatSession {
     }
 
     /// Accept another message while a reply is active without resetting that reply.
+    ///
+    /// A new chat has no conversation yet: the first send creates it, so a
+    /// chat the owner never sends in never reaches maxd or the drawer.
     public func send(spoken: Bool, language: String) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isReadOnly, let conversationID else { return }
+        guard !text.isEmpty, !isReadOnly else { return }
+        let conversationID: String
+        do {
+            conversationID = try await ensureConversationID()
+        } catch {
+            if isConnectionError(error) {
+                await applyConnectionSignal(.unreachable, error: error, saveCache: false)
+                return
+            }
+            transcript.failure = error.localizedDescription
+            return
+        }
         await loadPendingPosts()
         guard self.conversationID == conversationID,
               draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, !isReadOnly

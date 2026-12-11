@@ -118,6 +118,9 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(approval.createdAt, "2026-12-10T04:30:00+00:00")
         XCTAssertEqual(approval.decidedAt, "2026-12-10T04:30:05+00:00")
         XCTAssertEqual(approval.decidedByDevice, 3)
+        XCTAssertNil(approval.conversationID)
+        XCTAssertNil(approval.conversationTitle)
+        XCTAssertNil(approval.scheduleID)
 
         let pending = try JSONDecoder().decode(
             Approval.self,
@@ -129,6 +132,55 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(pending.status, .pending)
         XCTAssertNil(pending.decidedAt)
         XCTAssertNil(pending.decidedByDevice)
+    }
+
+    func testApprovalDecodesItsSource() throws {
+        let approval = try JSONDecoder().decode(
+            Approval.self,
+            from: Data(
+                #"{"id":"a3","run_id":"r2","tool":"send_message","category":"send","summary":"Send the plan","status":"pending","created_at":"2026-12-10T04:31:00+00:00","decided_at":null,"decided_by_device":null,"conversation_id":"c1","conversation_title":"Trip plan","schedule_id":null}"#
+                    .utf8
+            )
+        )
+        XCTAssertEqual(approval.conversationID, "c1")
+        XCTAssertEqual(approval.conversationTitle, "Trip plan")
+        XCTAssertNil(approval.scheduleID)
+    }
+
+    func testSourceTextNamesTheChatOrScheduledJob() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        let chat = approval(
+            id: "a1", status: .pending, category: .send,
+            createdAt: "2026-12-10T04:30:00+00:00", decidedAt: nil,
+            conversationTitle: "Trip plan"
+        )
+        XCTAssertEqual(approvalSourceText(for: chat, locale: english), "Chat: Trip plan")
+        XCTAssertEqual(approvalSourceText(for: chat, locale: turkish), "Sohbet: Trip plan")
+        let scheduled = approval(
+            id: "a2", status: .pending, category: .send,
+            createdAt: "2026-12-10T04:30:00+00:00", decidedAt: nil,
+            conversationTitle: "Summarize", scheduleID: "s1"
+        )
+        XCTAssertEqual(
+            approvalSourceText(for: scheduled, locale: english), "Scheduled: Summarize"
+        )
+        XCTAssertEqual(
+            approvalSourceText(for: scheduled, locale: turkish), "Zamanlanmış iş: Summarize"
+        )
+        let untitled = approval(
+            id: "a3", status: .pending, category: .send,
+            createdAt: "2026-12-10T04:30:00+00:00", decidedAt: nil
+        )
+        XCTAssertEqual(approvalSourceText(for: untitled, locale: english), "Chat: New chat")
+        let untitledScheduled = approval(
+            id: "a4", status: .pending, category: .send,
+            createdAt: "2026-12-10T04:30:00+00:00", decidedAt: nil, scheduleID: "s1"
+        )
+        XCTAssertEqual(
+            approvalSourceText(for: untitledScheduled, locale: english),
+            "Scheduled: Scheduled work"
+        )
     }
 
     func testHistoryMergesEveryStatusNewestDecisionFirst() {
@@ -183,12 +235,15 @@ final class ApprovalTests: XCTestCase {
         status: ApprovalStatus,
         category: ApprovalCategory,
         createdAt: String,
-        decidedAt: String?
+        decidedAt: String?,
+        conversationTitle: String? = nil,
+        scheduleID: String? = nil
     ) -> Approval {
         Approval(
             id: id, runID: "r1", tool: "send_message", category: category,
             summary: "Send the reply to Acme", status: status,
-            createdAt: createdAt, decidedAt: decidedAt, decidedByDevice: nil
+            createdAt: createdAt, decidedAt: decidedAt, decidedByDevice: nil,
+            conversationTitle: conversationTitle, scheduleID: scheduleID
         )
     }
 

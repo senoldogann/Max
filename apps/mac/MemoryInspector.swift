@@ -12,7 +12,7 @@ struct MemoryInspector: View {
                     Button {
                         selectedFile = file
                     } label: {
-                        Label(file.name, systemImage: "doc.text")
+                        Label(file.title, systemImage: "doc.text")
                     }
                     .buttonStyle(.plain)
                 }

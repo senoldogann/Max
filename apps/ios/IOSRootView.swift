@@ -268,7 +268,7 @@ struct IOSRootView: View {
     private func openNewChatFromDrawer() {
         selection = .chat
         closeDrawer()
-        Task { await chatSession?.startNewConversation() }
+        chatSession?.startNewConversation()
     }
 
     /// Opens one side chat in the Chat tab and closes the drawer.

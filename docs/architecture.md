@@ -72,10 +72,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
-  `GET /v1/conversations` lists chats by last message time (creation time for empty chats), with a display
-  title (null for a chat with neither a name nor a message, so the apps show their own localized placeholder),
+  `GET /v1/conversations` lists chats with at least one message by last message time,
+  with a display title (null when the chat has neither a name nor a first user message, so the apps show their own localized placeholder),
   last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation
-  carries a `schedule_id`; each scheduled slot gets its own conversation). A scheduled conversation has no
+  carries a `schedule_id`; each scheduled slot gets its own conversation). A chat the owner opened but never sent in
+  is not listed: the apps create the conversation on the first send. A scheduled conversation has no
   stored title, so the list shows the schedule's prompt as its display title; when there is no prompt left
   the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
   before this change reads as no title. On a cold connect the apps open the
@@ -93,6 +94,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
+  Each approval carries its run's `conversation_id` and `conversation_title` (the schedule's prompt for
+  a scheduled run) and its `schedule_id`, so the apps can say which chat or scheduled job it belongs to.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
   `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends

@@ -100,8 +100,9 @@ public final class ChatSession {
         return resolveAvatarState(snapshot)
     }
 
-    /// Connects and opens the owner's most recent chat, or a new one. A
-    /// scheduled run's conversation never opens here; it opens from Feed.
+    /// Connects and opens the owner's most recent chat, or an empty one with
+    /// no conversation behind it. A scheduled run's conversation never opens
+    /// here; it opens from Feed.
     ///
     /// When maxd is unreachable and a cache exists, the cached transcript shows
     /// read-only instead, with the connection error still shown. With no cache,
@@ -115,11 +116,16 @@ public final class ChatSession {
         do {
             let info = try await client.serverInfo()
             engineHasQueue = info.chatQueue == true
-            let conversation = try await mainChatToOpen()
-            let stored = try await client.messages(conversationID: conversation.id)
-            conversationID = conversation.id
-            openedApprovalMode = conversationApprovalMode(conversation)
-            connection = .connected(try stored.map(chatMessage(from:)))
+            if let conversation = try await mainChatToOpen() {
+                let stored = try await client.messages(conversationID: conversation.id)
+                conversationID = conversation.id
+                openedApprovalMode = conversationApprovalMode(conversation)
+                connection = .connected(try stored.map(chatMessage(from:)))
+            } else {
+                conversationID = nil
+                openedApprovalMode = nil
+                connection = .connected([])
+            }
         } catch {
             if isConnectionError(error) {
                 connection = .unreachable(error.localizedDescription)
@@ -170,6 +176,10 @@ public final class ChatSession {
     /// The conversation the transcript shows, or nil before the first start.
     public var openConversationID: String? { conversationID }
 
+    /// Whether the ask-first switch can change the mode: in a known
+    /// conversation, or in a new chat that gets its conversation on the tap.
+    public var canSetApprovalMode: Bool { approvalMode != nil || conversationID == nil }
+
     /// Opens one conversation in place of the current one: loads its messages, replaces
     /// the transcript and caches it. A load that fails keeps the current chat open and
     /// shows the error on it. A connection failure marks the chat lost instead:
@@ -205,28 +215,21 @@ public final class ChatSession {
         flushPendingPosts()
     }
 
-    /// Starts a conversation through the API and shows an empty transcript for it.
-    public func startNewConversation() async {
-        do {
-            let conversation = try await client.createConversation(title: nil)
-            detachReply()
-            stopSpeaking()
-            conversationID = conversation.id
-            approvalMode = conversationApprovalMode(conversation)
-            approvalModeError = nil
-            transcript = .idle(messages: [])
-            connectionState = .live
-            isConnected = true
-            isReadOnly = false
-            cacheSavedAt = nil
-            lastConnectionError = nil
-            writeCache()
-        } catch {
-            if isConnectionError(error) {
-                await applyConnectionSignal(.unreachable, error: error, saveCache: true)
-            }
-            transcript = failingRun(with: error.localizedDescription, in: transcript)
-        }
+    /// Opens an empty chat with no conversation behind it. The conversation
+    /// is created on the first send, so a chat the owner never sends in
+    /// never reaches maxd or the drawer.
+    public func startNewConversation() {
+        detachReply()
+        stopSpeaking()
+        conversationID = nil
+        approvalMode = nil
+        approvalModeError = nil
+        transcript = .idle(messages: [])
+        connectionState = .live
+        isConnected = true
+        isReadOnly = false
+        cacheSavedAt = nil
+        lastConnectionError = nil
         startWatching()
         followQueuedReplies()
         flushPendingPosts()
@@ -321,13 +324,23 @@ public final class ChatSession {
         transcript.pendingReactions = transcript.pendingReactions.filter { $0.state != state }
     }
 
-    /// The owner's chat with the newest activity, or a new one when there is
-    /// none yet (only scheduled conversations, or none at all).
-    private func mainChatToOpen() async throws -> ConversationOut {
-        if let main = mainChatConversation(from: try await client.conversations(query: nil)) {
-            return main
-        }
-        return try await client.createConversation(title: nil)
+    /// The open conversation's id, creating it on the first send so a chat
+    /// the owner never sends in never reaches maxd.
+    func ensureConversationID() async throws -> String {
+        if let conversationID { return conversationID }
+        let conversation = try await client.createConversation(title: nil)
+        self.conversationID = conversation.id
+        approvalMode = conversationApprovalMode(conversation)
+        return conversation.id
+    }
+
+    /// The owner's chat with the newest activity, or nil when there is none
+    /// yet (only scheduled conversations, or none at all). Nil opens an
+    /// empty chat with no conversation behind it: the conversation is
+    /// created on the first send, so opening a new chat never leaves an
+    /// empty one behind.
+    private func mainChatToOpen() async throws -> ConversationOut? {
+        mainChatConversation(from: try await client.conversations(query: nil))
     }
 }
 

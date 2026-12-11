@@ -22,6 +22,13 @@ class ApprovalOut(BaseModel):
     created_at: str
     decided_at: str | None
     decided_by_device: int | None
+    #: The run's conversation and its display title, and the schedule when
+    #: the run came from one, so the apps can say which chat or scheduled
+    #: job an approval belongs to. Null on rows decided before the list
+    #: joined them in.
+    conversation_id: str | None = None
+    conversation_title: str | None = None
+    schedule_id: str | None = None
 
 
 class DecisionBody(BaseModel):

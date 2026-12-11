@@ -38,6 +38,16 @@ enum E2EHarness {
         static let notReachable = "Max'e ulaşılamıyor"
         /// Composer mic button when idle, "Record a voice message".
         static let record = "Sesli mesaj kaydet"
+        /// Approvals toolbar button (Mac) and profile segment (iOS), "Approvals".
+        static let approvals = "Onaylar"
+        /// Profile button, "Open the profile".
+        static let openProfile = "Profili aç"
+        /// Profile close button, "Close the profile".
+        static let closeProfile = "Profili kapat"
+        /// Drawer button, "Open the menu".
+        static let openMenu = "Menüyü aç"
+        /// Drawer new-chat button, "Start a new chat".
+        static let startNewChat = "Yeni sohbet başlat"
     }
 
     /// The reply `apps/uitests/fixtures/chat-reply.json` scripts. Keep the
@@ -94,6 +104,60 @@ enum E2EHarness {
             element.click()
         #else
             element.tap()
+        #endif
+    }
+
+    /// Starts a new chat, so a test never lands in the chat an earlier test
+    /// left behind (the app reopens the newest chat with messages).
+    static func startNewChat(in app: XCUIApplication) {
+        #if os(macOS)
+            app.typeKey("n", modifierFlags: .command)
+        #else
+            let menu = app.buttons[Label.openMenu].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 20), "no menu button")
+            activate(menu)
+            let newChat = app.buttons[Label.startNewChat].firstMatch
+            XCTAssertTrue(newChat.waitForExistence(timeout: 10), "no new chat button")
+            activate(newChat)
+        #endif
+    }
+
+    /// Turns on "Ask before risky actions" in a new chat through its
+    /// switch, as the owner would: the iOS profile's Approvals segment, or
+    /// the Mac's Approvals inspector. A new chat has no conversation until
+    /// this tap or the first send creates one, so an API-made empty chat
+    /// would never open (task 133). Waits until maxd has the mode.
+    static func turnOnAskFirst(in app: XCUIApplication) {
+        startNewChat(in: app)
+        #if os(macOS)
+            let opener = app.buttons[Label.approvals].firstMatch
+        #else
+            let opener = app.buttons[Label.openProfile].firstMatch
+        #endif
+        XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
+        activate(opener)
+        #if os(iOS)
+            let segment = app.buttons[Label.approvals].firstMatch
+            XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
+            activate(segment)
+        #endif
+        let toggle = app.descendants(matching: .any)["ask-first-switch"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no ask-first switch")
+        let enabled = NSPredicate(format: "isEnabled == true")
+        let ready = XCTNSPredicateExpectation(predicate: enabled, object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "switch stayed disabled")
+        activate(toggle)
+        let on = NSPredicate { element, _ in
+            let value = (element as? XCUIElement)?.value
+            return (value as? String) == "1" || (value as? NSNumber)?.intValue == 1
+        }
+        let switched = XCTNSPredicateExpectation(predicate: on, object: toggle)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switched], timeout: 15), .completed,
+            "ask-first switch did not turn on. Accessibility tree:\n\(app.debugDescription)"
+        )
+        #if os(iOS)
+            activate(app.buttons[Label.closeProfile].firstMatch)
         #endif
     }
 

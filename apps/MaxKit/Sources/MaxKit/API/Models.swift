@@ -236,6 +236,12 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var createdAt: String
     public var decidedAt: String?
     public var decidedByDevice: Int?
+    /// The run's conversation and its display title, and the schedule when
+    /// the run came from one, so the lists can say which chat or scheduled
+    /// job an approval belongs to. Nil from an older engine.
+    public var conversationID: String?
+    public var conversationTitle: String?
+    public var scheduleID: String?
 
     public init(
         id: String,
@@ -246,7 +252,10 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         status: ApprovalStatus,
         createdAt: String,
         decidedAt: String?,
-        decidedByDevice: Int?
+        decidedByDevice: Int?,
+        conversationID: String? = nil,
+        conversationTitle: String? = nil,
+        scheduleID: String? = nil
     ) {
         self.id = id
         self.runID = runID
@@ -257,6 +266,9 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.decidedAt = decidedAt
         self.decidedByDevice = decidedByDevice
+        self.conversationID = conversationID
+        self.conversationTitle = conversationTitle
+        self.scheduleID = scheduleID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -269,6 +281,9 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case decidedAt = "decided_at"
         case decidedByDevice = "decided_by_device"
+        case conversationID = "conversation_id"
+        case conversationTitle = "conversation_title"
+        case scheduleID = "schedule_id"
     }
 }
 
