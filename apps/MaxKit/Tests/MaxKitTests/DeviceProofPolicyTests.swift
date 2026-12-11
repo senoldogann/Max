@@ -199,8 +199,7 @@ final class DeviceProofPolicyTests: XCTestCase {
     func testFootnoteNamesWhyLooseningIsDisabled() {
         XCTAssertEqual(
             policyLooseningFootnote(availability: .unenrolled, locale: english),
-            "This device has no biometric approval key. "
-                + "Remove this device on your Mac and pair it again."
+            "This device can’t approve looser permissions yet. Remove it on your Mac, then pair it again."
         )
         XCTAssertEqual(
             policyLooseningFootnote(availability: .touchIDUnavailable, locale: english),
@@ -208,7 +207,7 @@ final class DeviceProofPolicyTests: XCTestCase {
         )
         XCTAssertEqual(
             policyLooseningFootnote(availability: .touchIDUnavailable, locale: turkish),
-            "Bu Mac'te Touch ID yok"
+            "Bu Mac’te Touch ID yok"
         )
         XCTAssertEqual(
             policyLooseningFootnote(availability: .deviceLocked, locale: english),
@@ -216,7 +215,7 @@ final class DeviceProofPolicyTests: XCTestCase {
         )
         XCTAssertEqual(
             policyLooseningFootnote(availability: .deviceLocked, locale: turkish),
-            "Bu cihazın kilidini açıp yeniden deneyin."
+            "Bu cihazın kilidini açıp tekrar dene."
         )
         XCTAssertNil(policyLooseningFootnote(availability: .canSign, locale: english))
     }
