@@ -151,7 +151,10 @@ actor EngineInstaller {
 
     private func kickstartAndVerify(version: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
         do {
-            let status = try await launchctl(["kickstart", "-k", job], log: log)
+            // A job launchd is throttling (it exited moments ago, e.g. at the gate)
+            // makes kickstart wait out ThrottleInterval (10 s) plus the exit
+            // timeout; measured at about 20 s on the owner's Mac.
+            let status = try await launchctl(["kickstart", "-k", job], log: log, timeout: .seconds(60))
             guard status == 0 else {
                 writeInstallLog("Health not checked: launchctl kickstart returned \(status).", to: log)
                 return false
@@ -192,7 +195,7 @@ actor EngineInstaller {
         do {
             if flock(lock, LOCK_EX | LOCK_NB) == 0 { return lock }
             guard errno == EWOULDBLOCK else { throw posixFailure() }
-            _ = try await launchctl(["kill", "SIGTERM", job], log: log)
+            _ = try await launchctl(["kill", "SIGTERM", job], log: log, timeout: .seconds(10))
             let deadline = ContinuousClock.now.advanced(by: .seconds(10))
             while ContinuousClock.now < deadline {
                 if flock(lock, LOCK_EX | LOCK_NB) == 0 { return lock }
@@ -265,11 +268,11 @@ actor EngineInstaller {
 
     private var job: String { "gui/\(getuid())/dev.senoldogan.max.agent" }
 
-    private func launchctl(_ arguments: [String], log: FileHandle) async throws -> Int32 {
+    private func launchctl(_ arguments: [String], log: FileHandle, timeout: Duration) async throws -> Int32 {
         try await process.run(
             URL(fileURLWithPath: "/bin/launchctl"), arguments, directory: layout.root,
             environment: EngineInstallCommand.environment(home: home, root: layout.root),
-            log: log, timeout: .seconds(10)
+            log: log, timeout: timeout
         )
     }
 
