@@ -71,7 +71,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
   OpenAPI schema generates the Swift models; nobody mirrors them by hand. The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
-  ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules.
+  ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules. A
+  scheduled run that has not finished within 30 minutes of starting (approval waits included) is stopped
+  the same way, ending with one `timed_out` error event; chat runs have no such limit.
   `GET /v1/conversations` lists chats with at least one message by last message time,
   with a display title (null when the chat has neither a name nor a first user message, so the apps show their own localized placeholder),
   last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation

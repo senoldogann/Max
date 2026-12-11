@@ -23,7 +23,7 @@ from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.memory.consolidation import PROMPT, TITLE, tidy_event, tidy_history
-from maxd.providers.base import ChatMessage, Provider
+from maxd.providers.base import ChatMessage, Error, Provider
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
@@ -39,6 +39,16 @@ from maxd.store.run_queue import MessageRun, enqueue
 
 logger = logging.getLogger(__name__)
 StopOutcome = Literal["stopped", "unknown", "finished"]
+
+#: A scheduled run that has not finished within this limit is stopped like
+#: a user Stop. Wall clock from the run's start, approval waits included.
+#: Chat runs have no watchdog.
+SCHEDULED_RUN_LIMIT_MINUTES = 30
+SCHEDULED_RUN_LIMIT_SECONDS = SCHEDULED_RUN_LIMIT_MINUTES * 60
+
+
+def timed_out_message(minutes: int) -> str:
+    return f"Timed out: the scheduled run did not finish within {minutes} minutes."
 
 
 class EngineClosing(Exception):
@@ -57,6 +67,7 @@ class RunLauncher:
         desktop_ready: Callable[[], None],
         access: RunToolAccess | None,
         broker: ApprovalBroker,
+        scheduled_limit_seconds: float,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -65,6 +76,9 @@ class RunLauncher:
         self._desktop_ready = desktop_ready
         self._access = access
         self._broker = broker
+        self._scheduled_limit_seconds = scheduled_limit_seconds
+        self._watchdogs: dict[str, asyncio.Task[None]] = {}
+        self._timing_out: set[str] = set()
         self._closing = False
         self._stopping_all = 0
         self._blocked_logged: set[tuple[str, str]] = set()
@@ -73,6 +87,11 @@ class RunLauncher:
         self.tasks.discard(task)
         if self._run_tasks.get(run.id) is task:
             del self._run_tasks[run.id]
+        # A watchdog that already fired is ending this run itself; cancelling
+        # it here would stop it before it writes the terminal event.
+        watchdog = self._watchdogs.get(run.id)
+        if watchdog is not None and run.id not in self._timing_out:
+            watchdog.cancel()
         if not task.cancelled() and task.exception() is not None:
             logger.error("run_task_failed", extra={"run_id": run.id})
             RunStore(self.settings.database_path).try_interrupt_run(run.id, INTERRUPTED_MESSAGE)
@@ -80,13 +99,20 @@ class RunLauncher:
             self._advance(run.conversation_id)
 
     async def stop(self, run_id: str) -> StopOutcome:
-        """Stop one in-flight run: cancel its task, then end it once.
+        """Stop one in-flight run at the owner's request."""
+        return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
+
+    async def _end(self, run_id: str, event: Error) -> StopOutcome:
+        """Cancel one in-flight run's task, then end it once with ``event``.
 
         The run task is the only writer of natural terminal events, so
         once the cancelled task is dead its status is final: a run that
         finished while the stop was handled reports ``finished`` instead
         of growing a second terminal event. Cancelling the task also ends
-        the provider stream, which kills the provider child process.
+        the provider stream, which kills the provider child process, and
+        the tool token is revoked as the run unwinds. A user Stop and the
+        scheduled watchdog share this path; only the terminal event
+        differs.
         """
         run_store = RunStore(self.settings.database_path)
         run = run_store.get_run(run_id)
@@ -98,10 +124,29 @@ class RunLauncher:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        if run_store.try_interrupt_run(run_id, STOPPED_MESSAGE):
+        if run_store.try_end_run(run_id, event):
             self._advance(run.conversation_id)
             return "stopped"
         return "finished"
+
+    def _watch(self, run_id: str) -> None:
+        """Arm the scheduled-run watchdog for one run."""
+        watchdog = asyncio.create_task(self._watchdog(run_id))
+        self._watchdogs[run_id] = watchdog
+        watchdog.add_done_callback(partial(self._watchdog_done, run_id))
+
+    def _watchdog_done(self, run_id: str, watchdog: asyncio.Task[None]) -> None:
+        if self._watchdogs.get(run_id) is watchdog:
+            del self._watchdogs[run_id]
+        self._timing_out.discard(run_id)
+        if not watchdog.cancelled() and watchdog.exception() is not None:
+            logger.error("run_watchdog_failed", extra={"run_id": run_id})
+
+    async def _watchdog(self, run_id: str) -> None:
+        await asyncio.sleep(self._scheduled_limit_seconds)
+        self._timing_out.add(run_id)
+        event = Error(code="timed_out", message=timed_out_message(SCHEDULED_RUN_LIMIT_MINUTES))
+        await self._end(run_id, event)
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run and return the stopped ids, oldest first.
@@ -156,13 +201,29 @@ class RunLauncher:
         run = enqueue(self.settings.database_path, message)
         if run is None:
             return None
-        history = [
-            ChatMessage(role=item.role, text=item.text)
-            for item in ConversationStore(self.settings.database_path).list_messages(
-                run.conversation_id
+        try:
+            history = [
+                ChatMessage(role=item.role, text=item.text)
+                for item in ConversationStore(self.settings.database_path).list_messages(
+                    run.conversation_id
+                )
+            ]
+            return run.id, self._spawn(
+                run, plan(history), failure, owner_visible, finish_existing_run
             )
-        ]
-        return run.id, self._spawn(run, plan(history), failure, owner_visible, finish_existing_run)
+        except Exception as error:
+            # The run row is already committed as ``running``; without this
+            # it would sit in flight until a restart recovered it. End it
+            # with a reason the apps show, then let the caller see the
+            # failure exactly as before.
+            logger.error(
+                "run_start_failed",
+                extra={"run_id": run.id, "error_type": type(error).__name__},
+            )
+            RunStore(self.settings.database_path).try_interrupt_run(
+                run.id, "maxd could not start this run"
+            )
+            raise
 
     def _chat_plan(self, history: list[ChatMessage]) -> RunPlan:
         return RunPlan(
@@ -312,11 +373,13 @@ class RunLauncher:
                 )
             return
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        self._launch(message, self._scheduled_failure(due))
+        run_id = self._launch(message, self._scheduled_failure(due))
+        if run_id is not None:
+            self._watch(run_id)
 
     async def close(self) -> None:
         self._closing = True
-        active = tuple(self.tasks)
+        active = (*self.tasks, *self._watchdogs.values())
         for task in active:
             task.cancel()
         await asyncio.gather(*active, return_exceptions=True)

@@ -3,7 +3,8 @@
 A provider streams typed events for a run: text deltas, tool calls, token
 usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
 are protocol-level categories (``auth``, ``entitlement``, ``quota``,
-``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``);
+``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``,
+``timed_out``);
 provider response bodies are never logged or surfaced, only the code and a
 short message.
 
@@ -28,6 +29,7 @@ ErrorCode = Literal[
     "malformed",
     "unavailable",
     "interrupted",
+    "timed_out",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -39,6 +41,7 @@ ERROR_CODES: tuple[str, ...] = (
     "malformed",
     "unavailable",
     "interrupted",
+    "timed_out",
 )
 
 
@@ -192,6 +195,7 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             | "malformed"
             | "unavailable"
             | "interrupted"
+            | "timed_out"
         ):
             return code
         case _:

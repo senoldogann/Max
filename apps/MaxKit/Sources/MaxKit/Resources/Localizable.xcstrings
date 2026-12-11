@@ -239,6 +239,22 @@
         }
       }
     },
+    "Timed out: the scheduled run did not finish within 30 minutes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the scheduled run did not finish within 30 minutes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: planlı çalışma 30 dakikada bitmedi."
+          }
+        }
+      }
+    },
     "Unlock the Mac before using desktop controls." : {
       "localizations" : {
         "en" : {

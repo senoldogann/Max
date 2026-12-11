@@ -24,7 +24,7 @@ from maxd.providers.base import (
     TextDelta,
 )
 from maxd.settings import Settings
-from maxd.store import ConversationStore, Run, RunStore
+from maxd.store import Run, RunStore
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -123,13 +123,13 @@ type FinalizeRun = Callable[[Path, Run, Error | Done, str], bool]
 
 
 def finish_existing_run(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
-    """Finish the scheduled/private path, which has no linked transcript rows."""
-    store = RunStore(path)
-    if reply:
-        ConversationStore(path).add_message(run.conversation_id, "assistant", reply)
-    store.append_event(run.id, event)
-    store.finish_run(run.id, "done" if isinstance(event, Done) else "error")
-    return True
+    """Finish the scheduled/private path in one guarded transaction.
+
+    The reply, the terminal event and the status commit together (the
+    reply linked to the run), mirroring the chat path, so a crash between
+    them cannot leave a second terminal event for recovery to add.
+    """
+    return RunStore(path).finish_existing_run(run, event, reply)
 
 
 async def execute_run(
