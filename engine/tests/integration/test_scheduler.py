@@ -248,10 +248,13 @@ def test_blocked_schedule_records_error_without_calling_provider(
         )
         async with app.router.lifespan_context(app):
             await clock.slept()
-            # Let the pending run write its terminal event.
-            await asyncio.sleep(0)
-            assert not provider.messages
+            # The blocked run writes its terminal event on a worker thread.
+            async with asyncio.timeout(5):
+                while not _runs(settings):
+                    await asyncio.sleep(0.01)
             [run_id] = _runs(settings)
+            await _wait_done(settings, run_id)
+            assert not provider.messages
             store = RunStore(settings.database_path)
             run = store.get_run(run_id)
             assert run is not None and run.status == "error"
