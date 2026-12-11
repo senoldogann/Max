@@ -20,6 +20,8 @@ from maxd.schedules.models import (
     ScheduleSpec,
     schedule_create_canonical_spec,
     schedule_create_proof_target,
+    schedule_edit_canonical_spec,
+    schedule_edit_proof_target,
 )
 from maxd.store import DeviceTokenStore, connect
 from maxd.store.device_proof import (
@@ -103,6 +105,37 @@ def test_schedule_create_canonical_spec_matches_the_shared_vector() -> None:
     )
     assert schedule_create_canonical_spec("Plan", None, "Europe/Helsinki", "full_auto") == (
         '{"approval_mode":"full_auto","cron":null,"prompt":"Plan","timezone":"Europe/Helsinki"}'
+    )
+
+
+def test_schedule_edit_canonical_spec_matches_the_shared_vector() -> None:
+    """The vector MaxKit pins in DeviceProofFlowTests (task 278).
+
+    Like the create spec, plus kind and run_at (whole epoch seconds,
+    null for cron), so an edit signature binds when it runs too.
+    """
+    assert schedule_edit_canonical_spec(
+        '  Plan "x" ä  ', "cron", "0  9 * * 1-5", None, "Europe/Helsinki", "full_auto"
+    ) == (
+        '{"approval_mode":"full_auto","cron":"0 9 * * 1-5","kind":"cron",'
+        '"prompt":"Plan \\"x\\" ä","run_at":null,"timezone":"Europe/Helsinki"}'
+    )
+    spec = ScheduleSpec(
+        prompt='Plan "x" ä',
+        kind="cron",
+        cron="0 9 * * 1-5",
+        timezone="Europe/Helsinki",
+        approval_mode="full_auto",
+    )
+    assert schedule_edit_proof_target("9", spec) == (
+        "schedule:9:6e279949f89cfdbfc423499778fc2c32484748dec93377a88e890a7f2181361b"
+    )
+    run_at = datetime(2027, 1, 1, 9, 0, tzinfo=UTC)
+    assert schedule_edit_canonical_spec(
+        "Plan", "once", None, run_at, "Europe/Helsinki", "full_auto"
+    ) == (
+        '{"approval_mode":"full_auto","cron":null,"kind":"once","prompt":"Plan",'
+        '"run_at":1798794000,"timezone":"Europe/Helsinki"}'
     )
 
 
