@@ -7,11 +7,9 @@ import SwiftUI
 /// Mac-only built sections, Dictation and Setup, follow after a
 /// separator. Nothing unbuilt is listed.
 struct MacSettingsView: View {
-    @Environment(\.openURL) private var openURL
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
     @State private var selection: Pane = .devices
-    @State private var rows: [PermissionRow] = []
     @State private var loading = false
     @State private var issue: String?
     @State private var client: MaxClient?
@@ -99,12 +97,14 @@ struct MacSettingsView: View {
         .tag(section)
     }
 
-    /// Appearance is the shared screen with its own live preview; every
-    /// other section is a grouped form.
+    /// Appearance and Permissions are shared screens with the iPhone;
+    /// every other section is a grouped form.
     @ViewBuilder
     private var detail: some View {
         if selection == .appearance {
             AppearanceSettingsScreen()
+        } else if selection == .permissions {
+            permissionsDetail
         } else {
             Form {
                 detailSection
@@ -121,23 +121,7 @@ struct MacSettingsView: View {
                 MacDevicesSection()
             }
         case .permissions:
-            Section {
-                Text("Max reads these settings without changing them.")
-                    .foregroundStyle(.secondary)
-                if let issue {
-                    Text(issue).foregroundStyle(.secondary)
-                }
-                ForEach(rows) { row in
-                    permissionRow(row)
-                }
-                Button("Refresh", systemImage: "arrow.clockwise") {
-                    Task { await refresh() }
-                }
-                .disabled(loading)
-                if loading {
-                    ProgressView().accessibilityLabel("Checking permissions")
-                }
-            }
+            EmptyView()
         case .appearance:
             EmptyView()
         case .dictation:
@@ -162,23 +146,28 @@ struct MacSettingsView: View {
         }
     }
 
-    private func permissionRow(_ row: PermissionRow) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.title)
-                Text(row.status.label).foregroundStyle(.secondary)
-                if row.pane.label != row.title {
-                    Text(row.pane.label).font(.caption).foregroundStyle(.secondary)
+    /// The shared Permissions screen once a client is connected; before
+    /// that, why not, with the Refresh that tries again.
+    @ViewBuilder
+    private var permissionsDetail: some View {
+        if let client {
+            PermissionPolicyScreen(client: client, surface: .mac)
+        } else {
+            Form {
+                Section {
+                    if let issue {
+                        Text(issue).foregroundStyle(.secondary)
+                    }
+                    Button("Refresh", systemImage: "arrow.clockwise") {
+                        Task { await refresh() }
+                    }
+                    .disabled(loading)
+                    if loading {
+                        ProgressView().accessibilityLabel("Checking permissions")
+                    }
                 }
             }
-            .accessibilityElement(children: .combine)
-            Spacer()
-            if let url = row.pane.settingsURL {
-                Button("Open System Settings") {
-                    openURL(url)
-                }
-                .accessibilityLabel("Open System Settings for \(row.pane.label)")
-            }
+            .formStyle(.grouped)
         }
     }
 
@@ -186,28 +175,15 @@ struct MacSettingsView: View {
         guard !loading else { return }
         loading = true
         defer { loading = false }
-        do {
-            if client == nil {
-                if case .ready(_, _, _, _, let connected) = await MacConnection.connect() {
-                    client = connected
-                }
+        if client == nil {
+            if case .ready(_, _, _, _, let connected) = await MacConnection.connect() {
+                client = connected
             }
-            guard let client else {
-                rows = []
-                issue = String(localized: "Couldn’t connect to Max. Open Max and try again.")
-                return
-            }
-            let permissions = try await client.permissions()
-            guard !Task.isCancelled else { return }
-            rows = permissionRows(permissions)
-            issue = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            client = nil
-            rows = []
-            issue = String(
-                localized: "Couldn’t read these permissions. You can check them in System Settings → Privacy & Security."
-            )
         }
+        guard client != nil else {
+            issue = String(localized: "Couldn’t connect to Max. Open Max and try again.")
+            return
+        }
+        issue = nil
     }
 }

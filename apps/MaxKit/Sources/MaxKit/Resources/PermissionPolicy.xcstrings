@@ -1,6 +1,38 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%1$@ in Ask Risky, %2$@ in Full Auto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ in Ask Risky, %2$@ in Full Auto"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riskli işlerde sor modunda %1$@, Tam Otomatik'te %2$@"
+          }
+        }
+      }
+    },
+    "Accessibility is off on your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accessibility is off on your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'inde Erişilebilirlik kapalı"
+          }
+        }
+      }
+    },
     "Allow" : {
       "localizations" : {
         "en" : {
@@ -13,6 +45,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzin ver"
+          }
+        }
+      }
+    },
+    "Allows" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allows"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "izin verir"
           }
         }
       }
@@ -33,6 +81,22 @@
         }
       }
     },
+    "Asks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sorar"
+          }
+        }
+      }
+    },
     "Block" : {
       "localizations" : {
         "en" : {
@@ -45,6 +109,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Engelle"
+          }
+        }
+      }
+    },
+    "Blocks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocks"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "engeller"
           }
         }
       }
@@ -129,6 +209,70 @@
         }
       }
     },
+    "Fix on your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fix on your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'inde düzelt"
+          }
+        }
+      }
+    },
+    "Grants are changed on the Mac, in System Settings → Privacy & Security." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grants are changed on the Mac, in System Settings → Privacy & Security."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzinler Mac’te, Sistem Ayarları → Gizlilik ve Güvenlik’ten değiştirilir."
+          }
+        }
+      }
+    },
+    "Loading permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading permissions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzinler yükleniyor"
+          }
+        }
+      }
+    },
+    "Loosening needs Face ID or Touch ID on this device. Coming soon." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loosening needs Face ID or Touch ID on this device. Coming soon."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gevşetmek için bu cihazda Face ID veya Touch ID gerekecek. Yakında."
+          }
+        }
+      }
+    },
     "Mac control" : {
       "localizations" : {
         "en" : {
@@ -141,6 +285,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'i kontrol etme"
+          }
+        }
+      }
+    },
+    "Mac permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac permissions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac izinleri"
           }
         }
       }
@@ -177,6 +337,38 @@
         }
       }
     },
+    "Open System Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open System Settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları'nı aç"
+          }
+        }
+      }
+    },
+    "Open System Settings for %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open System Settings for %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için Sistem Ayarları'nı aç"
+          }
+        }
+      }
+    },
     "Payment" : {
       "localizations" : {
         "en" : {
@@ -189,6 +381,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ödeme"
+          }
+        }
+      }
+    },
+    "Permissions changed on another device. Showing the latest." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permissions changed on another device. Showing the latest."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzinler başka bir cihazda değişti. Güncel hali gösteriliyor."
           }
         }
       }
@@ -241,6 +449,38 @@
         }
       }
     },
+    "Try again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar dene"
+          }
+        }
+      }
+    },
+    "Unreadable. Choose Block to repair." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable. Choose Block to repair."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamadı. Onarmak için Engelle'yi seç."
+          }
+        }
+      }
+    },
     "Web browsing" : {
       "localizations" : {
         "en" : {
@@ -253,6 +493,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Web'de gezinme"
+          }
+        }
+      }
+    },
+    "allows" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "allows"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "izin verir"
+          }
+        }
+      }
+    },
+    "asks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "asks"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sorar"
+          }
+        }
+      }
+    },
+    "blocks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "blocks"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "engeller"
           }
         }
       }
