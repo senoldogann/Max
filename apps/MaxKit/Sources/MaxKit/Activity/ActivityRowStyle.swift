@@ -73,7 +73,10 @@ public func activityDayTitle(_ day: Date, now: Date, calendar: Calendar, locale:
         return String(localized: LocalizedStringResource("Yesterday", locale: locale, bundle: .module))
     }
     let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: now)
-    return formatted(day, format: sameYear ? "d MMMM" : "d MMMM yyyy", calendar: calendar, locale: locale)
+    let style = sameYear
+        ? dayFullMonthStyle(calendar: calendar, locale: locale)
+        : dayFullMonthYearStyle(calendar: calendar, locale: locale)
+    return day.formatted(style)
 }
 
 /// The time on one activity row: 24-hour `HH:mm`, under its day header.

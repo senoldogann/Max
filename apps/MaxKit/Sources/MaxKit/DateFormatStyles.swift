@@ -44,3 +44,19 @@ func hourMinuteStyle(calendar: Calendar, locale: Locale) -> Date.VerbatimFormatS
         locale: locale, timeZone: calendar.timeZone, calendar: calendar
     )
 }
+
+/// "31 December" in the calendar's timezone and the locale's full month names.
+func dayFullMonthStyle(calendar: Calendar, locale: Locale) -> Date.VerbatimFormatStyle {
+    Date.VerbatimFormatStyle(
+        format: "\(day: .defaultDigits) \(month: .wide)",
+        locale: locale, timeZone: calendar.timeZone, calendar: calendar
+    )
+}
+
+/// "31 December 2026" in the calendar's timezone and the locale's full month names.
+func dayFullMonthYearStyle(calendar: Calendar, locale: Locale) -> Date.VerbatimFormatStyle {
+    Date.VerbatimFormatStyle(
+        format: "\(day: .defaultDigits) \(month: .wide) \(year: .padded(4))",
+        locale: locale, timeZone: calendar.timeZone, calendar: calendar
+    )
+}
