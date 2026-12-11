@@ -20,6 +20,7 @@ EXPECTED_TOOLS = {
     "browser_look",
     "browser_find",
     "browser_act",
+    "browser_check",
     "desktop_look",
     "desktop_act",
     "goal_list",

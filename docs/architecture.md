@@ -220,7 +220,9 @@ onboarding below it are built.
   overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
-  the settled diff. The document title is labeled separately from visible headings, inside the same untrusted
+  the settled diff. `browser_check` finds a human check (checkbox, Press & Hold, Turnstile, hCaptcha, reCAPTCHA),
+  presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
+  unfinished; an unfinished check leaves the tab open and returns a cropped image for the owner. The document title is labeled separately from visible headings, inside the same untrusted
   view and budget. Screenshots with ref labels only on request. The tools and live view share one session.
   When its page closes, crashes, or disconnects, they discard the dead handles and open a fresh page on the same
   profile. Page refs from the old session are invalid; an interrupted action is not replayed.

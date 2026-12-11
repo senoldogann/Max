@@ -2,7 +2,7 @@ import Foundation
 
 /// The browser tools, as the engine names them, after the `mcp__max__` prefix is stripped.
 public func isBrowserTool(_ bareName: String) -> Bool {
-    ["browser_navigate", "browser_look", "browser_find", "browser_act"].contains(bareName)
+    ["browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check"].contains(bareName)
 }
 
 /// The host of the URL in a `browser_navigate` call's arguments, or nil when there is none.
@@ -28,7 +28,7 @@ private struct NavigateArguments: Decodable {
 /// from the engine mapping first.
 public func actionKind(forTool name: String) -> ActivityActionKind? {
     switch bareToolName(name) {
-    case "browser_navigate", "browser_look", "browser_find", "browser_act": return .browsedWeb
+    case "browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check": return .browsedWeb
     case "desktop_look", "desktop_act": return .usedMac
     case "goal_list": return .readGoals
     case "goal_update_progress": return .updatedGoals

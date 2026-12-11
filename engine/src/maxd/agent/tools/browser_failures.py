@@ -1,0 +1,41 @@
+"""How a Playwright failure reads in a browser tool's result and in the log."""
+
+import logging
+
+from playwright.async_api import Error as PlaywrightError
+
+_LOG = logging.getLogger("maxd.agent.tools.browser")
+
+_CLOSED_REASON = "browser closed before the operation finished"
+
+
+def log_browser_failure(tool: str, error: PlaywrightError) -> str:
+    # Playwright's raw exception can include a typed value or a URL query. Preserve
+    # the traceback frames and a safe cause without copying those values into logs.
+    raw = str(error).casefold()
+    if "executable doesn't exist" in raw or "executable not found" in raw:
+        reason = "Chromium executable unavailable"
+    elif "timeout" in raw or "timed out" in raw:
+        reason = "browser operation timed out"
+    elif "has been closed" in raw or "browser closed" in raw:
+        reason = _CLOSED_REASON
+    elif "singletonlock" in raw or "processsingleton" in raw or "profile is in use" in raw:
+        reason = "the browser profile is already in use"
+    elif "permission denied" in raw or "access denied" in raw:
+        reason = "browser access was denied"
+    else:
+        reason = type(error).__name__
+    safe_error = PlaywrightError(reason)
+    _LOG.warning(
+        "browser_tool_failed",
+        extra={"tool": tool, "error": reason},
+        exc_info=(PlaywrightError, safe_error, error.__traceback__),
+    )
+    return reason
+
+
+def closed_hint(reason: str) -> str:
+    """A closed browser is recoverable by navigating again, which opens a fresh page."""
+    if reason != _CLOSED_REASON:
+        return ""
+    return " Call browser_navigate again; it opens a fresh page."

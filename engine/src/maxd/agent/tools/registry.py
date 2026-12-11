@@ -21,6 +21,9 @@ class ToolSpec:
 class ToolResult:
     text: str
     is_error: bool
+    # JPEG bytes the model can see, in order: the MCP server renders each as
+    # an image block after the text. Empty for text-only results.
+    images: tuple[bytes, ...] = ()
 
 
 class ToolRegistry:

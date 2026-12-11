@@ -11,10 +11,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
-from maxd.browser.driver import BrowserDriverError, Step
+from maxd.browser.driver import (
+    BrowserDriverError,
+    CheckRefusedError,
+    ChromeSession,
+    Reading,
+    Step,
+    front_check,
+    render_check,
+)
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
@@ -36,6 +45,10 @@ class _Find(_NoArguments):
 
 class _Act(_NoArguments):
     steps: list[Step] = Field(min_length=1, max_length=10)
+
+
+class _Check(_NoArguments):
+    timeout_s: float = Field(default=30.0, ge=1.0, le=120.0)
 
 
 def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
@@ -61,41 +74,6 @@ def _validate_url(url: str) -> bool:
 def _result(text: str) -> ToolResult:
     initial = text.split("\n<", 1)[0]
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
-
-
-_CLOSED_REASON = "browser closed before the operation finished"
-
-
-def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
-    # Playwright's raw exception can include a typed value or a URL query. Preserve
-    # the traceback frames and a safe cause without copying those values into logs.
-    raw = str(error).casefold()
-    if "executable doesn't exist" in raw or "executable not found" in raw:
-        reason = "Chromium executable unavailable"
-    elif "timeout" in raw or "timed out" in raw:
-        reason = "browser operation timed out"
-    elif "has been closed" in raw or "browser closed" in raw:
-        reason = _CLOSED_REASON
-    elif "singletonlock" in raw or "processsingleton" in raw or "profile is in use" in raw:
-        reason = "the browser profile is already in use"
-    elif "permission denied" in raw or "access denied" in raw:
-        reason = "browser access was denied"
-    else:
-        reason = type(error).__name__
-    safe_error = PlaywrightError(reason)
-    _LOG.warning(
-        "browser_tool_failed",
-        extra={"tool": tool, "error": reason},
-        exc_info=(PlaywrightError, safe_error, error.__traceback__),
-    )
-    return reason
-
-
-def _closed_hint(reason: str) -> str:
-    """A closed browser is recoverable by navigating again, which opens a fresh page."""
-    if reason != _CLOSED_REASON:
-        return ""
-    return " Call browser_navigate again; it opens a fresh page."
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +138,15 @@ class BrowserTools:
                     ),
                     self.act,
                 ),
+                (
+                    _spec(
+                        "browser_check",
+                        "Find the human check in front of the page, press it like a person, "
+                        "and say what happened.",
+                        _Check,
+                    ),
+                    self.check,
+                ),
             )
         )
 
@@ -187,9 +174,9 @@ class BrowserTools:
                     return ToolResult(denied, True)
                 return _result(await view.navigate(url))
             except PlaywrightError as error:
-                reason = _log_browser_failure("browser_navigate", error)
+                reason = log_browser_failure("browser_navigate", error)
                 return ToolResult(
-                    f"The browser could not open this page: {reason}.{_closed_hint(reason)}", True
+                    f"The browser could not open this page: {reason}.{closed_hint(reason)}", True
                 )
 
     async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -241,9 +228,9 @@ class BrowserTools:
                     return ToolResult(denied, True)
                 return _result(await read(view))
             except PlaywrightError as error:
-                reason = _log_browser_failure(tool, error)
+                reason = log_browser_failure(tool, error)
                 return ToolResult(
-                    f"The browser could not read this page: {reason}.{_closed_hint(reason)}", True
+                    f"The browser could not read this page: {reason}.{closed_hint(reason)}", True
                 )
             except BrowserDriverError as error:
                 _LOG.warning("browser_tool_failed", extra={"tool": tool, "error": str(error)})
@@ -309,5 +296,74 @@ class BrowserTools:
             _LOG.warning("browser_tool_failed", extra={"tool": "browser_act", "error": error.code})
             return ToolResult("The browser could not complete these steps. Look again.", True)
         except PlaywrightError as error:
-            _log_browser_failure("browser_act", error)
+            log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
+
+    async def _probe_check(
+        self, view: BrowserView, url: str, epoch: int
+    ) -> tuple[ChromeSession, Reading] | ToolResult:
+        """The checks on the page the model last saw, read under the actions
+        lock; a page that moved on since then is reported as changed."""
+        try:
+            async with self._browser.actions:
+                if view.epoch != epoch:
+                    return _changed()
+                session = await self._browser.session()
+                if await view.current_url() != url:
+                    return _changed()
+                return (session, await session.probe_checks())
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
+            )
+            return ToolResult("The browser could not read this page. Look again.", True)
+        except PlaywrightError as error:
+            log_browser_failure("browser_check", error)
+            return ToolResult("The browser could not read this page. Look again.", True)
+
+    async def check(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        try:
+            timeout_s = _Check.model_validate(arguments).timeout_s
+        except ValidationError:
+            return ToolResult("Give browser_check a timeout in seconds.", True)
+        view = self._browser.view()
+        async with self._browser.actions:
+            previous_epoch = view.epoch
+            url = view.issued_url()
+        if url == "about:blank":
+            return ToolResult("Open or look at a page before using browser_check.", True)
+        probed = await self._probe_check(view, url, previous_epoch)
+        if isinstance(probed, ToolResult):
+            return probed
+        session, reading = probed
+        # The gate is consulted before any press, outside the actions lock so
+        # waiting on the owner does not hold the browser. Without an approval
+        # nothing is pressed; with one, ``live`` is re-checked before each press.
+        front = front_check(reading.checks)
+        authorized: tuple[str, str] | None = None
+        live: Callable[[], bool] | None = None
+        if front is not None and front.role in ("checkbox", "hold", "widget") and not front.passed:
+            decision = await self._gate.check(
+                run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)
+            )
+            if denied := decision.refusal("Max did not allow this check."):
+                return ToolResult(denied, True)
+            authorized = (front.kind, front.role)
+            live = decision.live
+        try:
+            async with self._browser.actions:
+                if view.epoch != previous_epoch or await view.current_url() != url:
+                    return _changed()
+                outcome = await session.check(timeout_s, authorized, live)
+        except CheckRefusedError as error:
+            return ToolResult(str(error), True)
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
+            )
+            return ToolResult("The browser could not finish this check. Look again.", True)
+        except PlaywrightError as error:
+            log_browser_failure("browser_check", error)
+            return ToolResult("The browser could not finish this check. Look again.", True)
+        images = (outcome.crop,) if outcome.crop is not None else ()
+        return ToolResult(render_check(outcome), False, images)

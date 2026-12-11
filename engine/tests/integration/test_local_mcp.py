@@ -1,6 +1,7 @@
 """Exercise the local MCP endpoint and Max's tools through an actual MCP client."""
 
 import asyncio
+import base64
 import json
 import os
 import shutil
@@ -34,6 +35,7 @@ from maxd.store import DeviceTokenStore
 
 _PAGE = """<!doctype html><h1>Max fixture heading</h1>
 <button onclick="document.querySelector('h1').textContent='Max fixture clicked'">Change</button>"""
+_STUBBORN = """<!doctype html><button>I'm not a robot</button>"""
 _CLAUDE = shutil.which("claude")
 
 
@@ -60,6 +62,10 @@ def _app(settings: Settings, mcp: LocalMcp, provider: Provider) -> FastAPI:
     @app.get("/fixture")
     async def fixture() -> HTMLResponse:
         return HTMLResponse(_PAGE)
+
+    @app.get("/stubborn")
+    async def stubborn() -> HTMLResponse:
+        return HTMLResponse(_STUBBORN)
 
     return app
 
@@ -92,6 +98,7 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
         "browser_look",
         "browser_find",
         "browser_act",
+        "browser_check",
     }
     navigated = await client.call_tool("browser_navigate", {"url": url})
     assert not navigated.isError
@@ -110,6 +117,14 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
     clicked = await client.call_tool("browser_act", action)
     assert not clicked.isError
     assert "Max fixture clicked" in _text(clicked)
+    await client.call_tool("browser_navigate", {"url": url.removesuffix("/fixture") + "/stubborn"})
+    checked = await client.call_tool("browser_check", {"timeout_s": 3})
+    assert not checked.isError
+    assert _text(checked).startswith("unfinished:")
+    images = [item for item in checked.content if isinstance(item, types.ImageContent)]
+    assert len(images) == 1
+    assert images[0].mimeType == "image/jpeg"
+    assert base64.b64decode(images[0].data)[:2] == b"\xff\xd8"
 
 
 async def _integration(tmp_path: Path) -> None:
