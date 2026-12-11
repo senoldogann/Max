@@ -25,6 +25,9 @@ class _FakePage:
     def is_closed(self) -> bool:
         return False
 
+    async def close(self) -> None:
+        return None
+
 
 class _FakeContext:
     def __init__(self) -> None:

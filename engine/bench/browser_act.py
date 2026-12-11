@@ -25,12 +25,15 @@ from pathlib import Path
 from live_browser import live_server
 from websockets.asyncio.client import connect
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import FullAutoGate
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
 from maxd.browser.service import BrowserService
 
 CLICKS = 50
+RUN = "bench-act"
+_CONTEXT = RunContext(RUN, "full_auto", None)
 
 PAGE = """<!doctype html>
 <html><head><title>Bench</title></head><body>
@@ -87,8 +90,8 @@ async def bench(url: str, channel: str | None, headless: bool) -> list[int]:
     with tempfile.TemporaryDirectory() as profile:
         config = BrowserConfig(profile_dir=Path(profile), channel=channel, headless=headless)
         async with ChromeSession(config) as session:
-            await session.navigate(url)
-            snapshot = await session.snapshot()
+            await session.navigate(RUN, url)
+            snapshot = await session.snapshot(RUN)
             button_ref = next(
                 ref
                 for ref, element in parse_snapshot_refs(snapshot.text).items()
@@ -96,7 +99,7 @@ async def bench(url: str, channel: str | None, headless: bool) -> list[int]:
             )
             elapsed: list[int] = []
             for _ in range(CLICKS):
-                result = await session.act([Step(action="click", ref=button_ref)])
+                result = await session.act(RUN, [Step(action="click", ref=button_ref)])
                 step = result.results[0]
                 if not step.ok:
                     raise RuntimeError(f"click failed: {step.error}")
@@ -153,7 +156,7 @@ async def bench_view(url: str, channel: str | None, headless: bool, live: bool) 
         service = BrowserService(config)
         tools = BrowserTools(service, FullAutoGate())
         try:
-            full = await tools.navigate({"url": url})
+            full = await tools.navigate(_CONTEXT, {"url": url})
             match = re.search(r'- button "Count" \[ref=((?:f\d+)?e\d+)\]', full.text)
             if full.is_error or match is None:
                 raise RuntimeError(f"no Count button in view:\n{full.text}")
@@ -162,7 +165,9 @@ async def bench_view(url: str, channel: str | None, headless: bool, live: bool) 
             async with watching(service, Path(profile), live):
                 for _ in range(CLICKS):
                     started = time.monotonic()
-                    acted = await tools.act({"steps": [{"action": "click", "ref": button_ref}]})
+                    acted = await tools.act(
+                        _CONTEXT, {"steps": [{"action": "click", "ref": button_ref}]}
+                    )
                     elapsed.append(round((time.monotonic() - started) * 1000))
                     if acted.is_error or "step 1 click: ok" not in acted.text:
                         raise RuntimeError(f"click failed:\n{acted.text}")

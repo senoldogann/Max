@@ -1,9 +1,13 @@
 """Typed commands for one authenticated live-view connection."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from maxd.live.frames import StreamKind
+
+#: One run id, as the engine mints them; a client may pick the page to watch.
+_RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -11,6 +15,8 @@ class Watch:
     kind: StreamKind
     width: int
     height: int
+    #: Which run's page to follow; ``None`` follows the newest run with a page.
+    run_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,4 +59,7 @@ def parse_control(fields: Mapping[str, object]) -> Watch | Stop | KeyFrame | Des
         return "max_width and max_height must be positive integers"
     if kind is StreamKind.DESKTOP and min(width, height) < 2:
         return "desktop dimensions must be at least two pixels"
-    return Watch(kind, width, height)
+    run_id = fields.get("run_id")
+    if run_id is not None and (not isinstance(run_id, str) or _RUN_ID.fullmatch(run_id) is None):
+        return "run_id must be one run id"
+    return Watch(kind, width, height, run_id)

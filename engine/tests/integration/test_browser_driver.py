@@ -20,6 +20,9 @@ from maxd.browser.driver import (
     parse_snapshot_refs,
 )
 
+#: Every driver action in these tests belongs to one run (task 138).
+RUN = "run-driver"
+
 PAGE = """<!doctype html>
 <html><head><title>Fixture</title></head><body>
 <label>Name <input id="name" type="text"></label>
@@ -109,8 +112,8 @@ def ref_for(snapshot_text: str, role: str, name: str) -> str:
 def test_navigate_snapshot_and_act(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         async with ChromeSession(config(tmp_path / "profile")) as session:
-            assert await session.navigate(url) == url
-            snapshot = await session.snapshot()
+            assert await session.navigate(RUN, url) == url
+            snapshot = await session.snapshot(RUN)
             assert snapshot.url == url
             assert snapshot.viewport_width == 1280
             assert snapshot.viewport_height == 800
@@ -118,18 +121,19 @@ def test_navigate_snapshot_and_act(tmp_path: Path) -> None:
             go_ref = ref_for(snapshot.text, "button", "Go")
 
             result = await session.act(
+                RUN,
                 [
                     Step(action="type", ref=name_ref, text="Ada"),
                     Step(action="click", ref=go_ref),
                     Step(action="wait_for", text="Hello Ada"),
-                ]
+                ],
             )
             assert [step.ok for step in result.results] == [True, True, True]
             assert result.settled
             assert all(step.settled for step in result.results)
             assert all(step.settle_ms <= 350 for step in result.results)
 
-            after = await session.snapshot()
+            after = await session.snapshot(RUN)
             assert "Hello Ada" in after.text
 
     with serve_page() as url:
@@ -141,9 +145,10 @@ def test_long_text_paste_and_select(tmp_path: Path) -> None:
 
     async def run(url: str) -> None:
         async with ChromeSession(config(tmp_path / "profile")) as session:
-            await session.navigate(url)
-            snapshot = await session.snapshot()
+            await session.navigate(RUN, url)
+            snapshot = await session.snapshot(RUN)
             result = await session.act(
+                RUN,
                 [
                     Step(
                         action="type",
@@ -158,7 +163,7 @@ def test_long_text_paste_and_select(tmp_path: Path) -> None:
                     Step(action="click", ref=ref_for(snapshot.text, "button", "Go")),
                     Step(action="wait_for", text=f"Hello {long_text}"),
                     Step(action="wait_for", text="Color: Red"),
-                ]
+                ],
             )
             assert [step.ok for step in result.results] == [True] * 5, result.results
 
@@ -169,15 +174,15 @@ def test_long_text_paste_and_select(tmp_path: Path) -> None:
 def test_stale_ref_and_step_limit(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         async with ChromeSession(config(tmp_path / "profile")) as session:
-            await session.navigate(url)
-            await session.snapshot()
-            result = await session.act([Step(action="click", ref="e999")])
+            await session.navigate(RUN, url)
+            await session.snapshot(RUN)
+            result = await session.act(RUN, [Step(action="click", ref="e999")])
             assert len(result.results) == 1
             assert not result.results[0].ok
             assert result.results[0].error_code == "stale_ref"
 
             with pytest.raises(ValueError, match="1 to 10 steps"):
-                await session.act([Step(action="press", key="Tab")] * 11)
+                await session.act(RUN, [Step(action="press", key="Tab")] * 11)
 
     with serve_page() as url:
         asyncio.run(run(url))
@@ -193,7 +198,29 @@ def test_navigation_timeout(tmp_path: Path) -> None:
         )
         async with ChromeSession(slow) as session:
             with pytest.raises(NavigationTimeoutError):
-                await session.navigate(url + "slow")
+                await session.navigate(RUN, url + "slow")
+
+    with serve_page() as url:
+        asyncio.run(run(url))
+
+
+def test_each_run_owns_its_own_page_and_pages_close_separately(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        async with ChromeSession(config(tmp_path / "profile")) as session:
+            assert await session.navigate("run-a", url + "a") == url + "a"
+            assert await session.navigate("run-b", url) == url
+            # Each run reads only the page it owns.
+            assert (await session.snapshot("run-a")).url == url + "a"
+            assert (await session.snapshot("run-b")).url == url
+            page_b = session.page_of("run-b")
+            await session.close_page("run-a")
+            assert session.page_of("run-a") is None
+            assert session.page_of("run-b") is page_b
+            assert (await session.snapshot("run-b")).url == url
+            # The closed run opens a fresh page on its next action only.
+            assert (await session.snapshot("run-a")).url == "about:blank"
+            assert session.page_of("run-b") is page_b
+            assert session.active_run() == "run-a"
 
     with serve_page() as url:
         asyncio.run(run(url))
@@ -206,11 +233,11 @@ class _Emulation(Protocol):
 def test_click_at_lands_on_the_pixel_after_scroll_and_at_dpr_2(tmp_path: Path) -> None:
     async def run(url: str, dpr: int, profile: str) -> None:
         async with ChromeSession(config(tmp_path / profile)) as session:
-            await session.navigate(url + "canvas")
+            await session.navigate(RUN, url + "canvas")
             cdp = None
             if dpr != 1:
                 # Kept attached: detaching clears the emulation override.
-                cdp = await session.new_cdp_session()
+                cdp = await session.new_cdp_session(RUN)
                 await cast(_Emulation, cdp).send(
                     "Emulation.setDeviceMetricsOverride",
                     {
@@ -220,15 +247,16 @@ def test_click_at_lands_on_the_pixel_after_scroll_and_at_dpr_2(tmp_path: Path) -
                         "mobile": False,
                     },
                 )
-            await session.snapshot()
+            await session.snapshot(RUN)
             result = await session.act(
+                RUN,
                 [
                     Step(action="scroll", scroll_y=600),
                     Step(action="click_at", x=250, y=550),
-                ]
+                ],
             )
             assert [step.ok for step in result.results] == [True, True], result.results
-            after = await session.snapshot()
+            after = await session.snapshot(RUN)
             down = re.search(r"mousedown:([\d.]+),([\d.]+)", after.text)
             assert down is not None, after.text
             assert abs(float(down.group(1)) - 250) <= 1
@@ -246,16 +274,17 @@ def test_click_at_lands_on_the_pixel_after_scroll_and_at_dpr_2(tmp_path: Path) -
 def test_drag_at_presses_moves_and_releases(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         async with ChromeSession(config(tmp_path / "profile")) as session:
-            await session.navigate(url + "canvas")
-            await session.snapshot()
+            await session.navigate(RUN, url + "canvas")
+            await session.snapshot(RUN)
             result = await session.act(
+                RUN,
                 [
                     Step(action="scroll", scroll_y=600),
                     Step(action="drag_at", x=150, y=450, to_x=350, to_y=650),
-                ]
+                ],
             )
             assert [step.ok for step in result.results] == [True, True], result.results
-            after = await session.snapshot()
+            after = await session.snapshot(RUN)
             assert "mousedown:150,450" in after.text
             assert "mouseup:350,650" in after.text
             moves = [
@@ -264,7 +293,7 @@ def test_drag_at_presses_moves_and_releases(tmp_path: Path) -> None:
             ]
             assert any(150 < x < 350 and 450 < y < 650 for x, y in moves), after.text
 
-            outside = await session.act([Step(action="click_at", x=5000, y=10)])
+            outside = await session.act(RUN, [Step(action="click_at", x=5000, y=10)])
             assert not outside.results[0].ok
             assert outside.results[0].error_code == "target_not_actionable"
 

@@ -1,4 +1,4 @@
-"""Browser tools with one shared view and a gate before browser actions."""
+"""Browser tools, each on the calling run's own tab, with a gate before actions."""
 
 import logging
 from collections.abc import Awaitable, Callable
@@ -18,7 +18,6 @@ from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckRefusedError,
-    ChromeSession,
     Reading,
     Step,
     front_check,
@@ -163,7 +162,7 @@ class BrowserTools:
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
         async with self._browser.actions:
-            view = self._browser.view()
+            view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions:
@@ -209,7 +208,7 @@ class BrowserTools:
     ) -> ToolResult:
         """Read the current page through the gate, the way browser_look always has."""
         async with self._browser.actions:
-            view = self._browser.view()
+            view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
             try:
                 url = await view.current_url()
@@ -275,7 +274,7 @@ class BrowserTools:
             steps = _Act.model_validate(arguments).steps
         except ValidationError:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
-        view = self._browser.view()
+        view = self._browser.view(run.run_id)
         try:
             async with self._browser.actions:
                 planned = await self._plan(view, steps)
@@ -302,19 +301,17 @@ class BrowserTools:
             log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
 
-    async def _probe_check(
-        self, view: BrowserView, url: str, epoch: int
-    ) -> tuple[ChromeSession, Reading] | ToolResult:
+    async def _probe_check(self, view: BrowserView, url: str, epoch: int) -> Reading | ToolResult:
         """The checks on the page the model last saw, read under the actions
         lock; a page that moved on since then is reported as changed."""
         try:
             async with self._browser.actions:
                 if view.epoch != epoch:
                     return _changed()
-                session = await self._browser.session()
+                await self._browser.session()
                 if await view.current_url() != url:
                     return _changed()
-                return (session, await session.probe_checks())
+                return await view.probe_checks()
         except BrowserDriverError as error:
             _LOG.warning(
                 "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
@@ -329,16 +326,15 @@ class BrowserTools:
             timeout_s = _Check.model_validate(arguments).timeout_s
         except ValidationError:
             return ToolResult("Give browser_check a timeout in seconds.", True)
-        view = self._browser.view()
+        view = self._browser.view(run.run_id)
         async with self._browser.actions:
             previous_epoch = view.epoch
             url = view.issued_url()
         if url == "about:blank":
             return ToolResult("Open or look at a page before using browser_check.", True)
-        probed = await self._probe_check(view, url, previous_epoch)
-        if isinstance(probed, ToolResult):
-            return probed
-        session, reading = probed
+        reading = await self._probe_check(view, url, previous_epoch)
+        if isinstance(reading, ToolResult):
+            return reading
         # The gate is consulted before any press, outside the actions lock so
         # waiting on the owner does not hold the browser. Without an approval
         # nothing is pressed; with one, ``live`` is re-checked before each press.
@@ -357,7 +353,7 @@ class BrowserTools:
             async with self._browser.actions:
                 if view.epoch != previous_epoch or await view.current_url() != url:
                     return _changed()
-                outcome = await session.check(timeout_s, authorized, live)
+                outcome = await view.check(timeout_s, authorized, live)
         except CheckRefusedError as error:
             return ToolResult(str(error), True)
         except BrowserDriverError as error:
@@ -368,5 +364,10 @@ class BrowserTools:
         except PlaywrightError as error:
             log_browser_failure("browser_check", error)
             return ToolResult("The browser could not finish this check. Look again.", True)
+        if outcome.result == "unfinished":
+            # The tab is left open for the owner: it outlives the run (bounded).
+            self._browser.hold_for_owner(run.run_id)
+        elif outcome.result == "passed":
+            self._browser.release_hold(run.run_id)
         images = (outcome.crop,) if outcome.crop is not None else ()
         return ToolResult(render_check(outcome), False, images)

@@ -74,7 +74,7 @@ class FakeSession:
     def __init__(self, cdp: FakeCdp) -> None:
         self.cdp = cdp
 
-    async def new_cdp_session(self) -> CDPSession:
+    async def new_cdp_session(self, run_id: str | None = None) -> CDPSession:
         return cast(CDPSession, self.cdp)
 
 

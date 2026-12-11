@@ -161,7 +161,9 @@ class _Viewer:
             if watch.kind is StreamKind.DESKTOP:
                 self.subscription = await self.desktop.subscribe(watch.width, watch.height)
             else:
-                self.subscription = await self.browser.subscribe(watch.width, watch.height)
+                self.subscription = await self.browser.subscribe(
+                    watch.width, watch.height, watch.run_id
+                )
         except DesktopLiveError as error:
             return _desktop_error(error)
         except Exception:

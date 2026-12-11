@@ -61,6 +61,7 @@ class Driver(Protocol):
     def read(self, app: str | None) -> Snapshot: ...
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
     def focus(self, app: str) -> None: ...
+    def restore_focus(self) -> str | None: ...
 
 
 class DesktopService:
@@ -125,6 +126,10 @@ class DesktopService:
                     raise DesktopError("This desktop control cannot be operated.")
                 return Target(snapshot.app, step.action, node, snapshot, self._epoch)
         raise DesktopError("Look again and use a reference from the latest desktop view.")
+
+    async def restore_focus(self) -> str | None:
+        """Put the owner's app back in front after a focus step; its bundle or None."""
+        return await self._call(self._driver.restore_focus)
 
     async def apply(self, target: Target, step: Step) -> None:
         await self.apply_checked(target, step, None)

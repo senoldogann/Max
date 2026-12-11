@@ -129,7 +129,7 @@ def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         config = BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
         async with ChromeSession(config) as session:
-            view = BrowserView(session)
+            view = BrowserView(session, _RUN.run_id)
             full = await view.navigate(url)
             assert len(full) <= VIEW_BUDGET_CHARS
             assert full.startswith("<web_content ")
@@ -194,7 +194,7 @@ def test_a_stale_ref_returns_one_actionable_line(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         config = BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
         async with ChromeSession(config) as session:
-            view = BrowserView(session)
+            view = BrowserView(session, _RUN.run_id)
             await view.navigate(url)
             acted = await view.act([Step(action="click", ref="e999")])
             lines = acted.splitlines()
@@ -225,15 +225,15 @@ class _DuringGate:
                     assert not result.is_error
                 elif self.mode == "session_restart":
                     session = await self.browser.session()
-                    page = session._page  # pyright: ignore[reportPrivateUsage]
+                    page = session.page_of(_RUN.run_id)
                     assert page is not None
                     await page.close()
                     # Reopen the same URL with identical controls; matching its
                     # snapshot cannot make consent for the retired page reusable.
-                    await (await self.browser.session()).navigate(self.url)
+                    await (await self.browser.session()).navigate(_RUN.run_id, self.url)
                 else:
                     session = await self.browser.session()
-                    cdp = await session.new_cdp_session()
+                    cdp = await session.new_cdp_session(_RUN.run_id)
                     try:
                         await cast(_PageMutation, cdp).send(
                             "Runtime.evaluate",
@@ -365,6 +365,33 @@ def test_a_pixel_on_a_flagged_button_is_asked_about_not_pressed(tmp_path: Path) 
             framed = await tools.act(_RUN, {"steps": [{"action": "click_at", "x": 120, "y": 90}]})
             assert framed.is_error and "asked the owner" in framed.text
             assert (gate.targets[-1].role, gate.targets[-1].name) == ("button", "Send")
+        finally:
+            await service.close()
+
+    with serve_pages() as url:
+        asyncio.run(run(url))
+
+
+def test_the_tools_close_a_runs_tab_at_run_end_and_keep_the_others(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        config = BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+        service = BrowserService(config)
+        tools = BrowserTools(service, FullAutoGate())
+        try:
+            assert not (await tools.navigate(_RUN, {"url": url})).is_error
+            other = RunContext("other", "full_auto", None)
+            assert not (await tools.navigate(other, {"url": url + "second"})).is_error
+            session = await service.session()
+            assert session.has_page("fixture") and session.has_page("other")
+
+            await service.close_run("fixture")
+            assert not session.has_page("fixture")
+            assert session.has_page("other")
+
+            # Only the ended run gets a new tab, on its next browser action.
+            assert not (await tools.look(_RUN, {})).is_error
+            assert session.has_page("fixture")
+            assert session.has_page("other")
         finally:
             await service.close()
 

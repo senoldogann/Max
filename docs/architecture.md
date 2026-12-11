@@ -224,18 +224,23 @@ onboarding below it are built.
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
   the settled diff. `browser_check` finds a human check (checkbox, Press & Hold, Turnstile, hCaptcha, reCAPTCHA),
   presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
-  unfinished; an unfinished check leaves the tab open and returns a cropped image for the owner. The document title is labeled separately from visible headings, inside the same untrusted
-  view and budget. Screenshots with ref labels only on request. The tools and live view share one session.
-  When its page closes, crashes, or disconnects, they discard the dead handles and open a fresh page on the same
-  profile. Page refs from the old session are invalid; an interrupted action is not replayed.
+  unfinished; an unfinished check leaves the tab open (up to ten minutes past the run's end) and returns a cropped image
+  for the owner. The document title is labeled separately from visible headings, inside the same untrusted
+  view and budget. Screenshots with ref labels only on request. The tools and live view share one session and
+  profile, but every run owns its own tab: it opens on the run's first browser action, every tool acts only on that
+  tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
+  disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
+  are invalid; an interrupted action is not replayed.
 - **Desktop:** accessibility snapshot with stable refs, skeleton view for dense windows, diffs per conversation,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks, clipboard for long text, Vision OCR
   for windows without a tree, a pointer overlay so the owner sees what Max does. A locked screen or sleeping display
   fails desktop runs fast with that reason; browser-only runs continue. Runs hold a power assertion.
 
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
-  running app's focused window. It only acts on refs from the latest view and requires the app to be frontmost;
-  a separate focus action brings a running app forward. Protected dialogs and secure fields are not operated.
+  running app's focused window. It only acts on refs from the latest view, by accessibility actions and
+  pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
+  typing or a scroll. Only a separate focus step brings a running app forward, and the app the owner had in front
+  is put back afterwards unless the owner moved on. Input is refused while Max itself is frontmost. Protected dialogs and secure fields are not operated.
   The adapter does not take screenshots or request Screen Recording. Desktop readiness checks Accessibility and
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
@@ -243,7 +248,8 @@ onboarding below it are built.
 - **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app does not re-render browser frames, since Chrome
-  is on screen; it offers "bring to front". Capture runs only while someone watches. Takeover from the phone sends
+  is on screen; it offers "bring to front". Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
+  `run_id`, and shows the idle state while no run has a tab. Takeover from the phone sends
   taps, scrolls and text, then hands back. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
   The browser preview does not resize the browser viewport or screenshots.

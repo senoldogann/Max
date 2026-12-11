@@ -1,4 +1,9 @@
-"""ChromeSession: one persistent Chrome profile, one page, serialized actions."""
+"""ChromeSession: one persistent Chrome profile, one page per run, serialized actions.
+
+Two chats browsing at once each get their own tab from the same context, and
+a run can only reach the tab it owns. Actions stay serialized on one lock:
+one browser process, one Chrome profile.
+"""
 
 import asyncio
 import contextlib
@@ -26,6 +31,7 @@ from maxd.browser.driver.check import pass_human_check
 from maxd.browser.driver.check_logic import CheckOutcome, Reading
 from maxd.browser.driver.check_scan import find_checks
 from maxd.browser.driver.identity import plan_identity
+from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
 from maxd.browser.driver.types import (
     ActResult,
@@ -58,7 +64,8 @@ class ChromeSession:
     """A Playwright persistent context on a given profile directory.
 
     Playwright drives Chrome over the pipe, so no remote debugging port is
-    opened. Actions are serialized on one lock: one browser, one page.
+    opened. Every run owns one page; pages are opened on the run's first
+    browser action and closed when the run ends.
     """
 
     def __init__(self, config: BrowserConfig) -> None:
@@ -66,10 +73,12 @@ class ChromeSession:
         self._lock = asyncio.Lock()
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
-        self._page: Page | None = None
-        self._issued_refs: dict[str, ElementRef] = {}
-        self._generation = 0
-        self._crashed_page: Page | None = None
+        # The page a persistent context opens by itself is handed to the
+        # first run that needs one, so no blank ownerless tab is left.
+        self._startup_page: Page | None = None
+        self._crashed: list[Page] = []
+        self._pages: RunPages[Page] = RunPages(self._is_dead)
+        self._issued_refs: dict[str, dict[str, ElementRef]] = {}
 
     async def __aenter__(self) -> "ChromeSession":
         await self.start()
@@ -83,24 +92,39 @@ class ChromeSession:
     ) -> None:
         await self.close()
 
-    @property
-    def generation(self) -> int:
-        return self._generation
+    def generation(self, run_id: str) -> int:
+        """How often this run's page was created or closed."""
+        return self._pages.generation(run_id)
+
+    def has_page(self, run_id: str) -> bool:
+        """Whether this run owns a page that is still usable."""
+        page = self._pages.get(run_id)
+        return page is not None and self._connected(page)
 
     @property
     def has_live_page(self) -> bool:
-        page = self._page
-        if page is None or page is self._crashed_page or page.is_closed():
-            return False
-        browser = page.context.browser
-        return browser is not None and browser.is_connected()
+        """Whether any run owns a live page."""
+        return self.active_run() is not None
+
+    def active_run(self) -> str | None:
+        """The run whose page the live view follows by default."""
+        for run_id in reversed(self._pages.runs()):
+            page = self._pages.get(run_id)
+            if page is not None and self._connected(page):
+                return run_id
+        return None
+
+    def page_of(self, run_id: str) -> Page | None:
+        """The run's page, for callers that may look but not act."""
+        return self._pages.get(run_id)
 
     async def start(self) -> None:
+        """Start Chrome and its profile; pages wait for the first action."""
         async with self._lock:
-            await self._ensure_page()
+            await self._ensure_context()
 
-    async def _ensure_page(self) -> None:
-        if self.has_live_page:
+    async def _ensure_context(self) -> None:
+        if self._context is not None and self._browser_up():
             return
         await self._close()
         config = self._config
@@ -123,18 +147,34 @@ class ChromeSession:
             # Long text is pasted through the clipboard (see act._type_text).
             with contextlib.suppress(PlaywrightError):
                 await context.grant_permissions(["clipboard-read", "clipboard-write"])
-            page = context.pages[0] if context.pages else await context.new_page()
+            startup = context.pages[0] if context.pages else None
         except BaseException:
             await playwright.stop()
             raise
-        page.on("crash", self._mark_crashed)
         self._playwright = playwright
         self._context = context
-        self._page = page
+        self._startup_page = startup
+        if startup is not None:
+            startup.on("crash", self._mark_crashed)
+
+    def _browser_up(self) -> bool:
+        context = self._context
+        if context is None:
+            return False
+        browser = context.browser
+        return browser is not None and browser.is_connected()
+
+    def _connected(self, page: Page) -> bool:
+        if self._is_dead(page):
+            return False
+        browser = page.context.browser
+        return browser is not None and browser.is_connected()
+
+    def _is_dead(self, page: Page) -> bool:
+        return page.is_closed() or any(page is item for item in self._crashed)
 
     def _mark_crashed(self, page: Page) -> None:
-        if page is self._page:
-            self._crashed_page = page
+        self._crashed.append(page)
 
     async def close(self) -> None:
         async with self._lock:
@@ -142,24 +182,65 @@ class ChromeSession:
 
     async def _close(self) -> None:
         context, playwright = self._context, self._playwright
-        if self._page is not None:
-            self._generation += 1
+        pages = self._pages.clear()
+        startup, self._startup_page = self._startup_page, None
         self._context = None
         self._playwright = None
-        self._page = None
         self._issued_refs = {}
-        self._crashed_page = None
+        self._crashed = []
+        for page in (*pages, startup):
+            if page is not None and not page.is_closed():
+                with contextlib.suppress(PlaywrightError):
+                    await page.close()
         try:
             if context is not None:
                 await context.close()
+        except PlaywrightError:
+            # A crash already took the browser; the pages are gone with it.
+            pass
         finally:
             if playwright is not None:
                 await playwright.stop()
 
-    async def navigate(self, url: str) -> str:
+    async def close_page(self, run_id: str) -> None:
+        """Close the run's own tab, if it still has one."""
+        async with self._lock:
+            await self._close_page(run_id)
+
+    async def _close_page(self, run_id: str) -> None:
+        page = self._pages.close(run_id)
+        self._issued_refs.pop(run_id, None)
+        if page is not None and not page.is_closed():
+            with contextlib.suppress(PlaywrightError):
+                await page.close()
+
+    async def _page_for(self, run_id: str) -> Page:
+        """The run's own page; open it on the run's first browser action."""
+        page = self._pages.get(run_id)
+        if page is not None and self._connected(page):
+            self._pages.touch(run_id)
+            return page
+        # A dead or disconnected page is forgotten with the refs read on it.
+        self._pages.close(run_id)
+        self._issued_refs.pop(run_id, None)
+        await self._ensure_context()
+        page = await self._open_page()
+        self._pages.record(run_id, page)
+        page.on("crash", self._mark_crashed)
+        return page
+
+    async def _open_page(self) -> Page:
+        startup, self._startup_page = self._startup_page, None
+        if startup is not None and not self._is_dead(startup):
+            return startup
+        context = self._context
+        assert context is not None
+        return await context.new_page()
+
+    async def navigate(self, run_id: str, url: str) -> str:
         """Go to ``url``, settle, and return the final URL."""
         async with self._lock:
-            page = self._require_page()
+            page = await self._page_for(run_id)
             try:
                 await page.goto(
                     url,
@@ -173,21 +254,21 @@ class ChromeSession:
                 ) from error
             except PlaywrightError as error:
                 raise BrowserDriverError(f"navigation to {url} failed: {error}") from error
-            self._issued_refs = {}
+            self._issued_refs[run_id] = {}
             await wait_dom_quiet(
                 page, SETTLE_QUIET_MS, SETTLE_MAX_MS, self._config.action_timeout_ms
             )
             return page.url
 
-    async def snapshot(self) -> RawSnapshot:
+    async def snapshot(self, run_id: str) -> RawSnapshot:
         """The raw AI aria snapshot, with viewport size and scroll offset."""
         async with self._lock:
-            page = self._require_page()
+            page = await self._page_for(run_id)
             text = await page.aria_snapshot(
                 mode="ai", boxes=True, timeout=self._config.action_timeout_ms
             )
             view = cast(_PageView, await page.evaluate(_VIEWPORT_SCRIPT))
-            self._issued_refs = parse_snapshot_refs(text)
+            self._issued_refs[run_id] = parse_snapshot_refs(text)
             return RawSnapshot(
                 text=text,
                 url=page.url,
@@ -198,65 +279,82 @@ class ChromeSession:
                 scroll_y=view["scrollY"],
             )
 
-    async def act(self, steps: Sequence[Step]) -> ActResult:
-        """Run up to 10 steps against the refs of the latest snapshot."""
-        return await self.act_checked(steps, None, None)
+    async def act(self, run_id: str, steps: Sequence[Step]) -> ActResult:
+        """Run up to 10 steps against the refs of the run's latest snapshot."""
+        return await self.act_checked(run_id, steps, None, None)
 
-    async def current_url(self) -> str:
+    async def current_url(self, run_id: str) -> str:
+        """The URL of the run's page; it never opens a tab or starts Chrome."""
         async with self._lock:
-            return self._require_page().url
+            return self._require_page(run_id).url
 
-    async def plan(self, step: Step, ref: ElementRef | None) -> ActionIdentity:
+    async def plan(self, run_id: str, step: Step, ref: ElementRef | None) -> ActionIdentity:
         async with self._lock:
             return await plan_identity(
-                self._require_page(), step, ref, self._config.action_timeout_ms
+                await self._page_for(run_id), step, ref, self._config.action_timeout_ms
             )
 
     async def act_checked(
         self,
+        run_id: str,
         steps: Sequence[Step],
         approved: Sequence[ActionIdentity] | None,
         live: Sequence[Callable[[], bool] | None] | None,
     ) -> ActResult:
         validate_steps(steps)
         async with self._lock:
-            page = self._require_page()
+            page = await self._page_for(run_id)
             return await run_steps(
-                page, steps, self._issued_refs, self._config.action_timeout_ms, approved, live
+                page,
+                steps,
+                self._issued_refs.get(run_id, {}),
+                self._config.action_timeout_ms,
+                approved,
+                live,
             )
 
-    async def probe_checks(self) -> Reading:
-        """The human checks in front of the current page, for the gate to weigh."""
+    async def probe_checks(self, run_id: str) -> Reading:
+        """The human checks in front of the run's page, for the gate to weigh."""
         async with self._lock:
-            return await find_checks(self._require_page())
+            return await find_checks(self._require_page(run_id))
 
     async def check(
         self,
+        run_id: str,
         timeout_s: float,
         authorized: tuple[str, str] | None,
         live: Callable[[], bool] | None,
     ) -> CheckOutcome:
-        """Find the human check in front of the page and press it like a person.
+        """Find the human check in front of the run's page and press it like a person.
 
         This does not take the session lock for the loop: a check can wait on
         the page for the whole timeout, and the live view must keep reading
         while it does. The caller serializes tool calls on
         ``BrowserService.actions`` instead, and ``live`` is re-checked before
-        every press.
+        every press. It never opens a tab: a run without a page has no check.
         """
-        return await pass_human_check(self._require_page(), timeout_s, authorized, live)
-
-    async def new_cdp_session(self) -> CDPSession:
-        """A CDP session on the shared page, for screencast and other CDP-only
-        surfaces. The caller owns it and must detach it."""
         async with self._lock:
-            await self._ensure_page()
-            context = self._context
-            assert context is not None
-            return await context.new_cdp_session(self._require_page())
+            page = self._require_page(run_id)
+        return await pass_human_check(page, timeout_s, authorized, live)
 
-    def _require_page(self) -> Page:
-        page = self._page
-        if page is None or not self.has_live_page:
+    async def new_cdp_session(self, run_id: str | None) -> CDPSession:
+        """A CDP session on one run's page, for screencast and other CDP-only
+        surfaces. The live view passes the run it follows; ``None`` follows
+        the newest page. It never opens a tab. The caller owns and detaches it.
+        """
+        async with self._lock:
+            target = run_id if run_id is not None else self.active_run()
+            if target is None:
+                raise BrowserDriverError("the browser page is closed or has not started")
+            page = self._require_page(target)
+            context = self._context
+            if context is None:
+                raise BrowserDriverError("the browser page is closed or has not started")
+            return await context.new_cdp_session(page)
+
+    def _require_page(self, run_id: str) -> Page:
+        """The run's own live page, never another run's and never a new one."""
+        page = self._pages.get(run_id)
+        if page is None or not self._connected(page):
             raise BrowserDriverError("the browser page is closed or has not started")
         return page

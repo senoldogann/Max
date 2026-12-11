@@ -32,6 +32,9 @@ from maxd.live.browser import BrowserIdle
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 
+#: One run id for every page these tests drive (task 138).
+RUN = "fixture"
+
 
 def _frame_bytes(item: bytes | BrowserIdle) -> bytes:
     """The queued item as a frame; an idle state here fails the test."""
@@ -166,7 +169,7 @@ def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> Non
         try:
             async with running_server(app) as port:
                 session = await browser.session()
-                await session.navigate(url)
+                await session.navigate(RUN, url)
                 assert not hub.is_capturing
                 async with connect(
                     f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
@@ -257,7 +260,7 @@ def test_live_recovers_after_its_page_closes(
                 is StreamKind.BROWSER
             )
             session = await browser.session()
-            page = session._page  # pyright: ignore[reportPrivateUsage]
+            page = session.page_of(RUN)
             assert page is not None
             await page.close()
             if reopen:
@@ -269,7 +272,7 @@ def test_live_recovers_after_its_page_closes(
             # The replacement page is blank, so the watcher is told the browser
             # is idle; frames resume once a run navigates it.
             async with asyncio.timeout(6):
-                while session._page is page:  # pyright: ignore[reportPrivateUsage]
+                while session.page_of(RUN) is page:
                     await asyncio.sleep(0.01)
                 while (await watcher.get()) != BrowserIdle(True):
                     pass
@@ -304,7 +307,7 @@ def test_browser_look_relaunches_after_browser_process_dies(tmp_path: Path) -> N
         try:
             assert not (await tools.navigate(run_context, {"url": url})).is_error
             session = await service.session()
-            page = session._page  # pyright: ignore[reportPrivateUsage]
+            page = session.page_of(RUN)
             assert page is not None
             browser = page.context.browser
             assert browser is not None

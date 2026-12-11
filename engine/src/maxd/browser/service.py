@@ -1,17 +1,29 @@
-"""One browser session for Max tools and the live view."""
+"""One browser profile for Max tools and the live view, one tab per run."""
 
 import asyncio
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.view import BrowserView
 
+#: How long the page of a run that ended while the owner still has to act
+#: on it (a human check handed over) stays open.
+HANDOFF_KEEP_SECONDS = 600.0
+
 
 class BrowserService:
-    def __init__(self, config: BrowserConfig) -> None:
+    def __init__(
+        self,
+        config: BrowserConfig,
+        session: ChromeSession | None = None,
+        handoff_keep_seconds: float = HANDOFF_KEEP_SECONDS,
+    ) -> None:
         self.actions = asyncio.Lock()
         self._lifecycle = asyncio.Lock()
-        self._session = ChromeSession(config)
-        self._view = BrowserView(self._session)
+        self._session = session if session is not None else ChromeSession(config)
+        self._views: dict[str, BrowserView] = {}
+        self._keep: dict[str, asyncio.Task[None]] = {}
+        self._held: set[str] = set()
+        self._handoff_keep_seconds = handoff_keep_seconds
         self._closed = False
 
     async def session(self) -> ChromeSession:
@@ -21,10 +33,77 @@ class BrowserService:
             await self._session.start()
             return self._session
 
-    def view(self) -> BrowserView:
-        return self._view
+    def view(self, run_id: str) -> BrowserView:
+        """The calling run's own view; never another run's."""
+        view = self._views.get(run_id)
+        if view is None:
+            view = BrowserView(self._session, run_id)
+            self._views[run_id] = view
+        return view
+
+    @property
+    def handoff_count(self) -> int:
+        """How many ended runs still hold their tab open for the owner."""
+        return len(self._keep)
+
+    def has_tab(self, run_id: str) -> bool:
+        """Whether this run still owns a tab."""
+        return self._session.has_page(run_id)
+
+    def hold_for_owner(self, run_id: str) -> None:
+        """Keep the run's tab after it ends: the owner has to finish something there.
+
+        Set when a human check is left unfinished for the owner; the tab then
+        outlives the run by ``handoff_keep_seconds``.
+        """
+        self._held.add(run_id)
+
+    def release_hold(self, run_id: str) -> None:
+        """The owner no longer needs the run's tab after it ends."""
+        self._held.discard(run_id)
+
+    async def close_run(self, run_id: str) -> None:
+        """Close the run's tab at run end, or keep a held one for a bounded time.
+
+        A held tab stays for ``handoff_keep_seconds`` and is closed when that
+        time runs out, so the owner can finish what the run handed over.
+        """
+        if run_id in self._held and not self._closed:
+            self._held.discard(run_id)
+            previous = self._keep.pop(run_id, None)
+            if previous is not None:
+                previous.cancel()
+            self._keep[run_id] = asyncio.create_task(self._expire(run_id))
+            return
+        self._forget_run(run_id)
+        await self._session.close_page(run_id)
+
+    async def _expire(self, run_id: str) -> None:
+        try:
+            await asyncio.sleep(self._handoff_keep_seconds)
+        except asyncio.CancelledError:
+            return
+        if self._keep.get(run_id) is not asyncio.current_task():
+            return
+        self._keep.pop(run_id, None)
+        if self._closed:
+            return
+        self._forget_run(run_id)
+        await self._session.close_page(run_id)
+
+    def _forget_run(self, run_id: str) -> None:
+        self._views.pop(run_id, None)
+        self._held.discard(run_id)
+        keep = self._keep.pop(run_id, None)
+        if keep is not None:
+            keep.cancel()
 
     async def close(self) -> None:
         async with self.actions, self._lifecycle:
             self._closed = True
+            for task in tuple(self._keep.values()):
+                task.cancel()
+            self._keep.clear()
+            self._held.clear()
+            self._views.clear()
             await self._session.close()

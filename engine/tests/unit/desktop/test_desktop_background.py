@@ -1,0 +1,153 @@
+"""Unit tests: desktop control without taking the owner's focus (task 138).
+
+Clicks and keys are posted to the target pid, so the app may sit behind the
+owner's front app. Only a focus step activates, and the owner's app comes
+back when that step's batch ends.
+"""
+
+from typing import cast
+
+import pytest
+
+from maxd.desktop.input import Step
+from maxd.desktop.mac import MacDriver
+from maxd.desktop.service import DesktopError, Snapshot
+from maxd.desktop.view import AxNode
+
+
+class _App:
+    def __init__(self, bundle: str, pid: int = 7) -> None:
+        self.bundle = bundle
+        self.pid = pid
+        self.activated = 0
+
+    def bundleIdentifier(self) -> str:
+        return self.bundle
+
+    def localizedName(self) -> str:
+        return self.bundle
+
+    def processIdentifier(self) -> int:
+        return self.pid
+
+    def activateWithOptions_(self, options: int) -> bool:
+        self.activated += 1
+        return True
+
+
+class _Workspace:
+    def __init__(self, apps: list[_App]) -> None:
+        self.apps = apps
+
+    def runningApplications(self) -> list[_App]:
+        return self.apps
+
+
+class _WorkspaceClass:
+    def __init__(self, apps: list[_App]) -> None:
+        self.apps = apps
+
+    def sharedWorkspace(self) -> _Workspace:
+        return _Workspace(self.apps)
+
+
+class _Frontmost:
+    def __init__(self, front: _App | None) -> None:
+        self.front = front
+
+    def frontmost_app(self) -> _App | None:
+        return self.front
+
+
+def _driver(monkeypatch: pytest.MonkeyPatch, apps: list[_App], front: _App | None) -> MacDriver:
+    driver = MacDriver()
+    frontmost = _Frontmost(front)
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass(apps), frontmost)
+    )
+    return driver
+
+
+def test_a_click_reaches_a_background_app_without_activating_anything(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
+    driver = _driver(monkeypatch, [editor], other)
+    node = AxNode("AXButton", 42, title="Send")
+    monkeypatch.setattr(driver, "_pid", 7)
+    monkeypatch.setattr(driver, "_elements", {42: (object(), node)})
+
+    def guard(*_args: object) -> AxNode:
+        return node
+
+    def app_element(*_args: object) -> object:
+        return object()
+
+    clicks: list[int] = []
+
+    def click(*args: object) -> None:
+        clicks.append(cast(int, args[2]))
+
+    monkeypatch.setattr(driver, "_guard", guard)
+    monkeypatch.setattr("maxd.desktop.mac.app_element", app_element)
+    monkeypatch.setattr("maxd.desktop.mac.click", click)
+
+    prepared = driver.prepare(
+        Snapshot("test.editor", 7, node, False), 42, Step(action="click", ref="a1")
+    )
+    prepared.act()
+
+    assert clicks == [7]
+    assert prepared.identity.surface == "test.editor"
+    assert editor.activated == 0
+    assert other.activated == 0
+    assert driver.restore_focus() is None
+
+
+def test_a_target_that_quit_is_reported_as_changed(monkeypatch: pytest.MonkeyPatch) -> None:
+    driver = _driver(monkeypatch, [], _App("test.other", pid=9))
+    monkeypatch.setattr(driver, "_pid", 7)
+    with pytest.raises(DesktopError, match="changed while waiting"):
+        driver.prepare(
+            Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False),
+            42,
+            Step(action="click", ref="a1"),
+        )
+
+
+def test_a_focus_step_puts_the_owners_app_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
+    frontmost = _Frontmost(editor)
+    driver = MacDriver()
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+    )
+
+    driver.focus("test.other")
+    assert other.activated == 1
+    frontmost.front = other
+    assert driver.restore_focus() == "test.editor"
+    assert editor.activated == 1
+    # A restored focus is remembered once, not on every later batch.
+    assert driver.restore_focus() is None
+
+
+def test_focus_stays_where_the_owner_put_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    editor, other, third = (
+        _App("test.editor", pid=7),
+        _App("test.other", pid=9),
+        _App("test.third", pid=11),
+    )
+    frontmost = _Frontmost(editor)
+    driver = MacDriver()
+    monkeypatch.setattr(
+        driver,
+        "_interfaces",
+        lambda: (None, None, None, _WorkspaceClass([other]), frontmost),
+    )
+
+    driver.focus("test.other")
+    # The owner switched to another app before the batch ended.
+    frontmost.front = third
+    assert driver.restore_focus() is None
+    assert editor.activated == 0

@@ -1,10 +1,11 @@
 """BrowserView: the thin adapter the tools layer wraps.
 
-One ``ChromeSession``, the last view kept as the diff base, and three calls
-that return what the model reads: ``navigate``, ``look`` (always the full
-budgeted view, resetting the diff base) and ``act`` (the per-step outcomes
-followed by the settled diff). A typed driver error is one actionable line,
-never swallowed and never a stack of Playwright text.
+One view per run on the run's own page: the last view is kept as that run's
+diff base, and three calls return what the model reads: ``navigate``,
+``look`` (always the full budgeted view, resetting the diff base) and
+``act`` (the per-step outcomes followed by the settled diff). A typed
+driver error is one actionable line, never swallowed and never a stack of
+Playwright text. The diff base never crosses runs (task 138).
 """
 
 import secrets
@@ -13,8 +14,10 @@ from collections.abc import Callable, Sequence
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
     BrowserDriverError,
+    CheckOutcome,
     ChromeSession,
     ElementRef,
+    Reading,
     Step,
     StepResult,
     parse_snapshot_refs,
@@ -52,16 +55,22 @@ def _outcome_line(result: StepResult) -> str:
 class BrowserView:
     """The model-facing browser: navigate, look, find, and act for a settled diff."""
 
-    def __init__(self, session: ChromeSession) -> None:
+    def __init__(self, session: ChromeSession, run_id: str) -> None:
         self._session = session
+        self._run_id = run_id
         self._previous: PreviousView | None = None
         self._visible_refs: dict[str, ElementRef] = {}
         self._epoch = 0
-        self._generation = session.generation
+        self._generation = session.generation(run_id)
+
+    @property
+    def run_id(self) -> str:
+        """The run this view belongs to."""
+        return self._run_id
 
     @property
     def epoch(self) -> int:
-        generation = self._session.generation
+        generation = self._session.generation(self._run_id)
         if generation != self._generation:
             self._generation = generation
             self._epoch += 1
@@ -80,10 +89,23 @@ class BrowserView:
         return self._visible_refs.get(ref)
 
     async def current_url(self) -> str:
-        return await self._session.current_url()
+        return await self._session.current_url(self._run_id)
 
     async def plan(self, step: Step, expected: ElementRef | None) -> ActionIdentity:
-        return await self._session.plan(step, expected)
+        return await self._session.plan(self._run_id, step, expected)
+
+    async def probe_checks(self) -> Reading:
+        """The human checks in front of this run's page."""
+        return await self._session.probe_checks(self._run_id)
+
+    async def check(
+        self,
+        timeout_s: float,
+        authorized: tuple[str, str] | None,
+        live: Callable[[], bool] | None,
+    ) -> CheckOutcome:
+        """Press the human check in front of this run's page (see ChromeSession.check)."""
+        return await self._session.check(self._run_id, timeout_s, authorized, live)
 
     def _remember(self, rendered: RenderedView) -> None:
         self._previous = rendered.previous
@@ -99,7 +121,7 @@ class BrowserView:
         self._previous = None
         self._visible_refs = {}
         try:
-            await self._session.navigate(url)
+            await self._session.navigate(self._run_id, url)
             return await self._full_view()
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
@@ -120,7 +142,7 @@ class BrowserView:
         """
         self._epoch = self.epoch + 1
         try:
-            snapshot = await self._session.snapshot()
+            snapshot = await self._session.snapshot(self._run_id)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
         found = render_find(snapshot, text, secrets.token_hex(8))
@@ -146,7 +168,7 @@ class BrowserView:
         """Run gated steps, then return their outcomes and the settled diff."""
         self._epoch = self.epoch + 1
         try:
-            result = await self._session.act_checked(steps, approved, live)
+            result = await self._session.act_checked(self._run_id, steps, approved, live)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
         except ValueError as error:
@@ -157,7 +179,7 @@ class BrowserView:
             self._visible_refs = {}
             return "\n".join(lines)
         try:
-            snapshot = await self._session.snapshot()
+            snapshot = await self._session.snapshot(self._run_id)
         except BrowserDriverError as error:
             self._previous = None
             self._visible_refs = {}
@@ -169,7 +191,7 @@ class BrowserView:
         return "\n".join(lines)
 
     async def _full_view(self) -> str:
-        snapshot = await self._session.snapshot()
+        snapshot = await self._session.snapshot(self._run_id)
         rendered: RenderedView = render_view(snapshot, None, secrets.token_hex(8))
         self._remember(rendered)
         return rendered.text
