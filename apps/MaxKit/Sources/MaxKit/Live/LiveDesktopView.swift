@@ -120,7 +120,7 @@ public final class DesktopLiveViewModel: Identifiable {
         do {
             try await client.stop()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = ownerFacingErrorText(for: error)
         }
         flush(removeImage: true)
         latestFrameDate = nil
@@ -281,7 +281,7 @@ public final class DesktopLiveViewModel: Identifiable {
         {
             errorMessage = Self.message(forCode: code)
         } else {
-            errorMessage = error.localizedDescription
+            errorMessage = ownerFacingErrorText(for: error)
         }
     }
 

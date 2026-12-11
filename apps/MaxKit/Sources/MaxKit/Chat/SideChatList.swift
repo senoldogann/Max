@@ -54,7 +54,7 @@ public final class SideChatList {
             failure = nil
             await fetch()
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
     }
 
@@ -64,7 +64,7 @@ public final class SideChatList {
             rows = sideChatRows(from: conversations, excluding: openConversationID, locale: .current)
             failure = nil
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
     }
 }

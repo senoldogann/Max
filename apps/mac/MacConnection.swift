@@ -41,7 +41,7 @@ enum MacConnection {
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
             return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
         } catch {
-            return .unavailable(error.localizedDescription)
+            return .unavailable(ownerFacingErrorText(for: error))
         }
     }
 
@@ -54,9 +54,9 @@ enum MacConnection {
             server = try await client.serverInfo()
         } catch {
             if isConnectionError(error) {
-                return .offline(chatSession(client: client), error.localizedDescription)
+                return .offline(chatSession(client: client), ownerFacingErrorText(for: error))
             }
-            return .unavailable(error.localizedDescription)
+            return .unavailable(ownerFacingErrorText(for: error))
         }
         switch updateSide(compatibility(server: server, client: .current)) {
         case .mac:

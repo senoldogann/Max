@@ -45,7 +45,7 @@ public final class DevicesSession {
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            errorText = error.localizedDescription
+            errorText = ownerFacingErrorText(for: error)
         }
         isLoading = false
     }
@@ -62,7 +62,7 @@ public final class DevicesSession {
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            errorText = error.localizedDescription
+            errorText = ownerFacingErrorText(for: error)
         }
         isCreatingCode = false
     }
@@ -81,7 +81,7 @@ public final class DevicesSession {
         do {
             try await client.revokeDevice(id: id)
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
         revokingIDs.remove(id)
         await load()
@@ -98,7 +98,7 @@ public final class DevicesSession {
         do {
             try await client.renameDevice(id: id, name: name)
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
         await load()
         if let failure {

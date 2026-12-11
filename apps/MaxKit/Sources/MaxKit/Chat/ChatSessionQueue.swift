@@ -35,7 +35,7 @@ extension ChatSession {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: false)
                 return
             }
-            transcript.failure = error.localizedDescription
+            transcript.failure = ownerFacingErrorText(for: error)
             return
         }
         await loadPendingPosts()
@@ -262,7 +262,7 @@ extension ChatSession {
                 transcript.isRunning = false
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else {
-                transcript = failingRun(with: error.localizedDescription, in: transcript)
+                transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
             }
         }
         writeCache()

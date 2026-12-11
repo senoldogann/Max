@@ -37,7 +37,7 @@ public final class ApprovalsSession {
         do {
             try await fetch()
         } catch {
-            errorText = error.localizedDescription
+            errorText = ownerFacingErrorText(for: error)
         }
         isLoading = false
     }

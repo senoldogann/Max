@@ -61,7 +61,7 @@ public func resolveChatStart(
                 let messages = try cached.messages.map(chatMessage(from:))
                 return .readOnly(messages: messages, savedAt: cached.savedAt, error: error)
             } catch {
-                return .failed(error: error.localizedDescription)
+                return .failed(error: ownerFacingErrorText(for: error))
             }
         }
     }

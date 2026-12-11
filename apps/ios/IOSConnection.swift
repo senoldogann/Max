@@ -33,7 +33,7 @@ enum IOSConnection {
         do {
             stored = try PairedDeviceStore.load()
         } catch {
-            return .unavailable(error.localizedDescription, nil)
+            return .unavailable(ownerFacingErrorText(for: error), nil)
         }
         if let credentials = stored {
             return .connected(
@@ -61,7 +61,7 @@ enum IOSConnection {
             } catch LocalDeviceTokenError.missingFile {
                 return .unpaired
             } catch {
-                return .unavailable(error.localizedDescription, nil)
+                return .unavailable(ownerFacingErrorText(for: error), nil)
             }
         #else
             return .unpaired

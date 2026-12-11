@@ -109,7 +109,7 @@ public struct ChatScreen: View {
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 .padding(.bottom, 8)
         } else if let error = session.dictationError {
-            MaxTheme.verbatim(error.localizedDescription, style: .caption, color: .destructive)
+            MaxTheme.verbatim(ownerFacingErrorText(for: error), style: .caption, color: .destructive)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 .padding(.bottom, 8)

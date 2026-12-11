@@ -34,7 +34,7 @@ extension IOSRootView {
                 case .openChat:
                     break
                 case .openOffline:
-                    switchToOffline(session: session, reason: error.localizedDescription)
+                    switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
                 case .unavailableTokenRejected:
                     becomeUnavailable(
                         reason: IOSConnection.tokenRejectedReason,
@@ -44,7 +44,7 @@ extension IOSRootView {
                 case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
                     .unavailableTailnet:
                     becomeUnavailable(
-                        reason: error.localizedDescription, transition: transition
+                        reason: ownerFacingErrorText(for: error), transition: transition
                     )
                     return
                 }

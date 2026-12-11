@@ -85,7 +85,7 @@ struct DevicesSettingsView: View {
             try await client.renameDevice(id: device.id, name: name)
             await load()
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
         }
     }
 
@@ -171,7 +171,7 @@ struct DevicesSettingsView: View {
             failure = nil
         } catch {
             if !Task.isCancelled {
-                failure = error.localizedDescription
+                failure = ownerFacingErrorText(for: error)
             }
         }
     }
@@ -185,13 +185,13 @@ struct DevicesSettingsView: View {
         do {
             try await client.revokeDevice(id: device.id)
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
             return
         }
         do {
             try PairedDeviceStore.clear()
         } catch {
-            failure = error.localizedDescription
+            failure = ownerFacingErrorText(for: error)
             return
         }
         onUnpaired()

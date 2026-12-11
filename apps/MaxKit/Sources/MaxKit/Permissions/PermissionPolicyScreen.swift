@@ -243,7 +243,7 @@ public struct PermissionPolicyScreen: View {
             failure = nil
         } catch {
             if !Task.isCancelled {
-                failure = error.localizedDescription
+                failure = ownerFacingErrorText(for: error)
             }
         }
         // The grant report is read on its own: a failure there never hides
@@ -278,7 +278,7 @@ public struct PermissionPolicyScreen: View {
             notice = looseningFailureText(for: failure, locale: locale)
         } catch {
             if !Task.isCancelled {
-                notice = error.localizedDescription
+                notice = ownerFacingErrorText(for: error)
             }
         }
     }
@@ -325,7 +325,7 @@ public struct PermissionPolicyScreen: View {
 
     private func handleChangeFailure(_ error: MaxClientError) async {
         guard case .policy(let refusal) = error else {
-            notice = error.localizedDescription
+            notice = ownerFacingErrorText(for: error)
             return
         }
         switch refusal.reason {
@@ -347,7 +347,7 @@ public struct PermissionPolicyScreen: View {
                     ?? deviceProofFailureText(.challengeInvalid, locale: locale)
             }
         case .unknownCategory, .unknownChoice, .preconditionRequired, .unexpected:
-            notice = error.localizedDescription
+            notice = ownerFacingErrorText(for: error)
         }
     }
 

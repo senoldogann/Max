@@ -208,7 +208,7 @@ public func scheduleErrorMessage(for error: Error) -> String {
     guard let clientError = error as? MaxClientError,
         case .http(_, let body) = clientError
     else {
-        return error.localizedDescription
+        return ownerFacingErrorText(for: error)
     }
     if let fields = try? JSONDecoder().decode([String: String].self, from: Data(body.utf8)),
         let detail = fields["detail"]
@@ -226,7 +226,7 @@ public func scheduleErrorMessage(for error: Error) -> String {
     {
         return parsed.detail.map(\.msg).joined(separator: " ")
     }
-    return error.localizedDescription
+    return ownerFacingErrorText(for: error)
 }
 
 /// Words for the cron patterns the recogniser knows, the raw cron otherwise.
