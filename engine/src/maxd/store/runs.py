@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from maxd.json_types import JsonObject
-from maxd.providers.base import Error, event_from_dict, event_to_dict
+from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
 from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
@@ -234,16 +234,21 @@ class RunStore:
         self.try_interrupt_run(run_id, message)
 
     def try_interrupt_run(self, run_id: str, message: str) -> bool:
-        """End an in-flight run with one ``interrupted`` error event.
+        """End an in-flight run with one ``interrupted`` error event."""
+        return self.try_end_run(run_id, Error(code="interrupted", message=message))
 
-        Returns ``False`` when the run is already terminal, so a stop
-        racing a natural finish never writes a second terminal event. The
-        status update guards the event insert in one transaction, so
-        exactly one writer can win. This is the single place a stopped run
-        ends; a later approvals hook belongs here.
+    def try_end_run(self, run_id: str, event: Error) -> bool:
+        """End an in-flight run with one terminal error event.
+
+        Returns ``False`` when the run is already terminal, so a stop or
+        timeout racing a natural finish never writes a second terminal
+        event. The status update guards the event insert in one
+        transaction, so exactly one writer can win. This is the single
+        place a stopped or timed-out run ends; a later approvals hook
+        belongs here.
         """
         self.initialize()
-        data = event_to_dict(Error(code="interrupted", message=message))
+        data = event_to_dict(event)
         now = _utc_now()
         with closing(connect(self.database_path)) as connection, connection:
             cursor = connection.execute(
@@ -260,12 +265,46 @@ class RunStore:
             )
         return True
 
+    def finish_existing_run(self, run: Run, event: Error | Done, reply: str) -> bool:
+        """Commit the reply, terminal event and status as one outcome.
+
+        The scheduled/private counterpart of the chat path's atomic
+        completion: the guarded status update, the assistant message
+        (linked to the run) and the terminal event share one transaction,
+        so a crash cannot leave a reply without its event, or a terminal
+        event on a run recovery would end a second time. Returns ``False``
+        when the run is already terminal and nothing was written.
+        """
+        self.initialize()
+        data = event_to_dict(event)
+        now = _utc_now()
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE runs SET status = ?, finished_at = ?"
+                " WHERE id = ? AND status IN ('queued', 'running')",
+                ("done" if isinstance(event, Done) else "error", now, run.id),
+            )
+            if changed.rowcount != 1:
+                return False
+            if reply:
+                connection.execute(
+                    "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
+                    " VALUES (?, ?, 'assistant', ?, ?, ?)",
+                    (uuid.uuid4().hex, run.conversation_id, reply, now, run.id),
+                )
+            connection.execute(
+                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
+                (run.id, data["type"], json.dumps(data), now),
+            )
+        return True
+
     def finish_run(self, run_id: str, status: str) -> None:
-        """Mark a run ``done`` or ``error`` with its finish time."""
+        """Mark an in-flight run ``done`` or ``error`` with its finish time."""
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ? WHERE id = ?",
+                "UPDATE runs SET status = ?, finished_at = ?"
+                " WHERE id = ? AND status IN ('queued', 'running')",
                 (status, _utc_now(), run_id),
             )
 

@@ -16,6 +16,8 @@ _CATEGORIES: dict[RiskCategory, ApprovalCategory] = {
     RiskCategory.SYSTEM_SETTINGS: "system_settings",
 }
 
+_ENDED = "This run has ended. The action was not taken."
+
 
 class ApprovalGate:
     def __init__(self, broker: ApprovalBroker, tokens: RunTokens) -> None:
@@ -23,17 +25,26 @@ class ApprovalGate:
         self.tokens = tokens
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        def live() -> bool:
+            return self.tokens.is_live(run) and self.broker.store.is_running(run.run_id)
+
+        # Every allowed decision carries ``live`` so each step of a
+        # multi-step act re-checks after a Stop, not only approved risky
+        # steps. A run that has already ended is never allowed, full_auto
+        # included.
         if run.approval_mode == "full_auto":
-            return GateDecision(True)
+            if not live():
+                return GateDecision(False, _ENDED)
+            return GateDecision(True, live=live)
         if not self.tokens.is_live(run):
-            return GateDecision(False, "This run has ended. The action was not taken.")
+            return GateDecision(False, _ENDED)
         category = (
             RiskCategory.SYSTEM_SETTINGS
             if tool == "memory_write" and target.name == "soul"
             else classify(classifier_target(tool, target)).category
         )
         if category == RiskCategory.NONE:
-            return GateDecision(True)
+            return GateDecision(True, live=live)
         details = target_details(target)
         kind = _CATEGORIES[category]
         summary = approval_summary(kind, details)
@@ -46,10 +57,6 @@ class ApprovalGate:
                 f"The owner did not approve this: {summary}. "
                 "Do not retry this or an equivalent action.",
             )
-
-        def live() -> bool:
-            return self.tokens.is_live(run) and self.broker.store.is_running(run.run_id)
-
         if not live():
-            return GateDecision(False, "This run has ended. The action was not taken.")
+            return GateDecision(False, _ENDED)
         return GateDecision(True, live=live)

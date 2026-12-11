@@ -23,7 +23,12 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api.app import create_app
-from maxd.api.run_launch import STOPPED_MESSAGE, RunLauncher, RunToolAccess
+from maxd.api.run_launch import (
+    SCHEDULED_RUN_LIMIT_SECONDS,
+    STOPPED_MESSAGE,
+    RunLauncher,
+    RunToolAccess,
+)
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalRequest
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -125,7 +130,12 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
     tokens = RunTokens()
     provider = _FakeProvider(ApprovalGate(broker, tokens), tokens)
     launcher = RunLauncher(
-        settings, provider, _desktop_ready, RunToolAccess("http://127.0.0.1:1/mcp", tokens), broker
+        settings,
+        provider,
+        _desktop_ready,
+        RunToolAccess("http://127.0.0.1:1/mcp", tokens),
+        broker,
+        SCHEDULED_RUN_LIMIT_SECONDS,
     )
     device_store = DeviceTokenStore(settings.database_path)
     device_id = device_store.device_id(device_store.create_device_token("fixture phone"))

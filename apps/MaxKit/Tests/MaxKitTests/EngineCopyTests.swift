@@ -47,6 +47,7 @@ final class EngineCopyTests: XCTestCase {
             (.malformed, "The model provider returned a reply Max could not use.", "Model sağlayıcının yanıtını Max kullanamadı."),
             (.unavailable, "Max could not start this run.", "Max bu işi başlatamadı."),
             (.interrupted, "Max stopped before this reply finished.", "Max bu yanıtı bitiremeden durdu."),
+            (.timedOut, "Timed out: the scheduled run did not finish within 30 minutes.", "Zaman aşımı: planlı çalışma 30 dakikada bitmedi."),
         ]
         for (code, english, turkish) in cases {
             let failure = MessageFailureOut(code: code, message: "wire diagnostic", errorDetail: nil)

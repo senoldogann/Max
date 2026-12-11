@@ -36,7 +36,12 @@ from maxd.api.responses import (
     VersionOut,
 )
 from maxd.api.run_events import register_run_events
-from maxd.api.run_launch import EngineClosing, RunLauncher, RunToolAccess
+from maxd.api.run_launch import (
+    SCHEDULED_RUN_LIMIT_SECONDS,
+    EngineClosing,
+    RunLauncher,
+    RunToolAccess,
+)
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
@@ -238,7 +243,14 @@ def _create_app(
     approval_broker = broker or ApprovalBroker(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
     )
-    launcher = RunLauncher(settings, provider, require_desktop_ready, access, approval_broker)
+    launcher = RunLauncher(
+        settings,
+        provider,
+        require_desktop_ready,
+        access,
+        approval_broker,
+        SCHEDULED_RUN_LIMIT_SECONDS,
+    )
     goals = GoalStore(settings.database_path)
     ideas = IdeaGeneration(
         IdeaStore(settings.data_dir / "ideas.json"), files, goals, launcher, clock
