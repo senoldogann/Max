@@ -168,7 +168,12 @@ actor EngineInstaller {
             // A job launchd is throttling (it exited moments ago, e.g. at the gate)
             // makes kickstart wait out ThrottleInterval (10 s) plus the exit
             // timeout; measured at about 20 s on the owner's Mac.
-            let status = try await launchctl(["kickstart", "-k", job], log: log, timeout: .seconds(60))
+            // No `-k`: the old engine is already stopped under the running lock,
+            // so any instance alive now runs the tree being verified. KeepAlive
+            // may start it on its own while kickstart waits, and `-k` would then
+            // kill that fresh engine and leave the health check facing a
+            // throttled job (seen on 2026-12-11: rolled back after 30 s).
+            let status = try await launchctl(["kickstart", job], log: log, timeout: .seconds(60))
             guard status == 0 else {
                 writeInstallLog("Health not checked: launchctl kickstart returned \(status).", to: log)
                 return false

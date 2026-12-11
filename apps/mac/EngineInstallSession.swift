@@ -54,8 +54,8 @@ final class EngineInstallSession {
         if reconnect { connectionGeneration += 1 }
     }
 
-    private static func register(_ agent: AgentRegistration) -> AgentStatus {
-        agent.registerOnFirstLaunch()
+    private static func register(_ agent: AgentRegistration) async -> AgentStatus {
+        await agent.registerOnLaunch()
         return agent.status
     }
 

@@ -11,7 +11,7 @@ final class EngineInstallCommandTests: XCTestCase {
         )
         XCTAssertEqual(
             EngineInstallCommand.sync(python: version),
-            ["sync", "--frozen", "--no-editable", "--no-dev", "--managed-python", "--python", version, "--no-config"]
+            ["sync", "--frozen", "--no-editable", "--no-dev", "--compile-bytecode", "--managed-python", "--python", version, "--no-config"]
         )
     }
 
