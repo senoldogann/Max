@@ -23,7 +23,12 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api.app import create_app
-from maxd.api.run_launch import STOPPED_MESSAGE, RunLauncher, RunToolAccess
+from maxd.api.run_launch import (
+    SCHEDULED_RUN_LIMIT_SECONDS,
+    STOPPED_MESSAGE,
+    RunLauncher,
+    RunToolAccess,
+)
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalRequest
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -35,6 +40,7 @@ from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -123,9 +129,16 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
     approvals = ApprovalStore(settings.database_path)
     broker = ApprovalBroker(approvals, timeout)
     tokens = RunTokens()
-    provider = _FakeProvider(ApprovalGate(broker, tokens), tokens)
+    provider = _FakeProvider(
+        ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens
+    )
     launcher = RunLauncher(
-        settings, provider, _desktop_ready, RunToolAccess("http://127.0.0.1:1/mcp", tokens), broker
+        settings,
+        provider,
+        _desktop_ready,
+        RunToolAccess("http://127.0.0.1:1/mcp", tokens),
+        broker,
+        SCHEDULED_RUN_LIMIT_SECONDS,
     )
     device_store = DeviceTokenStore(settings.database_path)
     device_id = device_store.device_id(device_store.create_device_token("fixture phone"))
@@ -295,7 +308,16 @@ def test_a_restart_ends_the_run_and_clears_the_pending_approval(tmp_path: Path) 
     create_app(settings, None)
     run_id = _seed_scheduled_run(settings, prompt="Her sabah gelen kutusunu kontrol et")
     approvals = ApprovalStore(settings.database_path)
-    pending = approvals.open(ApprovalRequest(run_id, "browser_act", "send", "Send: Send reply", {}))
+    pending = approvals.open(
+        ApprovalRequest(
+            run_id,
+            "browser_act",
+            "send",
+            "Send: Send reply",
+            {},
+            categories=("web_browsing", "send"),
+        )
+    )
     assert pending is not None
 
     # The next start recovers the in-flight run before it serves anything.
@@ -322,13 +344,20 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     client = cast(httpx.Client, TestClient(app, headers=headers))
     with client:
         run_id = _seed_scheduled_run(settings)
         approvals = ApprovalStore(settings.database_path)
         pending = approvals.open(
-            ApprovalRequest(run_id, "browser_act", "send", "Send: Send reply", {})
+            ApprovalRequest(
+                run_id,
+                "browser_act",
+                "send",
+                "Send: Send reply",
+                {},
+                categories=("web_browsing", "send"),
+            )
         )
         assert pending is not None
 

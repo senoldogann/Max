@@ -17,6 +17,7 @@ from maxd.providers.scripted import ScriptedProvider, ScriptError, load_script
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 
 _APPROVAL_SCRIPT: dict[str, object] = {
@@ -47,7 +48,11 @@ def _fixture(tmp_path: Path, script: object, approval_timeout_seconds: float = 6
     tokens = RunTokens()
     approvals = ApprovalStore(tmp_path / "maxd.sqlite3")
     broker = ApprovalBroker(approvals, approval_timeout_seconds)
-    provider = ScriptedProvider(load_script(path), ApprovalGate(broker, tokens), tokens)
+    provider = ScriptedProvider(
+        load_script(path),
+        ApprovalGate(broker, tokens, PolicyStore(tmp_path / "maxd.sqlite3")),
+        tokens,
+    )
     return _Fixture(provider, broker, approvals, tokens)
 
 

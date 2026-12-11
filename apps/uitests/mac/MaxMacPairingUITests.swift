@@ -10,7 +10,7 @@ import XCTest
 /// iPhone is attached. The engine timeouts come from the runner
 /// (`MAX_PAIRING_CODE_SECONDS`, `MAX_PAIRING_CONFIRM_SECONDS`), short in
 /// the pairing phase so the expired-code flow does not wait five minutes.
-/// Settings switches Appearance through the picker and the app language
+/// Settings switches Appearance through its mode rows and the app language
 /// through launch arguments, and proves the chat still routes afterwards.
 ///
 /// Guarded by `MAX_E2E_PAIRING=1`: the pairing phase in run-ui-tests.sh
@@ -145,7 +145,7 @@ final class MaxMacPairingUITests: XCTestCase {
             let segment = appearanceSegment(choice, in: app)
             XCTAssertTrue(
                 segment.waitForExistence(timeout: 10),
-                "appearance segment '\(choice)' not found"
+                "appearance mode row '\(choice)' not found"
             )
             E2EHarness.activate(segment)
             waitForSelected(segment, timeout: 5)
@@ -198,15 +198,29 @@ final class MaxMacPairingUITests: XCTestCase {
         return try PairingAPI()
     }
 
-    /// Opens the Settings window with its standard shortcut and waits for
-    /// the Appearance section.
+    /// Opens the Settings window with its standard shortcut and selects
+    /// the Appearance section. The window remembers the last section, so
+    /// an earlier test that left it on Devices must not decide where this
+    /// one starts.
     @MainActor
     private func openSettings(in app: XCUIApplication) {
         app.typeKey(",", modifierFlags: .command)
+        selectSettingsSection("appearance", in: app)
         XCTAssertTrue(
-            app.staticTexts["Görünüm"].waitForExistence(timeout: 10),
-            "Settings did not open"
+            app.scrollViews["appearance-settings"].waitForExistence(timeout: 10),
+            "Settings did not show the Appearance section"
         )
+    }
+
+    /// Clicks the Settings sidebar row for `section` (its raw value).
+    @MainActor
+    private func selectSettingsSection(_ section: String, in app: XCUIApplication) {
+        let row = app.descendants(matching: .any)["settings-section-\(section)"].firstMatch
+        XCTAssertTrue(
+            row.waitForExistence(timeout: 10),
+            "Settings sidebar has no '\(section)' section"
+        )
+        E2EHarness.activate(row)
     }
 
     /// Closes the Settings window with its standard shortcut.
@@ -218,10 +232,11 @@ final class MaxMacPairingUITests: XCTestCase {
     /// Opens the pairing sheet from Settings → Devices.
     @MainActor
     private func openPairingSheet(in app: XCUIApplication) {
-        let pairButton = app.buttons["iPhone eşle"]
+        selectSettingsSection("devices", in: app)
+        let pairButton = app.buttons["iPhone eşleştir"]
         XCTAssertTrue(
             pairButton.waitForExistence(timeout: 15),
-            "Settings → Devices did not show 'iPhone eşle'"
+            "Settings → Devices did not show 'iPhone eşleştir'"
         )
         E2EHarness.activate(pairButton)
     }
@@ -230,15 +245,15 @@ final class MaxMacPairingUITests: XCTestCase {
     /// for the question to go away.
     @MainActor
     private func answerPanel(deviceName: String, allow: Bool, in app: XCUIApplication) {
-        let title = "“\(deviceName)” eşlensin mi?"
+        let title = "“\(deviceName)” eşleştirilsin mi?"
         XCTAssertTrue(
             app.staticTexts[title].waitForExistence(timeout: 20),
             "pairing panel did not ask about '\(deviceName)'"
         )
-        let button = app.buttons[allow ? "Eşle" : "Eşleme"]
+        let button = app.buttons[allow ? "Eşleştir" : "Eşleştirme"]
         XCTAssertTrue(
             button.waitForExistence(timeout: 5),
-            "pairing panel has no '\(allow ? "Eşle" : "Eşleme")' button"
+            "pairing panel has no '\(allow ? "Eşleştir" : "Eşleştirme")' button"
         )
         waitForEnabled(button, timeout: 10)
         E2EHarness.activate(button)
@@ -248,21 +263,21 @@ final class MaxMacPairingUITests: XCTestCase {
     /// Revokes `name` from the Devices list and confirms the dialog.
     @MainActor
     private func revokeDevice(named name: String, in app: XCUIApplication) {
-        let revoke = app.buttons["\(name) erişimini kaldır"]
+        let revoke = app.buttons["\(name) için eşleştirmeyi kaldır"]
         XCTAssertTrue(
             revoke.waitForExistence(timeout: 10),
             "Devices list has no revoke button for '\(name)'"
         )
         E2EHarness.activate(revoke)
-        let dialogTitle = "“\(name)” cihazının erişimi kaldırılsın mı?"
+        let dialogTitle = "“\(name)” için eşleştirme kaldırılsın mı?"
         XCTAssertTrue(
             app.staticTexts[dialogTitle].waitForExistence(timeout: 10),
             "revoke confirmation did not appear"
         )
-        let confirm = app.sheets.firstMatch.buttons["Erişimi kaldır"]
+        let confirm = app.sheets.firstMatch.buttons["Eşleştirmeyi kaldır"]
         XCTAssertTrue(
             confirm.waitForExistence(timeout: 5),
-            "revoke confirmation has no 'Erişimi kaldır' button"
+            "revoke confirmation has no 'Eşleştirmeyi kaldır' button"
         )
         E2EHarness.activate(confirm)
     }
@@ -282,15 +297,13 @@ final class MaxMacPairingUITests: XCTestCase {
         }
     }
 
-    /// The Appearance segment for `choice`: a radio button in the
-    /// segmented picker, or the button itself.
+    /// The Mode row for `choice` in the Appearance section. "Sistem" also
+    /// labels the avatar-background swatch above the mode rows, so the
+    /// last matching button is the mode row.
     @MainActor
     private func appearanceSegment(_ choice: String, in app: XCUIApplication) -> XCUIElement {
-        let radio = app.radioButtons[choice]
-        if radio.exists {
-            return radio
-        }
-        return app.buttons[choice]
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", choice))
+        return matches.element(boundBy: max(matches.count - 1, 0))
     }
 
     /// Launches the app as `E2EHarness.launch` does, but in `language`:

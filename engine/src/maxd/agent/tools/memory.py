@@ -139,10 +139,16 @@ class MemoryTools:
         return _memory_result("Appended to MEMORY.md.", byte_count)
 
 
-def consolidation_registry(consolidation: MemoryConsolidation) -> ToolRegistry:
-    """Expose only a bounded MEMORY.md rewrite, never SOUL.md or general assistant tools."""
+def consolidation_registry(consolidation: MemoryConsolidation, gate: Gate) -> ToolRegistry:
+    """Expose only a bounded MEMORY.md rewrite, never SOUL.md or general assistant tools.
 
-    async def write(_run: RunContext, arguments: JsonObject) -> ToolResult:
+    The write goes through the approval gate first, so a Memory Ask
+    reaches the broker before any rewrite and a Block that landed
+    mid-tidy supersedes the in-flight write; denied, expired or
+    unanswered, ``rewrite`` is never called.
+    """
+
+    async def write(run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             request = _Write.model_validate(arguments)
         except ValidationError:
@@ -151,6 +157,11 @@ def consolidation_registry(consolidation: MemoryConsolidation) -> ToolRegistry:
             return ToolResult("Consolidation can only write nonempty MEMORY.md.", True)
         if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("memory_write content must be at most 64 KB.", True)
+        decision = await gate.check(
+            run, "memory_write", ToolTarget("", "memory_write", name="memory")
+        )
+        if denied := decision.refusal("Max did not allow this action."):
+            return ToolResult(denied, True)
         try:
             refusal = consolidation.rewrite(request.content)
         except OSError as error:

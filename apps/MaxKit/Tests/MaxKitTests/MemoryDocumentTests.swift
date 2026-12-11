@@ -27,15 +27,6 @@ final class MemoryDocumentTests: XCTestCase {
         XCTAssertNil(soul.budgetBytes)
     }
 
-    func testSizeLabelAndBudget() {
-        let locale = Locale(identifier: "en_US_POSIX")
-        XCTAssertEqual(
-            memorySizeLine(bytes: 12_698, budgetBytes: 16_384, locale: locale), "12.4 KB of 16 KB"
-        )
-        XCTAssertEqual(memorySizeLine(bytes: 0, budgetBytes: 16_384, locale: locale), "0 bytes of 16 KB")
-        XCTAssertEqual(memorySizeLine(bytes: 2048, budgetBytes: nil, locale: locale), "2 KB")
-    }
-
     func testFirstLineSkipsBlanksAndHeadingMarks() {
         XCTAssertEqual(memoryFirstLine(content: "# Soul\n\nWords."), "Soul")
         XCTAssertEqual(memoryFirstLine(content: "\n  Plain words.  \nMore"), "Plain words.")
@@ -45,11 +36,21 @@ final class MemoryDocumentTests: XCTestCase {
         XCTAssertEqual(memoryFirstLine(content: "\n \n"), String(localized: "This file is empty.", bundle: .module))
     }
 
+    func testFirstLineStripsMarkdownMarks() {
+        XCTAssertEqual(
+            memoryFirstLine(content: "_You're not a chatbot._\n\nMore"),
+            "You're not a chatbot."
+        )
+        XCTAssertEqual(memoryFirstLine(content: "**Bold lead**\n"), "Bold lead")
+        XCTAssertEqual(memoryFirstLine(content: "- Be helpful\n"), "Be helpful")
+        XCTAssertEqual(memoryFirstLine(content: "- **Be helpful**\n"), "Be helpful")
+    }
+
     /// The empty-file line's English copy, resolved from the catalog in
     /// en_US: the lines above compare against the catalog in the
     /// machine's locale, so this test pins the key's English value.
-    /// (The size line and the updated text pin their own English copy
-    /// by passing en_US to production.)
+    /// (The updated text pins its own English copy by passing en_US
+    /// to production.)
     func testEmptyFileLineIsEnglishInEnglishLocale() {
         XCTAssertEqual(englishString("This file is empty."), "This file is empty.")
     }

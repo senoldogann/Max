@@ -10,11 +10,18 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from maxd.approvals.types import ApprovalCategory, ApprovalResolution
+from maxd.approvals.types import (
+    ApprovalCategory,
+    ApprovalIcon,
+    ApprovalResolution,
+    ApprovalTitleKey,
+)
+from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
+from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
-from maxd.store.conversations import ConversationOrigin
+from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 
 
 class ConversationOut(BaseModel):
@@ -30,6 +37,10 @@ class ConversationOut(BaseModel):
     #: ``chat`` for the owner's own conversations, ``scheduled`` for the
     #: conversation a scheduled slot created. Derived from the runs.
     origin: ConversationOrigin
+    title_kind: ConversationTitleKind
+    preview_kind: EngineMessageKind | None = Field(
+        default=None, exclude_if=lambda kind: kind is None
+    )
 
 
 class MessageFailureOut(BaseModel):
@@ -37,6 +48,11 @@ class MessageFailureOut(BaseModel):
 
     code: ErrorCode
     message: str
+    error_detail: RunErrorDetail | None = None
+
+
+ChatRunState = Literal["queued", "running", "done", "error"]
+ActiveRunState = Literal["queued", "running"]
 
 
 class MessageOut(BaseModel):
@@ -52,12 +68,16 @@ class MessageOut(BaseModel):
     text: str
     created_at: str
     failure: MessageFailureOut | None
+    run_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
+    text_kind: EngineMessageKind | None = Field(default=None, exclude_if=lambda kind: kind is None)
 
 
 class CreatedRun(BaseModel):
     """The run started by posting a message."""
 
     run_id: str
+    run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActiveRunOut(BaseModel):
@@ -67,6 +87,7 @@ class ActiveRunOut(BaseModel):
     conversation_id: str
     schedule_id: str | None
     created_at: str
+    status: ActiveRunState
 
 
 class StoppedRunsOut(BaseModel):
@@ -80,6 +101,7 @@ class VersionOut(BaseModel):
 
     api_version: int
     engine_version: str
+    chat_queue: bool
 
 
 class HealthOut(BaseModel):
@@ -132,19 +154,50 @@ class ErrorEvent(BaseModel):
     type: Literal["error"]
     code: ErrorCode
     message: str
+    error_detail: RunErrorDetail | None = None
+
+
+class ApprovalDetailEvent(BaseModel):
+    label: str
+    value: str
+    sensitive: bool = False
+
+
+class ApprovalTitleArgsEvent(BaseModel):
+    """The typed values a card title may name; empty means unnamed."""
+
+    site: str = ""
+    app: str = ""
+    control: str = ""
+    goal: str = ""
+    file: str = ""
 
 
 class ApprovalRequestedEvent(BaseModel):
     type: Literal["approval_requested"]
     approval_id: str
     category: ApprovalCategory
+    #: Every applicable category, catalog order; ``category`` is the
+    #: most specific one, kept for older readers.
+    categories: list[ApprovalCategory] = Field(min_length=1)
     summary: str
+    #: Card presentation, additive: a closed title kind plus typed
+    #: arguments the apps word in the owner's language. Generic on
+    #: events stored before it existed.
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
+    icon: ApprovalIcon = "generic"
+    details: list[ApprovalDetailEvent] = []
 
 
 class ApprovalResolvedEvent(BaseModel):
     type: Literal["approval_resolved"]
     approval_id: str
     status: ApprovalResolution
+
+
+class StartedEvent(BaseModel):
+    type: Literal["started"]
 
 
 RunEventOut = Annotated[
@@ -154,7 +207,8 @@ RunEventOut = Annotated[
     | DoneEvent
     | ErrorEvent
     | ApprovalRequestedEvent
-    | ApprovalResolvedEvent,
+    | ApprovalResolvedEvent
+    | StartedEvent,
     Field(discriminator="type"),
 ]
 """One run event payload, discriminated on ``type``."""
@@ -168,4 +222,15 @@ def run_event_from_json(data: JsonObject) -> RunEventOut:
     Raises ``ValidationError`` when the stored payload does not match the
     published event schema.
     """
-    return _RUN_EVENT_ADAPTER.validate_python(data)
+    if data.get("type") == "approval_requested" and "categories" not in data:
+        # Stored before the category set existed: adapt on read to the
+        # one category the event carries, never rewriting the log.
+        category = data.get("category")
+        if isinstance(category, str):
+            data = {**data, "categories": [category]}
+    event = _RUN_EVENT_ADAPTER.validate_python(data)
+    if isinstance(event, ErrorEvent):
+        detail = error_detail(event.code, event.message)
+        if detail is not None:
+            event.error_detail = detail
+    return event

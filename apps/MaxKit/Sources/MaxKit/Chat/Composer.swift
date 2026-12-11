@@ -9,10 +9,10 @@ public enum ComposerSendRule {
     }
 }
 
-/// The message composer: a capsule with `plus` on the left, the field, and `mic` or send on the right.
+/// The message composer: a capsule with the field and `mic` or send on the right.
 ///
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
-/// through the binding, and the closures say what the two controls do. While recording, the
+/// through the binding, and the closures say what the controls do. While recording, the
 /// field shows the partial transcript and stays uneditable, and the mic control stays put
 /// instead of switching to send, so tapping it again stops dictation.
 public struct Composer: View {
@@ -21,36 +21,34 @@ public struct Composer: View {
     private static let controlSize: CGFloat = 36
 
     @Environment(\.displayScale) private var displayScale
+    /// The appearance store, when an app root injected one; previews and
+    /// components without it draw the default look.
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+
     @Binding private var text: String
     private let onSend: () -> Void
     private let onMic: () -> Void
-    private let onAttach: (() -> Void)?
     private let isRecording: Bool
 
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
-    ///   - onAttach: The `plus` action. While nil, `plus` is decorative, for previews and screens
-    ///     that do not attach files yet.
     ///   - isRecording: Dictation is recording; the mic control stops it instead of starting it.
     public init(
         text: Binding<String>,
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
-        onAttach: (() -> Void)?,
         isRecording: Bool
     ) {
         _text = text
         self.onSend = onSend
         self.onMic = onMic
-        self.onAttach = onAttach
         self.isRecording = isRecording
     }
 
     public var body: some View {
         HStack(spacing: 10) {
-            attachControl
             TextField(localized("Message"), text: $text,
                 prompt: MaxTheme.text(localized("Message"), style: .body, color: .textTertiary),
                 axis: .vertical
@@ -83,20 +81,6 @@ public struct Composer: View {
     }
 
     @ViewBuilder
-    private var attachControl: some View {
-        if let onAttach {
-            Button(action: onAttach) {
-                icon(.plus, color: MaxTheme.ColorToken.textSecondary.color)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Add an attachment")))
-        } else {
-            icon(.plus, color: MaxTheme.ColorToken.textSecondary.color)
-                .accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
     private var trailingControl: some View {
         if isRecording {
             Button(action: onMic) {
@@ -107,9 +91,9 @@ public struct Composer: View {
             .accessibilityLabel(Text(localized("Stop dictation")))
         } else if ComposerSendRule.canSend(text) {
             Button { send() } label: {
-                icon(.send, color: MaxTheme.ColorToken.userBubble.contrastingColor)
+                icon(.send, color: Color(pair: appearance.tokens.onAccent))
                     .frame(width: Self.controlSize, height: Self.controlSize)
-                    .background(MaxTheme.ColorToken.userBubble.color, in: Circle())
+                    .background(Color(pair: appearance.tokens.accent), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))

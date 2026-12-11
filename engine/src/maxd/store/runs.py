@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from maxd.json_types import JsonObject
-from maxd.providers.base import Error, event_from_dict, event_to_dict
+from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
 from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
@@ -50,10 +50,10 @@ class RunEvent:
     created_at: str
 
 
-type _RunRow = tuple[str, str, str, str, str | None, ApprovalMode, str | None, str | None]
+type RunRow = tuple[str, str, str, str, str | None, ApprovalMode, str | None, str | None]
 
 
-def _row_to_run(row: _RunRow) -> Run:
+def run_from_row(row: RunRow) -> Run:
     (
         run_id,
         conversation_id,
@@ -120,21 +120,21 @@ class RunStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             row = cast(
-                "_RunRow | None",
+                "RunRow | None",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
                     " , approval_mode, provider, schedule_id FROM runs WHERE id = ?",
                     (run_id,),
                 ).fetchone(),
             )
-        return None if row is None else _row_to_run(row)
+        return None if row is None else run_from_row(row)
 
     def list_runs(self, conversation_id: str) -> list[Run]:
         """List a conversation's runs in creation order."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             rows = cast(
-                "list[_RunRow]",
+                "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
                     " , approval_mode, provider, schedule_id"
@@ -142,7 +142,7 @@ class RunStore:
                     (conversation_id,),
                 ).fetchall(),
             )
-        return [_row_to_run(row) for row in rows]
+        return [run_from_row(row) for row in rows]
 
     def terminal_error(self, run_id: str) -> Error | None:
         """The last ``error`` event of a run, or ``None`` when it has none."""
@@ -189,19 +189,41 @@ class RunStore:
             )
         return [_row_to_event(row) for row in rows]
 
+    def stream_batch(self, run_id: str, after_id: int) -> tuple[str | None, bool, list[RunEvent]]:
+        """Read the claim and events from one snapshot of an initialized store."""
+        with closing(connect(self.database_path)) as db, db:
+            db.execute("BEGIN")
+            row = cast(
+                "tuple[str, int] | None",
+                db.execute(
+                    "SELECT status, chat_started FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
+            if row is None:
+                return None, False, []
+            rows = cast(
+                "list[tuple[int, str, str, str, str]]",
+                db.execute(
+                    "SELECT id, run_id, type, data, created_at FROM run_events"
+                    " WHERE run_id = ? AND id > ? ORDER BY id ASC",
+                    (run_id, after_id),
+                ).fetchall(),
+            )
+        return row[0], bool(row[1]), [_row_to_event(item) for item in rows]
+
     def list_in_flight(self) -> list[Run]:
         """List the runs that have not reached a terminal status, oldest first."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             rows = cast(
-                "list[_RunRow]",
+                "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
                     " , approval_mode, provider, schedule_id"
                     " FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at ASC",
                 ).fetchall(),
             )
-        return [_row_to_run(row) for row in rows]
+        return [run_from_row(row) for row in rows]
 
     def interrupt_run(self, run_id: str, message: str) -> None:
         """End an in-flight run: one ``interrupted`` error event, then the error status.
@@ -212,16 +234,21 @@ class RunStore:
         self.try_interrupt_run(run_id, message)
 
     def try_interrupt_run(self, run_id: str, message: str) -> bool:
-        """End an in-flight run with one ``interrupted`` error event.
+        """End an in-flight run with one ``interrupted`` error event."""
+        return self.try_end_run(run_id, Error(code="interrupted", message=message))
 
-        Returns ``False`` when the run is already terminal, so a stop
-        racing a natural finish never writes a second terminal event. The
-        status update guards the event insert in one transaction, so
-        exactly one writer can win. This is the single place a stopped run
-        ends; a later approvals hook belongs here.
+    def try_end_run(self, run_id: str, event: Error) -> bool:
+        """End an in-flight run with one terminal error event.
+
+        Returns ``False`` when the run is already terminal, so a stop or
+        timeout racing a natural finish never writes a second terminal
+        event. The status update guards the event insert in one
+        transaction, so exactly one writer can win. This is the single
+        place a stopped or timed-out run ends; a later approvals hook
+        belongs here.
         """
         self.initialize()
-        data = event_to_dict(Error(code="interrupted", message=message))
+        data = event_to_dict(event)
         now = _utc_now()
         with closing(connect(self.database_path)) as connection, connection:
             cursor = connection.execute(
@@ -238,12 +265,46 @@ class RunStore:
             )
         return True
 
+    def finish_existing_run(self, run: Run, event: Error | Done, reply: str) -> bool:
+        """Commit the reply, terminal event and status as one outcome.
+
+        The scheduled/private counterpart of the chat path's atomic
+        completion: the guarded status update, the assistant message
+        (linked to the run) and the terminal event share one transaction,
+        so a crash cannot leave a reply without its event, or a terminal
+        event on a run recovery would end a second time. Returns ``False``
+        when the run is already terminal and nothing was written.
+        """
+        self.initialize()
+        data = event_to_dict(event)
+        now = _utc_now()
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE runs SET status = ?, finished_at = ?"
+                " WHERE id = ? AND status IN ('queued', 'running')",
+                ("done" if isinstance(event, Done) else "error", now, run.id),
+            )
+            if changed.rowcount != 1:
+                return False
+            if reply:
+                connection.execute(
+                    "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
+                    " VALUES (?, ?, 'assistant', ?, ?, ?)",
+                    (uuid.uuid4().hex, run.conversation_id, reply, now, run.id),
+                )
+            connection.execute(
+                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
+                (run.id, data["type"], json.dumps(data), now),
+            )
+        return True
+
     def finish_run(self, run_id: str, status: str) -> None:
-        """Mark a run ``done`` or ``error`` with its finish time."""
+        """Mark an in-flight run ``done`` or ``error`` with its finish time."""
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ? WHERE id = ?",
+                "UPDATE runs SET status = ?, finished_at = ?"
+                " WHERE id = ? AND status IN ('queued', 'running')",
                 (status, _utc_now(), run_id),
             )
 

@@ -1,0 +1,60 @@
+import Foundation
+
+/// The APNs environment a device token belongs to, as maxd stores it with
+/// the token (`PUT /v1/devices/me/push-token`): a Debug build's token only
+/// works against the sandbox endpoint, a Release build's against production.
+public enum PushEnvironment: String, Sendable {
+    case sandbox
+    case production
+}
+
+/// The environment for a build configuration, as a pure function of it:
+/// Debug is sandbox, everything else is production.
+public func pushEnvironment(isDebugBuild: Bool) -> PushEnvironment {
+    isDebugBuild ? .sandbox : .production
+}
+
+/// A device token as the lowercase hex string maxd stores. An empty token
+/// encodes to an empty string; the caller never sends one.
+public func hexPushToken(_ token: Data) -> String {
+    token.map { String(format: "%02x", $0) }.joined()
+}
+
+/// What one push is about, decoded from its payload.
+///
+/// The keys are the contract with maxd's push builder (task 85), fixed by
+/// the lead in the post office decision on payload keys: every payload carries `kind`
+/// (`approval`, `run_finished` or `run_blocked`) at the top level, next to
+/// `aps`; an approval also carries a string `approval_id` and `summary`,
+/// and its `aps.category` is `APPROVAL`; the run kinds carry a string
+/// `run_id`. Decoding lives here alone, so a key change on the engine
+/// side is a one-file change.
+public enum PushKind: Equatable, Sendable {
+    case approval(id: String, summary: String?)
+    case runFinished
+    case runBlocked
+}
+
+/// Decodes a notification's user info into its kind, or nil when the
+/// payload is not one of maxd's three pushes. `kind` is always present in
+/// the contract, so a payload with the `APPROVAL` category but no `kind`
+/// is nil, not an approval. An approval without a string id is not
+/// actionable and decodes to nil: approval ids are strings everywhere
+/// else, and accepting a number would hide an engine bug.
+public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
+    switch userInfo["kind"] as? String {
+    case "run_finished":
+        return .runFinished
+    case "run_blocked":
+        return .runBlocked
+    case "approval":
+        return approvalKind(userInfo: userInfo)
+    default:
+        return nil
+    }
+}
+
+private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
+    guard let id = userInfo["approval_id"] as? String, !id.isEmpty else { return nil }
+    return .approval(id: id, summary: userInfo["summary"] as? String)
+}

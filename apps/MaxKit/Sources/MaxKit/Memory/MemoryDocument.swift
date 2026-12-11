@@ -14,13 +14,6 @@ public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Co
         }
     }
 
-    public var name: String {
-        switch self {
-        case .soul: "SOUL.md"
-        case .memory: "MEMORY.md"
-        }
-    }
-
     public var about: String {
         switch self {
         case .soul:
@@ -52,28 +45,11 @@ public struct MemoryDocument: Decodable, Equatable, Sendable {
     }
 }
 
-/// A compact label using Max's 1,024-byte KB unit.
-public func memorySizeLine(bytes: Int, budgetBytes: Int?, locale: Locale) -> String {
-    func format(_ count: Int) -> String {
-        if count < 1024 {
-            return String(localized: LocalizedStringResource("\(count) bytes", locale: locale, bundle: .module))
-        }
-        let number = (Double(count) / 1024).formatted(
-            .number.precision(.fractionLength(0...1)).locale(locale)
-        )
-        return "\(number) KB"
-    }
-    guard let budgetBytes else { return format(bytes) }
-    return String(
-        localized: LocalizedStringResource(
-            "\(format(bytes)) of \(format(budgetBytes))", locale: locale, bundle: .module
-        )
-    )
-}
-
 /// The first line of a document, for its profile row: the first
-/// non-empty line, trimmed, without a heading's `#` marks. An empty
-/// document says so instead of showing a blank row.
+/// non-empty line, trimmed, without a heading's `#` marks, a list
+/// marker, or the emphasis and code marks around it, so a spoken
+/// label never reads raw Markdown. An empty document says so instead
+/// of showing a blank row.
 public func memoryFirstLine(content: String) -> String {
     for rawLine in content.components(separatedBy: .newlines) {
         var line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -82,6 +58,11 @@ public func memoryFirstLine(content: String) -> String {
             line = String(line.dropFirst(level + 1))
                 .trimmingCharacters(in: .whitespaces)
         }
+        for marker in ["- ", "* ", "• "] where line.hasPrefix(marker) {
+            line = String(line.dropFirst(marker.count))
+                .trimmingCharacters(in: .whitespaces)
+        }
+        line = line.trimmingCharacters(in: CharacterSet(charactersIn: "*_`"))
         if !line.isEmpty {
             return line
         }

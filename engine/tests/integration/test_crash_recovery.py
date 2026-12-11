@@ -64,7 +64,7 @@ def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading
 
 
 def _auth_headers(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
+    return {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
 
 
 def _parse_frames(lines: Iterator[str]) -> Iterator[JsonObject]:
@@ -142,6 +142,11 @@ def test_restart_marks_the_in_flight_run_interrupted(tmp_path: Path) -> None:
             "type": "error",
             "code": "interrupted",
             "message": "maxd stopped before this run finished",
+            "error_detail": {
+                "kind": "engine_restarted",
+                "required_provider": None,
+                "configured_provider": None,
+            },
         }
     finally:
         _stop_server(client, server, thread)

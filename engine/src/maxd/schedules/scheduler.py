@@ -12,6 +12,7 @@ from maxd.schedules.slots import next_slot
 from maxd.store.goals import ScheduleStore
 
 _MAX_SLEEP_SECONDS = 60.0
+FAILURE_BACKOFF_SECONDS = 1.0
 _LOG = logging.getLogger(__name__)
 
 
@@ -29,9 +30,13 @@ class SystemClock:
 
 
 def _delay(schedule: ScheduleOut, now: datetime) -> float:
-    if not schedule.enabled or (schedule.kind == "once" and schedule.last_slot is not None):
+    spent = schedule.kind == "once" and schedule.last_slot == schedule.run_at
+    if not schedule.enabled or spent:
         return _MAX_SLEEP_SECONDS
-    after = now if schedule.last_slot is None else max(now, schedule.last_slot)
+    if schedule.kind == "once" or schedule.last_slot is None:
+        after = now
+    else:
+        after = max(now, schedule.last_slot)
     slot = next_slot(schedule, after)
     return _MAX_SLEEP_SECONDS if slot is None else (slot - now).total_seconds()
 
@@ -44,12 +49,27 @@ class Scheduler:
         clock: Clock,
         changed: asyncio.Event,
         check_builtin: Callable[[datetime], None],
+        failure_backoff_seconds: float,
     ) -> None:
         self._store = store
         self._fire = fire
         self._clock = clock
         self._changed = changed
         self._check_builtin = check_builtin
+        self._failure_backoff_seconds = failure_backoff_seconds
+        self._loop_failures_logged: set[tuple[str, str]] = set()
+
+    def _log_loop_failure(self, where: str, error: Exception) -> None:
+        """Log one loop failure per place and exception type, not once per tick."""
+        key = (where, type(error).__name__)
+        if key in self._loop_failures_logged:
+            return
+        self._loop_failures_logged.add(key)
+        _LOG.error(
+            "scheduler_loop_failed",
+            extra={"where": where, "error_type": type(error).__name__},
+            exc_info=error,
+        )
 
     def _tick(self, now: datetime) -> float:
         try:
@@ -92,6 +112,22 @@ class Scheduler:
             # Clear before reading committed state. A change after the snapshot
             # starts stays set until the next iteration, even if no waiter yet.
             self._changed.clear()
-            now = self._clock.now()
-            self._check_builtin(now)
-            await self._wait(self._tick(now))
+            try:
+                now = self._clock.now()
+            except Exception as error:
+                self._log_loop_failure("clock", error)
+                await asyncio.sleep(self._failure_backoff_seconds)
+                continue
+            try:
+                self._check_builtin(now)
+            except Exception as error:
+                # One builtin failure must not stop due schedules firing.
+                self._log_loop_failure("check_builtin", error)
+            try:
+                await self._wait(self._tick(now))
+            except Exception as error:
+                # A failing clock sleep must not kill the loop either; the
+                # next iteration still ticks. Back off on the real clock so
+                # a permanently broken sleep cannot spin.
+                self._log_loop_failure("wait", error)
+                await asyncio.sleep(self._failure_backoff_seconds)

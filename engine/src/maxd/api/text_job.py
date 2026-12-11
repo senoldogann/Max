@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pydantic import ValidationError
 
 from maxd.providers.base import StreamEvent, TextDelta, ToolCall, Usage
+from maxd.store.conversations import EngineTitleKind
 
 _MAX_OUTPUT = 65_536
 
@@ -13,6 +14,7 @@ _MAX_OUTPUT = 65_536
 @dataclass(frozen=True, slots=True)
 class TextJob:
     title: str
+    title_kind: EngineTitleKind
     system_prompt: str
     data: str
     commit: Callable[[str], str]

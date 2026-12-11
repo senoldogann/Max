@@ -57,15 +57,18 @@ final class LiveClientIntegrationTests: XCTestCase {
     }
 
     /// Races the stream against a deadline: the first frame, or nil when
-    /// the deadline passes first.
+    /// the deadline passes first. Idle reports are not frames: the wait
+    /// goes on past them.
     private func firstFrame(
-        from stream: AsyncThrowingStream<LiveFrame, Error>,
+        from stream: AsyncThrowingStream<LiveStreamEvent, Error>,
         within seconds: UInt64
     ) async throws -> LiveFrame? {
         try await withThrowingTaskGroup(of: LiveFrame?.self) { group in
             group.addTask {
-                for try await frame in stream {
-                    return frame
+                for try await event in stream {
+                    if case .frame(let frame) = event {
+                        return frame
+                    }
                 }
                 return nil
             }

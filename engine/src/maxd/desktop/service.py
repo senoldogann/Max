@@ -25,6 +25,14 @@ class DesktopError(RuntimeError):
     """A safe, user-facing desktop error."""
 
 
+#: Max's own bundle ids, named once: desktop_act against either is
+#: hard-denied at the gate and again right before native input, whatever
+#: the policy or an approval says (docs/permissions.md). The agent id is
+#: reserved for the planned MaxAgent helper.
+MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
+SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
+
+
 @dataclass(frozen=True, slots=True)
 class Snapshot:
     app: str

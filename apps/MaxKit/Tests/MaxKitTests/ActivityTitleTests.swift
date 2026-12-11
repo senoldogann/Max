@@ -2,8 +2,9 @@ import Foundation
 import XCTest
 @testable import MaxKit
 
-/// What an activity row's title is: the engine's `title_kind` decides
-/// whether the row shows the run's prompt as it arrived or a localized
+/// What an activity row's title is: what was asked, named by the first
+/// line of the owner's message that started the run. The engine's
+/// `title_kind` decides whether the row shows that or a localized
 /// fallback from the catalog, and a row without it fails to decode.
 final class ActivityTitleTests: XCTestCase {
 
@@ -80,6 +81,42 @@ final class ActivityTitleTests: XCTestCase {
         )
         XCTAssertEqual(activityTitleText(for: item(kind: .memoryTidy, title: "Tidy up memory"), locale: turkish), "Belleği düzenle")
         XCTAssertEqual(activityTitleText(for: item(kind: .memoryTidy, title: "Tidy up memory"), locale: english), "Tidy up memory")
+    }
+
+    func testALongPromptTitleIsCutToSixtyCharacters() {
+        XCTAssertEqual(activityPromptTitle(String(repeating: "x", count: 80)), String(repeating: "x", count: 59) + "…")
+        XCTAssertEqual(activityPromptTitle(String(repeating: "x", count: 60)).count, 60)
+    }
+
+    func testAPromptTitleIsItsFirstLineOnly() {
+        XCTAssertEqual(activityPromptTitle("  Book   the flight \ntomorrow morning"), "Book the flight")
+        XCTAssertEqual(activityPromptTitle("\n\n  Book the flight"), "Book the flight")
+        XCTAssertEqual(activityPromptTitle("   \n  "), "")
+    }
+
+    func testAnEmptyPromptFallsBackToTheSideChatTitle() {
+        var item = ActivityItem(
+            id: "a", conversationID: "c", kind: .chat,
+            title: "", titleKind: .chat, detail: "",
+            icon: .chat, time: Date(timeIntervalSince1970: 0), approvalID: nil,
+            state: .finished, approvalSummary: nil
+        )
+        item.conversationTitle = "Trip planning"
+        XCTAssertEqual(activityTitleText(for: item, locale: Locale(identifier: "tr")), "Trip planning")
+        item.isMainChat = true
+        XCTAssertEqual(activityTitleText(for: item, locale: Locale(identifier: "tr")), "Ana sohbet")
+    }
+
+    func testTheChatItCameFromDecodesAndAnOlderRowDefaults() throws {
+        let json = Self.oneRowJSON.replacingOccurrences(
+            of: "\"time\"", with: "\"conversation_title\": \"Trip planning\", \"is_main_chat\": true, \"time\""
+        )
+        let item = try XCTUnwrap(JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8)).first)
+        XCTAssertEqual(item.conversationTitle, "Trip planning")
+        XCTAssertTrue(item.isMainChat)
+        let older = try XCTUnwrap(JSONDecoder().decode([ActivityItem].self, from: Data(Self.oneRowJSON.utf8)).first)
+        XCTAssertNil(older.conversationTitle)
+        XCTAssertFalse(older.isMainChat)
     }
 
     // MARK: - English copy

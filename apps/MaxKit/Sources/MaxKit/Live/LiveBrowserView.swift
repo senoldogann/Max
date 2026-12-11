@@ -20,18 +20,45 @@ private func decodeJPEG(_ data: Data) -> CGImage? {
     return CGImageSourceCreateImageAtIndex(source, 0, nil)
 }
 
+/// How many views own a live stream: the chat card, the full sheet, or both.
+/// Pure, so the rule that the stream stops only when the last owner leaves
+/// is a unit test, not a hope.
+public struct LiveStreamOwners: Sendable, Equatable {
+    public private(set) var count = 0
+
+    public init() {}
+
+    /// One more owner; true when the stream must start (the first owner).
+    public mutating func acquire() -> Bool {
+        count += 1
+        return count == 1
+    }
+
+    /// One fewer owner; true when the stream must stop (the last owner left).
+    /// An extra release with no owners stops nothing.
+    public mutating func release() -> Bool {
+        guard count > 0 else { return false }
+        count -= 1
+        return count == 0
+    }
+}
+
 /// The live browser view: subscribes to maxd's live stream and shows the
 /// newest JPEG frame, scaled to fit.
 ///
 /// Frames that arrive while one is decoding are dropped, so a slow decode
-/// never queues up behind the stream. Capture runs only while this view is
-/// on screen: appearing starts the stream, disappearing stops it.
+/// never queues up behind the stream. Capture runs only while a view that
+/// owns this model is on screen: the card and the sheet share one model,
+/// so appearing starts the stream for the first owner and disappearing
+/// stops it only when the last owner leaves.
 @MainActor
 @Observable
 public final class LiveViewModel: Identifiable {
     public private(set) var latestFrameImage: CGImage?
     public private(set) var latestFrame: LiveFrame?
     public private(set) var errorMessage: String?
+    /// The stream state folded from live events; the view renders its display.
+    public private(set) var browserState = LiveBrowserStreamState()
 
     private let client: LiveClient
     private let baseURL: URL
@@ -40,6 +67,9 @@ public final class LiveViewModel: Identifiable {
     private let maxHeight: Int
     private var streamTask: Task<Void, Never>?
     private var decoding = false
+    /// The views sharing this stream, so the card and the sheet never stop
+    /// each other's stream while one of them is still on screen.
+    private var owners = LiveStreamOwners()
 
     public init(
         client: LiveClient,
@@ -55,20 +85,23 @@ public final class LiveViewModel: Identifiable {
         self.maxHeight = maxHeight
     }
 
-    /// Starts the live stream. A no-op when already running.
+    /// Starts the live stream for one more owner. A stream that is already
+    /// running stays running; one that ended on its own starts again for
+    /// the new owner.
     public func start() async {
+        _ = owners.acquire()
         guard streamTask == nil else { return }
         errorMessage = nil
         streamTask = Task {
             do {
-                for try await frame in client.connect(
+                for try await event in client.connect(
                     baseURL: baseURL,
                     token: token,
                     stream: .browser,
                     maxWidth: maxWidth,
                     maxHeight: maxHeight
                 ) {
-                    handle(frame)
+                    handle(event)
                 }
             } catch is CancellationError {
                 // Stopped: not an error.
@@ -79,8 +112,10 @@ public final class LiveViewModel: Identifiable {
         }
     }
 
-    /// Stops the stream and tells maxd to stop watching.
+    /// Stops the stream for one owner, and tells maxd to stop watching only
+    /// when the last owner leaves. A release with no owners stops nothing.
     public func stop() async {
+        guard owners.release() else { return }
         streamTask?.cancel()
         streamTask = nil
         do {
@@ -90,8 +125,9 @@ public final class LiveViewModel: Identifiable {
         }
     }
 
-    private func handle(_ frame: LiveFrame) {
-        guard frame.frameType == .jpeg, !decoding else { return }
+    private func handle(_ event: LiveStreamEvent) {
+        browserState.apply(event)
+        guard case .frame(let frame) = event, frame.frameType == .jpeg, !decoding else { return }
         decoding = true
         let payload = frame.payload
         Task {
@@ -113,7 +149,9 @@ public struct LiveBrowserView: View {
 
     public var body: some View {
         Group {
-            if let image = model.latestFrameImage, let frame = model.latestFrame {
+            if let image = model.latestFrameImage, let frame = model.latestFrame,
+                model.browserState.display == .live
+            {
                 VStack(alignment: .leading, spacing: 8) {
                     Image(image, scale: 1, label: Text("Browser", bundle: .module))
                         .resizable()
@@ -124,13 +162,43 @@ public struct LiveBrowserView: View {
             } else if let error = model.errorMessage {
                 MaxTheme.verbatim(error, style: .caption, color: .destructive)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.browserState.display == .idle {
+                idleState
             } else {
-                MaxTheme.text(localized("Max is not using the browser"), style: .caption)
+                MaxTheme.text(localized("Waiting for the browser…"), style: .caption)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task { await model.start() }
-        .onDisappear { Task { await model.stop() } }
+        .onAppear { LiveViewVisibility.shared.viewAppeared() }
+        .onDisappear {
+            LiveViewVisibility.shared.viewDisappeared()
+            Task { await model.stop() }
+        }
+    }
+
+    /// The idle state: an icon and one line, and no Live caption. The
+    /// frame is empty on purpose: a blank page is not a live picture.
+    private var idleState: some View {
+        VStack(spacing: 12) {
+            MaxIcon.globe.image
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+                .foregroundStyle(MaxTheme.ColorToken.link.color)
+                .frame(
+                    width: MaxTheme.Spacing.leadingAvatarSize,
+                    height: MaxTheme.Spacing.leadingAvatarSize
+                )
+                .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
+                .accessibilityHidden(true)
+            MaxTheme.text(
+                localized("Max is not using the browser right now"), style: .body
+            )
+            .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func caption(frame: LiveFrame) -> some View {

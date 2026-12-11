@@ -200,6 +200,12 @@ final class PairingTests: XCTestCase {
         let row = deviceRowPresentation(
             for: device, now: now, calendar: calendar, locale: english
         )
+        XCTAssertEqual(row.nameText, "MacBook")
+        XCTAssertTrue(row.isCurrent)
+        XCTAssertEqual(
+            row.subtitleText(thisDeviceText: "This device"),
+            "This device · This Mac · Never seen"
+        )
         XCTAssertEqual(row.kindText, catalog("This Mac"))
         XCTAssertEqual(row.kindText, "This Mac")
         XCTAssertEqual(row.lastSeenText, catalog("Never seen"))
@@ -217,11 +223,25 @@ final class PairingTests: XCTestCase {
         let row = deviceRowPresentation(
             for: device, now: now, calendar: calendar, locale: english
         )
+        XCTAssertEqual(row.nameText, "iPhone")
+        XCTAssertFalse(row.isCurrent)
+        XCTAssertEqual(
+            row.subtitleText(thisDeviceText: "This device"),
+            "Paired device · 5 min ago"
+        )
         XCTAssertEqual(row.kindText, catalog("Paired device"))
         XCTAssertEqual(row.kindText, "Paired device")
         XCTAssertEqual(row.lastSeenText, "5 min ago")
         XCTAssertEqual(row.icon, .smartphone)
         XCTAssertTrue(row.canRevoke)
+    }
+
+    func testDeviceRenameNameTrimsAndBounds() {
+        XCTAssertEqual(deviceRenameName("  Senol iPhone  "), "Senol iPhone")
+        XCTAssertNil(deviceRenameName(""))
+        XCTAssertNil(deviceRenameName("   "))
+        XCTAssertEqual(deviceRenameName(String(repeating: "x", count: 60))?.count, 60)
+        XCTAssertNil(deviceRenameName(String(repeating: "x", count: 61)))
     }
 
     // MARK: - Catalog helpers

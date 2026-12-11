@@ -34,7 +34,7 @@ def test_only_over_budget_idle_and_outside_cooldown(
 ) -> None:
     now = datetime(2026, 12, 10, tzinfo=UTC)
     last = now - elapsed if elapsed is not None else None
-    assert should_consolidate(size, 100, in_flight, last, now) is expected
+    assert should_consolidate(size, 100, in_flight, last, now, COOLDOWN) is expected
 
 
 def test_private_backups_keep_only_the_latest_ten(tmp_path: Path) -> None:

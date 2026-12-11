@@ -24,6 +24,13 @@ struct ApprovalsInspector: View {
                 Section {
                     askFirstRow
                 }
+                // The switch above is for the open chat only; the lists
+                // below hold approvals from every chat and scheduled job.
+                Section {
+                    MaxTheme.text(
+                        "Approvals from every chat and scheduled job.", style: .caption
+                    )
+                }
                 if let errorText = session.errorText {
                     Section {
                         errorRow(errorText)
@@ -92,9 +99,10 @@ struct ApprovalsInspector: View {
                 MaxTheme.text("Ask before risky actions", style: .body)
             }
             .tint(MaxTheme.ColorToken.statusGreen.color)
-            .disabled(chatSession.approvalMode == nil)
+            .disabled(!chatSession.canSetApprovalMode)
+            .accessibilityIdentifier("ask-first-switch")
             MaxTheme.text(
-                "Max asks before paying, sending, deleting or changing system settings in this chat.",
+                "Max asks before paying, sending, deleting or changing system settings in the open chat.",
                 style: .caption
             )
             .fixedSize(horizontal: false, vertical: true)
@@ -131,6 +139,9 @@ struct ApprovalsInspector: View {
                     MaxTheme.verbatim(approval.summary, style: .body)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
+                    MaxTheme.verbatim(
+                        approvalSourceText(for: approval, locale: .current), style: .caption
+                    )
                     MaxTheme.verbatim(metaLine(approval), style: .caption)
                 }
             }
@@ -166,6 +177,9 @@ struct ApprovalsInspector: View {
             VStack(alignment: .leading, spacing: 2) {
                 MaxTheme.verbatim(approval.summary, style: .body)
                     .fixedSize(horizontal: false, vertical: true)
+                MaxTheme.verbatim(
+                    approvalSourceText(for: approval, locale: .current), style: .caption
+                )
                 HStack(spacing: 6) {
                     MaxTheme.verbatim(
                         presentation.statusText, style: .caption,
@@ -180,13 +194,15 @@ struct ApprovalsInspector: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The category and the relative time, as one caption line.
+    /// Every category the approval covers and the relative time, as one
+    /// caption line.
     private func metaLine(_ approval: Approval) -> String {
+        let categories = approvalCategoryLine(approval.categories, locale: .current)
         guard let date = approvalDisplayDate(approval) else {
-            return approval.category.label
+            return categories
         }
         let time = relativeTimeText(date, now: .now, calendar: .current, locale: .current)
-        return "\(approval.category.label) · \(time)"
+        return "\(categories) · \(time)"
     }
 
     private func errorRow(_ text: String) -> some View {

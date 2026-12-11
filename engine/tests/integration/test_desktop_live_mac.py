@@ -53,7 +53,7 @@ def test_desktop_live_starts_key_then_deltas_and_can_refresh_key(tmp_path: Path)
     async def verify() -> None:
         async with (
             _serve(tmp_path) as (endpoint, token),
-            connect(endpoint, proxy=None) as websocket,
+            connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as websocket,
             asyncio.timeout(14),
         ):
             await websocket.send(json.dumps({"token": token}))
@@ -102,7 +102,9 @@ def test_desktop_capture_restarts_after_each_last_disconnect(
         async with _serve(tmp_path) as (endpoint, token), asyncio.timeout(25):
             previous = 0
             for cycle in range(1, 4):
-                async with connect(endpoint, proxy=None) as viewer:
+                async with connect(
+                    endpoint, proxy=None, additional_headers={"X-Max-API": "3"}
+                ) as viewer:
                     await viewer.send(json.dumps({"token": token}))
                     await viewer.send(json.dumps({"watch": "desktop"}))
                     wire = await asyncio.wait_for(viewer.recv(), timeout=1)

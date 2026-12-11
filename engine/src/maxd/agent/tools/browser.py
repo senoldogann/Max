@@ -57,7 +57,7 @@ def _result(text: str) -> ToolResult:
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
 
 
-def _log_browser_failure(tool: str, error: PlaywrightError) -> None:
+def _log_browser_failure(tool: str, error: PlaywrightError) -> str:
     # Playwright's raw exception can include a typed value or a URL query. Preserve
     # the traceback frames and a safe cause without copying those values into logs.
     raw = str(error).casefold()
@@ -67,6 +67,10 @@ def _log_browser_failure(tool: str, error: PlaywrightError) -> None:
         reason = "browser operation timed out"
     elif "has been closed" in raw or "browser closed" in raw:
         reason = "browser closed before the operation finished"
+    elif "singletonlock" in raw or "processsingleton" in raw or "profile is in use" in raw:
+        reason = "the browser profile is already in use"
+    elif "permission denied" in raw or "access denied" in raw:
+        reason = "browser access was denied"
     else:
         reason = type(error).__name__
     safe_error = PlaywrightError(reason)
@@ -75,6 +79,7 @@ def _log_browser_failure(tool: str, error: PlaywrightError) -> None:
         extra={"tool": tool, "error": reason},
         exc_info=(PlaywrightError, safe_error, error.__traceback__),
     )
+    return reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,8 +141,8 @@ class BrowserTools:
                     return ToolResult(denied, True)
                 return _result(await view.navigate(url))
             except PlaywrightError as error:
-                _log_browser_failure("browser_navigate", error)
-                return ToolResult("The browser could not open this page.", True)
+                reason = _log_browser_failure("browser_navigate", error)
+                return ToolResult(f"The browser could not open this page: {reason}.", True)
 
     async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
@@ -161,14 +166,21 @@ class BrowserTools:
                 if denied := decision.refusal("Max did not allow this look."):
                     return ToolResult(denied, True)
                 await self._browser.session()
-                if url is not None and await view.current_url() != url:
+                if url is not None and (
+                    view.epoch != previous_epoch or await view.current_url() != url
+                ):
                     return _changed()
                 if denied := decision.refusal("Max did not allow this look."):
                     return ToolResult(denied, True)
                 return _result(await view.look())
             except PlaywrightError as error:
-                _log_browser_failure("browser_look", error)
-                return ToolResult("The browser could not read this page.", True)
+                reason = _log_browser_failure("browser_look", error)
+                return ToolResult(f"The browser could not read this page: {reason}.", True)
+            except BrowserDriverError as error:
+                _LOG.warning(
+                    "browser_tool_failed", extra={"tool": "browser_look", "error": str(error)}
+                )
+                return ToolResult(f"The browser could not read this page: {error}.", True)
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
         url = view.issued_url()

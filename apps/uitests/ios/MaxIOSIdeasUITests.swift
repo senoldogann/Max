@@ -55,9 +55,8 @@ final class MaxIOSIdeasUITests: XCTestCase {
         static let scheduleError = "The scripted test provider cannot run schedules."
         static let chatPrompt = "E2E sohbet fikrini başlat"
         static let chatReply = "E2E yanıtı: fikir sohbeti açıldı."
-        /// The engine's generic run-error message: a failed generation
-        /// run surfaces this, not the fixture's error text.
-        static let refreshError = "The provider could not complete this job."
+        /// Turkish copy for the fixture's transient run error, not its raw diagnostic.
+        static let refreshError = "Model sağlayıcın işi bitiremedi. Tekrar dene."
     }
 
     override func setUpWithError() throws {

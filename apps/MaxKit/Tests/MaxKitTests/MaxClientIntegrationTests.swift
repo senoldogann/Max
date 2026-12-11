@@ -15,7 +15,10 @@ final class MaxClientIntegrationTests: XCTestCase {
         else {
             throw XCTSkip("set MAX_INTEGRATION_URL and MAX_INTEGRATION_TOKEN to run")
         }
-        return MaxClient(baseURL: url, deviceToken: token, session: .shared)
+        return MaxClient(
+            baseURL: url, deviceToken: token, session: .shared,
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+        )
     }
 
     func testFullConversationAgainstRealMaxd() async throws {
@@ -25,7 +28,7 @@ final class MaxClientIntegrationTests: XCTestCase {
         XCTAssertEqual(health.status, "ok")
 
         let version = try await client.serverInfo()
-        XCTAssertEqual(version.apiVersion, 1)
+        XCTAssertEqual(version.apiVersion, ClientVersion.current.apiVersion)
 
         let conversation = try await client.createConversation(title: "MaxKit integration")
         let run = try await client.sendMessage(conversationID: conversation.id, text: "Say hi.")
@@ -39,9 +42,9 @@ final class MaxClientIntegrationTests: XCTestCase {
                 sawText = true
             case .done:
                 sawTerminal = true
-            case .error(let code, let message):
+            case .error(let code, let message, _):
                 XCTFail("run failed with \(code): \(message)")
-            case .toolCall, .usage, .approvalRequested, .approvalResolved:
+            case .started, .toolCall, .usage, .approvalRequested, .approvalResolved:
                 break
             }
         }

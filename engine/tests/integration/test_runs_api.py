@@ -73,7 +73,7 @@ def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading
 
 
 def _auth_headers(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
+    return {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
 
 
 def _parse_frames(lines: Iterator[str]) -> Iterator[tuple[int, JsonObject]]:
@@ -143,11 +143,14 @@ def test_run_streams_resumes_and_persists_assistant_message(tmp_path: Path) -> N
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
 
+        # An empty conversation is not listed until its first message.
         listed = client.get("/v1/conversations", headers=headers, timeout=5)
         assert listed.status_code == 200
-        assert [item["id"] for item in listed.json()] == [conversation_id]
+        assert listed.json() == []
 
         run_id = _post_message(client, headers, conversation_id)
+        listed = client.get("/v1/conversations", headers=headers, timeout=5)
+        assert [item["id"] for item in listed.json()] == [conversation_id]
         frames = _stream_frames(client, headers, run_id, None, 2)
         frames.extend(_stream_frames(client, headers, run_id, "2", None))
 

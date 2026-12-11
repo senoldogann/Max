@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from maxd.feed import feed_summary
+from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.store.conversation_text import short_line
 from maxd.store.db import connect
 
@@ -68,6 +69,8 @@ class FeedItem:
     title: str
     title_kind: FeedTitleKind
     summary: str
+    error_code: str | None
+    error_detail: RunErrorDetail | None
 
 
 @dataclass(slots=True)
@@ -81,6 +84,7 @@ class _Result:
     schedule_prompt: str | None
     chunks: list[str] = field(default_factory=list)
     failure: str = ""
+    error_code: str | None = None
 
     def finish(self) -> FeedItem:
         text = "".join(self.chunks) if self.status == "done" else self.failure
@@ -100,6 +104,8 @@ class _Result:
             title,
             title_kind,
             feed_summary(text),
+            self.error_code,
+            error_detail(self.error_code, self.failure) if self.error_code else None,
         )
 
 
@@ -141,4 +147,5 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
             elif kind == "error":
                 result.status = "interrupted" if code == "interrupted" else "failed"
                 result.failure = error or ""
+                result.error_code = code
     return [result.finish() for result in results.values()]

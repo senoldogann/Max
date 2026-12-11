@@ -53,14 +53,20 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
     fake = FakeIdeas()
     app = create_app(settings, fake)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
-    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
     with client:
         goals = GoalStore(settings.database_path)
         _ = goals.create(GoalSpec(title="Active for the test", category="Home", status="active"))
         _ = goals.create(GoalSpec(title="Already done", category="Home", status="done"))
         _ = (tmp_path / "MEMORY.md").write_text("The owner likes tea.", encoding="utf-8")
         assert (
-            client.get("/v1/ideas", headers={"Authorization": "Bearer invalid"}).status_code == 401
+            client.get(
+                "/v1/ideas", headers={"X-Max-API": "3", "Authorization": "Bearer invalid"}
+            ).status_code
+            == 401
         )
         assert client.get("/v1/ideas").json() == []
         started = client.post("/v1/ideas/refresh")
@@ -73,7 +79,21 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert "Active for the test" in fake.calls[0][0][0].text
         assert "Already done" not in fake.calls[0][0][0].text
         assert "The owner likes tea." in fake.calls[0][0][0].text
-        assert "Generate ideas" in client.get("/v1/activity?limit=20").text
+        activity = client.get("/v1/activity?limit=20").json()[0]
+        assert activity["title"] == "Generate ideas"
+        assert activity["title_kind"] == "prompt"  # Remains decodable by old apps.
+        assert activity["engine_title_kind"] == "ideas"
+        row = client.get("/v1/conversations").json()[0]
+        assert row["id"] == activity["conversation_id"]
+        assert row["title_kind"] == "ideas" and row["display_title"] == "Generate ideas"
+        messages_url = f"/v1/conversations/{row['id']}/messages"
+        messages = client.get(messages_url).json()
+        assert [(m["text_kind"], m["text"]) for m in messages] == [
+            ("ideas_prompt", "Generate ideas"),
+            ("ideas_ready", "Ideas are ready to review."),
+        ]
+        assert row["preview_kind"] == "ideas_ready"
+        assert row["preview"] == "Ideas are ready to review."
         assert "The owner likes tea." not in client.get(f"/v1/runs/{key}/events").text
 
         fake.reply = "BAD " + fake.reply
@@ -81,6 +101,13 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         _finish(client, bad, "error")
         assert client.get("/v1/ideas").json() == first
         assert RunStore(settings.database_path).terminal_error(bad) is not None
+        failed = client.get("/v1/conversations").json()[0]
+        assert failed["preview_kind"] == "ideas_prompt"
+        failed_messages = client.get(f"/v1/conversations/{failed['id']}/messages").json()
+        assert [(m["text_kind"], m["text"]) for m in failed_messages] == [
+            ("ideas_prompt", "Generate ideas")
+        ]
+        assert failed_messages[0]["failure"]["code"] == "malformed"
 
         dismiss = f"/v1/ideas/{first[0]['id']}/dismiss"
         assert client.post(dismiss).status_code == 204
@@ -93,11 +120,14 @@ def test_accept_dispatches_once_with_safe_permissions(tmp_path: Path) -> None:
     fake = FakeIdeas()
     app = create_app(settings, fake)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
-    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
     with client:
         _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
         first, second, _ = client.get("/v1/ideas").json()
-        unauthorized = {"Authorization": "Bearer invalid"}
+        unauthorized = {"X-Max-API": "3", "Authorization": "Bearer invalid"}
         first_path = f"/v1/ideas/{first['id']}/accept"
         assert client.post(first_path, headers=unauthorized).status_code == 401
         accepted = client.post(first_path)
@@ -146,7 +176,7 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://max.test",
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
         ) as client:
             start = await client.post("/v1/ideas/refresh")
             assert start.status_code == 202

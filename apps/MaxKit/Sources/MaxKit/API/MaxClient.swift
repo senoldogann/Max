@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 private struct CreateConversationRequest: Encodable {
@@ -44,18 +45,33 @@ private struct StoppedRunsOut: Decodable {
 /// The device token is sent as `Authorization: Bearer <token>` on every
 /// request; it is never logged.
 public actor MaxClient {
-    private let baseURL: URL
-    private let deviceToken: String
+    // Internal, not private: the transport and event-stream extensions in
+    // MaxClient+Transport.swift and MaxClient+Events.swift use them.
+    let baseURL: URL
+    let deviceToken: String
     let session: URLSession
-    private let decoder = JSONDecoder()
+    let decoder = JSONDecoder()
+    /// The diagnostics trail every call records into. The apps pass the
+    /// shared log; tests pass one of their own, so a test trail never
+    /// mixes with the app's.
+    public nonisolated let diagnostics: DiagnosticsLog
 
     /// Maximum number of times the event stream is (re)opened.
     public static let maxEventAttempts = 5
 
-    public init(baseURL: URL, deviceToken: String, session: URLSession) {
+    public init(
+        baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog
+    ) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
         self.session = session
+        self.diagnostics = diagnostics
+    }
+
+    /// Keep a journal scoped to the paired endpoint; never store the token itself.
+    func pendingChatScope() -> String {
+        let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)\0\(deviceToken)".utf8)
+        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Reuses the existing device-authenticated browser stream for an explicit chat view.
@@ -123,8 +139,14 @@ public actor MaxClient {
 
     public func sendMessage(conversationID: String, text: String) async throws -> CreatedRun {
         try await perform(
-            .post,
-            path: "v1/conversations/\(conversationID)/messages",
+            .post, path: "v1/conversations/\(conversationID)/messages",
+            body: CreateMessageRequest(text: text)
+        )
+    }
+
+    func sendQueuedMessage(conversationID: String, text: String, messageID: UUID) async throws -> CreatedRun {
+        try await perform(
+            .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
             body: CreateMessageRequest(text: text)
         )
     }
@@ -182,9 +204,7 @@ public actor MaxClient {
     /// Deletes a goal. maxd answers 204 with no body; a goal with schedules
     /// fails with 409 until its schedules are unlinked or removed.
     public func deleteGoal(id: String) async throws {
-        let request = try authorizedRequest(method: .delete, path: "v1/goals/\(id)", query: [])
-        let (data, response) = try await session.data(for: request)
-        try check(response: response, body: data)
+        try await performVoid(.delete, path: "v1/goals/\(id)")
     }
 
     public func listSchedules() async throws -> [Schedule] {
@@ -201,9 +221,7 @@ public actor MaxClient {
 
     /// Deletes a schedule. maxd answers 204 with no body.
     public func deleteSchedule(id: String) async throws {
-        let request = try authorizedRequest(method: .delete, path: "v1/schedules/\(id)", query: [])
-        let (data, response) = try await session.data(for: request)
-        try check(response: response, body: data)
+        try await performVoid(.delete, path: "v1/schedules/\(id)")
     }
 
     // MARK: - Activity
@@ -251,11 +269,7 @@ public actor MaxClient {
     /// Dismisses one idea. maxd answers 204 with no body, and 404 for an
     /// unknown id.
     public func dismissIdea(id: String) async throws {
-        let request = try authorizedRequest(
-            method: .post, path: "v1/ideas/\(id)/dismiss", query: []
-        )
-        let (data, response) = try await session.data(for: request)
-        try check(response: response, body: data)
+        try await performVoid(.post, path: "v1/ideas/\(id)/dismiss")
     }
 
     // MARK: - Soul and Memory
@@ -283,9 +297,7 @@ public actor MaxClient {
     /// Stops one run. maxd answers 204 with no body; an unknown id is 404 and
     /// a run that already finished is 409, both as `MaxClientError.http`.
     public func stopRun(id: String) async throws {
-        let request = try authorizedRequest(method: .post, path: "v1/runs/\(id)/stop", query: [])
-        let (data, response) = try await session.data(for: request)
-        try check(response: response, body: data)
+        try await performVoid(.post, path: "v1/runs/\(id)/stop")
     }
 
     /// Stops every run in flight and returns the ids that stopped. An empty
@@ -293,202 +305,5 @@ public actor MaxClient {
     public func stopAllRuns() async throws -> [String] {
         let stopped: StoppedRunsOut = try await perform(.post, path: "v1/runs/stop", query: [])
         return stopped.stopped
-    }
-
-    // MARK: - Run events (SSE)
-
-    /// Streams the events of a run, resuming from `Last-Event-ID` when the
-    /// connection drops. Retries with backoff up to `maxEventAttempts`
-    /// times, then throws the last error. Finishes after a `done` or
-    /// `error` event.
-    public nonisolated func events(runID: String) -> AsyncThrowingStream<RunEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    try await self.streamEvents(runID: runID, continuation: continuation)
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    // MARK: - Private
-
-    enum Method: String {
-        case get = "GET"
-        case post = "POST"
-        case patch = "PATCH"
-        case put = "PUT"
-        case delete = "DELETE"
-    }
-
-    func perform<T: Decodable>(_ method: Method, path: String) async throws -> T {
-        try await perform(method, path: path, query: [])
-    }
-
-    func perform<T: Decodable>(
-        _ method: Method, path: String, query: [URLQueryItem]
-    ) async throws -> T {
-        let request = try authorizedRequest(method: method, path: path, query: query)
-        return try await send(request)
-    }
-
-    func perform<T: Decodable, B: Encodable>(
-        _ method: Method, path: String, body: B
-    ) async throws -> T {
-        var request = try authorizedRequest(method: method, path: path, query: [])
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(body)
-        return try await send(request)
-    }
-
-    private func send<T: Decodable>(_ request: URLRequest) async throws -> T {
-        let (data, response) = try await session.data(for: request)
-        try check(response: response, body: data)
-        do {
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            throw MaxClientError.decodingFailed(error.localizedDescription)
-        }
-    }
-
-    /// Builds a request for one route. A URL that does not parse, or a query that
-    /// makes it invalid, throws instead of quietly sending a different URL.
-    func authorizedRequest(
-        method: Method, path: String, query: [URLQueryItem]
-    ) throws -> URLRequest {
-        guard var components = URLComponents(
-            url: baseURL.appendingPathComponent(path),
-            resolvingAgainstBaseURL: false
-        ) else {
-            throw MaxClientError.invalidURL(path: path)
-        }
-        if !query.isEmpty {
-            components.queryItems = query
-        }
-        guard let url = components.url else {
-            throw MaxClientError.invalidURL(path: path)
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = method.rawValue
-        request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        return request
-    }
-
-    func check(response: URLResponse, body: Data) throws {
-        guard let http = response as? HTTPURLResponse else {
-            throw MaxClientError.invalidResponse
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            let text = String(decoding: body, as: UTF8.self)
-            throw MaxClientError.http(statusCode: http.statusCode, body: text)
-        }
-    }
-
-    private func streamEvents(
-        runID: String, continuation: AsyncThrowingStream<RunEvent, Error>.Continuation
-    ) async throws {
-        var lastEventID: String?
-        var lastError: (any Error)?
-        for attempt in 1...Self.maxEventAttempts {
-            do {
-                let outcome = try await openStream(
-                    runID: runID, lastEventID: lastEventID, continuation: continuation
-                )
-                lastEventID = outcome.lastEventID
-                if outcome.finished {
-                    return
-                }
-            } catch let error as MaxClientError where !Self.isRetryable(error) {
-                throw error
-            } catch {
-                lastError = error
-            }
-            if attempt < Self.maxEventAttempts {
-                try await backoff(attempt: attempt)
-            }
-        }
-        throw lastError ?? MaxClientError.streamEndedEarly(runID: runID, lastEventID: lastEventID)
-    }
-
-    /// Server errors and dropped connections are retried; a rejected request
-    /// (4xx) or an event that does not decode would fail the same way again.
-    private static func isRetryable(_ error: MaxClientError) -> Bool {
-        switch error {
-        case .http(let statusCode, _): return statusCode >= 500
-        case .invalidResponse, .streamEndedEarly: return true
-        case .invalidURL, .decodingFailed: return false
-        }
-    }
-
-    private struct StreamOutcome {
-        var finished: Bool
-        var lastEventID: String?
-    }
-
-    /// Opens one SSE connection. Reports whether a terminal event ended the
-    /// run and the last frame id seen, so the next attempt can resume.
-    private func openStream(
-        runID: String,
-        lastEventID: String?,
-        continuation: AsyncThrowingStream<RunEvent, Error>.Continuation
-    ) async throws -> StreamOutcome {
-        var request = URLRequest(url: baseURL.appendingPathComponent("v1/runs/\(runID)/events"))
-        request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        if let lastEventID {
-            request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID")
-        }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw MaxClientError.invalidResponse
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            var body = Data()
-            for try await byte in bytes {
-                body.append(byte)
-            }
-            throw MaxClientError.http(
-                statusCode: http.statusCode,
-                body: String(decoding: body, as: UTF8.self)
-            )
-        }
-        // Feed raw bytes line by line: `AsyncBytes.lines` drops the blank
-        // lines that end SSE frames, so no frame would ever dispatch.
-        var parser = SSEParser()
-        var seenID = lastEventID
-        var line = Data()
-        for try await byte in bytes {
-            line.append(byte)
-            guard byte == 0x0A else { continue }
-            let frames = parser.feed(line)
-            line.removeAll(keepingCapacity: true)
-            for frame in frames {
-                seenID = frame.id ?? seenID
-                let event = try decodeEvent(frame)
-                continuation.yield(event)
-                if event.isTerminal {
-                    continuation.finish()
-                    return StreamOutcome(finished: true, lastEventID: seenID)
-                }
-            }
-        }
-        return StreamOutcome(finished: false, lastEventID: seenID)
-    }
-
-    private func decodeEvent(_ frame: SSEFrame) throws -> RunEvent {
-        do {
-            return try decoder.decode(RunEvent.self, from: Data(frame.data.utf8))
-        } catch {
-            throw MaxClientError.decodingFailed(error.localizedDescription)
-        }
-    }
-
-    private func backoff(attempt: Int) async throws {
-        let milliseconds = min(250 * (1 << attempt), 4000)
-        try await Task.sleep(for: .milliseconds(milliseconds))
     }
 }

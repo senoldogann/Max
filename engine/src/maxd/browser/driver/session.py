@@ -65,6 +65,8 @@ class ChromeSession:
         self._context: BrowserContext | None = None
         self._page: Page | None = None
         self._issued_refs: dict[str, ElementRef] = {}
+        self._generation = 0
+        self._crashed_page: Page | None = None
 
     async def __aenter__(self) -> "ChromeSession":
         await self.start()
@@ -78,9 +80,26 @@ class ChromeSession:
     ) -> None:
         await self.close()
 
+    @property
+    def generation(self) -> int:
+        return self._generation
+
+    @property
+    def has_live_page(self) -> bool:
+        page = self._page
+        if page is None or page is self._crashed_page or page.is_closed():
+            return False
+        browser = page.context.browser
+        return browser is not None and browser.is_connected()
+
     async def start(self) -> None:
-        if self._page is not None:
+        async with self._lock:
+            await self._ensure_page()
+
+    async def _ensure_page(self) -> None:
+        if self.has_live_page:
             return
+        await self._close()
         config = self._config
         playwright = await async_playwright().start()
         try:
@@ -95,26 +114,41 @@ class ChromeSession:
                 # Chromium in CI keeps the default so it starts in a container.
                 chromium_sandbox=config.channel is not None,
             )
+            # Long text is pasted through the clipboard (see act._type_text).
+            with contextlib.suppress(PlaywrightError):
+                await context.grant_permissions(["clipboard-read", "clipboard-write"])
+            page = context.pages[0] if context.pages else await context.new_page()
         except BaseException:
             await playwright.stop()
             raise
+        page.on("crash", self._mark_crashed)
         self._playwright = playwright
         self._context = context
-        # Long text is pasted through the clipboard (see act._type_text).
-        with contextlib.suppress(PlaywrightError):
-            await context.grant_permissions(["clipboard-read", "clipboard-write"])
-        self._page = context.pages[0] if context.pages else await context.new_page()
+        self._page = page
+
+    def _mark_crashed(self, page: Page) -> None:
+        if page is self._page:
+            self._crashed_page = page
 
     async def close(self) -> None:
+        async with self._lock:
+            await self._close()
+
+    async def _close(self) -> None:
         context, playwright = self._context, self._playwright
+        if self._page is not None:
+            self._generation += 1
         self._context = None
         self._playwright = None
         self._page = None
         self._issued_refs = {}
-        if context is not None:
-            await context.close()
-        if playwright is not None:
-            await playwright.stop()
+        self._crashed_page = None
+        try:
+            if context is not None:
+                await context.close()
+        finally:
+            if playwright is not None:
+                await playwright.stop()
 
     async def navigate(self, url: str) -> str:
         """Go to ``url``, settle, and return the final URL."""
@@ -188,11 +222,14 @@ class ChromeSession:
     async def new_cdp_session(self) -> CDPSession:
         """A CDP session on the shared page, for screencast and other CDP-only
         surfaces. The caller owns it and must detach it."""
-        if self._context is None:
-            raise BrowserDriverError("the browser session is not started")
-        return await self._context.new_cdp_session(self._require_page())
+        async with self._lock:
+            await self._ensure_page()
+            context = self._context
+            assert context is not None
+            return await context.new_cdp_session(self._require_page())
 
     def _require_page(self) -> Page:
-        if self._page is None:
-            raise BrowserDriverError("the browser session is not started")
-        return self._page
+        page = self._page
+        if page is None or not self.has_live_page:
+            raise BrowserDriverError("the browser page is closed or has not started")
+        return page

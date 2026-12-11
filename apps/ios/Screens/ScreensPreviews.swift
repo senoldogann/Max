@@ -2,34 +2,7 @@
 import SwiftUI
 import MaxKit
 
-/// The sample Library screen in light and dark, plus the profile without a connection.
-
-#Preview("Library, light") {
-    NavigationStack {
-        LibraryScreen()
-            .mainScreenChrome(
-                avatarState: .sleeping,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: {},
-                onContext: {}
-            )
-    }
-}
-
-#Preview("Library, dark") {
-    NavigationStack {
-        LibraryScreen()
-            .mainScreenChrome(
-                avatarState: .sleeping,
-                contextIcon: .more,
-                contextLabel: "Open the profile",
-                onMenu: {},
-                onContext: {}
-            )
-    }
-    .preferredColorScheme(.dark)
-}
+/// The drawer, the profile without a connection, and settings, in light and dark.
 
 #Preview("Drawer, light") {
     drawerPreview
@@ -75,28 +48,44 @@ private struct DrawerViewPreview: View {
 #Preview("Profile, light") {
     ProfileSheet(
         avatarState: .sleeping,
-        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
-        initialSegment: .activity
+        initialSegment: .activity,
+        onOpenConversation: { _ in },
+        unavailableButton: nil
     )
 }
 
 #Preview("Profile, dark") {
     ProfileSheet(
         avatarState: .sleeping,
-        connection: .unavailable("Pair this iPhone with Max on your Mac."),
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
-        initialSegment: .activity
+        initialSegment: .activity,
+        onOpenConversation: { _ in },
+        unavailableButton: nil
     )
         .preferredColorScheme(.dark)
 }
 
 #Preview("Settings, light") {
-    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+    SettingsSheet(
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
+        onUnpaired: {},
+        unavailableButton: nil,
+        reportCenter: IOSReportCenter(defaults: .standard),
+        onReportProblem: {}
+    )
 }
 
 #Preview("Settings, dark") {
-    SettingsSheet(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+    SettingsSheet(
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
+        onUnpaired: {},
+        unavailableButton: nil,
+        reportCenter: IOSReportCenter(defaults: .standard),
+        onReportProblem: {}
+    )
         .preferredColorScheme(.dark)
 }
 #endif

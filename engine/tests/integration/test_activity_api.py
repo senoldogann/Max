@@ -40,7 +40,10 @@ def _client(tmp_path: Path) -> tuple[Settings, httpx.Client]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, FakeProvider())
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    client = cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
     return settings, client
 
 
@@ -89,11 +92,13 @@ def test_activity_lists_chat_failed_and_interrupted_runs(tmp_path: Path) -> None
         assert by_id[chat_run]["title"] == "browse the news"
         assert by_id[chat_run]["title_kind"] == "prompt"
         assert by_id[chat_run]["detail"] == "browser_navigate"
+        assert by_id[chat_run]["actions"] == ["browsed_web"]
         assert by_id[chat_run]["state"] == "finished"
         assert by_id[chat_run]["approval_summary"] is None
         assert by_id[failed_run]["kind"] == "failed"
         assert by_id[failed_run]["icon"] == "alert"
         assert by_id[failed_run]["detail"] == "provider is down"
+        assert by_id[failed_run]["actions"] == []
         assert by_id[failed_run]["state"] == "failed"
         assert by_id[failed_run]["approval_summary"] is None
         assert by_id[interrupted_run.id]["kind"] == "interrupted"
@@ -102,6 +107,7 @@ def test_activity_lists_chat_failed_and_interrupted_runs(tmp_path: Path) -> None
         assert by_id[interrupted_run.id]["title_kind"] == "restarted"
         assert by_id[interrupted_run.id]["detail"] == "long task"
         assert by_id[interrupted_run.id]["state"] == "interrupted"
+        assert by_id[interrupted_run.id]["actions"] == []
         assert by_id[interrupted_run.id]["approval_summary"] is None
         assert by_id[interrupted_run.id]["conversation_id"] == interrupted_conversation.id
         times = [str(item["time"]) for item in items]
@@ -110,6 +116,33 @@ def test_activity_lists_chat_failed_and_interrupted_runs(tmp_path: Path) -> None
         limited = client.get("/v1/activity", params={"limit": 1})
         assert limited.status_code == 200
         assert len(limited.json()) == 1
+
+
+def test_activity_names_each_run_by_what_was_asked(tmp_path: Path) -> None:
+    settings, client = _client(tmp_path)
+    with client:
+        created = client.post("/v1/conversations", json={})
+        assert created.status_code == 201
+        conversation_id = str(created.json()["id"])
+        run_ids: list[str] = []
+        for text in ("browse the news", "browse the weather"):
+            posted = client.post(
+                f"/v1/conversations/{conversation_id}/messages", json={"text": text}
+            )
+            assert posted.status_code == 201
+            run_ids.append(str(posted.json()["run_id"]))
+        for run_id in run_ids:
+            _wait_finished(settings, run_id)
+
+        response = client.get("/v1/activity", params={"limit": 10})
+        assert response.status_code == 200
+        items = cast(list[JsonObject], response.json())
+        by_id = {str(item["id"]): item for item in items}
+        assert by_id[run_ids[0]]["title"] == "browse the news"
+        assert by_id[run_ids[1]]["title"] == "browse the weather"
+        assert by_id[run_ids[0]]["is_main_chat"] is True
+        assert by_id[run_ids[1]]["is_main_chat"] is True
+        assert by_id[run_ids[0]]["conversation_title"] is None
 
 
 def test_activity_requires_auth_and_a_bounded_limit(tmp_path: Path) -> None:

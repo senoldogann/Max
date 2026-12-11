@@ -1,21 +1,23 @@
 """Read the rows the activity feed derives from.
 
 Only the newest finished runs, plus scheduled runs waiting on an approval,
-are loaded, with just the events, first user messages and schedule prompts
-those runs need, so the feed stays a cheap read over the existing tables
-instead of a parallel log.
+are loaded, with just the events, the message that started each run and
+schedule prompts those runs need, so the feed stays a cheap read over the
+existing tables instead of a parallel log.
 """
 
 import json
+import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
 from maxd.activity import ActivityItem, activity_items
 from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
+from maxd.store.conversations import EngineTitleKind
 from maxd.store.db import connect, initialize_database
 from maxd.store.runs import Run, RunEvent
 
@@ -57,65 +59,141 @@ class ActivityStore:
         """
         initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection:
-            run_rows = cast(
-                "list[_RunRow]",
-                connection.execute(
-                    f"SELECT {_RUN_COLUMNS} FROM runs"
-                    " WHERE status IN ('done', 'error')"
-                    " OR (status = 'running' AND schedule_id IS NOT NULL"
-                    " AND EXISTS (SELECT 1 FROM approvals a"
-                    " WHERE a.run_id = runs.id AND a.status = 'pending'))"
-                    " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC"
-                    " LIMIT ?",
-                    (limit,),
-                ).fetchall(),
-            )
-            runs = [_row_to_run(row) for row in run_rows]
+            runs = _runs(connection, limit)
             if not runs:
                 return []
             run_ids = [run.id for run in runs]
-            event_rows = cast(
-                "list[tuple[int, str, str, str, str]]",
-                connection.execute(
-                    "SELECT id, run_id, type, data, created_at FROM run_events"
-                    f" WHERE run_id IN ({_placeholders(run_ids)})"
-                    " AND type IN ('tool_call', 'error', 'approval_requested', 'approval_resolved')"
-                    " ORDER BY id ASC",
-                    run_ids,
-                ).fetchall(),
-            )
             conversation_ids = sorted({run.conversation_id for run in runs})
-            message_rows = cast(
-                "list[tuple[str, str]]",
-                connection.execute(
-                    "SELECT conversation_id, text FROM messages WHERE role = 'user'"
-                    f" AND conversation_id IN ({_placeholders(conversation_ids)})"
-                    " ORDER BY rowid ASC",
-                    conversation_ids,
-                ).fetchall(),
-            )
-            schedule_ids = sorted({run.schedule_id for run in runs if run.schedule_id is not None})
-            schedule_rows: list[tuple[str, str]] = []
-            if schedule_ids:
-                schedule_rows = cast(
-                    "list[tuple[str, str]]",
-                    connection.execute(
-                        "SELECT id, prompt FROM schedules"
-                        f" WHERE id IN ({_placeholders(schedule_ids)})",
-                        schedule_ids,
-                    ).fetchall(),
-                )
-        events = [
-            RunEvent(
-                id=row[0],
-                run_id=row[1],
-                type=row[2],
-                data=cast(JsonObject, json.loads(row[3])),
-                created_at=row[4],
-            )
-            for row in event_rows
+            events = _events(connection, run_ids)
+            title_kinds = _engine_title_kinds(connection, conversation_ids)
+            run_prompts = _run_prompts(connection, run_ids)
+            conversation_titles = _conversation_titles(connection, conversation_ids)
+            main_chat_id = _main_chat_id(connection)
+            schedule_prompts = _schedule_prompts(connection, runs)
+        rows = activity_items(
+            runs, events, run_prompts, schedule_prompts, conversation_titles, main_chat_id
+        )
+        return [
+            replace(row, engine_title_kind=title_kinds.get(row.conversation_id)) for row in rows
         ]
-        first_user_messages: dict[str, str] = {}
-        for conversation_id, text in message_rows:
-            first_user_messages.setdefault(conversation_id, text)
-        return activity_items(runs, events, first_user_messages, dict(schedule_rows))
+
+
+def _runs(connection: sqlite3.Connection, limit: int) -> list[Run]:
+    """The newest finished runs, plus scheduled runs waiting on an approval."""
+    rows = cast(
+        "list[_RunRow]",
+        connection.execute(
+            f"SELECT {_RUN_COLUMNS} FROM runs"
+            " WHERE status IN ('done', 'error')"
+            " OR (status = 'running' AND schedule_id IS NOT NULL"
+            " AND EXISTS (SELECT 1 FROM approvals a"
+            " WHERE a.run_id = runs.id AND a.status = 'pending'))"
+            " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC"
+            " LIMIT ?",
+            (limit,),
+        ).fetchall(),
+    )
+    return [_row_to_run(row) for row in rows]
+
+
+def _run_prompts(connection: sqlite3.Connection, run_ids: list[str]) -> dict[str, str]:
+    # The message that started each run: the newest owner message
+    # in its conversation at or before the run was created. The
+    # enqueue writes that message and the run in one commit with
+    # one stamp; a later message starts its own run and is newer
+    # than this run, so it never names this row.
+    rows = cast(
+        "list[tuple[str, str | None]]",
+        connection.execute(
+            "SELECT r.id, (SELECT m.text FROM messages m"
+            " WHERE m.conversation_id = r.conversation_id AND m.role = 'user'"
+            " AND m.created_at <= r.created_at"
+            " ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)"
+            f" FROM runs r WHERE r.id IN ({_placeholders(run_ids)})",
+            run_ids,
+        ).fetchall(),
+    )
+    return {run_id: text for run_id, text in rows if text is not None}
+
+
+def _conversation_titles(
+    connection: sqlite3.Connection, conversation_ids: list[str]
+) -> dict[str, str | None]:
+    rows = cast(
+        "list[tuple[str, str | None]]",
+        connection.execute(
+            "SELECT id, title FROM conversations WHERE title_kind = 'literal'"
+            f" AND id IN ({_placeholders(conversation_ids)})",
+            conversation_ids,
+        ).fetchall(),
+    )
+    return dict(rows)
+
+
+def _schedule_prompts(connection: sqlite3.Connection, runs: list[Run]) -> dict[str, str]:
+    schedule_ids = sorted({run.schedule_id for run in runs if run.schedule_id is not None})
+    if not schedule_ids:
+        return {}
+    rows = cast(
+        "list[tuple[str, str]]",
+        connection.execute(
+            f"SELECT id, prompt FROM schedules WHERE id IN ({_placeholders(schedule_ids)})",
+            schedule_ids,
+        ).fetchall(),
+    )
+    return dict(rows)
+
+
+def _events(connection: sqlite3.Connection, run_ids: list[str]) -> list[RunEvent]:
+    rows = cast(
+        "list[tuple[int, str, str, str, str]]",
+        connection.execute(
+            "SELECT id, run_id, type, data, created_at FROM run_events"
+            f" WHERE run_id IN ({_placeholders(run_ids)})"
+            " AND type IN ('tool_call', 'error', 'approval_requested', 'approval_resolved')"
+            " ORDER BY id ASC",
+            run_ids,
+        ).fetchall(),
+    )
+    return [
+        RunEvent(
+            id=row[0],
+            run_id=row[1],
+            type=row[2],
+            data=cast(JsonObject, json.loads(row[3])),
+            created_at=row[4],
+        )
+        for row in rows
+    ]
+
+
+def _engine_title_kinds(
+    connection: sqlite3.Connection, conversation_ids: list[str]
+) -> dict[str, EngineTitleKind]:
+    rows = cast(
+        "list[tuple[str, EngineTitleKind]]",
+        connection.execute(
+            "SELECT id, title_kind FROM conversations WHERE title_kind IN ('ideas', 'memory_tidy')"
+            f" AND id IN ({_placeholders(conversation_ids)})",
+            conversation_ids,
+        ).fetchall(),
+    )
+    return dict(rows)
+
+
+def _main_chat_id(connection: sqlite3.Connection) -> str | None:
+    """The owner's main chat: the chat conversation with the newest
+    activity, the same pick the apps make on a cold connect. A scheduled
+    run's conversation is never the main chat."""
+    row = cast(
+        "tuple[str] | None",
+        connection.execute(
+            "SELECT c.id FROM conversations c"
+            " WHERE NOT EXISTS (SELECT 1 FROM runs r"
+            " WHERE r.conversation_id = c.id AND r.schedule_id IS NOT NULL)"
+            " ORDER BY coalesce("
+            "(SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id),"
+            " c.created_at) DESC, c.id DESC LIMIT 1"
+        ).fetchone(),
+    )
+    return None if row is None else row[0]

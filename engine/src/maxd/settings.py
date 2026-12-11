@@ -267,7 +267,7 @@ class Settings:
             raise ValueError("MAX_PAIRING_CONFIRM_SECONDS must be in (0, 600]")
 
     @classmethod
-    def load(cls, environ: Mapping[str, str] | None = None) -> Self:
+    def load(cls, environ: Mapping[str, str]) -> Self:
         """Build settings from ``MAX_*``, then the settings file, then the defaults.
 
         An empty environment variable or an empty file value counts as unset.
@@ -275,15 +275,13 @@ class Settings:
         validated is reported in ``file_problems`` and ignored, so the engine
         still starts with the values it can trust.
         """
-        env = os.environ if environ is None else environ
-        found = read_settings_file(_data_dir(env) / SETTINGS_FILE_NAME)
-        return cls._build(env, found.values, found.problems)
+        found = read_settings_file(_data_dir(environ) / SETTINGS_FILE_NAME)
+        return cls._build(environ, found.values, found.problems)
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str] | None = None) -> Self:
+    def from_env(cls, environ: Mapping[str, str]) -> Self:
         """Build settings from ``MAX_*`` only, ignoring any settings file."""
-        env = os.environ if environ is None else environ
-        return cls._build(env, {}, ())
+        return cls._build(environ, {}, ())
 
     @classmethod
     def _build(

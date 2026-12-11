@@ -8,8 +8,8 @@ struct DrawerTab: Identifiable, Equatable, Sendable {
     let icon: MaxIcon
 }
 
-/// The drawer behind the menu button: the assistant's name, the tabs, "Create space", the
-/// channels, the side chats, and the footer with settings, search and compose.
+/// The drawer behind the menu button: the assistant's name, the tabs, the
+/// side chats, and the footer with settings, search and compose.
 ///
 /// See `docs/design.md`, "Drawer (menu)". The drawer slides over the chat from the left.
 struct DrawerView: View {
@@ -67,7 +67,6 @@ struct DrawerView: View {
                     VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
                         MaxTheme.text("Max", style: .profileName)
                         tabsSection
-                        createSpace
                         sideChatsSection.id(Self.sideChatsAnchor)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,37 +151,6 @@ struct DrawerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(tab.id == selectedID ? [.isSelected] : [])
-    }
-
-    /// "Create space" and the paragraph under it, between full-width dividers.
-    private var createSpace: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            RowDivider()
-            Button {
-                // The space editor lands with the spaces API.
-            } label: {
-                HStack(spacing: MaxTheme.Spacing.drawerRowSpacing) {
-                    MaxIcon.squarePlus.image
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                        .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                        .frame(width: MaxTheme.Spacing.drawerIconColumn, alignment: .leading)
-                    MaxTheme.text("Create space", style: .body)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: MaxTheme.Spacing.drawerRowHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Create space")
-            MaxTheme.text(
-                "Spaces keep the tabs for one task together.",
-                style: .rowSubtitle,
-                color: .textSecondary
-            )
-        }
     }
 
     // MARK: - Side chats

@@ -110,7 +110,9 @@ async def bench(
             await session.navigate(url)
             frames = 0
             total_bytes = 0
-            async with connect(f"ws://127.0.0.1:{port}/v1/live") as websocket:
+            async with connect(
+                f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+            ) as websocket:
                 await websocket.send(json.dumps({"token": token}))
                 await websocket.send(
                     json.dumps({"watch": "browser", "max_width": width, "max_height": height})

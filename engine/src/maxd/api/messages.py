@@ -8,11 +8,14 @@ function over stored rows; the adapter below reads the rows and calls it.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import cast
 
-from maxd.api.responses import MessageFailureOut, MessageOut
-from maxd.providers.base import Error, ErrorCode
+from maxd.api.responses import ChatRunState, MessageFailureOut, MessageOut
+from maxd.engine_message_copy import engine_message_kind
+from maxd.providers.base import ErrorCode
+from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
-from maxd.store.conversations import Message
+from maxd.store.conversations import Conversation, Message
 
 USER_ROLE = "user"
 ASSISTANT_ROLE = "assistant"
@@ -80,31 +83,52 @@ def failures_for_messages(
             continue
         failure = _first_failure(failures, message.created_at, end)
         if failure is not None:
-            result[message.id] = MessageFailureOut(code=failure.code, message=failure.message)
+            result[message.id] = MessageFailureOut(
+                code=failure.code,
+                message=failure.message,
+                error_detail=error_detail(failure.code, failure.message),
+            )
     return result
 
 
 def conversation_failures(
-    conversation_store: ConversationStore, run_store: RunStore, conversation_id: str
+    messages: Sequence[Message], run_store: RunStore, conversation_id: str
 ) -> dict[str, MessageFailureOut]:
     """Read a conversation's messages and failed runs, and pair them."""
-    failures: list[RunFailure] = []
+    linked = {message.run_id: message.id for message in messages if message.role == USER_ROLE}
+    legacy: list[RunFailure] = []
+    failures: dict[str, MessageFailureOut] = {}
     for run in run_store.list_runs(conversation_id):
         if run.status != ERROR_STATUS:
             continue
         error = run_store.terminal_error(run.id)
-        if isinstance(error, Error):
-            failures.append(
-                RunFailure(started_at=run.created_at, code=error.code, message=error.message)
+        if error is None:
+            continue
+        message_id = linked.get(run.id)
+        if message_id is None:
+            legacy.append(RunFailure(run.created_at, error.code, error.message))
+        else:
+            failures[message_id] = MessageFailureOut(
+                code=error.code,
+                message=error.message,
+                error_detail=error_detail(error.code, error.message),
             )
-    return failures_for_messages(conversation_store.list_messages(conversation_id), failures)
+    failures.update(failures_for_messages([m for m in messages if m.run_id is None], legacy))
+    return failures
+
+
+def _run_state(message: Message, failed: bool) -> ChatRunState | None:
+    if message.role == USER_ROLE and message.run_id is not None:
+        return "error" if failed else cast(ChatRunState | None, message.run_status)
+    return None
 
 
 def message_responses(
-    conversation_store: ConversationStore, run_store: RunStore, conversation_id: str
+    conversation_store: ConversationStore, run_store: RunStore, conversation: Conversation
 ) -> list[MessageOut]:
-    """A conversation's messages, each with the failure that ended its run."""
-    failures = conversation_failures(conversation_store, run_store, conversation_id)
+    """A conversation's messages with their run error and engine presentation hints."""
+    messages = conversation_store.list_messages(conversation.id)
+    failures = conversation_failures(messages, run_store, conversation.id)
     return [
         MessageOut(
             id=message.id,
@@ -113,6 +137,11 @@ def message_responses(
             text=message.text,
             created_at=message.created_at,
             failure=failures.get(message.id),
+            run_id=message.run_id,
+            run_state=_run_state(message, message.id in failures),
+            text_kind=engine_message_kind(
+                conversation.title_kind, position, message.role, message.text
+            ),
         )
-        for message in conversation_store.list_messages(conversation_id)
+        for position, message in enumerate(messages, start=1)
     ]

@@ -55,7 +55,7 @@ private struct ComposerPreviewHost: View {
     }
 
     var body: some View {
-        Composer(text: $text, onSend: { text = "" }, onMic: {}, onAttach: nil, isRecording: false)
+        Composer(text: $text, onSend: { text = "" }, onMic: {}, isRecording: false)
             .padding(MaxTheme.Spacing.screenMargin)
             .background(MaxTheme.ColorToken.background.color)
     }
@@ -153,16 +153,11 @@ private struct ChatTranscriptPreview: View {
     ChatTranscriptPreview()
         .preferredColorScheme(.dark)
 }
-#Preview("Browser card") {
-    BrowserActivityCard(caption: "Reading the page", open: {})
-        .padding(MaxTheme.Spacing.screenMargin)
-        .background(MaxTheme.ColorToken.background.color)
-}
-
 #Preview("Approval card") {
     ApprovalCard(
         approval: ChatApproval(
-            id: "preview", category: .send, summary: "Send the draft to Ada.",
+            id: "preview", category: .send, categories: [.desktopControl, .send],
+            summary: "Send the draft to Ada.",
             status: .pending, afterMessageID: nil, isDeciding: false, decisionError: nil
         ),
         onDecide: { _ in }

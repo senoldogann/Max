@@ -9,6 +9,11 @@ public struct ActiveRun: Identifiable, Equatable, Sendable, Decodable {
     public var conversationID: String
     public var scheduleID: String?
     public var createdAt: String
+    public var status: Status?
+
+    public enum Status: String, Decodable, Equatable, Sendable {
+        case queued, running
+    }
 
     public init(id: String, conversationID: String, scheduleID: String?, createdAt: String) {
         self.id = id
@@ -22,5 +27,6 @@ public struct ActiveRun: Identifiable, Equatable, Sendable, Decodable {
         case conversationID = "conversation_id"
         case scheduleID = "schedule_id"
         case createdAt = "created_at"
+        case status
     }
 }

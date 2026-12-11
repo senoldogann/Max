@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime
 
 from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
+from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
 from maxd.ideas.models import parse_ideas
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -61,7 +62,7 @@ class IdeaGeneration:
 
     def _save(self, text: str) -> str:
         self.store.add(parse_ideas(text), self.clock.now())
-        return "Ideas are ready to review."
+        return IDEAS_READY
 
     def _job(self, manual: bool) -> TextJob | None:
         memory = self.files.snapshot("memory").data.decode("utf-8")
@@ -70,7 +71,7 @@ class IdeaGeneration:
             template = (DEFAULT_TEMPLATES_DIR / "MEMORY.md").read_text(encoding="utf-8")
             if not memory.strip() or memory.strip() == template.strip():
                 return None
-        return TextJob("Generate ideas", _SYSTEM, _input(goals, memory), self._save)
+        return TextJob(IDEAS_PROMPT, "ideas", _SYSTEM, _input(goals, memory), self._save)
 
     def start(self, now: datetime, manual: bool) -> str | None:
         now = now.astimezone(UTC)

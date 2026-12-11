@@ -1,40 +1,61 @@
 import MaxKit
 import SwiftUI
 
-/// The five icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+/// The four icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
 ///
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
-/// connection they show why. Library still shows sample content.
+/// connection they show why.
 struct IOSRootView: View {
-    @State private var connection: IOSConnection
-    @Environment(\.scenePhase) private var scenePhase
-    /// Guards `reconnect()` against a second run while one is in flight.
-    @State private var isConnecting = false
-    @State private var chatSession: ChatSession?
-    @State private var sideChatList: SideChatList?
-    @State private var goalsSession: GoalsSession?
-    @State private var feedSession: FeedSession?
-    @State private var ideasSession: IdeasSession?
-    @State private var selection: Destination = .chat
+    /// Push registration and notification taps, owned by the app delegate.
+    let push: PushRegistrar
+    @State var connection: IOSConnection
+    /// Hands the app back to pairing once this iPhone is no longer paired.
+    let onUnpaired: () -> Void
+    @Environment(\.scenePhase) var scenePhase
+    /// Guards `reconnect(trigger:)` against a second run while one is in
+    /// flight, queueing the request instead of dropping it. The connection
+    /// state and sessions below are internal, not private, because the
+    /// connection logic lives in `IOSRootView+Connection.swift`.
+    @State var reconnectGate = ReconnectGate()
+    /// The device token the current session holds, so a reconnect after a
+    /// rejection can tell a fresh token from the rejected one.
+    @State var currentToken: String?
+    @State var chatSession: ChatSession?
+    @State var sideChatList: SideChatList?
+    @State var goalsSession: GoalsSession?
+    @State var feedSession: FeedSession?
+    @State var ideasSession: IdeasSession?
+    /// Internal, not private, because the report logic in
+    /// `IOSRootView+Reports.swift` reads the visible screen and
+    /// dismisses sheets before the report sheet opens.
+    @State var selection: Destination = .chat
     /// The drawer's search text, kept here so it survives the drawer closing.
     @State private var drawerSearchText = ""
-    @State private var isDrawerPresented = false
+    @State var isDrawerPresented = false
     /// The profile sheet while it is shown, keyed by the segment it opens on: activity, or
     /// schedules after an accepted schedule idea. The sheet reads the segment from the item,
     /// so it never opens on a stale one.
-    @State private var profileSheetSegment: ProfileSegmentedBar.Segment?
-    @State private var isSettingsPresented = false
+    @State var profileSheetSegment: ProfileSegmentedBar.Segment?
+    @State var isSettingsPresented = false
+    /// Problem reports: the outbox, the shake setting and the sheet.
+    @State var reportCenter = IOSReportCenter(defaults: .standard)
+    /// A report waiting for the settings or profile sheet to finish
+    /// dismissing before it can present.
+    @State var pendingReport: IOSReportPresentation?
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
 
-    init() {
-        self.init(connection: IOSConnection.connect())
-    }
-
-    init(connection: IOSConnection) {
+    init(
+        connection: IOSConnection,
+        onUnpaired: @escaping () -> Void,
+        push: PushRegistrar
+    ) {
+        self.push = push
         _connection = State(initialValue: connection)
+        _currentToken = State(initialValue: connection.token)
+        self.onUnpaired = onUnpaired
         switch connection {
-        case .connected(let client):
+        case .connected(let client, _):
             _chatSession = State(initialValue: ChatSession(
                 client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
             ))
@@ -48,7 +69,7 @@ struct IOSRootView: View {
             _goalsSession = State(initialValue: nil)
             _feedSession = State(initialValue: nil)
             _ideasSession = State(initialValue: nil)
-        case .unavailable:
+        case .unpaired, .unavailable:
             _chatSession = State(initialValue: nil)
             _sideChatList = State(initialValue: nil)
             _goalsSession = State(initialValue: nil)
@@ -62,98 +83,61 @@ struct IOSRootView: View {
         chatSession?.avatarState ?? .sleeping
     }
 
-    /// Probes the engine before the chat opens, so a phone that cannot reach
-    /// maxd shows its cached chat read-only like the Mac, instead of the
-    /// sessions' own failures on every tab.
-    private func connectAndStart() async {
-        chatSession?.setForegroundActive(scenePhase == .active)
-        if case .connected(let client) = connection, let session = chatSession {
-            do {
-                _ = try await client.serverInfo()
-            } catch {
-                if isConnectionError(error) {
-                    switchToOffline(session: session, reason: error.localizedDescription)
-                }
-            }
-        }
-        await chatSession?.start()
-    }
-
-    /// Reconnects after the engine came back or the token was rejected: a
-    /// fresh client from the token maxd last wrote, fresh sessions, and the
-    /// draft the chat it replaced was holding.
-    private func reconnect() async {
-        guard !isConnecting else { return }
-        isConnecting = true
-        defer { isConnecting = false }
-        let draft = chatSession?.draft
-        let dictated = chatSession?.draftIsDictated == true
-        chatSession?.stopWatching()
-        switch IOSConnection.connect() {
-        case .connected(let client):
-            chatSession = ChatSession(
-                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()
-            )
-            sideChatList = SideChatList(client: client)
-            goalsSession = GoalsSession(client: client)
-            feedSession = FeedSession(client: client, limit: 50)
-            ideasSession = IdeasSession(client: client)
-            connection = .connected(client)
-        case .offline:
-            // connect() never returns offline; the chat keeps its session.
-            break
-        case .unavailable(let reason):
-            chatSession = nil
-            sideChatList = nil
-            goalsSession = nil
-            feedSession = nil
-            ideasSession = nil
-            connection = .unavailable(reason)
-        }
-        chatSession?.setForegroundActive(scenePhase == .active)
-        await chatSession?.start()
-        if let draft, !draft.isEmpty {
-            chatSession?.restoreDraft(draft, dictated: dictated)
-        }
-    }
-
-    /// Moves a live chat that lost maxd to the offline state: the other tabs
-    /// show why they have nothing, and the chat keeps its session, so the
-    /// draft and the transcript survive the move.
-    private func switchToOffline(session: ChatSession, reason: String) {
-        sideChatList = nil
-        goalsSession = nil
-        feedSession = nil
-        ideasSession = nil
-        connection = .offline(session, reason)
+    /// The chat run's status line for the chrome, from the open conversation.
+    private var statusLine: ChatStatusLine? {
+        guard let chatSession else { return nil }
+        return chatStatusLine(for: chatSession.transcript, locale: .current)
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            mainScreen
-            if isDrawerPresented {
-                drawerScrim
-                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+        VStack(spacing: 0) {
+            if push.showsExplanation {
+                PushExplanationRow(
+                    onTurnOn: { Task { await push.requestPermission() } },
+                    onDismiss: { push.dismissExplanation() }
+                )
+            }
+            ZStack(alignment: .leading) {
+                mainScreen
+                if isDrawerPresented {
+                    drawerScrim
+                    drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+                }
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
-        .task { await connectAndStart() }
+        .modifier(IOSPushHooks(
+            push: push,
+            onStart: { await connectAndStart() },
+            connectedClient: {
+                if case .connected(let client, _) = connection { return client }
+                return nil
+            },
+            onDestination: openPushedDestination
+        ))
         .onChange(of: scenePhase) { _, phase in
             chatSession?.setForegroundActive(phase == .active)
         }
-        .sheet(item: $profileSheetSegment) { segment in
-            ProfileSheet(
-                avatarState: avatarState,
-                connection: connection,
-                chatSession: chatSession,
-                initialSegment: segment
-            )
-                .presentationDetents([.large])
+        .modifier(IOSDiagnosticsHooks(selection: selection))
+        .modifier(IOSRootSheets(
+            avatarState: avatarState,
+            connection: connection,
+            chatSession: chatSession,
+            profileSheetSegment: $profileSheetSegment,
+            isSettingsPresented: $isSettingsPresented,
+            onOpenConversation: openConversation,
+            onUnpaired: onUnpaired,
+            unavailableButton: { dismissSheet in
+                unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
+            },
+            reportCenter: reportCenter,
+            onReportProblem: { openReport(screenshotJPEG: UIWindow.keyWindowJPEG()) },
+            onSheetDismissed: sheetDismissed
+        ))
+        .onReceive(NotificationCenter.default.publisher(for: .maxShakeToReport)) {
+            openReport(screenshotJPEG: $0.object as? Data)
         }
-        .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheet(connection: connection)
-                .presentationDetents([.large])
-        }
+        .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
     }
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.
@@ -197,14 +181,9 @@ struct IOSRootView: View {
             } label: {
                 tabLabel(for: .goals)
             }
-            Tab(value: Destination.library) {
-                screen(for: .library)
-            } label: {
-                tabLabel(for: .library)
-            }
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(.never)
     }
 
     /// The tab's icon, with its title kept for VoiceOver.
@@ -218,6 +197,7 @@ struct IOSRootView: View {
             content(for: destination)
                 .mainScreenChrome(
                     avatarState: avatarState,
+                    statusLine: statusLine,
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
                     onMenu: openDrawer,
@@ -240,39 +220,45 @@ struct IOSRootView: View {
                                 reason: chatSession.lastConnectionError ?? ""
                             )
                         case .staleToken:
-                            Task { await reconnect() }
+                            Task { await reconnect(trigger: .tokenRejected(currentToken)) }
+                        case .updateNeeded(let side):
+                            // The engine changed API version mid-session:
+                            // the same unavailable state the version gate
+                            // shows at connect, with no retry into 426s.
+                            becomeUnavailable(
+                                reason: chatSession.lastConnectionError ?? "",
+                                transition: .unavailableUpdateNeeded(side)
+                            )
                         case .live:
                             break
                         }
                     }
                     .onChange(of: chatSession.isConnected) { _, connected in
                         if connected, case .offline = connection {
-                            Task { await reconnect() }
+                            Task { await reconnect(trigger: .engineBack) }
                         }
                     }
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .feed:
             if let feedSession {
                 FeedScreen(session: feedSession, onOpenConversation: openConversation)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .ideas:
             if let ideasSession {
                 IdeasScreen(session: ideasSession, onAccepted: openAcceptedIdea)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
         case .goals:
             if let goalsSession {
                 MaxKit.GoalsScreen(session: goalsSession)
             } else {
-                IOSUnavailableView(reason: connection.unavailableReason ?? "")
+                unavailableView
             }
-        case .library:
-            LibraryScreen()
         }
     }
 
@@ -329,7 +315,7 @@ struct IOSRootView: View {
     private func openNewChatFromDrawer() {
         selection = .chat
         closeDrawer()
-        Task { await chatSession?.startNewConversation() }
+        chatSession?.startNewConversation()
     }
 
     /// Opens one side chat in the Chat tab and closes the drawer.
@@ -366,6 +352,23 @@ struct IOSRootView: View {
         profileSheetSegment = .activity
     }
 
+    /// Opens the screen a tapped push asked for: an approval opens the
+    /// profile sheet on Approvals, a finished run the Feed tab, a blocked
+    /// run the profile sheet on Activity.
+    private func openPushedDestination(_ destination: PushDestination) {
+        closeDrawer()
+        switch destination {
+        case .approvals:
+            isSettingsPresented = false
+            profileSheetSegment = .approvals
+        case .feed:
+            selection = .feed
+        case .activity:
+            isSettingsPresented = false
+            profileSheetSegment = .activity
+        }
+    }
+
     /// Opens one conversation in the Chat tab, from a feed row or an
     /// accepted chat idea.
     private func openConversation(_ id: String) {
@@ -387,5 +390,9 @@ struct IOSRootView: View {
 }
 
 #Preview {
-    IOSRootView(connection: .unavailable("Pair this iPhone with Max on your Mac."))
+    IOSRootView(
+        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
+        onUnpaired: {},
+        push: PushRegistrar(defaults: .standard)
+    )
 }

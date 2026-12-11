@@ -25,6 +25,7 @@ struct IdeasScreen: View {
             .padding(.bottom, MaxTheme.Spacing.sectionGap)
         }
         .scrollIndicators(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .background(MaxTheme.ColorToken.background.color)
         .refreshable { await session.load() }
         .task { await session.load() }

@@ -41,13 +41,16 @@ public func sideChatRows(
 /// localized fallback for the conversation's origin; the preview as one line; and
 /// its last activity.
 public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -> DrawerSideChat {
-    let title = [conversation.displayTitle, conversation.title]
-        .compactMap { $0.flatMap(oneLineText) }
-        .first ?? fallbackTitle(for: conversation.origin, locale: locale)
+    let literal = [conversation.displayTitle, conversation.title]
+        .compactMap { $0.flatMap(oneLineText) }.first
+    let title = engineConversationTitle(kind: conversation.titleKind, locale: locale)
+        ?? literal ?? fallbackTitle(for: conversation.origin, locale: locale)
+    let kind = conversation.previewKind
+    let preview = (kind?.text(locale: locale) ?? conversation.preview).flatMap(oneLineText)
     return DrawerSideChat(
         id: conversation.id,
         title: title,
-        preview: conversation.preview.flatMap(oneLineText),
+        preview: kind?.repeatsTitle == true ? nil : preview,
         activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt)
     )
 }

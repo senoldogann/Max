@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from maxd.approvals.presentation import presentation_from_stored
 from maxd.approvals.types import (
     Approval,
     ApprovalCategory,
@@ -17,16 +18,131 @@ from maxd.approvals.types import (
     ApprovalResolution,
     ApprovalResolved,
     ApprovalStatus,
+    categories_of,
 )
+from maxd.json_types import JsonObject
 from maxd.providers.base import event_to_dict
+from maxd.store.conversation_text import display_title
+from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
 from maxd.store.db import connect
 
-_COLUMNS = "id, run_id, tool, category, summary, status, created_at, decided_at, decided_by_device"
-type _Row = tuple[str, str, str, ApprovalCategory, str, ApprovalStatus, str, str | None, int | None]
+_COLUMNS = (
+    "id, run_id, tool, category, categories_json, summary, status,"
+    " created_at, decided_at, decided_by_device"
+)
+#: A decided row plus its stored target, for the card presentation.
+type _DecideRow = tuple[
+    str, str, str, ApprovalCategory, str, str, ApprovalStatus, str, str | None, int | None, str
+]
+
+#: One row of the list query, in select order: the approval columns, then
+#: the run's conversation and schedule and the conversation's title and
+#: first user message for its display title.
+_ListRow = tuple[
+    str,
+    str,
+    str,
+    ApprovalCategory,
+    str,
+    str,
+    ApprovalStatus,
+    str,
+    str | None,
+    int | None,
+    str,
+    str | None,
+    str | None,
+    str | None,
+    str,
+]
+
+_LIST = f"""
+SELECT a.{", a.".join(_COLUMNS.split(", "))},
+       r.conversation_id, r.schedule_id, c.title,
+       (SELECT text FROM messages WHERE conversation_id = r.conversation_id
+        AND role = 'user' ORDER BY created_at ASC, id ASC LIMIT 1),
+       a.target_json
+FROM approvals a
+JOIN runs r ON r.id = a.run_id
+JOIN conversations c ON c.id = r.conversation_id
+WHERE a.status = ?
+ORDER BY a.created_at DESC, a.id DESC LIMIT ?
+"""
+
+
+def _presentation(tool: str, category: ApprovalCategory, target_json: str):
+    try:
+        target: object = json.loads(target_json)
+    except ValueError:
+        target = {}
+    stored = cast(JsonObject, target) if isinstance(target, dict) else {}
+    return presentation_from_stored(tool, category, stored)
+
+
+def _categories(category: ApprovalCategory, categories_json: str) -> tuple[ApprovalCategory, ...]:
+    """The stored category set; unknown or malformed fails closed."""
+    try:
+        raw: object = json.loads(categories_json)
+    except ValueError as error:
+        raise ValueError("Unknown approval categories.") from error
+    return categories_of(raw, category)
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _source_title(
+    title: str | None, schedule_id: str | None, first_user_text: str | None
+) -> str | None:
+    """The display title of an approval's conversation.
+
+    A scheduled run's conversation shows the schedule's prompt. The
+    legacy ``Scheduled work`` a scheduled conversation used to carry
+    reads as no title, as in the conversation list.
+    """
+    stored = None if schedule_id is not None and title == LEGACY_SCHEDULED_TITLE else title
+    return display_title(stored, first_user_text)
+
+
+def _row_to_listed_approval(row: _ListRow) -> Approval:
+    (
+        approval_id,
+        run_id,
+        tool,
+        category,
+        categories_json,
+        summary,
+        status,
+        created_at,
+        decided_at,
+        decided_by_device,
+        conversation_id,
+        schedule_id,
+        title,
+        first_user_text,
+        target_json,
+    ) = row
+    presentation = _presentation(tool, category, target_json)
+    return Approval(
+        approval_id,
+        run_id,
+        tool,
+        category,
+        summary,
+        status,
+        created_at,
+        decided_at,
+        decided_by_device,
+        categories=_categories(category, categories_json),
+        conversation_id=conversation_id,
+        conversation_title=_source_title(title, schedule_id, first_user_text),
+        schedule_id=schedule_id,
+        title_key=presentation.title_key,
+        title_args=presentation.title_args,
+        icon=presentation.icon,
+        details=presentation.details,
+    )
 
 
 def _append(
@@ -57,12 +173,16 @@ class ApprovalStore:
     database_path: Path
 
     def open(self, request: ApprovalRequest) -> Approval | None:
+        # A malformed set never becomes a card the owner could allow.
+        categories = categories_of(list(request.categories), request.category)
         now = _now()
         key = uuid4().hex
         with closing(connect(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            # Either mode may ask now: an explicit Ask applies in Full
+            # Auto too, so only a running run is required.
             live = db.execute(
-                "SELECT 1 FROM runs WHERE id=? AND status='running' AND approval_mode='ask_risky'",
+                "SELECT 1 FROM runs WHERE id=? AND status='running'",
                 (request.run_id,),
             ).fetchone()
             # One at a time; a denied or timed-out risky action sticks for this run.
@@ -75,20 +195,34 @@ class ApprovalStore:
                 return None
             db.execute(
                 "INSERT INTO approvals "
-                "(id, run_id, tool, category, summary, target_json, status, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+                "(id, run_id, tool, category, categories_json, summary, target_json,"
+                " status, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
                 (
                     key,
                     request.run_id,
                     request.tool,
                     request.category,
+                    json.dumps(list(categories)),
                     request.summary,
                     json.dumps(request.target),
                     now,
                 ),
             )
             _append(
-                db, request.run_id, ApprovalRequested(key, request.category, request.summary), now
+                db,
+                request.run_id,
+                ApprovalRequested(
+                    key,
+                    request.category,
+                    request.summary,
+                    categories=categories,
+                    title_key=request.title_key,
+                    title_args=request.title_args,
+                    icon=request.icon,
+                    details=request.details,
+                ),
+                now,
             )
         return Approval(
             key,
@@ -100,40 +234,61 @@ class ApprovalStore:
             now,
             None,
             None,
+            categories=categories,
+            title_key=request.title_key,
+            title_args=request.title_args,
+            icon=request.icon,
+            details=request.details,
         )
 
     def list(self, status: ApprovalStatus, limit: int) -> list[Approval]:
-        """The newest approvals with this status first, so a limit drops the oldest."""
+        """The newest approvals with this status first, so a limit drops the oldest.
+
+        Each row carries its run's conversation and schedule, so the apps
+        can say which chat or scheduled job it belongs to.
+        """
         with closing(connect(self.database_path)) as db:
             rows = cast(
-                list[_Row],
-                db.execute(
-                    f"SELECT {_COLUMNS} FROM approvals WHERE status=?"
-                    " ORDER BY created_at DESC, id DESC LIMIT ?",
-                    (status, limit),
-                ).fetchall(),
+                list[_ListRow],
+                db.execute(_LIST, (status, limit)).fetchall(),
             )
-        return [Approval(*row) for row in rows]
+        return [_row_to_listed_approval(row) for row in rows]
 
     def decide(self, approval_id: str, allow: bool, device_id: int) -> Approval | None:
         status: ApprovalResolution = "allowed" if allow else "denied"
         now = _now()
         with closing(connect(self.database_path)) as db, db:
             row = cast(
-                _Row | None,
+                _DecideRow | None,
                 db.execute(
                     "UPDATE approvals SET status=?, decided_at=?, decided_by_device=?"
                     " WHERE id=? AND status='pending'"
                     " AND EXISTS (SELECT 1 FROM runs"
                     " WHERE id=approvals.run_id AND status='running')"
                     " AND EXISTS (SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL)"
-                    f" RETURNING {_COLUMNS}",
+                    f" RETURNING {_COLUMNS}, target_json",
                     (status, now, device_id, approval_id, device_id),
                 ).fetchone(),
             )
             if row is None:
                 return None
-            approval = Approval(*row)
+            presentation = _presentation(row[2], row[3], row[10])
+            approval = Approval(
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[5],
+                row[6],
+                row[7],
+                row[8],
+                row[9],
+                categories=_categories(row[3], row[4]),
+                title_key=presentation.title_key,
+                title_args=presentation.title_args,
+                icon=presentation.icon,
+                details=presentation.details,
+            )
             _append(db, approval.run_id, ApprovalResolved(approval_id, status), now)
             return approval
 
@@ -154,6 +309,39 @@ class ApprovalStore:
     def expire_run(self, run_id: str) -> None:
         with closing(connect(self.database_path)) as db, db:
             expire_run_approvals(db, run_id, _now())
+
+    def expire_category(self, category: ApprovalCategory) -> tuple[str, ...]:
+        """Expire pending cards carrying ``category``; return their ids.
+
+        A card whose stored set is unreadable expires too: a new Block
+        must never leave a card the owner could still allow.
+        """
+        now = _now()
+        expired: list[str] = []
+        with closing(connect(self.database_path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            pending = cast(
+                list[tuple[str, str, str, ApprovalCategory]],
+                db.execute(
+                    "SELECT id, run_id, categories_json, category FROM approvals"
+                    " WHERE status='pending'"
+                ).fetchall(),
+            )
+            for approval_id, run_id, categories_json, primary in pending:
+                try:
+                    carries = category in _categories(primary, categories_json)
+                except ValueError:
+                    carries = True
+                if not carries:
+                    continue
+                db.execute(
+                    "UPDATE approvals SET status='expired', decided_at=?"
+                    " WHERE id=? AND status='pending'",
+                    (now, approval_id),
+                )
+                _append(db, run_id, ApprovalResolved(approval_id, "expired"), now)
+                expired.append(approval_id)
+        return tuple(expired)
 
     def is_running(self, run_id: str) -> bool:
         with closing(connect(self.database_path)) as db:

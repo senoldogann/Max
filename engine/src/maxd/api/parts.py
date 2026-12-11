@@ -1,0 +1,39 @@
+"""The constructed pieces the app factory and the routes share."""
+
+import asyncio
+from dataclasses import dataclass
+
+from maxd.agent.tools.mcp_server import LocalMcp
+from maxd.api.idea_generation import IdeaGeneration
+from maxd.api.run_launch import RunLauncher
+from maxd.approvals.broker import ApprovalBroker
+from maxd.live import BrowserLiveHub
+from maxd.live.desktop import DesktopLiveHub
+from maxd.memory import MemoryFiles
+from maxd.pairing.sessions import DeviceSessions
+from maxd.pairing.state import Pairing
+from maxd.schedules.scheduler import SystemClock
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from maxd.store.goals import GoalStore, ScheduleStore
+
+
+@dataclass(frozen=True, slots=True)
+class EngineParts:
+    """Everything the app factory builds before the FastAPI surfaces exist."""
+
+    live_hub: BrowserLiveHub
+    desktop: DesktopLiveHub
+    files: MemoryFiles
+    token_store: DeviceTokenStore
+    conversation_store: ConversationStore
+    run_store: RunStore
+    schedules: ScheduleStore
+    schedules_changed: asyncio.Event
+    clock: SystemClock
+    pairing: Pairing
+    sessions: DeviceSessions
+    approval_broker: ApprovalBroker
+    launcher: RunLauncher
+    goals: GoalStore
+    ideas: IdeaGeneration
+    mcps: tuple[LocalMcp, ...]

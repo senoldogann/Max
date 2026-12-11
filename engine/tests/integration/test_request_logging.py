@@ -23,11 +23,12 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import PolicyStore
 
 
 def _snapshot(path: Path) -> list[dict[str, object]]:
@@ -50,7 +51,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     conversation = ConversationStore(settings.database_path).create_conversation("Original")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
 
     @app.get("/fixture/failure/{value}")
@@ -129,7 +130,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
         root.setLevel(level)
 
 
-_WRONG = {"Authorization": "Bearer private-wrong-token"}
+_WRONG = {"X-Max-API": "3", "Authorization": "Bearer private-wrong-token"}
 
 
 def test_only_mcp_server_errors_write_access_records(
@@ -145,7 +146,10 @@ def test_only_mcp_server_errors_write_access_records(
         ClaudeSubscriptionProvider(tmp_path / "not-started", tmp_path),
         tools,
         ApprovalBroker(ApprovalStore(settings.database_path), 10),
-        MemoryMaintenance(MemoryConsolidation(tmp_path, files), tidy),
+        MemoryMaintenance(
+            MemoryConsolidation(tmp_path, files, PolicyStore(settings.database_path), COOLDOWN),
+            tidy,
+        ),
     )
     listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
     caplog.set_level(logging.INFO, logger="maxd.api.listeners")
@@ -164,6 +168,7 @@ def test_only_mcp_server_errors_write_access_records(
             for path, endpoint in ((MCP_PATH, tools), (MEMORY_MCP_PATH, tidy)):
                 token = endpoint.tokens.mint(RunContext("fixture", "full_auto", None))
                 headers = {
+                    "X-Max-API": "3",
                     "Authorization": f"Bearer {token}",
                     "Accept": "application/json, text/event-stream",
                 }

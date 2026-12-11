@@ -3,16 +3,28 @@
 import socket
 import threading
 import time
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import cast
 
 import httpx
 import uvicorn
+from fastapi import WebSocketDisconnect
+from fastapi.testclient import TestClient
 
 from maxd import __version__
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
+from maxd.api.app import create_app_with_mcp
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import BrowserService
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from maxd.store.local_token import ensure_local_token
 
 
 def test_health_version_and_auth(tmp_path: Path) -> None:
@@ -48,22 +60,90 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
 
         wrong_token = client.get(
             "/v1/version",
-            headers={"Authorization": "Bearer wrong"},
+            headers={"X-Max-API": "3", "Authorization": "Bearer wrong"},
             timeout=5,
         )
         assert wrong_token.status_code == 401
 
         version = client.get(
             "/v1/version",
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             timeout=5,
         )
         assert version.status_code == 200
         assert version.json() == {
-            "api_version": 1,
+            "api_version": 3,
             "engine_version": __version__,
+            "chat_queue": True,
         }
     finally:
         client.close()
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    browser = BrowserService(BrowserConfig(tmp_path / "profile"))
+    tokens = RunTokens()
+    mcp = LocalMcp(browser, ToolRegistry(()), tokens)
+    app = create_app_with_mcp(settings, _NullProvider(), mcp)
+    store = DeviceTokenStore(settings.database_path)
+    token = store.create_device_token("phone")
+    local = ensure_local_token(store, tmp_path).read_text(encoding="utf-8").strip()
+    auth = {"Authorization": f"Bearer {token}"}
+    with TestClient(app) as client:
+        http = cast(httpx.Client, client)
+        # Version discovery: header-exempt, still device-authenticated.
+        assert http.get("/v1/version").status_code == 401
+        version = http.get("/v1/version", headers=auth)
+        assert version.status_code == 200 and version.json()["api_version"] == 3
+        wrong = http.get("/v1/version", headers={**auth, "X-Max-API": "2"})
+        assert wrong.status_code == 200
+        # Protected routes require exactly X-Max-API: 3.
+        for headers in (auth, {**auth, "X-Max-API": "2"}, {**auth, "X-Max-API": "03"}):
+            refused = http.get("/v1/conversations", headers=headers)
+            assert refused.status_code == 426
+            assert refused.json()["detail"]["code"] == "api_version_mismatch"
+            assert "Update Max" in refused.json()["detail"]["error"]
+        ok = http.get("/v1/conversations", headers={**auth, "X-Max-API": "3"})
+        assert ok.status_code == 200
+        # SSE streams are protected routes too.
+        stream = http.get("/v1/runs/any-run/events", headers=auth)
+        assert stream.status_code == 426
+        # Pairing exchange (pre-auth) and local pairing routes are exempt.
+        exchange = http.post(
+            "/v1/pairing/exchange", json={"code": "000000", "device_name": "phone"}
+        )
+        assert exchange.status_code != 426
+        pending = http.get("/v1/pairing/pending", headers={"Authorization": f"Bearer {local}"})
+        assert pending.status_code == 200
+        # Run-token MCP transport is a separate trust boundary.
+        run_token = tokens.mint(RunContext("run", "full_auto", None))
+        mcp_response = http.post(
+            MCP_PATH,
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            headers={"Authorization": f"Bearer {run_token}"},
+        )
+        assert mcp_response.status_code != 426
+        # The tailnet listener mounts the same protected router.
+        with TestClient(app.state.tailnet_app) as tailnet:
+            tailnet_http = cast(httpx.Client, tailnet)
+            assert tailnet_http.get("/v1/version", headers=auth).status_code == 200
+            assert tailnet_http.get("/v1/conversations", headers=auth).status_code == 426
+        # The live-view WebSocket carries the same code and closes 4426.
+        with client.websocket_connect("/v1/live") as websocket:
+            message = websocket.receive_json()
+            assert message["code"] == "api_version_mismatch"
+            try:
+                websocket.receive_json()
+                raise AssertionError("socket stayed open")
+            except WebSocketDisconnect as disconnect:
+                assert disconnect.code == 4426
+
+
+class _NullProvider:
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncGenerator[StreamEvent]:
+        yield Done()
