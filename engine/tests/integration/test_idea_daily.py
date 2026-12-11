@@ -1,9 +1,12 @@
 """A daily run is tool-free, visible, and not replayed after restart."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+import pytest
 
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import SCHEDULED_RUN_LIMIT_SECONDS, RunLauncher
@@ -77,3 +80,29 @@ def test_daily_uses_one_persisted_slot(tmp_path: Path) -> None:
         assert provider.count == 2
 
     asyncio.run(check())
+
+
+def test_a_failed_daily_attempt_is_not_retried_every_tick(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    provider = _Provider()
+    generation = _generation(settings, provider)
+    memory = tmp_path / "MEMORY.md"
+    memory.unlink()
+    memory.mkdir()  # Every read fails with its path in the message.
+    now = datetime(2026, 12, 10, 9, tzinfo=UTC)
+
+    with caplog.at_level(logging.WARNING, logger="maxd.api.idea_generation"):
+        for minute in range(39):
+            generation.daily(now + timedelta(minutes=minute))
+
+    assert provider.count == 0
+    assert generation.store.list_open() == []
+    records = [
+        record for record in caplog.records if record.getMessage() == "idea_daily_unavailable"
+    ]
+    assert len(records) == 1
+    exc_info = records[0].exc_info
+    assert exc_info is not None
+    assert str(memory) in str(exc_info[1])

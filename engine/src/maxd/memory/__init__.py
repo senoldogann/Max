@@ -7,6 +7,7 @@ from maxd.memory.files import (
     MemoryFile,
     MemoryFiles,
     append_bullet_line,
+    default_memory_text,
     normalize_trailing_newline,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "MemoryFile",
     "MemoryFiles",
     "append_bullet_line",
+    "default_memory_text",
     "normalize_trailing_newline",
 ]
