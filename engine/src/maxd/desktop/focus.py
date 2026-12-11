@@ -5,8 +5,12 @@ Clicking, typing, pressing and scrolling use accessibility actions and
 pid-targeted events, which reach background windows: no app comes forward
 for them. Only an explicit ``focus`` step activates an app, and then the
 app the owner had in front is put back in front after the batch.
+
+Activation is asynchronous on macOS and the system may decline it, so a
+focus step only counts once the target is really the front app.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -50,3 +54,26 @@ def restore_needed(restore_to: str | None, activated: str | None, front: str | N
     if front is None:
         return False
     return front == activated and front != restore_to
+
+
+def wait_for_front(
+    target: str,
+    read_front: Callable[[], str | None],
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+    timeout_s: float,
+    interval_s: float,
+) -> bool:
+    """Whether ``target`` became the front app within ``timeout_s``.
+
+    ``read_front`` gives the bundle in front right now. It is read at least
+    once and again every ``interval_s`` until the deadline, so an activation
+    the system has not shown yet is never taken for one that happened.
+    """
+    deadline = clock() + timeout_s
+    while True:
+        if read_front() == target:
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(interval_s)

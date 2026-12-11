@@ -2,13 +2,14 @@
 
 import re
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from importlib import import_module
 from typing import Protocol, cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity
 from maxd.desktop.ax import AX, Walk, app_element, attribute, read_node, set_timeout
-from maxd.desktop.focus import plan_focus, restore_needed
+from maxd.desktop.focus import plan_focus, restore_needed, wait_for_front
 from maxd.desktop.input import Step
 from maxd.desktop.native_input import Events, click, keyboard, scroll
 from maxd.desktop.screen import DisplayAPI, require_ready
@@ -35,6 +36,10 @@ _PROTECTED = frozenset(
         "com.apple.controlcenter",
     }
 )
+#: How long a focus step waits for the target to really be in front, and how
+#: often it looks. Activation is asynchronous and macOS may decline it.
+FOCUS_SETTLE_SECONDS = 1.0
+FOCUS_POLL_SECONDS = 0.025
 _MODAL_ROLES = frozenset({"AXSheet", "AXDialog"})
 _MODAL_SUBROLES = frozenset({"AXDialog", "AXSystemDialog", "AXFloatingWindow"})
 
@@ -111,6 +116,28 @@ class FrontmostApp:
         if pid is None:
             return None
         return self._apps.runningApplicationWithProcessIdentifier_(pid)
+
+
+def _front_bundle(frontmost: FrontmostApp) -> str | None:
+    """The bundle of the app in front right now, or ``None``."""
+    front = frontmost.frontmost_app()
+    return front.bundleIdentifier() if front is not None else None
+
+
+def _wait_frontmost(frontmost: FrontmostApp, app: str, timeout_s: float) -> bool:
+    """Whether ``app`` (a bundle id) is really the front app within ``timeout_s``.
+
+    Call it after any activation: macOS activates asynchronously and may
+    decline, so only the window server's answer counts as a focus.
+    """
+    return wait_for_front(
+        app,
+        lambda: _front_bundle(frontmost),
+        time.monotonic,
+        time.sleep,
+        timeout_s,
+        FOCUS_POLL_SECONDS,
+    )
 
 
 class MacDriver:
@@ -225,6 +252,8 @@ class MacDriver:
         plan = plan_focus("focus", app, front.bundleIdentifier())
         if not running.activateWithOptions_(0):
             raise DesktopError("The Mac app could not be brought forward.")
+        if not _wait_frontmost(frontmost, app, FOCUS_SETTLE_SECONDS):
+            raise DesktopError(f"{app} did not come to the front. Look again before acting.")
         # Only remember the owner's app when this step really moved focus.
         self._restore_to = (front, app) if plan.restore_to is not None else None
 
@@ -249,7 +278,9 @@ class MacDriver:
         bundle = owner.bundleIdentifier()
         if not bundle:
             return None
-        if not owner.activateWithOptions_(0):
+        if not owner.activateWithOptions_(0) or not _wait_frontmost(
+            frontmost, bundle, FOCUS_SETTLE_SECONDS
+        ):
             raise DesktopError("The Mac app the owner had in front could not be brought back.")
         return bundle
 
