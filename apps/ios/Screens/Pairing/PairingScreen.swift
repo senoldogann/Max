@@ -161,7 +161,8 @@ struct PairingScreen: View {
                 )
             )
             let client = MaxClient(
-                baseURL: link.baseURL, deviceToken: result.token, session: .shared
+                baseURL: link.baseURL, deviceToken: result.token, session: .shared,
+                diagnostics: .shared
             )
             isWaitingForApproval = true
             defer { isWaitingForApproval = false }

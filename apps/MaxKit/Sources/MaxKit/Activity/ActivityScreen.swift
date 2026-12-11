@@ -207,7 +207,10 @@ private struct ActivityPreview: View {
         .task {
             guard let baseURL = URL(string: "http://127.0.0.1:8770") else { return }
             session = ActivitySession(
-                client: MaxClient(baseURL: baseURL, deviceToken: "preview", session: .shared),
+                client: MaxClient(
+                    baseURL: baseURL, deviceToken: "preview", session: .shared,
+                    diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+                ),
                 limit: 20
             )
         }

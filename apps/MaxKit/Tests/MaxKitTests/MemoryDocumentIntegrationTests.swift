@@ -13,7 +13,10 @@ final class MemoryDocumentIntegrationTests: XCTestCase {
         else {
             throw XCTSkip("set MAX_INTEGRATION_URL and MAX_INTEGRATION_TOKEN to run")
         }
-        let client = MaxClient(baseURL: url, deviceToken: token, session: .shared)
+        let client = MaxClient(
+            baseURL: url, deviceToken: token, session: .shared,
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+        )
         let memory = try await client.readMemory(file: .memory)
         XCTAssertEqual(memory.bytes, memory.content.utf8.count)
         XCTAssertEqual(memory.budgetBytes, 16_384)

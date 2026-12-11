@@ -143,6 +143,7 @@ struct IOSRootView: View {
         .onChange(of: scenePhase) { _, phase in
             chatSession?.setForegroundActive(phase == .active)
         }
+        .modifier(IOSDiagnosticsHooks(selection: selection))
         .sheet(item: $profileSheetSegment) { segment in
             ProfileSheet(
                 avatarState: avatarState,

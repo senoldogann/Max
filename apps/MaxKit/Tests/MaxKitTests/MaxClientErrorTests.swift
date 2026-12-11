@@ -38,7 +38,8 @@ final class MaxClientErrorTests: XCTestCase {
         let client = MaxClient(
             baseURL: URL(string: "http://maxd.test")!,
             deviceToken: "test-token",
-            session: URLSession(configuration: configuration)
+            session: URLSession(configuration: configuration),
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
         do {
             _ = try await client.conversations(query: nil)
