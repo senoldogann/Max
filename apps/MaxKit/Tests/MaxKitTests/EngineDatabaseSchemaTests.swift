@@ -18,6 +18,31 @@ final class EngineDatabaseSchemaTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: store), before)
     }
 
+    func testReadsUserVersionFromAStoreClosedWithoutItsLog() throws {
+        let root = try makeRoot()
+        let store = EngineDatabaseSchema.store(in: root)
+        let writer = try open(store)
+        try exec(writer, "PRAGMA journal_mode = WAL; CREATE TABLE t (x); PRAGMA user_version = 19;")
+        sqlite3_close(writer)
+        // maxd's SQLite removes the log and shared memory on close; a read-only
+        // connection cannot open the store in that state, so the header is read.
+        for sidecar in ["-wal", "-shm"] where FileManager.default.fileExists(atPath: store.path + sidecar) {
+            try FileManager.default.removeItem(atPath: store.path + sidecar)
+        }
+        let before = try Data(contentsOf: store)
+
+        XCTAssertEqual(try EngineDatabaseSchema.read(database: store), 19)
+        XCTAssertEqual(try Data(contentsOf: store), before)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.path + "-shm"))
+    }
+
+    func testAHeaderThatIsNotSQLiteThrows() {
+        XCTAssertThrowsError(try EngineDatabaseSchema.headerVersion(Data(repeating: 7, count: 100))) {
+            XCTAssertEqual($0 as? EngineDatabaseSchemaError, .notADatabase)
+        }
+        XCTAssertThrowsError(try EngineDatabaseSchema.headerVersion(Data("SQLite format 3".utf8)))
+    }
+
     func testAMissingStoreHasNoVersionAndJunkThrows() throws {
         let root = try makeRoot()
         let store = EngineDatabaseSchema.store(in: root)
