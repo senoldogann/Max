@@ -53,9 +53,10 @@ public struct MessageBubble: View {
             .accessibilityLabel(spokenText)
     }
 
-    /// Assistant bubbles render Markdown blocks: lists, code, rules and
-    /// headings, every heading at `rowTitle` so a reply never outgrows its
-    /// text. The owner's stay a single run of inline text.
+    /// Assistant bubbles render Markdown blocks: lists, tasks, quotes,
+    /// tables, code, rules and headings, every heading at `rowTitle` so a
+    /// reply never outgrows its text. The owner's stay a single run of
+    /// inline text.
     @ViewBuilder
     private var content: some View {
         if message.role.isOwner {
@@ -99,10 +100,13 @@ public struct MessageBubble: View {
             : Color(pair: appearance.tokens.accent)
     }
 
-    /// VoiceOver says who spoke before it reads the text.
+    /// VoiceOver says who spoke before it reads the text. A reply is read
+    /// without its Markdown marks, and a table row by row with each cell's
+    /// column, from the same cache as the rendering.
     private var spokenText: String {
         message.role.isOwner
-            ? String(localized: "You: \(message.text)", bundle: .module) : message.text
+            ? String(localized: "You: \(message.text)", bundle: .module)
+            : MarkdownRenderCache.spokenText(for: message.text)
     }
 }
 

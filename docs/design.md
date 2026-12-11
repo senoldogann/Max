@@ -96,7 +96,11 @@ same text styles, which resolve to the smaller Mac sizes.
 Line height: system default; chat bubbles use 1.3x (SF Pro's own leading plus 1 pt). Markdown blocks in a bubble
 or a document are 10 pt apart, list items 4 pt, and a heading 6 pt above what it introduces. In a bubble every
 heading level is `rowTitle`; fenced code is `code` on a `background` rounded rectangle (radius 10, hairline
-`separator` border, scrolling sideways); a `---` line is a 1 pt `separator` rule.
+`separator` border, scrolling sideways); a `---` line is a 1 pt `separator` rule. A table sits on the same
+`background` rounded rectangle with a hairline `separator` grid, the header row semibold on `surfaceMuted`, and
+12 × 8 pt cell padding; a column is as wide as its widest cell up to 240 pt, past which its cells wrap, and a
+table wider than the bubble scrolls sideways inside it. A quote is its blocks beside a 3 pt `controlStroke` bar,
+10 pt from the text; a task item's box is the goal checkbox at 16 pt (radius 4).
 
 ## Spacing, radius, size
 
