@@ -23,7 +23,13 @@ from maxd.schedules.models import (
 from maxd.schedules.scheduler import Clock
 from maxd.settings import ProviderName as EngineProviderName
 from maxd.store.device_proof import DeviceProof, DeviceProofError
-from maxd.store.goals import GoalInUseError, GoalStore, ScheduleStore, UnknownGoalError
+from maxd.store.goals import (
+    GoalInUseError,
+    GoalStore,
+    ScheduleStore,
+    TooManyEnabledSchedulesError,
+    UnknownGoalError,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -40,6 +46,18 @@ def _write[T](operation: Callable[[], T]) -> T:
     except UnknownGoalError:
         raise RequestValidationError(
             [{"type": "value_error", "loc": ("body", "goal_id"), "msg": "Goal not found."}]
+        ) from None
+    except TooManyEnabledSchedulesError:
+        # The type is the wire code the apps localize, like the
+        # cron floor's `cron_too_frequent`.
+        raise RequestValidationError(
+            [
+                {
+                    "type": "too_many_enabled_schedules",
+                    "loc": ("body", "enabled"),
+                    "msg": "You can have at most 20 schedules on at once.",
+                }
+            ]
         ) from None
     except ValidationError as error:
         raise RequestValidationError(
@@ -147,7 +165,7 @@ async def _apply_schedule_patch(
     proof: DeviceProof | None,
     clock: Clock,
 ) -> ScheduleOut | None:
-    """Apply a schedule PATCH, proving a loosening; maps failures."""
+    """Apply a schedule PATCH, proving a Full Auto change; maps failures."""
     try:
         return await _change(
             changed,
@@ -161,7 +179,7 @@ async def _apply_schedule_patch(
             status_code=403,
             detail={
                 "code": "needs_device_proof",
-                "error": "Loosening this schedule needs proof on this device.",
+                "error": "Changing this Full Auto schedule needs proof on this device.",
             },
         ) from None
     except ValueError:

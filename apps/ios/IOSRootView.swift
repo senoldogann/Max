@@ -272,7 +272,8 @@ struct IOSRootView: View {
 
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run the Feed tab, a blocked
-    /// run the profile sheet on Activity.
+    /// or failed run the profile sheet on Activity, and a schedule that
+    /// switched itself off the profile sheet on Schedules.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
@@ -286,6 +287,9 @@ struct IOSRootView: View {
         case .activity:
             isSettingsPresented = false
             profileSheetSegment = .activity
+        case .schedules:
+            isSettingsPresented = false
+            profileSheetSegment = .schedules
         }
     }
 

@@ -1,4 +1,4 @@
-"""The three APNs payloads, the word-boundary cut and the size limit."""
+"""The APNs payloads, the word-boundary cut and the size limit."""
 
 from typing import cast
 
@@ -9,6 +9,8 @@ from maxd.notify.payloads import (
     approval_payload,
     blocked_payload,
     cut_on_word,
+    disabled_payload,
+    failed_payload,
     finished_payload,
     payload_size,
     soul_changed_payload,
@@ -121,4 +123,31 @@ def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
         "kind": "soul_changed",
         "run_id": "run-1",
     }
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_failed_run_matches_the_contract_exactly() -> None:
+    payload = failed_payload("run-1", "schedule-1", "Check the inbox")
+    assert payload == {
+        "aps": {
+            "alert": {
+                "title": "Check the inbox",
+                "body-loc-key": "This scheduled run failed.",
+            },
+            "sound": "default",
+        },
+        "kind": "run_failed",
+        "run_id": "run-1",
+        "schedule_id": "schedule-1",
+    }
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_disabled_schedule_pushes_the_final_localized_body() -> None:
+    payload = disabled_payload("run-1", "schedule-1", None)
+    assert _alert(payload) == {
+        "title-loc-key": "Scheduled work",
+        "body-loc-key": "It failed 10 times in a row, so Max turned this schedule off.",
+    }
+    assert payload["kind"] == "schedule_disabled"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES

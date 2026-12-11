@@ -279,8 +279,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app shows the same two streams in its inspector's
   Live panel. Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
-  `run_id`, and shows the idle state while no run has a tab. The live view is watch-only: taking over from the
-  phone is **planned**. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  `run_id`, and shows the idle state while no run has a tab. Sending taps or keys from the phone is not
+  implemented: the live view forwards no input, and the owner acts in the Mac's own window. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
   The browser preview does not resize the browser viewport.
   **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
@@ -289,6 +289,15 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   decoder, at least every 100 ms while receiving. At most five desktop frames are in flight. A full window
   drops new frames; after 500 ms without ACK progress the host waits until outstanding frames are acknowledged.
   Delivery after a gap starts with a forced key frame. Invalid, backwards or future ACKs close with 1008.
+  **Owner control:** a connection sends `{"control":"owner","run_id":…}` to take control of one run and
+  `{"control":"agent","run_id":…}` to hand it back; the host answers `{"control":holder,"run_id":…}` with who
+  holds the run now. The run is the owner's while any connection holds it, and a connection that closes hands
+  back every run it held. While the owner holds a run, its input tools (`browser_navigate`, `browser_act`,
+  `browser_check`, `desktop_act`) are refused with `error [owner_has_control]`, never queued; looks still work.
+  The check runs before the tool, again after the gate answers, and before each step's input. After a hand-back,
+  `browser_act` and `desktop_act` on a view of that surface taken before it (even one taken while the owner held
+  control) are refused with `error [view_before_release]` until the run looks again. The state is per run, in
+  memory, and dropped when the run ends; it does not stop another run from using the desktop.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
@@ -308,12 +317,17 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `bench/browser_act.py --headless --motion` with and without `--live`.
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
   note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
-  the desktop. Missed runs while the Mac slept run once on wake. Each run is an ordinary run with the schedule's
+  the desktop. Missed runs while the Mac slept run once on wake, within a late limit: a cron slot more than 12 hours late is dropped and the next slot runs instead, and a one-off more than 7 days late is skipped, with the skip recorded as a `too_late` Activity row. Each run is an ordinary run with the schedule's
   approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
   records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
-  numeric fields in the schedule's IANA timezone: nonexistent local minutes are skipped, and repeated minutes
+  numeric fields in the schedule's IANA timezone: a local minute DST skips runs at the next valid minute
+  (every skipped minute of that hour collapses to that one run), and repeated minutes
   run once at their earlier occurrence. A new schedule whose body names no timezone gets the Mac's own
-  zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. A cron whose
+  wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
+  too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
+  localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
+  the task, do not set up a schedule.") that is never stored in its conversation. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
   are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
@@ -321,7 +335,7 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   blocked on a provider mismatch, missed cron occurrences collapse to the latest one; the earlier ones do
   not run when the provider matches again. A stored schedule whose provider no longer matches the
   configured one is skipped without consuming its slot and lists a `blocked`; when the provider
-  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never. A locked
+  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never, up to the 7-day limit above. A locked
   or sleeping display for a desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that
   mode, and so does its chat: it waits for the owner's decision on each risky action instead of running
   it as `full_auto`.
@@ -368,10 +382,14 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked, SOUL.md changed. Each device stores the APNs environment of its build with its push token, so
+  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
+  APNs environment of its build with its push token, so
   the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
-  push also carries `resets_at` (epoch seconds) beside the unchanged body. A finished push carries the prompt
+  push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
+  row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
+  first failure after a success pushes once, the rest of the streak stays silent, and the tenth switches the
+  schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
   own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles

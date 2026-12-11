@@ -13,6 +13,7 @@ from typing import cast
 import httpx
 import pytest
 
+from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
 from maxd.api.run_launch import RunLauncher
@@ -58,10 +59,12 @@ class FakeClock:
 class RecordingProvider:
     def __init__(self) -> None:
         self.messages: list[list[ChatMessage]] = []
+        self.raw_messages: list[list[ChatMessage]] = []
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
+        self.raw_messages.append(messages)
         self.messages.append(owner_turns(messages))
         yield TextDelta("done")
         yield Done()
@@ -129,6 +132,12 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             run_ids = _runs(settings)
             assert len(run_ids) == 2
             assert provider.messages == [[ChatMessage(role="user", text="Summarize")]] * 2
+            # The provider prompt carried the firing frame (task 228).
+            assert all(
+                SCHEDULED_FIRING_FRAME in turn.text
+                for turns in provider.raw_messages
+                for turn in turns
+            )
             for run_id in run_ids:
                 await _wait_done(settings, run_id)
             store = RunStore(settings.database_path)
@@ -139,6 +148,15 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert len({run.conversation_id for run in runs if run}) == 2
         schedule = ScheduleStore(settings.database_path).get(schedule_id)
         assert schedule is not None and schedule.last_slot == _time("2026-12-13T09:00:00Z")
+        # The firing frame reached the provider only, never the transcript.
+        with closing(connect(settings.database_path)) as db:
+            stored = [
+                row[0]
+                for row in db.execute(
+                    "SELECT text FROM messages WHERE role = 'user' ORDER BY rowid"
+                )
+            ]
+        assert stored == ["Summarize", "Summarize"]
 
     asyncio.run(scenario())
 
@@ -363,13 +381,16 @@ def test_rescheduled_one_off_fires_once_more_at_its_new_time(
         monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
         app = create_app(settings, provider)
         token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        # Ask Risky: moving a Full Auto schedule needs a device proof
+        # (task 278, covered in test_device_proof_schedule_modes.py),
+        # and the mode is not what this test is about.
         schedule_id = _seed(
             settings,
             ScheduleSpec(
                 prompt="Tell me",
                 kind="once",
                 run_at=_time("2026-12-10T09:00:00Z"),
-                approval_mode="full_auto",
+                approval_mode="ask_risky",
             ),
         )
         url = f"/v1/schedules/{schedule_id}"

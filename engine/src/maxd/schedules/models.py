@@ -21,6 +21,7 @@ from pydantic import (
 from pydantic.config import JsonDict
 from pydantic_core import PydanticCustomError
 
+from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
 type GoalStatus = Literal["tracking", "active", "done"]
@@ -141,6 +142,13 @@ class ScheduleSpec(_Model):
             return None
         if not valid_cron(value):
             raise ValueError("Use a valid five-field cron expression.")
+        if not cron_respects_min_gap(value):
+            # The type is the wire code the apps localize; the message
+            # is the English a developer reads in the 422.
+            raise PydanticCustomError(
+                "cron_too_frequent",
+                "Schedule at least 15 minutes between runs.",
+            )
         return " ".join(value.split())
 
     @field_validator("timezone")
@@ -222,6 +230,50 @@ def schedule_create_proof_target(
     return f"schedule:new:{hashlib.sha256(canonical.encode()).hexdigest()}"
 
 
+def schedule_edit_canonical_spec(
+    prompt: str,
+    kind: ScheduleKind,
+    cron: str | None,
+    run_at: datetime | None,
+    timezone: str,
+    approval_mode: ApprovalMode,
+) -> str:
+    """The canonical spec a Full Auto edit signature binds (task 278).
+
+    Like the create spec, plus the kind and the one-off time, so a
+    signature for one edit cannot move the schedule to another time
+    before its challenge is consumed. ``run_at`` is whole epoch
+    seconds (null for a cron schedule): the client signs the instant
+    it picked, and a sub-second shift is not a different schedule.
+    MaxKit builds the same string in ``scheduleEditCanonicalSpec``;
+    both sides pin one test vector.
+    """
+    spec = {
+        "approval_mode": approval_mode,
+        "cron": " ".join(cron.split()) if cron is not None else None,
+        "kind": kind,
+        "prompt": prompt.strip(SPEC_WHITESPACE),
+        "run_at": int(run_at.timestamp()) if run_at is not None else None,
+        "timezone": timezone,
+    }
+    return json.dumps(spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def schedule_edit_proof_target(schedule_id: str, spec: ScheduleSpec) -> str:
+    """The proof target for editing a schedule: ``schedule:{id}:<sha256>``.
+
+    The hash is over ``schedule_edit_canonical_spec`` of the merged
+    spec the edit would store; the rest of the signed bytes stay old
+    mode, new ``full_auto``, purpose ``schedule_edit``
+    (``docs/device-proof.md`` section 4). Naming the id keeps a
+    captured edit signature from creating or editing another schedule.
+    """
+    canonical = schedule_edit_canonical_spec(
+        spec.prompt, spec.kind, spec.cron, spec.run_at, spec.timezone, spec.approval_mode
+    )
+    return f"schedule:{schedule_id}:{hashlib.sha256(canonical.encode()).hexdigest()}"
+
+
 class ScheduleCreate(ScheduleSpec):
     """The create body: a Full Auto schedule carries a device proof.
 
@@ -264,6 +316,9 @@ class ScheduleOut(ScheduleSpec):
     id: str
     last_slot: AwareDatetime | None
     created_at: AwareDatetime
+    #: Failures in a row since the last success or switch-on. At
+    #: ``MAX_CONSECUTIVE_SCHEDULE_FAILURES`` the schedule turns off.
+    consecutive_failures: int = Field(default=0, ge=0)
     #: Why this schedule cannot run on the configured provider, computed at
     #: read time by the API; never stored. Null when it can run.
     blocked: ScheduleBlocked | None = None

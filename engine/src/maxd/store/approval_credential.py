@@ -1,9 +1,13 @@
-"""Which credential may decide one pending approval (task 215).
+"""Which credential may decide one pending approval (tasks 215 and 279).
 
 ``docs/device-proof.md`` section 4: an allow from a device with an
 enrolled proof key needs a device proof over target
-``approval:{id}``, old ``pending``, new ``allowed``. A deny tightens
-and never needs proof, and a device with no key decides by bearer.
+``approval:{id}``, old ``pending``, new ``allowed``. Once any active
+device has a proof key, a paired device without one cannot allow at
+all, so a stolen bearer alone never approves. A deny tightens and never
+needs proof. The local device (the Mac's own token) without a key still
+allows by bearer: its token can enroll a key at will, so refusing it
+would add no protection.
 """
 
 import sqlite3
@@ -11,6 +15,20 @@ from typing import cast
 
 from maxd.approvals.types import DecidedCredentialKind
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.tokens import DeviceKind
+
+
+class DeviceKeyRequiredError(RuntimeError):
+    """A keyless paired device tried to allow while some device has a proof key."""
+
+
+def any_proof_key_registered(db: sqlite3.Connection) -> bool:
+    """Whether any active (not revoked, not pending) device has a proof key."""
+    row = db.execute(
+        "SELECT 1 FROM devices WHERE proof_public_key IS NOT NULL"
+        " AND revoked_at IS NULL AND pending_until IS NULL LIMIT 1"
+    ).fetchone()
+    return row is not None
 
 
 def decision_credential(
@@ -28,9 +46,12 @@ def decision_credential(
     checked or consumed then. Otherwise the kind to record:
     ``device_proof`` after the proof verifies and its challenge is
     consumed, ``bearer`` for a deny (any proof sent with it is ignored,
-    never consumed) or for an allow from a device with no key. An
-    allow from a device with a key and no valid proof raises
-    ``DeviceProofError`` and consumes nothing.
+    never consumed), for an allow from the keyless local device, or for
+    an allow from a keyless paired device while no device has a key.
+    An allow from a device with a key and no valid proof raises
+    ``DeviceProofError``; an allow from a keyless paired device while
+    any device has a key raises ``DeviceKeyRequiredError``. Neither
+    consumes anything.
     """
     pending = db.execute(
         "SELECT 1 FROM approvals WHERE id=? AND status='pending'"
@@ -38,16 +59,21 @@ def decision_credential(
         (approval_id,),
     ).fetchone()
     device = cast(
-        "tuple[int] | None",
+        "tuple[int, DeviceKind] | None",
         db.execute(
-            "SELECT proof_public_key IS NOT NULL FROM devices"
+            "SELECT proof_public_key IS NOT NULL, kind FROM devices"
             " WHERE id=? AND revoked_at IS NULL AND pending_until IS NULL",
             (device_id,),
         ).fetchone(),
     )
     if pending is None or device is None:
         return None
-    if not allow or not device[0]:
+    has_key, kind = device
+    if not allow:
+        return "bearer"
+    if not has_key:
+        if kind == "paired" and any_proof_key_registered(db):
+            raise DeviceKeyRequiredError("approving needs a device with a proof key")
         return "bearer"
     if proof is None:
         raise DeviceProofError("approving needs device proof")

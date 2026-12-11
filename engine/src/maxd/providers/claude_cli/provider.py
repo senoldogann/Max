@@ -20,16 +20,20 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
+    MINIMUM_CLAUDE_VERSION,
     WEB_SEARCH_TOOL,
     ReplyStream,
     build_command,
     build_prompt,
+    format_cli_version,
+    parse_cli_version,
 )
 
 logger = logging.getLogger(__name__)
 
 _LINE_LIMIT_BYTES = 16 * 1024 * 1024
 _STDERR_TAIL_CHARS = 500
+_VERSION_TIMEOUT_SECONDS = 10
 _HIDDEN_ENV = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "MAX_OPENCODE_GO_KEY"})
 _BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+")
 
@@ -91,6 +95,43 @@ def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
     return path
 
 
+async def _cli_version(executable: Path) -> tuple[int, int, int] | None:
+    """The installed CLI's version, or ``None`` when it cannot be read.
+
+    A missing or hanging executable, or output with no version in it, is not a refusal:
+    the run itself fails on its own terms. Only a version that parses and is too old
+    refuses the provider.
+    """
+    try:
+        process = await asyncio.create_subprocess_exec(
+            str(executable),
+            "--version",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+    except OSError:
+        return None
+    try:
+        async with asyncio.timeout(_VERSION_TIMEOUT_SECONDS):
+            output, _ = await process.communicate()
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        return None
+    return parse_cli_version(output.decode(errors="replace"))
+
+
+def _version_error(version: tuple[int, int, int]) -> Error:
+    """The refusal for a CLI below the minimum: one actionable line."""
+    return Error(
+        "unavailable",
+        f"claude {format_cli_version(version)} is too old for Max; "
+        f"update Claude Code to {format_cli_version(MINIMUM_CLAUDE_VERSION)} or newer "
+        "with `claude update` and try again",
+    )
+
+
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt, Max's MCP tools and,
     when the run's access allows it, the CLI's own web search; no other built-in tool."""
@@ -98,12 +139,42 @@ class ClaudeSubscriptionProvider:
     def __init__(self, executable: Path, cwd: Path) -> None:
         self._executable = executable
         self._cwd = cwd
+        # The version read for one (mtime, size) of the executable. Starting the CLI
+        # just to read its version costs a node start-up, so a run reads it again only
+        # after `claude update` replaced the file.
+        self._version_cache: tuple[tuple[float, int], tuple[int, int, int]] | None = None
+
+    async def _version(self) -> tuple[int, int, int] | None:
+        try:
+            stat = self._executable.resolve().stat()
+        except OSError:
+            return await _cli_version(self._executable)
+        stamp = (stat.st_mtime, stat.st_size)
+        if self._version_cache is not None and self._version_cache[0] == stamp:
+            return self._version_cache[1]
+        version = await _cli_version(self._executable)
+        if version is not None:
+            self._version_cache = (stamp, version)
+        return version
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
         prompt: str = build_prompt(messages)
+        version = await self._version()
+        if version is not None and version < MINIMUM_CLAUDE_VERSION:
+            logger.error(
+                "claude_version_too_old",
+                extra={
+                    "installed": format_cli_version(version),
+                    "minimum": format_cli_version(MINIMUM_CLAUDE_VERSION),
+                },
+            )
+            yield _version_error(version)
+            return
+        if version is None:
+            logger.warning("claude_version_unchecked", extra={"executable": str(self._executable)})
         # cwd is the data dir: the prompt file lives there, private, for the run.
         prompt_file = _write_system_prompt_file(self._cwd, system_prompt)
         try:

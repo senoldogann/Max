@@ -2,9 +2,10 @@
 
 import pytest
 
-from maxd.live.control import KeyFrame, Stop, Watch, parse_control
+from maxd.live.control import Control, KeyFrame, Stop, Watch, parse_control
 from maxd.live.desktop_frames import DesktopPicture, desktop_frame, desktop_size, unpack_key_payload
 from maxd.live.frames import FrameType, StreamKind, decode_frame, encode_frame
+from maxd.live.handoff import Holder
 
 
 def test_key_frame_carries_config_and_one_access_unit() -> None:
@@ -47,6 +48,18 @@ def test_each_watch_selects_one_kind_and_validates_dimensions() -> None:
         {"watch": "desktop", "max_width": True},
         {"watch": "browser", "stop": True},
         {"watch": "wireless"},
+    ):
+        assert isinstance(parse_control(invalid), str)
+
+
+def test_control_names_one_holder_and_one_run() -> None:
+    assert parse_control({"control": "owner", "run_id": "r1"}) == Control(Holder.OWNER, "r1")
+    assert parse_control({"control": "agent", "run_id": "r1"}) == Control(Holder.AGENT, "r1")
+    for invalid in (
+        {"control": "owner"},
+        {"control": "phone", "run_id": "r1"},
+        {"control": "owner", "run_id": "../r1"},
+        {"control": "owner", "run_id": "r1", "watch": "browser"},
     ):
         assert isinstance(parse_control(invalid), str)
 
