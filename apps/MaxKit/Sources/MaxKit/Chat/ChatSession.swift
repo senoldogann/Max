@@ -100,6 +100,22 @@ public final class ChatSession {
         return resolveAvatarState(snapshot)
     }
 
+    /// The shared browser stream for the chat's live card and sheet, created
+    /// when the card first shows. One model for both views: the card and the
+    /// sheet refcount its stream, so closing one never stops the other while
+    /// it is still on screen.
+    public private(set) var liveBrowserModel: LiveViewModel?
+
+    /// The shared browser stream model, creating it on first use. Nil when the
+    /// client has no live URL. The model lives with the session, so a new
+    /// session after a reconnect never reuses a model bound to the old token.
+    public func makeLiveBrowserModel() async -> LiveViewModel? {
+        if let liveBrowserModel { return liveBrowserModel }
+        guard let model = await client.makeChatLiveView() else { return nil }
+        liveBrowserModel = model
+        return model
+    }
+
     /// Connects and opens the owner's most recent chat, or an empty one with
     /// no conversation behind it. A scheduled run's conversation never opens
     /// here; it opens from Feed.

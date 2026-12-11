@@ -55,9 +55,18 @@ struct MacRootView: View {
                 }
             }
             .safeAreaInset(edge: .top) {
-                AvatarView(state: avatarState, size: appearance.tokens.avatarDiameter,
-                           background: appearance.tokens.avatarBackground.map { Color(pair: $0) }) { state in
-                    connection.session?.reactionFinished(state)
+                VStack(spacing: 6) {
+                    AvatarView(state: avatarState, size: appearance.tokens.avatarDiameter,
+                               background: appearance.tokens.avatarBackground.map { Color(pair: $0) }) { state in
+                        connection.session?.reactionFinished(state)
+                    }
+                    if let statusLine {
+                        MaxTheme.verbatim(
+                            statusLine.text, style: .caption,
+                            color: statusLine.needsApproval ? AvatarState.askRisky.accent : .textSecondary
+                        )
+                        .lineLimit(1)
+                    }
                 }
                 .padding(.vertical, 12)
             }
@@ -145,6 +154,13 @@ struct MacRootView: View {
 
     private var avatarState: AvatarState {
         connection.session?.avatarState ?? .sleeping
+    }
+
+    /// The chat run's status line, under the sidebar avatar for now: the Mac
+    /// redesign will place it for good once the owner approves it.
+    private var statusLine: ChatStatusLine? {
+        guard let session = connection.session else { return nil }
+        return chatStatusLine(for: session.transcript, locale: .current)
     }
 
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
