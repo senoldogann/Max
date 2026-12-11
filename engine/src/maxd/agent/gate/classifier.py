@@ -58,13 +58,16 @@ Decisions worth knowing:
   page served from a local address. maxd's own ports are refused before
   the gate (see ``maxd.local_network``).
 - Typing pauses only into a card, CVC or IBAN field itself; filling the
-  e-mail or address fields of the same form does not.
+  e-mail or address fields of the same form does not. A typed newline
+  pauses where Return commits: it runs the line in a terminal and sends in
+  a messaging app or compose page. Elsewhere (Notes, a document, a script
+  app, where Return only edits) it is just text.
 - Matching is whole-token on lowercase ASCII, in English, Turkish and
   German, so "PayPal", "sender" and "silence" do not match "pay", "send"
   or "sil", while "ÖDE", "Ode" and "SIPARISI TAMAMLA" still match.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from maxd.agent.gate import vocabulary as v
@@ -101,8 +104,9 @@ class GateTarget:
     """The resolved target of one tool call, as the gate sees it.
 
     ``key`` is the key a ``press`` action sends ("Enter", "Meta+Enter").
-    ``local_network`` says the driver saw the page served from a local
-    address even though its URL names a public host.
+    ``typed_text`` is the bounded typed text: classified, never logged or
+    in the repr. ``local_network``: the driver saw the page served from a
+    local address even though its URL names a public host.
     """
 
     tool_name: str
@@ -113,6 +117,7 @@ class GateTarget:
     form_fields: tuple[FormField, ...] = ()
     app_bundle_id: str = ""
     key: str = ""
+    typed_text: str = field(default="", repr=False)
     local_network: bool = False
 
 
@@ -189,8 +194,14 @@ def _is_submit(action: str, key: str) -> bool:
 def _typing_category(target: GateTarget) -> RiskCategory:
     if _is_payment_field_name(target.element_name):
         return RiskCategory.PAYMENT
-    if _bundle(target) in v.SETTINGS_BUNDLE_IDS:
+    bundle_id = _bundle(target)
+    if bundle_id in v.SETTINGS_BUNDLE_IDS:
         return RiskCategory.SYSTEM_SETTINGS
+    if "\n" in target.typed_text or "\r" in target.typed_text:
+        if bundle_id in v.TERMINAL_BUNDLE_IDS:
+            return RiskCategory.SYSTEM_SETTINGS
+        if bundle_id in v.MESSAGE_APP_BUNDLE_IDS or is_message_page(target.url):
+            return RiskCategory.SEND
     return RiskCategory.NONE
 
 
