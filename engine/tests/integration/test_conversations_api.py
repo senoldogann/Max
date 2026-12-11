@@ -228,13 +228,16 @@ def test_delete_removes_the_chat_and_everything_that_belongs_to_it(
     stamp = "2026-12-11T00:00:00+00:00"
     with connect(store.database_path) as db:
         db.execute(
-            "INSERT INTO runs (id, conversation_id, status, created_at, finished_at)"
-            " VALUES ('run-1', ?, 'done', ?, ?)",
+            # prompt_version is migration 19; it must go with the run row.
+            "INSERT INTO runs (id, conversation_id, status, created_at, finished_at,"
+            " prompt_version) VALUES ('run-1', ?, 'done', ?, ?, 1)",
             (chat.id, stamp, stamp),
         )
         db.execute(
-            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id)"
-            " VALUES ('msg-1', ?, 'user', 'Delete me', ?, 'run-1')",
+            # items_json/items_schema are migration 18; they go with the row.
+            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
+            " items_json, items_schema)"
+            " VALUES ('msg-1', ?, 'user', 'Delete me', ?, 'run-1', '[]', 1)",
             (chat.id, stamp),
         )
         db.execute(

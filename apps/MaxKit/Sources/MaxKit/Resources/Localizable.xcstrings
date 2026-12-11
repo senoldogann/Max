@@ -6789,6 +6789,118 @@
         }
       }
     },
+    "Approve this action" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve this action"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu işlemi onayla"
+          }
+        }
+      }
+    },
+    "Save this schedule to run risky actions without asking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save this schedule to run risky actions without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış işi riskli işlemleri sormadan çalıştıracak şekilde kaydet"
+          }
+        }
+      }
+    },
+    "Create this schedule to run risky actions without asking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create this schedule to run risky actions without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış işi riskli işlemleri sormadan çalıştıracak şekilde oluştur"
+          }
+        }
+      }
+    },
+    "Skipped: this scheduled run was more than 7 days late." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped: this scheduled run was more than 7 days late."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atlandı: bu zamanlanmış çalışma 7 günden fazla gecikmişti."
+          }
+        }
+      }
+    },
+    "Schedules need at least 15 minutes between runs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedules need at least 15 minutes between runs."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlamaların çalışmaları arasında en az 15 dakika olmalı."
+          }
+        }
+      }
+    },
+    "You can have at most 20 schedules on at once. Turn one off first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can have at most 20 schedules on at once. Turn one off first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aynı anda en fazla 20 zamanlama açık olabilir. Önce birini kapat."
+          }
+        }
+      }
+    },
+    "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazdan onaylamak için onu Mac’inden kaldırıp Face ID veya Touch ID açıkken yeniden eşle."
+          }
+        }
+      }
+    },
     "This chat is still working. Stop it first, then delete it." : {
       "localizations" : {
         "en" : {

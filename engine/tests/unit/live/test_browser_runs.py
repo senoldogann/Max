@@ -16,6 +16,7 @@ from playwright.async_api import CDPSession
 from maxd.browser.driver import BrowserDriverError, ChromeSession
 from maxd.live import BrowserIdle, BrowserLiveHub
 from maxd.live import browser as live_browser
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _Cdp:
@@ -92,7 +93,7 @@ def test_unnamed_watch_follows_the_newest_run() -> None:
         subscription = await hub.subscribe(640, 400, None)
         assert session.requests == [None]
         session.cdps[0].emit()
-        item = await asyncio.wait_for(subscription.get(), 1)
+        item = await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS)
         assert isinstance(item, bytes)
         await hub.close()
         assert session.cdps[0].detached
@@ -110,7 +111,7 @@ def test_a_named_watch_moves_capture_to_that_runs_page() -> None:
         assert session.requests == ["run-a", "run-b"]
         assert session.cdps[0].detached
         session.cdps[1].emit()
-        item = await asyncio.wait_for(second.get(), 1)
+        item = await asyncio.wait_for(second.get(), HANG_GUARD_SECONDS)
         assert isinstance(item, bytes)
         await hub.unsubscribe(first)
         assert hub.watcher_count == 1
@@ -128,15 +129,15 @@ def test_a_watched_run_without_a_page_shows_idle_until_it_acts(
         session = _Session(set())
         hub = _hub(session)
         subscription = await hub.subscribe(640, 400, "run-a")
-        assert await asyncio.wait_for(subscription.get(), 1) == BrowserIdle(True)
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
         assert not hub.is_capturing
 
         # The run's first browser action opens its tab; capture follows it.
         session.runs.add("run-a")
-        assert await asyncio.wait_for(subscription.get(), 2) == BrowserIdle(False)
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(False)
         assert hub.is_capturing
         session.cdps[0].emit()
-        item = await asyncio.wait_for(subscription.get(), 1)
+        item = await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS)
         assert isinstance(item, bytes)
         await hub.close()
 
@@ -148,7 +149,7 @@ def test_watching_a_run_that_never_acts_keeps_the_engine_quiet() -> None:
         session = _Session(set())
         hub = _hub(session)
         subscription = await hub.subscribe(640, 400, "run-a")
-        assert await asyncio.wait_for(subscription.get(), 1) == BrowserIdle(True)
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
         assert not hub.is_capturing
         assert session.requests == ["run-a"]
         await hub.close()

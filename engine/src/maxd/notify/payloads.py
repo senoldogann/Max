@@ -23,12 +23,19 @@ FINISHED_BODY_KEY = "Finished."
 #: The fixed title of the push that says a run changed SOUL.md. It never
 #: carries the file's text.
 SOUL_CHANGED_TITLE_KEY = "Max changed its SOUL.md"
+#: The bodies of the first-failure push and the final push when a
+#: schedule switches itself off after ten failures in a row. Both
+#: resolve on the phone, like ``FINISHED_BODY_KEY``.
+FAILED_BODY_KEY = "This scheduled run failed."
+DISABLED_BODY_KEY = "It failed 10 times in a row, so Max turned this schedule off."
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
 KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
 KIND_SOUL_CHANGED = "soul_changed"
+KIND_RUN_FAILED = "run_failed"
+KIND_SCHEDULE_DISABLED = "schedule_disabled"
 
 
 def cut_on_word(text: str, limit: int) -> str:
@@ -113,6 +120,33 @@ def soul_changed_payload(run_id: str) -> JsonObject:
     """A run changed SOUL.md: a fixed title only, never the file's text."""
     alert: JsonObject = {"title-loc-key": SOUL_CHANGED_TITLE_KEY}
     return {"aps": _aps(alert, None), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
+
+
+def _failed_payload(
+    run_id: str, schedule_id: str | None, title: str | None, body_key: str, kind: str
+) -> JsonObject:
+    """A scheduled run failed: the prompt excerpt titles it, as a
+    finished run's does, and the body is a key the phone resolves."""
+    if title is None:
+        alert: JsonObject = {"title-loc-key": SCHEDULED_TITLE_KEY}
+    else:
+        alert = {"title": cut_on_word(title, TITLE_LIMIT)}
+    alert["body-loc-key"] = body_key
+    payload: JsonObject = {"aps": _aps(alert, None), "kind": kind, "run_id": run_id}
+    if schedule_id is not None:
+        payload["schedule_id"] = schedule_id
+    return payload
+
+
+def failed_payload(run_id: str, schedule_id: str | None, title: str | None) -> JsonObject:
+    """The first failure after a success; later ones in the streak
+    stay silent until the schedule switches itself off."""
+    return _failed_payload(run_id, schedule_id, title, FAILED_BODY_KEY, KIND_RUN_FAILED)
+
+
+def disabled_payload(run_id: str, schedule_id: str | None, title: str | None) -> JsonObject:
+    """The final push: ten failures in a row switched the schedule off."""
+    return _failed_payload(run_id, schedule_id, title, DISABLED_BODY_KEY, KIND_SCHEDULE_DISABLED)
 
 
 def payload_size(payload: JsonObject) -> int:

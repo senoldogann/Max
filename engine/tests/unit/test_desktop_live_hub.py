@@ -10,6 +10,7 @@ from maxd.live.desktop import DesktopLiveHub, DesktopSubscription
 from maxd.live.desktop_capture import DesktopLiveError
 from maxd.live.desktop_frames import DesktopPicture
 from maxd.live.frames import FrameType, decode_frame
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _Capture:
@@ -55,7 +56,9 @@ def test_desktop_only_captures_while_a_viewer_watches() -> None:
         assert deliver is not None
         deliver(DesktopPicture(640, 400, 42, False, b"", b"delta", 3.0))
         deliver(DesktopPicture(640, 400, 43, True, b"config", b"key", 4.0))
-        frame1, frame2 = await asyncio.wait_for(asyncio.gather(one.get(), two.get()), 1)
+        frame1, frame2 = await asyncio.wait_for(
+            asyncio.gather(one.get(), two.get()), HANG_GUARD_SECONDS
+        )
         assert frame1 == frame2
         assert decode_frame(frame1).frame_type is FrameType.H264_KEY
         assert list(hub.encode_samples_ms) == [3.0, 4.0]
@@ -78,7 +81,7 @@ def test_overflow_discards_the_delta_chain_and_waits_for_a_key() -> None:
         assert viewer.offer(b"overflow delta", False)
         assert not viewer.offer(b"another delta", False)
         assert not viewer.offer(b"next key", True)
-        assert await asyncio.wait_for(viewer.get(), 1) == b"next key"
+        assert await asyncio.wait_for(viewer.get(), HANG_GUARD_SECONDS) == b"next key"
 
     asyncio.run(verify())
 
@@ -101,7 +104,7 @@ def test_cancellation_retires_a_native_start_that_completes_late() -> None:
 
         hub = DesktopLiveHub(start)
         task = asyncio.create_task(hub.subscribe(480, 320))
-        await asyncio.wait_for(opening.wait(), 2)
+        await asyncio.wait_for(opening.wait(), HANG_GUARD_SECONDS)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

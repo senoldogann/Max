@@ -43,6 +43,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -61,7 +62,7 @@ def _terminal_events(settings: Settings, run_id: str) -> list[dict[str, object]]
 
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -294,7 +295,12 @@ def _launcher(
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
         limits,
         SystemClock().now,
@@ -380,7 +386,12 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             settings,
             provider,
             _desktop_ready,
-            RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+            RunToolAccess(
+                "http://127.0.0.1:1/mcp",
+                tokens,
+                web_search=True,
+                policy=PolicyStore(settings.database_path),
+            ),
             broker,
             _limits(60, 0.2),
             SystemClock().now,

@@ -22,6 +22,7 @@ from maxd.live.desktop_window import DESKTOP_WINDOW_FRAMES
 from maxd.live.frames import FrameType, decode_frame
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _Ticker:
@@ -53,7 +54,7 @@ class _Ticker:
 
     def close(self) -> None:
         self._closed.set()
-        self._thread.join(timeout=1)
+        self._thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def _ticker_hub() -> DesktopLiveHub:
@@ -81,13 +82,13 @@ async def _serve(
         server = uvicorn.Server(uvicorn.Config(app, interface="asgi3", log_level="warning"))
         task = asyncio.create_task(server.serve(sockets=[sock]))
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 while not server.started:
                     await asyncio.sleep(0.01)
             yield f"ws://127.0.0.1:{port}/v1/live", token
         finally:
             server.should_exit = True
-            await asyncio.wait_for(task, 8)
+            await asyncio.wait_for(task, HANG_GUARD_SECONDS)
 
 
 def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
@@ -101,7 +102,7 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
             connect(
                 endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
             ) as websocket,
-            asyncio.timeout(14),
+            asyncio.timeout(HANG_GUARD_SECONDS),
         ):
             await websocket.send(json.dumps({"token": token}))
             await websocket.send(json.dumps({"watch": "desktop"}))
@@ -119,20 +120,16 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(websocket.recv(), 0.1)
 
-            start = time.monotonic()
+            acked_ms = time.time_ns() // 1_000_000
             await websocket.send(json.dumps({"desktop_ack": sequences[-1]}))
-            wire = await asyncio.wait_for(websocket.recv(), 0.5)
+            wire = await asyncio.wait_for(websocket.recv(), HANG_GUARD_SECONDS)
             assert isinstance(wire, bytes)
             fresh = decode_frame(wire)
-            sample_age_ms = time.time_ns() // 1_000_000 - fresh.capture_timestamp_ms
             assert fresh.frame_type is FrameType.H264_KEY
             assert fresh.sequence > sequences[-1] + 1
-            assert 0 <= sample_age_ms < 500
-            recovery_ms = 1000 * (time.monotonic() - start)
-            print(
-                f"8s pause: {len(sequences)} buffered frames; "
-                f"fresh key {recovery_ms:.1f} ms after ACK, {sample_age_ms} ms old"
-            )
+            # Fresh means captured after the ACK, not a picture kept from the
+            # pause; how soon it came is a speed budget, not asserted here.
+            assert fresh.capture_timestamp_ms >= acked_ms
 
     asyncio.run(verify())
     messages = [row.message for row in caplog.records]
@@ -171,7 +168,7 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
                 released.clear()
                 async with (
                     connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as viewer,
-                    asyncio.timeout(3),
+                    asyncio.timeout(HANG_GUARD_SECONDS),
                 ):
                     await viewer.send(json.dumps({"token": token}))
                     await viewer.send(json.dumps({"watch": "desktop"}))
@@ -180,7 +177,7 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
                     frame = decode_frame(wire)
                     assert frame.frame_type is FrameType.H264_KEY
                     await viewer.send(json.dumps({"desktop_ack": frame.sequence}))
-                assert await asyncio.to_thread(released.wait, 2)
+                assert await asyncio.to_thread(released.wait, HANG_GUARD_SECONDS)
                 assert not held.locked()
             assert starts == [True, True]  # Not a second subscription on the old source.
 

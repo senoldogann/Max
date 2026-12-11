@@ -10,6 +10,7 @@ from typing import cast
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _FakeSession:
@@ -34,7 +35,9 @@ class _FakeSession:
 
 
 def _service() -> BrowserService:
-    config = BrowserConfig(profile_dir=Path("/tmp/max-test-profile"))
+    config = BrowserConfig(
+        profile_dir=Path("/tmp/max-test-profile"), runs_dir=Path("/tmp/max-test-runs")
+    )
     fake = cast(ChromeSession, _FakeSession())
     return BrowserService(config, fake, HANDOFF_KEEP_SECONDS)
 
@@ -64,7 +67,7 @@ def test_a_long_action_in_one_run_does_not_hold_another_run() -> None:
                 return
 
         # A shared lock would make this wait for asyncio.wait_for to time out.
-        await asyncio.wait_for(other_run(), 1.0)
+        await asyncio.wait_for(other_run(), HANG_GUARD_SECONDS)
         released.set()
         await task
 

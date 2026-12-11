@@ -9,12 +9,14 @@ from urllib.parse import urlsplit
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from maxd.action_identity import TARGET_CHANGED, ActionIdentity
+from maxd.action_identity import ActionIdentity
+from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
+from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
-from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
+from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
+from maxd.agent.tools.targets import RISKY_BATCH, classifier_target, risky_batch
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckRefusedError,
@@ -26,6 +28,7 @@ from maxd.browser.driver import (
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
+from maxd.local_network import is_engine_url
 
 _LOG = logging.getLogger(__name__)
 
@@ -82,8 +85,13 @@ class _Plan:
     identities: tuple[ActionIdentity, ...]
 
 
-def _changed() -> ToolResult:
-    return ToolResult(TARGET_CHANGED, True)
+def _text_read(
+    read: Callable[[BrowserView], Awaitable[str]],
+) -> Callable[[BrowserView], Awaitable[ToolResult]]:
+    async def result(view: BrowserView) -> ToolResult:
+        return _result(await read(view))
+
+    return result
 
 
 class BrowserTools:
@@ -161,13 +169,16 @@ class BrowserTools:
             return ToolResult(
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
+        if is_engine_url(url, self._browser.engine_ports):
+            # Hard deny before the gate: no policy choice or approval opens it.
+            return ToolResult(ENGINE_PAGE, True)
         async with self._browser.actions(run.run_id):
             view = self._browser.view(run.run_id)
             previous_epoch = view.epoch
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions(run.run_id):
             if view.epoch != previous_epoch:
-                return _changed()
+                return changed()
             try:
                 if denied := decision.refusal("Max did not allow navigation."):
                     return ToolResult(denied, True)
@@ -186,8 +197,13 @@ class BrowserTools:
             _NoArguments.model_validate(arguments)
         except ValidationError:
             return ToolResult("browser_look takes no arguments.", True)
-        return await self._gated_read(
-            run, "browser_look", "Max did not allow this look.", lambda view: view.look()
+        return await gated_read(
+            self._browser,
+            self._gate,
+            run,
+            "browser_look",
+            "Max did not allow this look.",
+            _text_read(lambda view: view.look()),
         )
 
     async def find(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -195,48 +211,14 @@ class BrowserTools:
             text = _Find.model_validate(arguments).text
         except ValidationError:
             return ToolResult("Give browser_find the text to search for.", True)
-        return await self._gated_read(
-            run, "browser_find", "Max did not allow this search.", lambda view: view.find(text)
+        return await gated_read(
+            self._browser,
+            self._gate,
+            run,
+            "browser_find",
+            "Max did not allow this search.",
+            _text_read(lambda view: view.find(text)),
         )
-
-    async def _gated_read(
-        self,
-        run: RunContext,
-        tool: str,
-        refusal: str,
-        read: Callable[[BrowserView], Awaitable[str]],
-    ) -> ToolResult:
-        """Read the current page through the gate, the way browser_look always has."""
-        async with self._browser.actions(run.run_id):
-            view = self._browser.view(run.run_id)
-            previous_epoch = view.epoch
-            try:
-                url = await view.current_url()
-            except BrowserDriverError:
-                url = None  # The lazy browser has not started yet.
-        decision = await self._gate.check(run, tool, ToolTarget(url or "about:blank", "look"))
-        async with self._browser.actions(run.run_id):
-            if view.epoch != previous_epoch:
-                return _changed()
-            try:
-                if denied := decision.refusal(refusal):
-                    return ToolResult(denied, True)
-                await self._browser.session()
-                if url is not None and (
-                    view.epoch != previous_epoch or await view.current_url() != url
-                ):
-                    return _changed()
-                if denied := decision.refusal(refusal):
-                    return ToolResult(denied, True)
-                return _result(await read(view))
-            except PlaywrightError as error:
-                reason = log_browser_failure(tool, error)
-                return ToolResult(
-                    f"The browser could not read this page: {reason}.{closed_hint(reason)}", True
-                )
-            except BrowserDriverError as error:
-                _LOG.warning("browser_tool_failed", extra={"tool": tool, "error": str(error)})
-                return ToolResult(f"The browser could not read this page: {error}.", True)
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
         url = view.issued_url()
@@ -252,7 +234,7 @@ class BrowserTools:
                 )
             live = await view.plan(step, ref)
             if live.surface != url:
-                return _changed()
+                return changed()
             identities.append(live)
             targets.append(
                 ToolTarget(
@@ -286,12 +268,18 @@ class BrowserTools:
                 if denied := decision.refusal("Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
+            # A step the gate passed as a commit may have its own confirm()
+            # accepted; every other dialog is dismissed.
+            commits = [
+                classify(classifier_target("browser_act", target)).risky
+                for target in planned.targets
+            ]
             async with self._browser.actions(run.run_id):
                 if view.epoch != planned.epoch:
-                    return _changed()
+                    return changed()
                 return _result(
                     await view.act_checked(
-                        steps, planned.identities, [item.live for item in decisions]
+                        steps, planned.identities, [item.live for item in decisions], commits
                     )
                 )
         except BrowserDriverError as error:
@@ -307,10 +295,10 @@ class BrowserTools:
         try:
             async with self._browser.actions(view.run_id):
                 if view.epoch != epoch:
-                    return _changed()
+                    return changed()
                 await self._browser.session()
                 if await view.current_url() != url:
-                    return _changed()
+                    return changed()
                 return await view.probe_checks()
         except BrowserDriverError as error:
             _LOG.warning(
@@ -352,7 +340,7 @@ class BrowserTools:
         try:
             async with self._browser.actions(run.run_id):
                 if view.epoch != previous_epoch or await view.current_url() != url:
-                    return _changed()
+                    return changed()
                 outcome = await view.check(timeout_s, authorized, live)
         except CheckRefusedError as error:
             return ToolResult(str(error), True)
@@ -369,5 +357,5 @@ class BrowserTools:
             self._browser.hold_for_owner(run.run_id)
         elif outcome.result == "passed":
             self._browser.release_hold(run.run_id)
-        images = (outcome.crop,) if outcome.crop is not None else ()
+        images = (ToolImage(outcome.crop, "image/jpeg"),) if outcome.crop is not None else ()
         return ToolResult(render_check(outcome), False, images)

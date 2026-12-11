@@ -43,6 +43,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -137,7 +138,12 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
         RUN_LIMITS,
         SystemClock().now,
@@ -159,12 +165,12 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
 
 
 async def _wait_started(provider: _FakeProvider) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         await provider.started.wait()
 
 
 async def _wait_pending(approvals: ApprovalStore, run_id: str) -> Approval:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             for approval in approvals.list(["pending"], 10):
                 if approval.run_id == run_id:
@@ -174,7 +180,7 @@ async def _wait_pending(approvals: ApprovalStore, run_id: str) -> Approval:
 
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -219,7 +225,7 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             )
             assert waiting.approval_id == pending.id
 
-            decided = scheduled.broker.decide(pending.id, True, scheduled.device_id)
+            decided = scheduled.broker.decide(pending.id, True, scheduled.device_id, None)
             assert decided is not None and decided.status == "allowed"
 
             result = await scheduled.provider.results.get()
@@ -253,7 +259,7 @@ def test_a_denied_scheduled_approval_stops_the_run_without_the_action(tmp_path: 
         async with _scheduled_run(Settings(data_dir=tmp_path), 3) as scheduled:
             await _wait_started(scheduled.provider)
             pending = await _wait_pending(scheduled.approvals, scheduled.run_id)
-            decided = scheduled.broker.decide(pending.id, False, scheduled.device_id)
+            decided = scheduled.broker.decide(pending.id, False, scheduled.device_id, None)
             assert decided is not None and decided.status == "denied"
 
             result = await scheduled.provider.results.get()

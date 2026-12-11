@@ -96,7 +96,12 @@ def percentile(values: list[int], fraction: float) -> int:
 
 async def bench(url: str, channel: str | None, headless: bool) -> list[int]:
     with tempfile.TemporaryDirectory() as profile:
-        config = BrowserConfig(profile_dir=Path(profile), channel=channel, headless=headless)
+        config = BrowserConfig(
+            profile_dir=Path(profile),
+            runs_dir=Path(profile).parent / "runs",
+            channel=channel,
+            headless=headless,
+        )
         async with ChromeSession(config) as session:
             await session.navigate(RUN, url)
             snapshot = await session.snapshot(RUN)
@@ -160,7 +165,12 @@ async def watching(browser: BrowserService, data_dir: Path, live: bool) -> Async
 
 async def bench_view(url: str, channel: str | None, headless: bool, live: bool) -> list[int]:
     with tempfile.TemporaryDirectory() as profile:
-        config = BrowserConfig(profile_dir=Path(profile), channel=channel, headless=headless)
+        config = BrowserConfig(
+            profile_dir=Path(profile),
+            runs_dir=Path(profile).parent / "runs",
+            channel=channel,
+            headless=headless,
+        )
         service = BrowserService(config, None, HANDOFF_KEEP_SECONDS)
         tools = BrowserTools(service, _AllowEveryAction())
         try:

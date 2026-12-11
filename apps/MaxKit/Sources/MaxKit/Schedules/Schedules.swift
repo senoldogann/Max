@@ -220,14 +220,57 @@ public func scheduleRunAtString(_ date: Date, timeZone: TimeZone) -> String {
 ///
 /// maxd's 422 `detail` is English developer text ("Use a valid five-field
 /// cron expression."), so a refused write reads as one plain sentence;
-/// every other failure reads as `ownerFacingErrorText(for:)` says.
-public func scheduleErrorMessage(for error: Error) -> String {
-    if let clientError = error as? MaxClientError, case .http(422, _) = clientError {
-        return String(
-            localized: "Max couldn’t save this schedule. Check it and try again.", bundle: .module
-        )
+/// every other failure reads as `ownerFacingErrorText(for:)` says. Two
+/// refusals carry a wire code in the detail's `type` instead, so the
+/// owner reads the actual reason in their language: a cron closer
+/// than 15 minutes (`cron_too_frequent`) and a 21st enabled schedule
+/// (`too_many_enabled_schedules`).
+public func scheduleErrorMessage(for error: Error, locale: Locale = .current) -> String {
+    if let clientError = error as? MaxClientError,
+        case .http(422, let body) = clientError
+    {
+        switch scheduleRefusalCode(in: body) {
+        case "cron_too_frequent":
+            return String(
+                localized: LocalizedStringResource(
+                    "Schedules need at least 15 minutes between runs.",
+                    locale: locale, bundle: .module
+                )
+            )
+        case "too_many_enabled_schedules":
+            return String(
+                localized: LocalizedStringResource(
+                    "You can have at most 20 schedules on at once. Turn one off first.",
+                    locale: locale, bundle: .module
+                )
+            )
+        default:
+            return String(
+                localized: LocalizedStringResource(
+                    "Max couldn’t save this schedule. Check it and try again.",
+                    locale: locale, bundle: .module
+                )
+            )
+        }
     }
     return ownerFacingErrorText(for: error)
+}
+
+/// The first `type` code in a 422 body's `detail` list, or nil when
+/// the body does not carry one.
+private func scheduleRefusalCode(in body: String) -> String? {
+    struct Envelope: Decodable {
+        struct Detail: Decodable {
+            let type: String
+        }
+        let detail: [Detail]
+    }
+    guard let data = body.data(using: .utf8),
+        let envelope = try? JSONDecoder().decode(Envelope.self, from: data)
+    else {
+        return nil
+    }
+    return envelope.detail.first?.type
 }
 
 /// "Once · 31 Dec 2026 at 12:00" in the schedule's timezone and locale.

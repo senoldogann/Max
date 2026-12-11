@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from maxd.agent.run_context import RunContext
 
@@ -18,12 +19,20 @@ class ToolSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolImage:
+    """One image the model can see: encoded bytes and their media type."""
+
+    data: bytes
+    mime_type: Literal["image/jpeg", "image/png"]
+
+
+@dataclass(frozen=True, slots=True)
 class ToolResult:
     text: str
     is_error: bool
-    # JPEG bytes the model can see, in order: the MCP server renders each as
-    # an image block after the text. Empty for text-only results.
-    images: tuple[bytes, ...] = ()
+    # Images the model can see, in order: the MCP server renders each as an
+    # image block after the text. Empty for text-only results.
+    images: tuple[ToolImage, ...] = ()
 
 
 class ToolRegistry:
@@ -40,6 +49,12 @@ class ToolRegistry:
             for spec in registry.specs
         ]
         return ToolRegistry(entries)
+
+    def wrapped(self, wrap: Callable[[str, Handler], Handler]) -> "ToolRegistry":
+        """The same tools, each handler replaced by ``wrap(name, handler)``."""
+        return ToolRegistry(
+            [(spec, wrap(spec.name, self._handlers[spec.name])) for spec in self.specs]
+        )
 
     async def call(self, run: RunContext, name: str, arguments: JsonObject) -> ToolResult:
         handler = self._handlers.get(name)

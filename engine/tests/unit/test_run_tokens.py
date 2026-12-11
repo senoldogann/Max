@@ -1,11 +1,14 @@
 import asyncio
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RunToolAccess
+from maxd.schedules.models import ApprovalMode
+from maxd.store.policy import Choice, PolicyStore
 
 
 def test_run_tokens_are_single_run_and_revocable() -> None:
@@ -26,10 +29,15 @@ def test_run_tokens_are_single_run_and_revocable() -> None:
     tokens.revoke(first)
 
 
-def test_cancelled_run_lease_is_revoked() -> None:
+def test_cancelled_run_lease_is_revoked(tmp_path: Path) -> None:
     async def scenario() -> None:
         tokens = RunTokens()
-        access = RunToolAccess("http://127.0.0.1:8770/mcp", tokens, web_search=True)
+        access = RunToolAccess(
+            "http://127.0.0.1:8770/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(tmp_path / "maxd.sqlite3"),
+        )
         run = RunContext("fixture", "full_auto", None)
         ready: asyncio.Queue[str] = asyncio.Queue()
 
@@ -47,3 +55,37 @@ def test_cancelled_run_lease_is_revoked() -> None:
         assert tokens.resolve(token) is None
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("choice", "mode", "searches"),
+    [
+        ("inherit", "full_auto", True),
+        ("inherit", "ask_risky", True),
+        ("ask", "ask_risky", True),
+        ("block", "full_auto", False),
+        ("block", "ask_risky", False),
+    ],
+)
+def test_web_browsing_block_turns_off_the_providers_web_search(
+    tmp_path: Path, choice: Choice, mode: ApprovalMode, searches: bool
+) -> None:
+    """Task 203: Block on Web browsing also stops the CLI's built-in WebSearch."""
+    policy = PolicyStore(tmp_path / "maxd.sqlite3")
+    if choice != "inherit":
+        policy.patch("web_browsing", choice, policy.read().revision)
+    access = RunToolAccess("http://127.0.0.1:8770/mcp", RunTokens(), True, policy)
+    with access.lease(RunContext("fixture", mode, None)) as connection:
+        assert connection.web_search is searches
+
+
+def test_an_endpoint_without_web_search_never_offers_it(tmp_path: Path) -> None:
+    """The memory tidy endpoint stays without search whatever the policy says."""
+    access = RunToolAccess(
+        "http://127.0.0.1:8770/memory-mcp",
+        RunTokens(),
+        web_search=False,
+        policy=PolicyStore(tmp_path / "maxd.sqlite3"),
+    )
+    with access.lease(RunContext("tidy", "full_auto", None)) as connection:
+        assert connection.web_search is False

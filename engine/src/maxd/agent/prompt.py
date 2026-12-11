@@ -7,6 +7,10 @@ depends on the provider only in how Max searches the web; a run without
 tool access gets ``TOOL_FREE_BASE_PROMPT`` instead, which promises no tool.
 The context block comes last and changes once a day; the time of day goes
 into the latest user turn, so the system prompt stays cacheable.
+
+``PROMPT_VERSION`` names the text of every template here; a chat or
+scheduled run records the version it was built with. A unit test hashes
+the templates and fails when the text changes but the version does not.
 """
 
 import re
@@ -17,6 +21,11 @@ from zoneinfo import ZoneInfo
 from maxd.memory.files import MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.settings import ProviderName
+
+#: The version of the prompt templates in this module. Bump it in the same
+#: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
+#: the hash of each version's text and fails when the two drift apart.
+PROMPT_VERSION = 1
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -51,10 +60,17 @@ How you work:
 - Don't guess deep URLs; start from a home page or a search result and click through.
 - Never invent facts. If something is still unverified, say what you found, what blocked you, and
   the one next step you recommend.
+- When a research answer lists results (products, places, links), show them with
+  `present_items` as cards, and do not repeat the same links in prose. Call it only when the
+  results are in hand, never while another tool call is still running.
 - A refused approval or a permissions Block is final; do not retry it or an equivalent action.
 - End with a result. Offer at most one next step, never a menu of options.
 - Write only your final answer: no narration before or between tool calls.
 - When the owner tells you a lasting fact or preference, save it with memory_append without asking.
+- Own your mistakes. When the owner corrects you ("that's wrong", "no, I meant ...", "yanlış",
+  "hayır, şunu demek istedim") or a run fails because of your own mistake, save one short lesson
+  with memory_append: what went wrong and what to do instead, with no secrets in it.
+  Lessons go to MEMORY.md only, never SOUL.md. Then say so in one line of your reply.
 - A human check ("I'm not a robot", a checkbox, Turnstile, "Press & Hold") is
   part of the work, not a reason to stop or to ask. Call `browser_check` first,
   before any screenshot, and press it like a person would, then carry on; the owner has told you
@@ -156,6 +172,29 @@ def context_block(now: datetime, zone: str, locale: str) -> str:
 def current_time_line(now: datetime, zone: str) -> str:
     """The owner's local hour and minute, as the latest user turn carries it."""
     return f"[Current time: {_local(now, zone):%H:%M}]"
+
+
+#: The frame a scheduled run's provider prompt carries, so a prompt
+#: like "every morning…" is read as the task firing now, not as a
+#: request to set up a schedule. Provider prompt only: it is never
+#: stored in the conversation.
+SCHEDULED_FIRING_FRAME = (
+    "[This is a scheduled run firing now; do the task, do not set up a schedule.]"
+)
+
+
+def with_scheduled_frame(history: list[ChatMessage]) -> list[ChatMessage]:
+    """``history`` with the firing frame before its latest user turn.
+
+    Only what the provider receives changes; the stored message
+    keeps the schedule's own prompt.
+    """
+    for index in range(len(history) - 1, -1, -1):
+        turn = history[index]
+        if turn.role == "user":
+            framed = ChatMessage(turn.role, f"{SCHEDULED_FIRING_FRAME}\n{turn.text}")
+            return [*history[:index], framed, *history[index + 1 :]]
+    raise ValueError("A run's history has no user turn to carry the firing frame.")
 
 
 def with_current_time(history: list[ChatMessage], line: str) -> list[ChatMessage]:

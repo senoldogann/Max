@@ -260,3 +260,53 @@ def test_a_schedule_without_a_zone_is_saved_in_the_owner_zone(
         assert unreadable.status_code == 503
         assert "Mars/Olympus" in unreadable.json()["detail"]
         assert client.post("/v1/schedules", json={**body, "timezone": "Etc/UTC"}).status_code == 201
+
+
+def test_a_too_frequent_cron_and_a_twenty_first_enabled_schedule_are_refused(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path, "claude-subscription") as client:
+        frequent = client.post(
+            "/v1/schedules",
+            json={"prompt": "Plan", "kind": "cron", "cron": "* * * * *"},
+        )
+        assert frequent.status_code == 422, frequent.text
+        assert frequent.json()["detail"][0]["type"] == "cron_too_frequent"
+        assert frequent.json()["detail"][0]["loc"] == ["body", "cron"]
+
+        for index in range(20):
+            created = client.post(
+                "/v1/schedules",
+                json={"prompt": f"Plan {index}", "kind": "cron", "cron": "0 9 * * *"},
+            )
+            assert created.status_code == 201, created.text
+            assert created.json()["consecutive_failures"] == 0
+        refused = client.post(
+            "/v1/schedules",
+            json={"prompt": "One too many", "kind": "cron", "cron": "0 9 * * *"},
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"][0]["type"] == "too_many_enabled_schedules"
+        assert refused.json()["detail"][0]["loc"] == ["body", "enabled"]
+
+        # A paused schedule still saves, but switching it on is refused
+        # until one of the twenty is turned off.
+        paused = client.post(
+            "/v1/schedules",
+            json={
+                "prompt": "Waiting",
+                "kind": "cron",
+                "cron": "0 9 * * *",
+                "enabled": False,
+            },
+        )
+        assert paused.status_code == 201, paused.text
+        paused_url = f"/v1/schedules/{paused.json()['id']}"
+        switched = client.patch(paused_url, json={"enabled": True})
+        assert switched.status_code == 422, switched.text
+        assert switched.json()["detail"][0]["type"] == "too_many_enabled_schedules"
+        first = client.get("/v1/schedules").json()[-1]
+        assert (
+            client.patch(f"/v1/schedules/{first['id']}", json={"enabled": False}).status_code == 200
+        )
+        assert client.patch(paused_url, json={"enabled": True}).status_code == 200

@@ -40,6 +40,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 
 logger = logging.getLogger(__name__)
@@ -101,7 +102,10 @@ def _start_memory_maintenance(
 ) -> None:
     """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
     tidy = RunToolAccess(
-        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}", memory.mcp.tokens, web_search=False
+        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}",
+        memory.mcp.tokens,
+        web_search=False,
+        policy=PolicyStore(settings.database_path),
     )
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
@@ -145,7 +149,12 @@ def _build_launcher(
     clock: SystemClock,
 ) -> tuple[ApprovalBroker, RunLauncher]:
     access = (
-        RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens, web_search=True)
+        RunToolAccess(
+            f"http://127.0.0.1:{settings.port}{MCP_PATH}",
+            mcp.tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        )
         if mcp
         else None
     )
@@ -217,6 +226,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        browser.owner_control,
     )
 
 

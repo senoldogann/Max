@@ -3,8 +3,8 @@ import Foundation
 /// The 15 animated states of the Max avatar.
 ///
 /// The raw value is the state key in `assets/brand/manifest.json`, and each state's clip
-/// ships as `<raw value>-square.mp4` in the MaxKit bundle. `docs/avatar-motion.md` says when
-/// each state shows.
+/// ships as `<raw value>-alpha.mov` (HEVC with alpha) in the MaxKit bundle.
+/// `docs/avatar-motion.md` says when each state shows.
 public enum AvatarState: String, CaseIterable, Sendable {
     case idle
     case thinking
@@ -43,7 +43,7 @@ public enum AvatarState: String, CaseIterable, Sendable {
 
     /// The clip's file name in the MaxKit bundle, without the extension.
     public var clipName: String {
-        "\(rawValue)-square"
+        "\(rawValue)-alpha"
     }
 
     /// The state as VoiceOver reads it, from the MaxKit catalog.
@@ -75,15 +75,15 @@ public enum AvatarMedia {
     ///
     /// Raises a precondition failure when the clip is missing, because that is a packaging bug.
     public static func clipURL(for state: AvatarState) -> URL {
-        guard let url = Bundle.module.url(forResource: state.clipName, withExtension: "mp4") else {
-            preconditionFailure("MaxKit is missing the avatar clip \(state.clipName).mp4")
+        guard let url = Bundle.module.url(forResource: state.clipName, withExtension: "mov") else {
+            preconditionFailure("MaxKit is missing the avatar clip \(state.clipName).mov")
         }
         return url
     }
 
-    /// The static master frame every clip starts and ends on, shown under the video: the
-    /// 2048 px master scaled once to 384 px, enough for the largest (112 pt) avatar at 3x.
-    /// Decoding the master itself held 16 MB and cost the main thread a full-size JPEG
-    /// decode on the first frame that showed it.
-    public static let masterImageName = "max-avatar-still-384"
+    /// The transparent still every clip starts and ends on, shown before a clip's first frame,
+    /// in the background and under Reduce Motion: a 720 px PNG framed exactly like the 720 px
+    /// clips, so the two never differ in size or place. The apps never decode the
+    /// 2048 px cutout.
+    public static let stillImageName = "max-avatar-still"
 }

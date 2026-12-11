@@ -43,11 +43,11 @@ def test_a_risky_step_must_be_sent_alone_only_when_it_would_ask(tmp_path: Path) 
 
 
 def test_typed_text_reaches_the_classifier_bounded_and_unlogged() -> None:
-    target = ToolTarget("", "type", "AXTextArea", app_bundle_id="com.apple.Terminal", text="ls\n")
+    target = ToolTarget("", "type", "AXTextArea", app_bundle_id="com.apple.Terminal", text="id\n")
     gate_target = classifier_target("desktop_act", target)
 
     assert classify(gate_target).category is RiskCategory.SYSTEM_SETTINGS
-    assert "ls" not in repr(gate_target)
+    assert "id\\n" not in repr(gate_target)
 
     long_text = "x" * 5000 + "\n"
     bounded = classifier_target(

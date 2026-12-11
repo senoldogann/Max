@@ -185,6 +185,43 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(object, ["enabled": false])
     }
 
+    /// Task 278: the session signs only when the merged content
+    /// changes; re-saving the same prompt, cron or instant (at
+    /// another offset) and disabling change no content.
+    func testMergedScheduleContentDetectsContentEdits() {
+        let stored = schedule(
+            kind: .once, cron: nil, runAt: "2026-12-31T10:00:00Z",
+            goalID: nil, timezone: "Europe/Helsinki"
+        )
+        func patch(
+            prompt: String? = nil, runAt: String? = nil, enabled: Bool? = nil
+        ) -> SchedulePatch {
+            SchedulePatch(
+                goalID: nil, prompt: prompt, kind: nil, cron: nil, runAt: runAt,
+                timezone: nil, needsDesktop: nil, approvalMode: nil,
+                provider: nil, enabled: enabled
+            )
+        }
+        XCTAssertTrue(
+            mergedScheduleContent(stored, patch(prompt: "Other")).contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(prompt: "  Check the inbox "))
+                .contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(runAt: "2026-12-31T12:00:00+02:00"))
+                .contentChanged
+        )
+        XCTAssertTrue(
+            mergedScheduleContent(stored, patch(runAt: "2026-12-31T11:00:00Z"))
+                .contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(enabled: false)).contentChanged
+        )
+    }
+
     func testScheduleSpecOmitsProviderAndAsksRisky() throws {
         let spec = ScheduleSpec(
             goalID: nil, prompt: "Plan the week", kind: .once, cron: nil,
@@ -302,6 +339,35 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(
             scheduleErrorMessage(for: error),
             String(localized: "Max couldn’t save this schedule. Check it and try again.", bundle: .module)
+        )
+    }
+
+    func testTheFloorAndCapRefusalsReadInTheOwnersLanguage() {
+        let floor = MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":[{"type":"cron_too_frequent","loc":["body","cron"],"#
+                + #""msg":"Schedule at least 15 minutes between runs.","input":"* * * * *"}]}"#
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: floor, locale: Locale(identifier: "en_US")),
+            "Schedules need at least 15 minutes between runs."
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: floor, locale: Locale(identifier: "tr")),
+            "Zamanlamaların çalışmaları arasında en az 15 dakika olmalı."
+        )
+        let cap = MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":[{"type":"too_many_enabled_schedules","loc":["body","enabled"],"#
+                + #""msg":"You can have at most 20 schedules on at once."}]}"#
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: cap, locale: Locale(identifier: "en_US")),
+            "You can have at most 20 schedules on at once. Turn one off first."
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: cap, locale: Locale(identifier: "tr")),
+            "Aynı anda en fazla 20 zamanlama açık olabilir. Önce birini kapat."
         )
     }
 

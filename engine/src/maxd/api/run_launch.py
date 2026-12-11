@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import partial
 
 from maxd.agent.local_time import system_zone
-from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -17,6 +17,7 @@ from maxd.api.run_execute import (
     interrupt_crashed_run,
     keep_event,
     owner_prompt,
+    record_schedule_outcome,
 )
 from maxd.api.run_execute import (
     RunToolAccess as RunToolAccess,
@@ -32,7 +33,7 @@ from maxd.desktop.service import DesktopError
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
-from maxd.schedules.due import DueSlot
+from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ScheduleOut
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
@@ -42,7 +43,7 @@ from maxd.store.chat_queue import (
     finish_chat_message,
     waiting_chats,
 )
-from maxd.store.run_queue import MessageRun, enqueue
+from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
 logger = logging.getLogger(__name__)
 
@@ -133,8 +134,31 @@ class RunLauncher:
             self._tabs.close(run_id)
         if await asyncio.to_thread(run_store.try_end_run, run_id, event):
             self._advance(run.conversation_id)
+            if event.code == "timed_out" and run.schedule_id is not None:
+                await self._timed_out_schedule(run, event)
             return "stopped"
         return "finished"
+
+    async def _timed_out_schedule(self, run: Run, event: Error) -> None:
+        """Feed a scheduled run's timeout to its failure streak and push.
+
+        The watchdog ends the run here, outside ``execute_run``, so
+        without this a timed-out scheduled run would neither count
+        toward the failure rule nor push. The cancelled run task
+        cannot finalize, so nothing counts twice. An owner stop
+        (``interrupted``) never reaches here.
+        """
+        schedule_failures = await asyncio.to_thread(
+            record_schedule_outcome, self.settings.database_path, run, event, False
+        )
+        notify = self._broker.notify
+        if notify is not None:
+            try:
+                await notify.run_ended(run, event, "", True, schedule_failures)
+            except Exception as error:
+                logger.warning(
+                    "push_hook_failed", extra={"error": type(error).__name__}, exc_info=True
+                )
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run and return the stopped ids, oldest first.
@@ -216,15 +240,19 @@ class RunLauncher:
             )
             raise
 
-    def _chat_plan(self, zone: Callable[[], str], history: list[ChatMessage]) -> RunPlan:
+    def _chat_plan(
+        self, zone: Callable[[], str], history: list[ChatMessage], scheduled: bool = False
+    ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
         base = (
             TOOL_FREE_BASE_PROMPT
             if self._access is None
             else base_system_prompt(self.settings.provider)
         )
-        prompt = partial(owner_prompt, self.settings.data_dir, base, self._now, zone, history)
-        return RunPlan(prompt, self._access, keep_event)
+        prompt = partial(
+            owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
+        )
+        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.
@@ -373,10 +401,23 @@ class RunLauncher:
 
     def _launch_scheduled(self, due: DueSlot) -> str | None:
         schedule = due.schedule
+        if slot_too_late(schedule.kind, due.at, self._now()):
+            # A cron slot this late is dropped (due_slots already
+            # filters it; a slot that waited in the queue past the
+            # limit lands here). A one-off records its skip, so the
+            # Activity feed shows it, instead of launching.
+            if schedule.kind == "once":
+                recorded = record_skipped_schedule(self.settings.database_path, due)
+                logger.info(
+                    "schedule_skipped_too_late",
+                    extra={"schedule_id": schedule.id, "recorded": recorded},
+                )
+            return None
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
         # The owner can open a scheduled run, so its pushes go out. Its context
-        # block reads the time in the schedule's zone, the one its cron uses.
-        plan = partial(self._chat_plan, partial(str, schedule.timezone))
+        # block reads the time in the schedule's zone, the one its cron uses,
+        # and its provider prompt carries the firing frame.
+        plan = partial(self._chat_plan, partial(str, schedule.timezone), scheduled=True)
         started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
         if started is None:
             # Edited or deleted between the scheduler's snapshot and the

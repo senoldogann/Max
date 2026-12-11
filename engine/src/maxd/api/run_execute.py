@@ -16,6 +16,7 @@ from maxd.agent.prompt import (
     context_block,
     current_time_line,
     with_current_time,
+    with_scheduled_frame,
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
@@ -33,9 +34,13 @@ from maxd.providers.base import (
     StreamEvent,
     TextDelta,
 )
+from maxd.rich_items import CardsItem, stored_reply
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
+from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -45,17 +50,37 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class RunToolAccess:
+    """A run's tool endpoint; ``web_search`` says whether it offers the provider's search.
+
+    The search is offered per run, from the permission policy when the run
+    starts: Web browsing on Block turns it off, and an unreadable policy
+    fails closed. A Block set later in the run cannot reach a CLI that is
+    already running; Max's own browser tools still refuse at once.
+    """
+
     url: str
     tokens: RunTokens
     web_search: bool
+    policy: PolicyStore
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
+        web_search = self.web_search and self._search_allowed(run)
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, web_search=self.web_search)
+            yield McpConnection(self.url, token, web_search=web_search)
         finally:
             self.tokens.revoke(token)
+
+    def _search_allowed(self, run: RunContext) -> bool:
+        try:
+            return allows_web_search(self.policy.read(), run.approval_mode)
+        except PolicyCorruptError as error:
+            logger.warning(
+                "web_search_off_policy_unreadable",
+                extra={"run_id": run.run_id, "error": str(error)},
+            )
+            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,12 +89,15 @@ class RunPlan:
 
     ``prompt`` is built when the provider call starts, not when the run is
     queued, so a queued chat reads the files and the clock at its turn.
+    ``prompt_version`` is the system prompt version a run built on Max's own
+    prompt records then; a run on its own prompt (tidy, ideas) has none.
     """
 
     prompt: Callable[[], ProviderPrompt]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
     finish_private_reply: Callable[[], str] | None = None
+    prompt_version: int | None = None
 
 
 def owner_prompt(
@@ -78,6 +106,7 @@ def owner_prompt(
     now: Callable[[], datetime],
     zone: Callable[[], str],
     history: list[ChatMessage],
+    scheduled: bool = False,
 ) -> ProviderPrompt:
     """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
 
@@ -86,12 +115,15 @@ def owner_prompt(
     reads the owner's time in: the Mac's own for a chat, the schedule's
     for a scheduled run. The day goes into the system prompt and the hour
     and minute into the latest user turn, so the system prompt stays the
-    same all day.
+    same all day. A scheduled run also carries the firing frame in that
+    turn; neither line is stored in the conversation.
     """
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
     moment, place = now(), zone()
     context = context_block(moment, place, system_locale())
     system = build_system_prompt(base, contents, context)
+    if scheduled:
+        history = with_scheduled_frame(history)
     return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
 
 
@@ -130,6 +162,7 @@ def keep_event(event: StreamEvent) -> StreamEvent | None:
 class _Outcome:
     event: Done | Error
     reply: str = ""
+    items: tuple[CardsItem, ...] = ()
 
 
 async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
@@ -166,6 +199,8 @@ async def _stream_run(
     store = RunStore(settings.database_path)
     text: list[str] = []
     prompt = plan.prompt()
+    if plan.prompt_version is not None:
+        await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     events = provider.stream(prompt.history, prompt.system, mcp)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
@@ -176,7 +211,7 @@ async def _stream_run(
         async for event in stream:
             if isinstance(event, Done):
                 reply = plan.finish_private_reply() if plan.finish_private_reply else "".join(text)
-                return _Outcome(event, reply)
+                return _Outcome(event, reply, run.activity.items())
             if isinstance(event, Error):
                 if plan.finish_private_reply is not None:
                     event = Error(event.code, "The provider could not complete this job.")
@@ -198,17 +233,55 @@ class StartFailure:
     desktop: bool
 
 
-type FinalizeRun = Callable[[Path, Run, Error | Done, str], bool]
+type FinalizeRun = Callable[[Path, Run, Error | Done, str, str | None, int | None], bool]
 
 
-def finish_existing_run(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
+def finish_existing_run(
+    path: Path,
+    run: Run,
+    event: Error | Done,
+    reply: str,
+    items_json: str | None = None,
+    items_schema: int | None = None,
+) -> bool:
     """Finish the scheduled/private path in one guarded transaction.
 
-    The reply, the terminal event and the status commit together (the
-    reply linked to the run), mirroring the chat path, so a crash between
-    them cannot leave a second terminal event for recovery to add.
+    The reply, its typed items, the terminal event and the status commit
+    together (the reply linked to the run), mirroring the chat path, so a
+    crash between them cannot leave a second terminal event for recovery to
+    add.
     """
-    return RunStore(path).finish_existing_run(run, event, reply)
+    return RunStore(path).finish_existing_run(run, event, reply, items_json, items_schema)
+
+
+def record_schedule_outcome(
+    database_path: Path, record: Run, event: Done | Error, desktop_failure: bool
+) -> int | None:
+    """Feed a scheduled run's outcome to its failure streak.
+
+    Returns the streak after a counted failure, else None. Counting
+    happens whether or not pushes are configured: the streak, and
+    switching off at its limit, are the schedule's own rule, not a
+    side effect of having an APNs key. A store failure is logged
+    and never touches the run's own outcome.
+    """
+    if record.schedule_id is None:
+        return None
+    try:
+        schedules = ScheduleStore(database_path)
+        if isinstance(event, Done):
+            schedules.record_success(record.schedule_id)
+            return None
+        if desktop_failure or not counts_toward_schedule_failure(event.code):
+            return None
+        return schedules.record_failure(record.schedule_id)
+    except Exception as error:
+        logger.warning(
+            "schedule_failure_record_failed",
+            extra={"schedule_id": record.schedule_id, "error": type(error).__name__},
+            exc_info=True,
+        )
+        return None
 
 
 async def execute_run(
@@ -250,19 +323,36 @@ async def execute_run(
             outcome = _Outcome(Error("transient", "provider failed"), "")
         finally:
             broker.end_run(run.run_id)
+    reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     # Never publish a terminal event while its tool token is still authorized.
     finalized = await asyncio.to_thread(
-        finalize, settings.database_path, record, outcome.event, outcome.reply
+        finalize,
+        settings.database_path,
+        record,
+        outcome.event,
+        reply,
+        items_json,
+        items_schema,
     )
     if not finalized:
         return
+    desktop_failure = failure is not None and failure.desktop
+    schedule_failures = await asyncio.to_thread(
+        record_schedule_outcome,
+        settings.database_path,
+        record,
+        outcome.event,
+        desktop_failure,
+    )
     if notify is not None:
         event = outcome.event
         try:
-            if isinstance(event, Error) and failure is not None and failure.desktop:
+            if isinstance(event, Error) and desktop_failure:
                 await notify.desktop_blocked(record, event.message, owner_visible)
             else:
-                await notify.run_ended(record, event, outcome.reply, owner_visible)
+                await notify.run_ended(
+                    record, event, outcome.reply, owner_visible, schedule_failures
+                )
         except Exception as error:
             # Nothing about a push may touch the run's own outcome.
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)

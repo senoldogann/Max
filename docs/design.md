@@ -67,9 +67,9 @@ is a lighter shade than its dark bubble and carries a dark glyph.
 | `amber` | `#B45309` / `#B45309` | `#FFFFFF` | `#B45309` / `#FCD34D` | `#FFFFFF` / `#111111` |
 
 The header avatar's size is small 56, medium 80 (default), large 96 or extra large 112 pt. Its
-background is System (the mascot fills the circle, as before) or one swatch: a disc in that swatch's
-bubble color with the mascot inset, so the color shows as a ring — the master frame and clips are
-opaque, so a disc directly behind them would be invisible. Links inside the owner's bubble take the
+background is System (the transparent mascot alone, nothing behind it) or one swatch: a disc in that
+swatch's bubble color behind the transparent mascot, which sits smaller inside it. The clips and the
+still are transparent, so the disc shows behind and around the elf. Links inside the owner's bubble take the
 bubble's text color; assistant links take the accent.
 
 ## Type scale
@@ -106,14 +106,17 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 
 - Screen side margin 16; list row vertical padding 14; gap between sections 32.
 - Radius: chat bubble 22, grouped card 24, sheet 32, image card 24, capsule controls fully rounded.
-- Circular corner buttons and the avatar sit in a tight top safe-area bar (`safeAreaBar`, which is what makes the
+- Circular corner buttons and the avatar sit over a tight top safe-area bar (`safeAreaBar`, which is what makes the
   scroll view draw its soft edge under them; a plain inset does not), not in `ToolbarItem` placements: the
   system toolbar clips the 80 pt avatar to its bar height and draws its glass capsule behind the circles, which
-  shows a second ring. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
+  shows a second ring. The bar holds only clear space of the chrome's height and the chrome is an overlay at the
+  same place, because the bar's container clips what draws above it, and the avatar's jumps and rings do. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
   the reference draws them all at one size. Chrome and sheet circles are one `surface` fill with a hairline
   `separator` border and a soft shadow (opacity 0.08, radius 8, y 2). The drawer casts a soft shadow to its right,
   on its background only (opacity 0.12, radius 16, x 6). Never use glass for bubbles or cards.
-- Avatar: 80 pt circle at the top center of every main screen; name pill overlaps its bottom edge by 12 pt.
+- Avatar: the transparent elf, 80 pt square at the top center of every main screen. The elf is never clipped: a
+  jump, a ring or a sparkle draws past the square (framing in `docs/avatar-motion.md`). The name pill tucks 4 pt
+  under the square, below the elf's feet, so it never covers the elf.
 - Bottom tab bar: the system `TabView` (iOS 26 already draws it as a floating glass capsule) with the icon-only tabs
   (4 while Library is hidden) and `.tabBarMinimizeBehavior(.never)`. No custom tab bar, and the live screen is never
   clipped at its own bounds, so the capsule keeps its full height above the home indicator. The tab view's tint is
@@ -165,7 +168,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   row, "Create space", the settings rows other than Devices, Permissions and Appearance, the profile's share circle
   and edit badge, and the composer's `plus`. Each comes back with its working screen.
 - **Main chrome:** top-left menu button, top-center avatar + name pill, top-right context button (more, filters, or
-  an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
+  an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill sits under the elf's feet, and
   the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
   edge with the platform soft scroll-edge effect, so rows fade instead of cutting off under it. The two circles are
   44 pt, and every touch target is at least 44 pt. The name pill is one `surface` shape with a hairline `separator`

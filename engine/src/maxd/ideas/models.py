@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from maxd.schedules.models import Cron, Prompt, Zone
+from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
 
@@ -25,6 +26,8 @@ def _one_line(value: str) -> str:
 def _cron(value: str) -> str:
     if not valid_cron(value):
         raise ValueError("Use a five-field cron expression.")
+    if not cron_respects_min_gap(value):
+        raise ValueError("Schedule at least 15 minutes between runs.")
     return " ".join(value.split())
 
 

@@ -1,0 +1,74 @@
+"""The gated page read the browser's read tools share: look, find and screenshot."""
+
+import logging
+from collections.abc import Awaitable, Callable
+
+from playwright.async_api import Error as PlaywrightError
+
+from maxd.action_identity import TARGET_CHANGED
+from maxd.agent.run_context import RunContext
+from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
+from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.registry import ToolResult
+from maxd.browser.driver import BrowserDriverError
+from maxd.browser.service import BrowserService
+from maxd.browser.view import BrowserView
+from maxd.local_network import is_engine_url
+
+_LOG = logging.getLogger(__name__)
+
+ENGINE_PAGE = "Max does not open or read its own engine's pages."
+
+
+def changed() -> ToolResult:
+    return ToolResult(TARGET_CHANGED, True)
+
+
+async def gated_read(
+    browser: BrowserService,
+    gate: Gate,
+    run: RunContext,
+    tool: str,
+    refusal: str,
+    read: Callable[[BrowserView], Awaitable[ToolResult]],
+) -> ToolResult:
+    """Read the run's current page through the gate, as a look.
+
+    The gate sees the page's URL and whether it was served locally; the
+    read runs only if the page is still the one the gate judged.
+    """
+    async with browser.actions(run.run_id):
+        view = browser.view(run.run_id)
+        previous_epoch = view.epoch
+        try:
+            url = await view.current_url()
+            served_locally = await view.served_locally()
+        except BrowserDriverError:
+            url = None  # The lazy browser has not started yet.
+            served_locally = False
+    if url is not None and is_engine_url(url, browser.engine_ports):
+        return ToolResult(ENGINE_PAGE, True)
+    target = ToolTarget(url or "about:blank", "look", local_network=served_locally)
+    decision = await gate.check(run, tool, target)
+    async with browser.actions(run.run_id):
+        if view.epoch != previous_epoch:
+            return changed()
+        try:
+            if denied := decision.refusal(refusal):
+                return ToolResult(denied, True)
+            await browser.session()
+            if url is not None and (
+                view.epoch != previous_epoch or await view.current_url() != url
+            ):
+                return changed()
+            if denied := decision.refusal(refusal):
+                return ToolResult(denied, True)
+            return await read(view)
+        except PlaywrightError as error:
+            reason = log_browser_failure(tool, error)
+            return ToolResult(
+                f"The browser could not read this page: {reason}.{closed_hint(reason)}", True
+            )
+        except BrowserDriverError as error:
+            _LOG.warning("browser_tool_failed", extra={"tool": tool, "error": str(error)})
+            return ToolResult(f"The browser could not read this page: {error}.", True)

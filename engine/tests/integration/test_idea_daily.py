@@ -12,6 +12,7 @@ import pytest
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
+from maxd.ideas.routine import morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
@@ -129,7 +130,8 @@ def test_a_failed_daily_attempt_is_not_retried_every_tick(
             generation.daily(now + timedelta(minutes=minute))
 
     assert provider.count == 0
-    assert generation.store.list_open() == []
+    # Only the built-in morning summary starter, which needs no memory.
+    assert [idea.spec for idea in generation.store.list_open()] == [morning_summary_idea("tr-TR")]
     records = [
         record for record in caplog.records if record.getMessage() == "idea_daily_unavailable"
     ]

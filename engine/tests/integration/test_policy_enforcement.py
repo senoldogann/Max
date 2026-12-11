@@ -35,7 +35,9 @@ from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.store import DeviceTokenStore
 from maxd.store.policy import CategoryId
+from support.mcp_client import mcp_http_client
 from support.policy_fixture import PolicyFixture
+from support.waits import HANG_GUARD_SECONDS
 
 _SEND = ToolTarget("https://mail.example/", "click", "button", "Send reply")
 
@@ -99,7 +101,7 @@ def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
         [pending] = fixture.store.list(["pending"], 10)
         assert pending.category == "send"
         assert pending.categories == ("web_browsing", "send")
-        assert fixture.broker.decide(pending.id, True, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
         assert (await task).allowed
 
         fixture.set_policy("send", "block")
@@ -124,7 +126,7 @@ def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
         [pending] = fixture.store.list(["pending"], 10)
         assert pending.categories == ("desktop_control", "send")
         assert pending.category == "send"
-        assert fixture.broker.decide(pending.id, False, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, False, fixture.device_id, None) is not None
         assert not (await task).allowed
 
         # A Desktop Block refuses without a card, even while Send asks.
@@ -207,7 +209,9 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         fixture = PolicyFixture(tmp_path, 30)
         fixture.set_policy("send", "ask")
         # The app first: startup recovery would expire a card made before it.
-        browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
+        browser = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        )
         registry = MemoryTools(
             MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate, tmp_path / "memory-backups"
         ).registry()
@@ -238,7 +242,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 },
             )
             assert patched.status_code == 200
-        decision = await asyncio.wait_for(task, 2)
+        decision = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
         assert not decision.allowed
         assert "Blocked by permissions: send" in decision.reason
         [expired] = fixture.store.list(["expired"], 10)
@@ -257,7 +261,7 @@ async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
     server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
     task = asyncio.create_task(server.serve(sockets=[listener]))
     try:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not server.started:
                 await asyncio.sleep(0.01)
         yield
@@ -300,7 +304,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         driver = _Driver()
         service = DesktopService(driver)
         browser = BrowserService(
-            BrowserConfig(tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,
             HANDOFF_KEEP_SECONDS,
         )
@@ -325,10 +329,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
             port = listener.getsockname()[1]
             async with (
                 _serve(listener, app),
-                httpx.AsyncClient(
-                    headers={"Authorization": f"Bearer {fixture.token_for(run)}"},
-                    trust_env=False,
-                ) as authorized,
+                mcp_http_client(fixture.token_for(run)) as authorized,
                 streamable_http_client(
                     f"http://127.0.0.1:{port}{MCP_PATH}", http_client=authorized
                 ) as (read, write, _),

@@ -36,6 +36,7 @@ def classifier_target(tool: str, target: ToolTarget) -> GateTarget:
         key=target.key or "",
         form_fields=tuple(FormField(name=name) for name in target.fields),
         typed_text=_bounded_typed_text(target.text),
+        local_network=target.local_network,
     )
 
 

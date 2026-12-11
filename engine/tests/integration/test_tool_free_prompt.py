@@ -16,6 +16,8 @@ from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import PolicyStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _desktop_ready() -> None:
@@ -46,7 +48,7 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
         )
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not provider.prompts or launcher.tasks:
                 await asyncio.sleep(0.01)
         await launcher.close()
@@ -69,7 +71,12 @@ def test_a_run_without_tools_gets_the_tool_free_prompt(tmp_path: Path) -> None:
 
 
 def test_a_run_with_tools_keeps_the_tool_instructions(tmp_path: Path) -> None:
-    access = RunToolAccess("http://127.0.0.1:1/mcp", RunTokens(), web_search=False)
+    access = RunToolAccess(
+        "http://127.0.0.1:1/mcp",
+        RunTokens(),
+        web_search=False,
+        policy=PolicyStore(tmp_path / "maxd.sqlite3"),
+    )
     prompt = _chat_prompt(tmp_path, access)
     assert "memory_append" in prompt
     assert "duckduckgo" in prompt
