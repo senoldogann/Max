@@ -1,9 +1,15 @@
 import SwiftUI
 import MaxKit
 
-/// Settings → Devices: the same device list as the Mac. The current paired
-/// device can unpair itself, which revokes it on maxd and clears the
-/// Keychain, returning the app to the pairing screen.
+/// Settings → Devices: the same device list as the Mac, worded from the
+/// phone's side. Each row has an options button to rename it. The current
+/// paired device can unpair itself from its own card under the list, which
+/// revokes it on maxd and clears the Keychain, returning the app to the
+/// pairing screen.
+///
+/// A load that fails with nothing on screen is a full-area state; a rename
+/// or unpair that fails keeps the list and shows one inline error under the
+/// header whose Try again repeats that step.
 struct DevicesSettingsView: View {
 
     let connection: IOSConnection
@@ -14,7 +20,10 @@ struct DevicesSettingsView: View {
     let unavailableButton: IOSUnavailableButton?
 
     @State private var devices: [Device]?
-    @State private var failure: String?
+    @State private var loadFailure: String?
+    @State private var isLoading = false
+    @State private var stepFailure: DeviceStepFailure?
+    @State private var isRetryingStep = false
     @State private var isUnpairPresented = false
     @State private var renaming: Device?
     @State private var renameText = ""
@@ -31,7 +40,8 @@ struct DevicesSettingsView: View {
 
     var body: some View {
         content
-            .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+            .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
+            .environment(\.maxStateFill, .groupedSurface)
             .settingsHeader(
                 title: String(localized: "Devices"),
                 buttonIcon: .back,
@@ -47,9 +57,15 @@ struct DevicesSettingsView: View {
                 isPresented: $isUnpairPresented
             ) {
                 Button(String(localized: "Unpair this iPhone"), role: .destructive) {
-                    Task { await unpair() }
+                    Task { await run(.unpair) }
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {}
+            } message: {
+                Text(
+                    verbatim: String(
+                        localized: "Max on your Mac will stop accepting this iPhone. You can pair it again from the Mac."
+                    )
+                )
             }
             .alert(
                 Text(verbatim: String(localized: "Rename device")),
@@ -57,7 +73,7 @@ struct DevicesSettingsView: View {
             ) {
                 TextField(String(localized: "Device name"), text: $renameText)
                 Button(String(localized: "Save")) {
-                    Task { await rename() }
+                    submitRename()
                 }
                 .disabled(deviceRenameName(renameText) == nil)
                 Button(String(localized: "Cancel"), role: .cancel) {}
@@ -71,22 +87,6 @@ struct DevicesSettingsView: View {
                 if !isPresented { renaming = nil }
             }
         )
-    }
-
-    /// Renames the device in maxd, then reloads so the row shows the new
-    /// name on both apps.
-    private func rename() async {
-        guard case .connected(let client, _) = connection,
-            let device = renaming,
-            let name = deviceRenameName(renameText)
-        else { return }
-        renaming = nil
-        do {
-            try await client.renameDevice(id: device.id, name: name)
-            await load()
-        } catch {
-            failure = ownerFacingErrorText(for: error)
-        }
     }
 
     @ViewBuilder
@@ -104,21 +104,21 @@ struct DevicesSettingsView: View {
             )
         case .connected:
             if let devices {
+                list(devices)
+            } else if let loadFailure {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        card(rows: devices)
-                        if currentPairedDevice != nil {
-                            unpairButton
-                        }
-                        if let failure {
-                            MaxTheme.verbatim(failure, style: .body, color: .destructive)
-                        }
-                    }
-                    .padding(MaxTheme.Spacing.screenMargin)
+                    MaxStateView(
+                        icon: .alert,
+                        title: "Couldn’t load devices",
+                        failure: loadFailure,
+                        action: MaxStateAction(
+                            title: "Try again", isRunning: isLoading,
+                            perform: { Task { await load() } }
+                        )
+                    )
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 }
                 .scrollIndicators(.hidden)
-            } else if let failure {
-                errorView(failure)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -127,125 +127,138 @@ struct DevicesSettingsView: View {
         }
     }
 
+    private func list(_ devices: [Device]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: MaxTheme.Spacing.settingsSectionGap) {
+                if let stepFailure {
+                    MaxInlineError(
+                        message: stepFailure.message,
+                        action: MaxStateAction(
+                            title: "Try again", isRunning: isRetryingStep,
+                            perform: { Task { await run(stepFailure.step) } }
+                        )
+                    )
+                }
+                SettingsCard {
+                    ForEach(devices) { device in
+                        DeviceSettingsRow(device: device) {
+                            renameText = device.name
+                            renaming = device
+                        }
+                        if device.id != devices.last?.id {
+                            SettingsDivider()
+                        }
+                    }
+                }
+                if currentPairedDevice != nil {
+                    unpairCard
+                }
+            }
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, MaxTheme.Spacing.screenMargin)
+        }
+        .scrollIndicators(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+    }
+
     private var currentPairedDevice: Device? {
         devices?.first(where: { $0.current && $0.kind == .paired })
     }
 
-    private var unpairButton: some View {
-        Button(role: .destructive) {
-            isUnpairPresented = true
-        } label: {
-            MaxTheme.text("Unpair this iPhone", style: .body, color: .destructive)
-                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                .padding(.vertical, 10)
-                .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func errorView(_ failure: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MaxTheme.verbatim(failure, style: .body, color: .destructive)
-                .textSelection(.enabled)
-            Button {
-                Task { await load() }
+    /// The destructive action as its own one-row card, a section below the
+    /// list, the way iOS settings place a reset or sign-out row.
+    private var unpairCard: some View {
+        SettingsCard {
+            Button(role: .destructive) {
+                isUnpairPresented = true
             } label: {
-                MaxTheme.text("Try again", style: .body)
-                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                    .padding(.vertical, 10)
-                    .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-                    .contentShape(Capsule())
+                MaxTheme.text("Unpair this iPhone", style: .body, color: .destructiveText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .settingsRowFrame()
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(MaxTheme.Spacing.screenMargin)
     }
 
     private func load() async {
         guard case .connected(let client, _) = connection else { return }
+        isLoading = true
+        defer { isLoading = false }
         do {
             devices = try await client.devices()
-            failure = nil
+            loadFailure = nil
         } catch {
             if !Task.isCancelled {
-                failure = ownerFacingErrorText(for: error)
+                loadFailure = ownerFacingErrorText(for: error)
             }
         }
     }
 
-    /// Revokes this device on maxd and clears the Keychain. On failure the
-    /// pairing stays, so the owner can try again.
-    private func unpair() async {
-        guard case .connected(let client, _) = connection,
-            let device = currentPairedDevice
-        else { return }
+    private func submitRename() {
+        guard let device = renaming, let name = deviceRenameName(renameText) else { return }
+        renaming = nil
+        Task { await run(.rename(id: device.id, name: name)) }
+    }
+
+    /// Runs one step against maxd, keeping the list on screen. A failure
+    /// stays as the inline error, whose Try again runs the same step.
+    private func run(_ step: DeviceStep) async {
+        guard case .connected(let client, _) = connection else { return }
+        isRetryingStep = true
+        defer { isRetryingStep = false }
         do {
-            try await client.revokeDevice(id: device.id)
+            switch step {
+            case .rename(let id, let name):
+                try await client.renameDevice(id: id, name: name)
+                stepFailure = nil
+                await load()
+            case .unpair:
+                guard let device = currentPairedDevice else { return }
+                try await client.revokeDevice(id: device.id)
+                try await forgetPairing()
+            case .forgetPairing:
+                try await forgetPairing()
+            }
+        } catch let failure as ForgetPairingFailure {
+            // maxd already revoked this iPhone; only the Keychain is left.
+            stepFailure = DeviceStepFailure(
+                step: .forgetPairing, message: ownerFacingErrorText(for: failure.underlying)
+            )
         } catch {
-            failure = ownerFacingErrorText(for: error)
-            return
+            stepFailure = DeviceStepFailure(step: step, message: ownerFacingErrorText(for: error))
         }
+    }
+
+    /// Clears the Keychain after maxd revoked this iPhone, then hands the
+    /// app back to the pairing screen.
+    private func forgetPairing() async throws {
         do {
             try PairedDeviceStore.clear()
         } catch {
-            failure = ownerFacingErrorText(for: error)
-            return
+            throw ForgetPairingFailure(underlying: error)
         }
+        stepFailure = nil
         onUnpaired()
     }
+}
 
-    private func card(rows: [Device]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(rows) { row in
-                rowContent(row)
-                if row.id != rows.last?.id {
-                    RowDivider().padding(.leading, MaxTheme.Spacing.screenMargin)
-                }
-            }
-        }
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
-    }
+/// A step on the Devices page that can fail and be tried again.
+enum DeviceStep: Equatable {
+    case rename(id: Int, name: String)
+    /// Revoke this iPhone on maxd, then forget the pairing here.
+    case unpair
+    /// maxd revoked this iPhone but the Keychain still holds its pairing.
+    case forgetPairing
+}
 
-    private func rowContent(_ device: Device) -> some View {
-        let presentation = deviceRowPresentation(
-            for: device, now: Date(), calendar: .current, locale: .current
-        )
-        return HStack(spacing: 12) {
-            presentation.icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(presentation.nameText, style: .body)
-                    .lineLimit(1)
-                MaxTheme.verbatim(
-                    presentation.subtitleText(
-                        thisDeviceText: String(localized: "This device")
-                    ),
-                    style: .rowSubtitle
-                )
-                .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-        }
-        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .accessibilityElement(children: .combine)
-        .contextMenu {
-            Button(String(localized: "Rename")) {
-                renameText = device.name
-                renaming = device
-            }
-        }
-    }
+/// A failed step and the owner-facing sentence for it.
+struct DeviceStepFailure: Equatable {
+    let step: DeviceStep
+    let message: String
+}
+
+/// The Keychain refused to forget a pairing maxd already revoked.
+private struct ForgetPairingFailure: Error {
+    let underlying: any Error
 }

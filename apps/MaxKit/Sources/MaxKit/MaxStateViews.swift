@@ -32,6 +32,7 @@ public struct MaxStateView: View {
     private let title: LocalizedStringResource
     private let message: Message?
     private let action: MaxStateAction?
+    @Environment(\.maxStateFill) private var fill
 
     /// An empty or informational state whose message comes from a catalog.
     public init(
@@ -64,7 +65,7 @@ public struct MaxStateView: View {
                 .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: MaxStateMetrics.iconCircle, height: MaxStateMetrics.iconCircle)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
+                .background(fill.color, in: Circle())
                 .accessibilityHidden(true)
             MaxTheme.text(title, style: .rowTitle)
                 .multilineTextAlignment(.center)
@@ -103,6 +104,7 @@ public struct MaxStateView: View {
 public struct MaxInlineError: View {
     private let message: String
     private let action: MaxStateAction
+    @Environment(\.maxStateFill) private var fill
 
     public init(message: String, action: MaxStateAction) {
         self.message = message
@@ -137,7 +139,7 @@ public struct MaxInlineError: View {
         }
         .padding(.horizontal, 14)
         .background(
-            MaxTheme.ColorToken.surfaceMuted.color,
+            fill.color,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
         .accessibilityElement(children: .combine)
@@ -148,6 +150,7 @@ public struct MaxInlineError: View {
 /// name-pill style, a spinner in place of the label while it runs.
 struct MaxStateButton: View {
     let action: MaxStateAction
+    @Environment(\.maxStateFill) private var fill
 
     var body: some View {
         Button(action: action.perform) {
@@ -160,7 +163,7 @@ struct MaxStateButton: View {
             }
             .padding(.horizontal, 20)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+            .background(fill.color, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -175,6 +178,13 @@ public struct MaxPressedOpacityStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
+}
+
+extension EnvironmentValues {
+    /// The fill of a state's icon circle, inline error and action capsule:
+    /// `surfaceMuted` on a screen's `background`, `groupedSurface` on a grouped
+    /// settings page, where `surfaceMuted` would match the page in light mode.
+    @Entry public var maxStateFill: MaxTheme.ColorToken = .surfaceMuted
 }
 
 /// The measures of the shared states, from `docs/design.md`, "States".

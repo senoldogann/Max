@@ -52,6 +52,10 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case alarmClock = "alarm-clock"
     case lock = "lock"
     case userPlus = "user-plus"
+    /// The shake-to-report switch in iOS Settings.
+    case vibrate = "vibrate"
+    /// The row that opens the problem report.
+    case reportProblem = "message-square-warning"
 
     // Goal categories
     case heart = "heart"

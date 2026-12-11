@@ -18,6 +18,9 @@ struct MaxIOSApp: App {
             )
                 .appearanceSettings(appearance)
                 .tint(Color(pair: appearance.tokens.accent))
+                // Every switch gets a green track: the ink tint would put the
+                // white knob on a near-white track in dark mode.
+                .toggleStyle(.maxSwitch)
                 .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
     }
