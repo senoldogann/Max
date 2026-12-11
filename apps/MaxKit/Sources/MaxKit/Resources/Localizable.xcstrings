@@ -1963,18 +1963,18 @@
         }
       }
     },
-    "Max is not using the browser" : {
+    "Max is not using the browser right now" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max is not using the browser"
+            "value" : "Max is not using the browser right now"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max tarayıcıyı kullanmıyor"
+            "value" : "Max şu an tarayıcıyı kullanmıyor"
           }
         }
       }
@@ -3391,6 +3391,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sesli görüşme açık"
+          }
+        }
+      }
+    },
+    "Waiting for the browser…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the browser…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarayıcı bekleniyor…"
           }
         }
       }

@@ -28,8 +28,16 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub, FrameType, StreamKind, decode_frame
 from maxd.live import browser as live_browser
+from maxd.live.browser import BrowserIdle
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+
+
+def _frame_bytes(item: bytes | BrowserIdle) -> bytes:
+    """The queued item as a frame; an idle state here fails the test."""
+    assert isinstance(item, bytes), item
+    return item
+
 
 PAGE = """<!doctype html>
 <html><head><title>Live</title><style>
@@ -242,7 +250,10 @@ def test_live_recovers_after_its_page_closes(
         try:
             assert not (await tools.navigate(run_context, {"url": url})).is_error
             first = await hub.subscribe(640, 400)
-            assert decode_frame(await asyncio.wait_for(first.get(), 4)).stream is StreamKind.BROWSER
+            assert (
+                decode_frame(_frame_bytes(await asyncio.wait_for(first.get(), 4))).stream
+                is StreamKind.BROWSER
+            )
             session = await browser.session()
             page = session._page  # pyright: ignore[reportPrivateUsage]
             assert page is not None
@@ -253,14 +264,28 @@ def test_live_recovers_after_its_page_closes(
             else:
                 watcher = first
             # The original CDP handle cannot produce a frame for the new page.
-            # Wait for the new shared page as well as a frame, not a buffered one.
+            # The replacement page is blank, so the watcher is told the browser
+            # is idle; frames resume once a run navigates it.
             async with asyncio.timeout(6):
                 while session._page is page:  # pyright: ignore[reportPrivateUsage]
                     await asyncio.sleep(0.01)
-                assert decode_frame(await watcher.get()).stream is StreamKind.BROWSER
+                while (await watcher.get()) != BrowserIdle(True):
+                    pass
             look = await tools.look(run_context, {})
             assert not look.is_error, look.text
             assert 'url="about:blank"' in look.text
+            if reopen:
+                # The URL probe is off here, and it is what ends the idle state.
+                return
+            assert not (await tools.navigate(run_context, {"url": url})).is_error
+            async with asyncio.timeout(6):
+                item = await watcher.get()
+                while isinstance(item, BrowserIdle):
+                    item = await watcher.get()
+                assert decode_frame(item).stream is StreamKind.BROWSER
+            look = await tools.look(run_context, {})
+            assert not look.is_error, look.text
+            assert 'url="about:blank"' not in look.text
         finally:
             await hub.close()
             await browser.close()
