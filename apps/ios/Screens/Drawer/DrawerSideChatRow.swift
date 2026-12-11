@@ -28,6 +28,10 @@ struct DrawerSideChatRow: View {
     /// True while a drag is in flight; its reset also covers a drag the
     /// scroll view cancelled, which never reports an end.
     @GestureState private var isDragging = false
+    /// Until when the row's tap is ignored: far in the future while a swipe
+    /// is in flight, then `DrawerSwipe.tapSuppressionAfterSwipe` past its
+    /// end, so the swipe's own touch-up never opens the chat.
+    @State private var tapSuppressedUntil = Date.distantPast
 
     var body: some View {
         rowButton
@@ -67,6 +71,7 @@ struct DrawerSideChatRow: View {
                     translationHeight: value.translation.height
                 )
                 guard swipeAxis == .horizontal else { return }
+                tapSuppressedUntil = .distantFuture
                 dragWidth = value.translation.width
                 predictedWidth = value.predictedEndTranslation.width
             }
@@ -80,6 +85,9 @@ struct DrawerSideChatRow: View {
             isRevealed: isDeleteRevealed, predictedWidth: predictedWidth
         )
         swipeAxis = .undecided
+        if wasSwipe {
+            tapSuppressedUntil = Date().addingTimeInterval(DrawerSwipe.tapSuppressionAfterSwipe)
+        }
         withAnimation(.snappy(duration: 0.2)) {
             dragWidth = 0
             if wasSwipe { isDeleteRevealed = reveals }
@@ -94,6 +102,7 @@ struct DrawerSideChatRow: View {
 
     private var rowButton: some View {
         Button {
+            if Date() < tapSuppressedUntil { return }
             if isDeleteRevealed {
                 withAnimation(.snappy(duration: 0.2)) { isDeleteRevealed = false }
             } else {

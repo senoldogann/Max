@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// The axis a drag on a drawer row was read as. Decided once, on the drag's
 /// first reported movement, and kept until the finger lifts: a drag that
@@ -20,6 +21,11 @@ public enum DrawerSwipe {
     /// How many times wider than tall the first movement must be to count
     /// as a swipe; anything steeper (about 34° or more) is the scroll.
     public static let horizontalBias: CGFloat = 1.5
+
+    /// How long after a swipe ends the row's tap stays ignored. The row is a
+    /// `Button`, and it still fires on the swipe's touch-up, which would open
+    /// the chat and close the drawer before Delete can be tapped.
+    public static let tapSuppressionAfterSwipe: TimeInterval = 0.4
 
     /// Locks the axis on the first movement and keeps it afterwards.
     public static func axis(

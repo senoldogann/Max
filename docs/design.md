@@ -207,9 +207,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
   its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, a swipe left reveals
   Delete, and a long press offers Rename (a new title, 1 to 120 characters, saved with `PATCH`) and Delete chat.
-  The swipe locks to the first movement's direction, so a vertical drag stays the drawer's scroll; VoiceOver
-  offers Delete chat as a row action. Deleting asks first ("Delete this chat?" naming the chat, destructive
-  Delete) and then sends `DELETE`; a chat still working is refused and the failure line says to stop it first.
+  The swipe locks to the first movement's direction, so a vertical drag stays the drawer's scroll, and its
+  touch-up never opens the chat; VoiceOver offers Delete chat as a row action. Deleting asks first in an alert
+  ("Delete this chat?" naming the chat, Cancel, then a destructive Delete) and then sends `DELETE`; a chat still working is refused and the failure line says to stop it first.
   The caption "Chats you start will show up here." stays when there are none; while the Mac cannot be reached
   the caption says the chats come back with the connection, and search and compose are dimmed and disabled.
   The upper part scrolls when the list grows, so the footer stays. Footer: settings circle, search capsule,
