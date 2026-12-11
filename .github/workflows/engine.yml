@@ -13,7 +13,10 @@ permissions:
 
 concurrency:
   group: engine-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a push to main: changed.sh diffs against github.event.before,
+  # so a cancelled main run whose next push touches other paths would leave
+  # its changes untested. Pull requests still cancel superseded runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:

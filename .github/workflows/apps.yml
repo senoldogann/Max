@@ -3,6 +3,8 @@ name: apps
 # Runs on every pull request so "build and test the apps" can be required on main:
 # when no app inputs changed, the jobs are skipped, and skipped jobs pass.
 # The UI suites launch a real maxd, so API and store changes are app inputs too.
+# The Mac app bundles the engine, so any engine source or lockfile change also
+# runs the Mac build and its install smoke (the mac output below).
 on:
   pull_request:
   push:
@@ -13,13 +15,17 @@ permissions:
 
 concurrency:
   group: apps-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a push to main: changed.sh diffs against github.event.before,
+  # so a cancelled main run whose next push touches other paths would leave
+  # its changes untested. Pull requests still cancel superseded runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
       apps: ${{ steps.diff.outputs.apps }}
+      mac: ${{ steps.diff-mac.outputs.mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +34,12 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ .github/workflows/apps.yml .github/scripts/
+      # The Mac app bundles the engine (bundle_engine.sh), so an engine
+      # source or lockfile change must rebuild it even when no app file moved.
+      - id: diff-mac
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: .github/scripts/changed.sh "$BASE" mac apps/ assets/brand/ engine/src/ engine/uv.lock .github/workflows/apps.yml .github/scripts/
 
   maxkit:
     name: MaxKit tests
@@ -51,6 +63,42 @@ jobs:
         # The native build system copies Localizable.xcstrings without compiling it, so catalog
         # lookups fall back to the keys; Swift Build compiles it, as Swift 6.4 does by default.
         run: swift test --build-system swiftbuild
+
+  # Build the Mac app and smoke the engine it bundles: install-smoke.sh
+  # installs the bundled wheel with the bundled uv under a scratch HOME and
+  # starts the relocated maxd, so a broken bundle fails here instead of on
+  # the owner's Mac. Separate from ui-mac so it stays green (and readable)
+  # when the UI suites fail, and so an engine-only change runs it alone.
+  mac-build:
+    name: Mac build and install smoke
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show the toolchain
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: apps
+        run: xcodegen generate
+
+      - name: Build the Mac app
+        working-directory: apps
+        run: |
+          xcodebuild -project Max.xcodeproj -scheme MaxMac \
+            -destination 'generic/platform=macOS' -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Install smoke against the built Max.app
+        run: apps/scripts/install-smoke.sh "$RUNNER_TEMP/derived/Build/Products/Debug/Max.app"
 
   # The UI suites run as two jobs on two macOS runners (task 115), so the wall
   # time is the slower platform instead of the sum. Each job builds only its own
