@@ -46,6 +46,7 @@ public struct SchedulesScreen: View {
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
             .padding(.bottom, MaxTheme.Spacing.sectionGap)
+            .readableColumn()
         }
         .scrollIndicators(.hidden)
         .background(MaxTheme.ColorToken.background.color)

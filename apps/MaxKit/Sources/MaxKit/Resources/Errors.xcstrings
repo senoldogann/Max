@@ -144,6 +144,38 @@
           }
         }
       }
+    },
+    "Max hasn’t started on this Mac yet. Try again in a moment." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max hasn’t started on this Mac yet. Try again in a moment."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu Mac’te henüz başlamadı. Biraz sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Max isn’t answering on this Mac. Try again in a moment. If it keeps happening, quit Max and open it again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max isn’t answering on this Mac. Try again in a moment. If it keeps happening, quit Max and open it again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu Mac’te yanıt vermiyor. Biraz sonra tekrar dene. Sürerse Max’ten çık ve yeniden aç."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -1,20 +1,17 @@
 import Foundation
 import MaxKit
 
-/// A version mismatch: the side that must update, and the sentence that says so.
-struct MacUpdate: Equatable, Sendable {
-    let side: UpdateSide
-    let message: String
-}
-
 /// The local maxd the Mac app talks to, or why it cannot.
 enum MacConnection {
+    /// The first connect has not answered yet: nothing failed, so nothing
+    /// offers a retry.
+    case starting
     case ready(ChatSession, LiveViewModel, DesktopLiveViewModel, GoalsSession, MaxClient)
     /// maxd did not answer, but the chat can still open on its cached history.
-    case offline(ChatSession, String)
-    /// The engine's API version does not match this app's.
-    case needsUpdate(MacUpdate)
-    case unavailable(String)
+    case offline(ChatSession)
+    /// The engine's API version does not match this app's; the side to update.
+    case needsUpdate(UpdateSide)
+    case unavailable(LocalEngineProblem)
 
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
     static let engineURL = URL(string: "http://127.0.0.1:8770")
@@ -41,7 +38,7 @@ enum MacConnection {
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
             return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
         } catch {
-            return .unavailable(ownerFacingErrorText(for: error))
+            return .unavailable(localEngineProblem(for: error))
         }
     }
 
@@ -54,29 +51,13 @@ enum MacConnection {
             server = try await client.serverInfo()
         } catch {
             if isConnectionError(error) {
-                return .offline(chatSession(client: client), ownerFacingErrorText(for: error))
+                return .offline(chatSession(client: client))
             }
-            return .unavailable(ownerFacingErrorText(for: error))
+            return .unavailable(localEngineProblem(for: error))
         }
         switch updateSide(compatibility(server: server, client: .current)) {
-        case .mac:
-            return .needsUpdate(
-                MacUpdate(
-                    side: .mac,
-                    message: String(
-                        localized: "The engine speaks API version \(server.apiVersion); this app speaks \(ClientVersion.current.apiVersion)."
-                    )
-                )
-            )
-        case .app:
-            return .needsUpdate(
-                MacUpdate(
-                    side: .app,
-                    message: String(
-                        localized: "This app speaks API version \(ClientVersion.current.apiVersion); the engine speaks \(server.apiVersion)."
-                    )
-                )
-            )
+        case .some(let side):
+            return .needsUpdate(side)
         case nil:
             // Enroll this Mac's device-proof key once, in the
             // background: silent when a key already exists, when this
@@ -123,9 +104,9 @@ enum MacConnection {
 
     var session: ChatSession? {
         switch self {
-        case .ready(let session, _, _, _, _), .offline(let session, _):
+        case .ready(let session, _, _, _, _), .offline(let session):
             return session
-        case .needsUpdate, .unavailable:
+        case .starting, .needsUpdate, .unavailable:
             return nil
         }
     }

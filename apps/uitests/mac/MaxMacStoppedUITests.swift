@@ -8,8 +8,7 @@ import XCTest
 /// proves 8770/8771 are free (and never kills a maxd it did not
 /// start), hands the test a fresh, empty data directory, and runs
 /// this test through `run_signalled_test`. With no token file to
-/// read, the launch stops on "Max's engine is not running on this
-/// Mac." The test first presses Try again while maxd is still down
+/// read, the launch stops on "Max is not running". The test first presses Try again while maxd is still down
 /// (the failure path), then POSTs `stopped-ready` to the script's
 /// one-shot signal listener on 127.0.0.1:8772 -- the sandboxed test
 /// runner cannot write the signal file into the data directory

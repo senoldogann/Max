@@ -22,8 +22,10 @@ enum E2EHarness {
         static let composer = "Mesaj Gönder"
         /// Composer send button, MaxKit "Send".
         static let send = "Gönder"
-        /// Sidebar / tab chat destination, "Chat".
+        /// iOS tab chat destination and the chat activity rows name, "Chat".
         static let mainChat = "Ana sohbet"
+        /// Mac sidebar chat destination, "sidebar.chat".
+        static let sidebarChat = "Sohbet"
         /// Sidebar activity destination, "Activity".
         static let activity = "Etkinlik"
         /// Activity toolbar button, MaxKit "Refresh".
@@ -38,8 +40,10 @@ enum E2EHarness {
         static let notReachable = "Max’e ulaşılamıyor"
         /// Composer mic button when idle, "Record a voice message".
         static let record = "Sesli mesaj kaydet"
-        /// Approvals toolbar button (Mac) and profile segment (iOS), "Approvals".
+        /// Approvals inspector segment (Mac) and profile segment (iOS), "Approvals".
         static let approvals = "Onaylar"
+        /// Mac toolbar inspector toggle while the inspector is closed, "Show panel".
+        static let showPanel = "Paneli göster"
         /// Profile button, "Open the profile".
         static let openProfile = "Profili aç"
         /// Profile close button, "Close the profile".
@@ -130,17 +134,15 @@ enum E2EHarness {
     static func turnOnAskFirst(in app: XCUIApplication) {
         startNewChat(in: app)
         #if os(macOS)
-            let opener = app.buttons[Label.approvals].firstMatch
+            let opener = app.buttons[Label.showPanel].firstMatch
         #else
             let opener = app.buttons[Label.openProfile].firstMatch
         #endif
         XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         activate(opener)
-        #if os(iOS)
-            let segment = app.buttons[Label.approvals].firstMatch
-            XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
-            activate(segment)
-        #endif
+        let segment = app.buttons[Label.approvals].firstMatch
+        XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
+        activate(segment)
         let toggle = app.descendants(matching: .any)["ask-first-switch"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no ask-first switch")
         let enabled = NSPredicate(format: "isEnabled == true")

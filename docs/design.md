@@ -79,7 +79,7 @@ same text styles, which resolve to the smaller Mac sizes.
 
 | Style | iOS size / weight (text style) | Example |
 |---|---|---|
-| `screenTitle` | 28 semibold (`.title`) | "Goals", "Ideas", "Feed" |
+| `screenTitle` | 28 semibold (`.title`); on the Mac 26 bold (`.largeTitle`) | "Goals", "Ideas", "Feed" |
 | `profileName` | 22 semibold (`.title2`) | name heading the Soul and Memory segment, and the drawer title |
 | `profileHeaderName` | 20 semibold (`.title3`) | name under the avatar in the profile header |
 | `sheetTitle` | 17 semibold (`.headline`), centered | "Settings" |
@@ -149,7 +149,8 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
-    `chevron-down` (collapse the document viewer).
+    `chevron-down` (collapse the document viewer),
+  `panel-right` (Mac inspector).
 
 ## Screens and components
 
@@ -280,9 +281,27 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
 
 ## macOS
 
-Same color tokens and text styles; Mac conventions for size and controls. `NavigationSplitView` with the five tabs
-and the drawer's sections in the sidebar, the chat in the detail column, and the profile segments (Activity,
-Approvals, Live view, Schedules, Soul and Memory) in an `.inspector`. Settings is a `Settings` scene with a
+Same color tokens and text styles; Mac conventions for size and controls. `NavigationSplitView` with the
+destinations (Chat, Activity, Feed, Ideas, Goals, Schedules) and the side chats in the sidebar, the chat in the
+detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in an `.inspector`.
+
+- **Window:** the toolbar has no title and no background on every destination; each page carries its own
+  `screenTitle` and scrolls under the toolbar's buttons with the soft edge. The chat and every page sit in one
+  centered reading column at most 720 pt wide (`readableColumn()`), the composer's edges level with the bubbles.
+- **Sidebar:** avatar at 70% of the Appearance size with the name pill and status line under it; destination rows
+  32 pt tall with an 18 pt `textPrimary` glyph, ⌘1 to ⌘6; a "Search chats" field (28 pt, `surfaceMuted`,
+  radius 8, clear button); every chat newest first, the open one included. Selection is one quiet `surfaceMuted`
+  rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
+  starts at the same inset.
+- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
+  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
+- **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
+  text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
+  others `surfaceMuted` with `textPrimary`.
+- **Connection screens:** a spinner with "Starting Max…" until the first connect answers; then "Max is not
+  running" or "Max needs an update" as a `MaxStateView` with "Try again", centered in the detail column.
+
+Settings is a `Settings` scene with a
 sidebar of sections — Devices, Permissions and Appearance first, matching the iOS Settings list,
 then the Mac-only Dictation and Setup — Appearance is the shared screen, every other section a `Form(.grouped)`, opening on Devices. No 44 pt circles or 52 pt settings rows on the Mac; use standard toolbar buttons and list rows. A menu bar
 item shows status, the live view and the kill switch: a status line with a Lucide glyph and its tint

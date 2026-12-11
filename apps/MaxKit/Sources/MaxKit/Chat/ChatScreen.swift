@@ -61,6 +61,8 @@ public struct ChatScreen: View {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, 8)
         .padding(.bottom, 10)
+        // On the Mac, the composer's edges line up with the transcript column.
+        .readableColumn()
         // The card needs its shared model before it can render a frame: create
         // it when the card first shows, and keep it with the session after.
         .task(id: showsLiveBrowserCard(session.transcript)) {
@@ -133,6 +135,7 @@ public struct ChatScreen: View {
                     liveBrowserCard
                 }
                 .padding(MaxTheme.Spacing.screenMargin)
+                .readableColumn()
                 // A short chat sits at the bottom, next to the composer. This is layout, not
                 // the scroll anchor's alignment role: on macOS that role draws the rows at the
                 // bottom while clicks still land where they would sit at the top.

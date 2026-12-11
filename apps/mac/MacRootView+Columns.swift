@@ -1,9 +1,109 @@
 import MaxKit
 import SwiftUI
 
-/// The detail columns for the destinations beside the chat, split out
+/// The detail column for each destination and connection state, split out
 /// of `MacRootView.swift` so each file stays under the size rule.
 extension MacRootView {
+
+    @ViewBuilder
+    var detail: some View {
+        switch (selection, connection) {
+        case (_, .starting):
+            MacStartingScreen()
+        case (.activity, .ready(_, _, _, _, _)):
+            activityColumn
+        case (.feed, .ready(_, _, _, _, _)):
+            feedColumn
+        case (.ideas, .ready(_, _, _, _, _)):
+            ideasColumn
+        case (.chat, .ready(let session, let live, let desktop, _, let client)):
+            liveChat(session: session, live: live, desktop: desktop, client: client)
+        case (.goals, .ready(_, _, _, let goals, _)):
+            GoalsScreen(session: goals)
+        case (.schedules, .ready(_, _, _, _, _)):
+            schedulesColumn
+        case (.chat, .offline(let session)):
+            offlineChat(session: session)
+        case (_, .needsUpdate(let side)):
+            MacUpdateScreen(side: side, isRetrying: isRetrying, onTryAgain: retry)
+        case (_, .unavailable(let problem)):
+            MacNotRunningScreen(problem: problem, isRetrying: isRetrying, onTryAgain: retry)
+        case (_, .offline(_)):
+            MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
+        default:
+            // No destination is selected; every listed destination is built.
+            Color.clear
+        }
+    }
+
+    /// The live chat with its inspector and the one toolbar toggle for it.
+    private func liveChat(
+        session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
+    ) -> some View {
+        ChatScreen(session: session)
+            .onChange(of: session.connectionState) { _, state in
+                switch state {
+                case .lost:
+                    switchToOffline(session: session)
+                case .staleToken:
+                    Task { await connect() }
+                case .updateNeeded:
+                    // Re-probing lands on the needs-update screen the
+                    // version gate shows, naming the side to update.
+                    Task { await connect() }
+                case .live:
+                    break
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    inspectorToggle
+                }
+            }
+            .inspector(isPresented: $showInspector) {
+                MacInspector(
+                    panel: $inspectorPanel,
+                    isShown: showInspector,
+                    live: live,
+                    desktop: desktop,
+                    client: client,
+                    approvalsSession: approvalsSession,
+                    chatSession: session,
+                    highlightedApprovalID: highlightedApprovalID
+                )
+                .inspectorColumnWidth(min: 300, ideal: 360)
+            }
+    }
+
+    /// Shows or hides the inspector; the badge counts approvals waiting.
+    private var inspectorToggle: some View {
+        Button {
+            toggleInspector()
+        } label: {
+            Label {
+                Text(showInspector ? "Hide panel" : "Show panel")
+            } icon: {
+                MaxIcon.panelRight.image
+            }
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .help(showInspector ? "Hide panel" : "Show panel")
+        .badge(approvalNotifier.pendingCount)
+    }
+
+    /// The chat on its cached history. Its own line under the composer
+    /// offers the retry; a retry that reaches maxd turns the session live,
+    /// and the root then reconnects fully so Goals and Live come back.
+    private func offlineChat(session: ChatSession) -> some View {
+        ChatScreen(session: session)
+            .onChange(of: session.isConnected) { _, connected in
+                if connected { Task { await connect() } }
+            }
+            .onChange(of: session.connectionState) { _, state in
+                if state == .staleToken { Task { await connect() } }
+                if case .updateNeeded = state { Task { await connect() } }
+            }
+    }
 
     /// The schedules screen, or a short wait while its session is made.
     ///
@@ -39,7 +139,11 @@ extension MacRootView {
     @ViewBuilder
     var feedColumn: some View {
         if let feedSession {
-            MacFeedScreen(session: feedSession, onOpenConversation: openSideChat)
+            MacFeedScreen(
+                session: feedSession,
+                onOpenConversation: openSideChat,
+                onOpenSchedules: { selection = .schedules }
+            )
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
