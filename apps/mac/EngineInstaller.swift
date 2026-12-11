@@ -215,7 +215,9 @@ actor EngineInstaller {
             if flock(lock, LOCK_EX | LOCK_NB) == 0 { return lock }
             guard errno == EWOULDBLOCK else { throw posixFailure() }
             _ = try await launchctl(["kill", "SIGTERM", job], log: log, timeout: .seconds(10))
-            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            // maxd closes Chrome and its live view on the way out; with a browser
+            // open that took 10.6 s on the owner's Mac, past the old 10 s wait.
+            let deadline = ContinuousClock.now.advanced(by: .seconds(30))
             while ContinuousClock.now < deadline {
                 if flock(lock, LOCK_EX | LOCK_NB) == 0 { return lock }
                 guard errno == EWOULDBLOCK else { throw posixFailure() }
