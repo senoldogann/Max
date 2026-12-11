@@ -64,9 +64,19 @@ func dayFullMonthYearStyle(calendar: Calendar, locale: Locale) -> Date.VerbatimF
 /// The time of day in the locale's own clock, as the system time picker
 /// shows it: "9:00 AM" in US English, "09:00" in Turkish, in the
 /// calendar's timezone. A `Locale.current` carries the owner's 12- or
-/// 24-hour setting, so a row and the picker always agree.
+/// 24-hour setting, so a row and the picker always agree. A 24-hour clock
+/// always pads the hour ("09:00"): some systems' shortened Turkish style
+/// prints "9:00", which the picker never shows.
 func localeTimeStyle(calendar: Calendar, locale: Locale) -> Date.FormatStyle {
-    Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+    let base = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+    switch locale.hourCycle {
+    case .zeroToTwentyThree, .oneToTwentyFour:
+        return base.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+    default:
+        return Date.FormatStyle(
+            date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone
+        )
+    }
 }
 
 /// A wall-clock hour and minute (a cron slot) in the locale's own clock,
