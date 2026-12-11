@@ -72,7 +72,7 @@ extension MaxClient {
         switch error {
         case .http(let statusCode, _): return statusCode >= 500
         case .invalidResponse, .streamEndedEarly: return true
-        case .invalidURL, .decodingFailed: return false
+        case .invalidURL, .decodingFailed, .policy: return false
         }
     }
 
@@ -170,6 +170,7 @@ extension MaxClient {
             case .invalidResponse: return "invalid_response"
             case .invalidURL: return "invalid_url"
             case .streamEndedEarly: return "stream_ended_early"
+            case .policy(let failure): return "policy_\(failure.code)"
             }
         }
         if let urlError = error as? URLError {

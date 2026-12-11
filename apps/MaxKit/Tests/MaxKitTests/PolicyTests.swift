@@ -1,0 +1,300 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+final class PolicyTests: XCTestCase {
+    /// The example body from decision 1040.
+    private let sample = #"""
+    {"revision":3,"categories":[
+      {"id":"web_browsing","choice":"inherit","effective":{"ask_risky":"allow","full_auto":"allow"}},
+      {"id":"payment","choice":"ask","effective":{"ask_risky":"ask","full_auto":"ask"}},
+      {"id":"send","choice":"block","effective":{"ask_risky":"block","full_auto":"block"}}]}
+    """#
+
+    func testDecodesTheDecisionExample() throws {
+        let policy = try JSONDecoder().decode(PermissionPolicy.self, from: Data(sample.utf8))
+        XCTAssertEqual(policy.revision, 3)
+        XCTAssertEqual(policy.categories.map(\.id.rawValue), ["web_browsing", "payment", "send"])
+        XCTAssertEqual(policy.categories.map(\.choice), [.inherit, .ask, .block])
+        let payment = try XCTUnwrap(policy.category(.payment))
+        XCTAssertEqual(payment.effective.askRisky, .ask)
+        let send = try XCTUnwrap(policy.category(.send))
+        XCTAssertEqual(send.effective.fullAuto, .block)
+        XCTAssertNil(policy.category(.memory))
+    }
+
+    func testUnknownCategoryKeepsItsRawID() throws {
+        let wire = #"""
+        {"revision":1,"categories":[
+          {"id":"future_area","choice":"allow","effective":{"ask_risky":"allow","full_auto":"allow"}}]}
+        """#
+        let policy = try JSONDecoder().decode(PermissionPolicy.self, from: Data(wire.utf8))
+        let id = try XCTUnwrap(policy.categories.first).id
+        XCTAssertEqual(id, .unknown("future_area"))
+        XCTAssertEqual(id.rawValue, "future_area")
+        XCTAssertFalse(id.isRisky)
+    }
+
+    func testUnknownChoiceDecodesAsInvalid() throws {
+        let wire = #"""
+        {"revision":1,"categories":[
+          {"id":"memory","choice":"temporary","effective":{"ask_risky":"ask","full_auto":"ask"}}]}
+        """#
+        let policy = try JSONDecoder().decode(PermissionPolicy.self, from: Data(wire.utf8))
+        let choice = try XCTUnwrap(policy.categories.first).choice
+        XCTAssertEqual(choice, .invalid)
+        XCTAssertNil(choice.wireValue)
+    }
+
+    /// A newer engine's effect is not a rule this build knows, so it reads
+    /// as Block rather than widening what runs.
+    func testUnknownEffectFailsClosedAsBlock() throws {
+        let wire = #"""
+        {"revision":1,"categories":[
+          {"id":"memory","choice":"inherit","effective":{"ask_risky":"review","full_auto":"allow"}}]}
+        """#
+        let policy = try JSONDecoder().decode(PermissionPolicy.self, from: Data(wire.utf8))
+        let effects = try XCTUnwrap(policy.categories.first).effective
+        XCTAssertEqual(effects.askRisky, .block)
+        XCTAssertEqual(effects.fullAuto, .allow)
+    }
+
+    /// The whole table: seven categories, five current choices and four
+    /// choices a change can send.
+    func testLooseningTableCoversEveryCategoryAndChoice() {
+        for id in PolicyCategoryID.catalogOrder {
+            for current in PolicyChoice.allCases {
+                for updated in PolicyChoice.allCases where updated != .invalid {
+                    let category = PolicyCategory(
+                        id: id,
+                        choice: current,
+                        effective: PolicyEffects(askRisky: .allow, fullAuto: .allow)
+                    )
+                    XCTAssertEqual(
+                        isLoosening(category: category, newChoice: updated),
+                        expectedLoosening(
+                            current: current, updated: updated, risky: id.isRisky
+                        ),
+                        "\(id.rawValue): \(current.rawValue) -> \(updated.rawValue)"
+                    )
+                }
+            }
+        }
+    }
+
+    func testNamedLooseningExamples() {
+        func loosen(_ id: PolicyCategoryID, _ current: PolicyChoice, _ updated: PolicyChoice) -> Bool {
+            isLoosening(
+                category: PolicyCategory(
+                    id: id, choice: current,
+                    effective: PolicyEffects(askRisky: .allow, fullAuto: .allow)
+                ),
+                newChoice: updated
+            )
+        }
+        // Inherit asks for Payment, so allowing it loosens Ask Risky.
+        XCTAssertTrue(loosen(.payment, .inherit, .allow))
+        // Inherit allows Web browsing, so allowing it changes nothing.
+        XCTAssertFalse(loosen(.webBrowsing, .inherit, .allow))
+        // Block to Ask is still a loosening.
+        XCTAssertTrue(loosen(.delete, .block, .ask))
+        // Ask to Block always tightens.
+        XCTAssertFalse(loosen(.memory, .ask, .block))
+        // A corrupt stored value fails closed as Block, so sending Allow
+        // would loosen it.
+        XCTAssertTrue(loosen(.send, .invalid, .allow))
+    }
+
+    func testPatchSendsTheRevisionInIfMatch() async throws {
+        let client = makeClient()
+        PolicyEngine.body = sample
+        _ = try await client.setPolicyChoice(.block, for: .send, revision: 7)
+        let request = try XCTUnwrap(PolicyEngine.requests.first)
+        XCTAssertEqual(request.method, "PATCH")
+        XCTAssertEqual(request.path, "/v1/policy/categories/send")
+        XCTAssertEqual(request.ifMatch, "\"7\"")
+    }
+
+    func testPolicyReadsThePolicyPath() async throws {
+        let client = makeClient()
+        PolicyEngine.body = sample
+        let policy = try await client.policy()
+        XCTAssertEqual(policy.revision, 3)
+        let request = try XCTUnwrap(PolicyEngine.requests.first)
+        XCTAssertEqual(request.method, "GET")
+        XCTAssertEqual(request.path, "/v1/policy")
+    }
+
+    func testStaleRevisionMapsToTypedFailure() async throws {
+        let failure = try await policyError(
+            status: 412,
+            body: #"{"detail":{"code":"stale_revision","error":"the policy changed"}}"#
+        )
+        XCTAssertEqual(failure.reason, .staleRevision)
+        XCTAssertEqual(failure.code, "stale_revision")
+        XCTAssertEqual(failure.message, "the policy changed")
+        XCTAssertEqual(failure.statusCode, 412)
+    }
+
+    func testNeedsDeviceProofMapsToTypedFailure() async throws {
+        let failure = try await policyError(
+            status: 403,
+            body: #"{"detail":{"code":"needs_device_proof","error":"confirm with Touch ID"}}"#
+        )
+        XCTAssertEqual(failure.reason, .needsDeviceProof)
+        XCTAssertEqual(failure.statusCode, 403)
+    }
+
+    func testUnknownCategoryOnTheEngineMapsToTypedFailure() async throws {
+        let failure = try await policyError(
+            status: 422,
+            body: #"{"detail":{"code":"unknown_category","error":"no such category"}}"#
+        )
+        XCTAssertEqual(failure.reason, .unknownCategory)
+        XCTAssertEqual(failure.statusCode, 422)
+    }
+
+    /// A refusal the caller cannot handle stays an HTTP failure.
+    func testServerErrorStaysAnHTTPFailure() async {
+        let client = makeClient()
+        PolicyEngine.status = 500
+        PolicyEngine.body = #"{"detail":{"code":"boom","error":"server error"}}"#
+        do {
+            _ = try await client.setPolicyChoice(.ask, for: .memory, revision: 2)
+            XCTFail("a 500 must throw")
+        } catch let error as MaxClientError {
+            guard case .http(let statusCode, _) = error else {
+                return XCTFail("expected http, got \(error)")
+            }
+            XCTAssertEqual(statusCode, 500)
+        } catch {
+            XCTFail("expected MaxClientError, got \(error)")
+        }
+    }
+
+    /// A stored value this build does not know never reaches the engine.
+    func testInvalidChoiceThrowsWithoutARequest() async {
+        let client = makeClient()
+        do {
+            _ = try await client.setPolicyChoice(.invalid, for: .memory, revision: 1)
+            XCTFail("an invalid choice must not be sent")
+        } catch let error as MaxClientError {
+            guard case .policy(let failure) = error else {
+                return XCTFail("expected policy, got \(error)")
+            }
+            XCTAssertEqual(failure.reason, .unknownChoice)
+            XCTAssertTrue(PolicyEngine.requests.isEmpty)
+        } catch {
+            XCTFail("expected MaxClientError, got \(error)")
+        }
+    }
+
+    func testLabelsReadInEnglishAndTurkish() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        XCTAssertEqual(policyCategoryTitle(.desktopControl, locale: english), "Mac control")
+        XCTAssertEqual(policyCategoryTitle(.desktopControl, locale: turkish), "Mac'i kontrol etme")
+        XCTAssertEqual(policyCategoryTitle(.unknown("future_area"), locale: turkish), "future_area")
+        XCTAssertEqual(policyChoiceLabel(.inherit, locale: turkish), "Varsayılan")
+        XCTAssertEqual(policyChoiceLabel(.ask, locale: english), "Ask")
+        XCTAssertEqual(policyChoiceLabel(.invalid, locale: turkish), "Engelle")
+        XCTAssertEqual(policyComingSoonLabel(locale: turkish), "Yakında")
+        XCTAssertEqual(upcomingPermissionTitle(.connectors, locale: turkish), "Bağlantılar")
+    }
+
+    // MARK: - Helpers
+
+    /// The rule as `docs/permissions.md` states it, written out so the table
+    /// test does not read the code under test.
+    private func expectedEffect(
+        choice: PolicyChoice, risky: Bool, mode: PolicyMode
+    ) -> PolicyEffect {
+        switch (choice, mode) {
+        case (.allow, _): return .allow
+        case (.ask, _): return .ask
+        case (.block, _), (.invalid, _): return .block
+        case (.inherit, .fullAuto): return .allow
+        case (.inherit, .askRisky): return risky ? .ask : .allow
+        }
+    }
+
+    private func expectedLoosening(
+        current: PolicyChoice, updated: PolicyChoice, risky: Bool
+    ) -> Bool {
+        [PolicyMode.askRisky, .fullAuto].contains { mode in
+            let before = expectedEffect(choice: current, risky: risky, mode: mode)
+            let after = expectedEffect(choice: updated, risky: risky, mode: mode)
+            return after.strictness < before.strictness
+        }
+    }
+
+    private func makeClient() -> MaxClient {
+        PolicyEngine.reset()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PolicyEngine.self]
+        return MaxClient(
+            baseURL: URL(string: "http://maxd.test")!,
+            deviceToken: "test-token",
+            session: URLSession(configuration: configuration),
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+        )
+    }
+
+    /// The typed failure one refused `PATCH` produces.
+    private func policyError(status: Int, body: String) async throws -> PolicyFailure {
+        let client = makeClient()
+        PolicyEngine.status = status
+        PolicyEngine.body = body
+        do {
+            _ = try await client.setPolicyChoice(.ask, for: .memory, revision: 2)
+        } catch let error as MaxClientError {
+            guard case .policy(let failure) = error else {
+                XCTFail("expected policy, got \(error)")
+                throw error
+            }
+            return failure
+        }
+        XCTFail("a refusal must throw")
+        throw MaxClientError.invalidResponse
+    }
+}
+
+/// The smallest engine that answers one policy call and records what it got.
+private final class PolicyEngine: URLProtocol {
+    nonisolated(unsafe) static var status = 200
+    nonisolated(unsafe) static var body = "{}"
+    nonisolated(unsafe) static var requests: [(method: String, path: String, ifMatch: String?)] = []
+
+    static func reset() {
+        status = 200
+        body = "{}"
+        requests = []
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        Self.requests.append((
+            method: request.httpMethod ?? "GET",
+            path: request.url?.path ?? "",
+            ifMatch: request.value(forHTTPHeaderField: "If-Match")
+        ))
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: Self.status,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
