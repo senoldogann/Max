@@ -8,14 +8,18 @@ extension IOSRootView {
 
     /// A light dim over the live screen. The drawer slides over the screen, so the screen
     /// stays visible at the right edge and never turns into a grey blur.
+    /// A button, so VoiceOver announces it as one and a double-tap closes
+    /// the drawer; a tap gesture alone carries no button trait.
     var drawerScrim: some View {
-        Color.black
-            .opacity(MaxTheme.Shadow.scrimOpacity)
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture(perform: closeDrawer)
-            .accessibilityLabel("Close the menu")
-            .transition(.opacity)
+        Button(action: closeDrawer) {
+            Color.black
+                .opacity(MaxTheme.Shadow.scrimOpacity)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close the menu")
+        .transition(.opacity)
     }
 
     func drawer(width: CGFloat) -> some View {

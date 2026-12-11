@@ -165,7 +165,12 @@ public struct LiveBrowserView: View {
 
     public var body: some View {
         Group {
-            if let image = model.latestFrameImage, let frame = model.latestFrame,
+            if model.browserState.display == .reconnecting {
+                // The socket dropped and the client is retrying: the
+                // stale frame stays hidden, so a frozen picture never
+                // reads as live while the reconnect runs.
+                LiveStreamNotice(kind: .waiting(localized("Reconnecting…")), retry: retry)
+            } else if let image = model.latestFrameImage, let frame = model.latestFrame,
                 model.browserState.display == .live
             {
                 VStack(alignment: .leading, spacing: 8) {

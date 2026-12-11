@@ -41,12 +41,17 @@ public func liveWebSocketBaseURL(from httpURL: URL) -> URL? {
     return components.url
 }
 
-/// One event from the live-view WebSocket: a frame, or the browser going
-/// idle (no page, or only a blank page) and back. The engine reports idle
-/// on the stream, so the view never has to guess from a timer.
+/// One event from the live-view WebSocket: a frame, the browser going
+/// idle (no page, or only a blank page) and back, or a dropped socket
+/// about to be retried. The engine reports idle on the stream, so the
+/// view never has to guess from a timer.
 public enum LiveStreamEvent: Sendable, Equatable {
     case frame(LiveFrame)
     case browserIdle(Bool)
+    /// The socket dropped and the client is retrying: `attempt` counts
+    /// the retry (1-based). The view shows a reconnecting state instead
+    /// of the stale frame until a frame or an idle report arrives.
+    case reconnecting(attempt: Int)
 }
 
 private struct TokenMessage: Encodable {
@@ -72,11 +77,20 @@ private struct BrowserIdleMessage: Decodable {
 /// (`GET /v1/live`, see `engine/src/maxd/api/live.py`).
 ///
 /// Browsers cannot set headers on a WebSocket, so the device token travels
-/// as the first message instead of in a header or the query string. There
-/// is no reconnect loop yet: a dropped connection ends the stream.
+/// as the first message instead of in a header or the query string.
+///
+/// A dropped socket reconnects with backoff (`LiveReconnectPolicy`): the
+/// stream yields `.reconnecting` and tries again, so the view shows a
+/// reconnecting state instead of a frozen frame. A refusal from the
+/// engine (a bad token, an update needed, a coded refusal) still ends
+/// the stream, and stopping cancels the loop.
 public actor LiveClient {
     private let session: URLSession
     private var task: URLSessionWebSocketTask?
+    /// Whether the current connection delivered any event. A drop after
+    /// a working connection starts the backoff again from the first
+    /// delay instead of carrying the old attempt count.
+    private var deliveredSinceConnect = false
 
     public init(session: URLSession) {
         self.session = session
@@ -86,29 +100,31 @@ public actor LiveClient {
     /// events until the connection closes or `stop()` is called. The server
     /// closes with code 4401 on a bad token, which surfaces as
     /// `LiveClientError.unauthorized`.
+    ///
+    /// A dropped socket is retried with `reconnectPolicy` backoff: the
+    /// stream yields `.reconnecting` and tries again instead of failing,
+    /// until the engine refuses, the server closes normally, or the
+    /// stream is cancelled. Stopping cancels the loop, including a
+    /// backoff wait.
     public nonisolated func connect(
         baseURL: URL,
         token: String,
         stream: LiveStreamKind,
         maxWidth: Int,
-        maxHeight: Int
+        maxHeight: Int,
+        reconnectPolicy: LiveReconnectPolicy = LiveReconnectPolicy()
     ) -> AsyncThrowingStream<LiveStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
-                do {
-                    try await self.run(
-                        baseURL: baseURL,
-                        token: token,
-                        stream: stream,
-                        maxWidth: maxWidth,
-                        maxHeight: maxHeight,
-                        continuation: continuation
-                    )
-                } catch is CancellationError {
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
+                await self.stream(
+                    baseURL: baseURL,
+                    token: token,
+                    stream: stream,
+                    maxWidth: maxWidth,
+                    maxHeight: maxHeight,
+                    policy: reconnectPolicy,
+                    continuation: continuation
+                )
             }
             continuation.onTermination = { _ in task.cancel() }
         }
@@ -139,6 +155,61 @@ public actor LiveClient {
 
     // MARK: - Private
 
+    /// One stream, retried while the socket keeps dropping. A normal
+    /// close ends the stream; a refusal ends it with the error; a
+    /// dropped socket yields `.reconnecting` and tries again after the
+    /// policy's backoff. Cancellation (the view stopped) ends it
+    /// quietly, including a backoff wait.
+    private func stream(
+        baseURL: URL,
+        token: String,
+        stream: LiveStreamKind,
+        maxWidth: Int,
+        maxHeight: Int,
+        policy: LiveReconnectPolicy,
+        continuation: AsyncThrowingStream<LiveStreamEvent, Error>.Continuation
+    ) async {
+        var attempt = 0
+        while true {
+            deliveredSinceConnect = false
+            do {
+                try await run(
+                    baseURL: baseURL,
+                    token: token,
+                    stream: stream,
+                    maxWidth: maxWidth,
+                    maxHeight: maxHeight,
+                    continuation: continuation
+                )
+                continuation.finish()
+                return
+            } catch is CancellationError {
+                continuation.finish()
+                return
+            } catch {
+                if Task.isCancelled {
+                    continuation.finish()
+                    return
+                }
+                guard policy.shouldRetry(error: error) else {
+                    continuation.finish(throwing: error)
+                    return
+                }
+                attempt = deliveredSinceConnect ? 1 : attempt + 1
+                continuation.yield(.reconnecting(attempt: attempt))
+                do {
+                    try await Task.sleep(for: policy.delay(forAttempt: attempt))
+                } catch {
+                    continuation.finish()
+                    return
+                }
+            }
+        }
+    }
+
+    /// One connection: sends the token and the watch message, then
+    /// streams live events. Returns when the server closes normally;
+    /// throws when the socket drops or the engine refuses.
     private func run(
         baseURL: URL,
         token: String,
@@ -194,7 +265,8 @@ public actor LiveClient {
                 switch socket.closeCode {
                 case .invalid: throw error
                 case .normalClosure:
-                    continuation.finish()
+                    // The server closed normally: the stream ends, it is
+                    // not a dropped socket, so there is nothing to retry.
                     return
                 case let code where code.rawValue == 4401: throw LiveClientError.unauthorized
                 case let code: throw LiveClientError.closed(code: code.rawValue)
@@ -203,9 +275,11 @@ public actor LiveClient {
             switch message {
             case .data(let data):
                 continuation.yield(.frame(try decodeLiveFrame(data)))
+                deliveredSinceConnect = true
             case .string(let text):
                 if let idle = Self.browserIdleState(from: text) {
                     continuation.yield(.browserIdle(idle))
+                    deliveredSinceConnect = true
                 } else {
                     try handleTextMessage(text)
                 }

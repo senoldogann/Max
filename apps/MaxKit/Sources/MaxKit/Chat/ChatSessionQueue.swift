@@ -112,7 +112,18 @@ extension ChatSession {
     }
 
     private func unfinishedLegacyRunsAllow(_ post: PendingChatSend) async -> Bool {
-        guard let unfinished = try? await client.listActiveRuns() else { return false }
+        let unfinished: [ActiveRun]
+        do {
+            unfinished = try await client.listActiveRuns()
+        } catch {
+            // A failed check blocks the post: without the active runs the
+            // send cannot know the legacy run is finished, so the message
+            // stays queued. The failure is logged, never swallowed.
+            chatCacheLogger.warning(
+                "Could not list active runs before a legacy post: \(String(describing: error), privacy: .public)"
+            )
+            return false
+        }
         return !unfinished.contains { $0.conversationID == post.conversationID }
     }
 

@@ -20,6 +20,9 @@ struct MacRootView: View {
     @State var approvalsSession: ApprovalsSession?
     /// Scroll the approvals panel to this request, if any.
     @State var highlightedApprovalID: String?
+    /// The live models kept through an offline spell while the live panel
+    /// was open, so a short engine restart never closes it.
+    @State var heldLive: MacLiveModels?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
     let engineConnectionGeneration: Int
@@ -188,12 +191,14 @@ struct MacRootView: View {
                 Task { await connect() }
             }
         }
-        let next = await MacConnection.connect()
+        let connected = await MacConnection.connect()
         guard !Task.isCancelled else {
             // The connect already started this chat; a discarded one must not keep polling.
-            next.session?.stopWatching()
+            connected.session?.stopWatching()
             return
         }
+        let next = adoptingHeldLive(connected)
+        keepChatLiveBrowser(into: next)
         if case .ready(_, _, _, _, let client) = next {
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
@@ -231,6 +236,7 @@ struct MacRootView: View {
     /// destinations show why they have nothing, and the chat keeps its
     /// session, so the draft and the transcript survive the move.
     func switchToOffline(session: ChatSession) {
+        heldLive = liveModelsToHold()
         dropSessions()
         connection = .offline(session)
     }

@@ -22,6 +22,9 @@ public final class DesktopLiveViewModel: Identifiable {
     public private(set) var errorMessage: String?
     /// The capture time of the newest enqueued frame, for the caption.
     public private(set) var latestFrameDate: Date?
+    /// The socket dropped and the client is retrying: the caption says
+    /// so instead of "Live" while the last frame stays on screen.
+    public private(set) var isReconnecting = false
     /// Frames handed to the display layer since this model started; the
     /// rendered frame rate is measured from this against wall time.
     public private(set) var enqueuedFrameCount = 0
@@ -86,6 +89,7 @@ public final class DesktopLiveViewModel: Identifiable {
         frameRateWindowStart = nil
         frameRateWindowStartCount = enqueuedFrameCount
         errorMessage = nil
+        isReconnecting = false
         playback.reset()
         formatDescription = nil
         formatConfiguration = nil
@@ -99,8 +103,15 @@ public final class DesktopLiveViewModel: Identifiable {
                     maxWidth: maxWidth,
                     maxHeight: maxHeight
                 ) {
-                    guard case .frame(let frame) = event else { continue }
-                    await handle(frame)
+                    switch event {
+                    case .reconnecting:
+                        isReconnecting = true
+                    case .frame(let frame):
+                        isReconnecting = false
+                        await handle(frame)
+                    case .browserIdle:
+                        continue
+                    }
                 }
             } catch is CancellationError {
                 // Stopped: not an error.
@@ -124,6 +135,7 @@ public final class DesktopLiveViewModel: Identifiable {
         }
         flush(removeImage: true)
         latestFrameDate = nil
+        isReconnecting = false
         renderedFramesPerSecond = 0
         frameRateWindowStart = nil
         startedAt = nil
@@ -361,13 +373,22 @@ public struct LiveDesktopView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             HStack(spacing: 6) {
                 Circle()
-                    .fill(MaxTheme.ColorToken.statusGreen.color)
+                    .fill(
+                        model.isReconnecting
+                            ? MaxTheme.ColorToken.textSecondary.color
+                            : MaxTheme.ColorToken.statusGreen.color
+                    )
                     .frame(width: 8, height: 8)
-                MaxTheme.text(localized("Live"), style: .caption)
-                MaxTheme.verbatim(
-                    liveFrameAgeText(captureDate: date, now: context.date, locale: .current),
-                    style: .caption
-                )
+                if model.isReconnecting {
+                    MaxTheme.text(localized("Reconnecting…"), style: .caption)
+                } else {
+                    MaxTheme.text(localized("Live"), style: .caption)
+                    MaxTheme.verbatim(
+                        liveFrameAgeText(
+                            captureDate: date, now: context.date, locale: .current),
+                        style: .caption
+                    )
+                }
             }
         }
     }

@@ -78,6 +78,16 @@ enum IOSConnection {
         return nil
     }
 
+    /// The connection as the live view sees it: offline is a short engine
+    /// restart the live view waits out; unpaired and unavailable are not.
+    var livePhase: LiveConnectionPhase {
+        switch self {
+        case .connected: return .connected
+        case .offline: return .offline
+        case .unpaired, .unavailable: return .unavailable
+        }
+    }
+
     /// Whether the screens that need maxd can load: only a live client.
     var isConnected: Bool {
         if case .connected = self { return true }

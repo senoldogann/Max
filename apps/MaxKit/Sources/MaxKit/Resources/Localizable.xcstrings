@@ -6885,6 +6885,22 @@
         }
       }
     },
+    "Reconnecting…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnecting…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden bağlanıyor…"
+          }
+        }
+      }
+    },
     "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on." : {
       "localizations" : {
         "en" : {
