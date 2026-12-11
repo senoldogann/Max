@@ -109,6 +109,9 @@ public struct PermissionPolicyScreen: View {
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.vertical, 6)
+        // A container keeps the menu's own identifier; on macOS the row's
+        // identifier would otherwise replace it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("policy-row-\(category.id.rawValue)")
     }
 
