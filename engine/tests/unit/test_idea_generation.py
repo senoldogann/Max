@@ -1,0 +1,119 @@
+"""Ideas: a failed daily attempt costs one try per day, and the owner's language."""
+
+import logging
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from maxd.agent.prompt import BASE_SYSTEM_PROMPT, OWNER_LANGUAGE_INSTRUCTION
+from maxd.api.idea_generation import IdeaGeneration
+from maxd.api.run_launch import RunLauncher
+from maxd.api.text_job import TextJob
+from maxd.ideas.store import IdeaStore
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.schedules.scheduler import SystemClock
+from maxd.settings import Settings
+from maxd.store.goals import GoalStore
+
+_NOW = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
+
+
+class _Launcher:
+    """Stands in for RunLauncher: keeps the jobs it is asked to start."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.settings = Settings(data_dir=data_dir)
+        self.provider = object()
+        self.jobs: list[TextJob] = []
+
+    def text_job(self, job: TextJob) -> str:
+        self.jobs.append(job)
+        return "run-ideas"
+
+
+class _NoGoals:
+    def list(self) -> list[object]:
+        return []
+
+
+def _generation(tmp_path: Path) -> tuple[IdeaGeneration, _Launcher]:
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
+    _ = (tmp_path / "MEMORY.md").write_text("The owner hosts a book club.", encoding="utf-8")
+    launcher = _Launcher(tmp_path)
+    generation = IdeaGeneration(
+        IdeaStore(tmp_path / "ideas.json"),
+        files,
+        cast(GoalStore, _NoGoals()),
+        cast(RunLauncher, launcher),
+        SystemClock(),
+    )
+    return generation, launcher
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if record.getMessage() == "idea_daily_unavailable"]
+
+
+def test_a_failed_daily_job_is_attempted_once_per_day(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    generation, launcher = _generation(tmp_path)
+    memory = tmp_path / "MEMORY.md"
+    memory.unlink()
+    memory.mkdir()  # The read fails with its path in the message.
+
+    with caplog.at_level(logging.WARNING, logger="maxd.api.idea_generation"):
+        for minute in range(39):
+            generation.daily(_NOW.replace(minute=minute))
+
+    assert generation.checked_day == _NOW.date()
+    assert launcher.jobs == []
+    records = _warnings(caplog)
+    assert len(records) == 1
+    exc_info = records[0].exc_info
+    assert exc_info is not None
+    assert str(memory) in str(exc_info[1])
+
+
+def test_a_missing_memory_file_is_not_an_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    generation, launcher = _generation(tmp_path)
+    (tmp_path / "MEMORY.md").unlink()
+
+    with caplog.at_level(logging.WARNING, logger="maxd.api.idea_generation"):
+        generation.daily(_NOW)
+
+    assert _warnings(caplog) == []
+    assert generation.checked_day is None  # Nothing to suggest; the day is kept.
+    assert launcher.jobs == []
+
+
+def test_manual_refresh_runs_at_once_after_a_failed_daily(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    generation, launcher = _generation(tmp_path)
+    memory = tmp_path / "MEMORY.md"
+    memory.unlink()
+    memory.mkdir()
+    with caplog.at_level(logging.WARNING, logger="maxd.api.idea_generation"):
+        generation.daily(_NOW)
+    memory.rmdir()
+    _ = memory.write_text("The owner hosts a book club.", encoding="utf-8")
+
+    assert generation.start(_NOW, False) is None  # Today's attempt is spent.
+    assert generation.start(_NOW, True) is not None  # A manual refresh is not.
+    assert len(launcher.jobs) == 1
+
+
+def test_ideas_prompt_carries_the_chat_language_instruction(tmp_path: Path) -> None:
+    generation, launcher = _generation(tmp_path)
+
+    assert generation.start(_NOW, True) is not None
+
+    assert launcher.jobs
+    assert OWNER_LANGUAGE_INSTRUCTION in launcher.jobs[0].system_prompt
+    assert OWNER_LANGUAGE_INSTRUCTION in BASE_SYSTEM_PROMPT

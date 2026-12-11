@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
+from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
@@ -30,6 +31,21 @@ type MemoryFile = Literal["soul", "memory"]
 
 _FILE_NAME_BY_KEY: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
 _FILE_NAMES = tuple(_FILE_NAME_BY_KEY.values())
+
+
+def default_memory_text(file: MemoryFile) -> str:
+    """The shipped template text of one memory file, or "" when it is unreadable.
+
+    Read through the package, not ``DEFAULT_TEMPLATES_DIR``: that plain path
+    does not exist when maxd runs from a zipapp or a bundled app, which is
+    how the daily ideas job met FileNotFoundError. A missing template is not
+    an error here; ``ensure_seeded`` still fails loudly at startup.
+    """
+    resource = files("maxd").joinpath("defaults", _FILE_NAME_BY_KEY[file])
+    try:
+        return resource.read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def normalize_trailing_newline(content: str) -> str:

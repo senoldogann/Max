@@ -7,9 +7,11 @@ from pathlib import Path
 import pytest
 
 from maxd.memory import (
+    DEFAULT_TEMPLATES_DIR,
     MEMORY_BUDGET_BYTES,
     MemoryFiles,
     append_bullet_line,
+    default_memory_text,
     normalize_trailing_newline,
 )
 
@@ -102,3 +104,12 @@ def test_write_and_append_replace_files_without_temp_leftovers(tmp_path: Path) -
     assert byte_count == len("template memory\n- Likes tea.\n")
     assert files.read().memory == "template memory\n- Likes tea.\n"
     assert sorted(path.name for path in data_dir.iterdir()) == ["MEMORY.md", "SOUL.md"]
+
+
+def test_default_memory_text_reads_the_shipped_template_from_the_package() -> None:
+    # Package resources, not the plain DEFAULT_TEMPLATES_DIR path: a zipapp or
+    # bundled app has the template but no directory on disk.
+    text = default_memory_text("memory")
+
+    assert text.strip()
+    assert text == (DEFAULT_TEMPLATES_DIR / "MEMORY.md").read_text(encoding="utf-8")
