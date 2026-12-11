@@ -105,6 +105,32 @@ public func resolveConnectionAttempt(
     }
 }
 
+/// The one way back the unavailable screen offers.
+public enum UnavailableAction: Equatable, Sendable {
+    /// The stored pairing is dead: clear it and pair again.
+    case pairAgain
+    /// maxd answered with an error or something this build cannot read:
+    /// build a fresh connection and try again.
+    case tryAgain
+}
+
+/// The way back from the unavailable screen for one connection attempt
+/// transition, or nil for a transition that opens the chat. A rejected
+/// token pairs again; any other failure tries again, so no answer from
+/// maxd leaves the owner on a screen only a relaunch can leave.
+public func unavailableAction(
+    transition: ConnectionAttemptTransition
+) -> UnavailableAction? {
+    switch transition {
+    case .unavailableTokenRejected:
+        return .pairAgain
+    case .unavailableHTTPError, .unavailableOtherError:
+        return .tryAgain
+    case .openChat, .openOffline:
+        return nil
+    }
+}
+
 /// The outcome of a failed connection attempt, from its error: a transport
 /// failure is a connection error, a 401 is a rejected token, any other
 /// HTTP answer keeps its status code, and the rest is an other error.

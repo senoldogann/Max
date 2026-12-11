@@ -18,18 +18,24 @@ extension IOSRootView {
             do {
                 _ = try await client.serverInfo()
             } catch {
-                switch resolveConnectionAttempt(
+                let transition = resolveConnectionAttempt(
                     outcome: connectionAttemptOutcome(for: error)
-                ) {
+                )
+                switch transition {
                 case .openChat:
                     break
                 case .openOffline:
                     switchToOffline(session: session, reason: error.localizedDescription)
                 case .unavailableTokenRejected:
-                    becomeUnavailable(reason: IOSConnection.tokenRejectedReason)
+                    becomeUnavailable(
+                        reason: IOSConnection.tokenRejectedReason,
+                        transition: transition
+                    )
                     return
                 case .unavailableHTTPError, .unavailableOtherError:
-                    becomeUnavailable(reason: error.localizedDescription)
+                    becomeUnavailable(
+                        reason: error.localizedDescription, transition: transition
+                    )
                     return
                 }
             }
@@ -52,9 +58,9 @@ extension IOSRootView {
     }
 
     /// One reconnect attempt: a fresh client from the token maxd last
-    /// wrote, fresh sessions, and the draft the chat it replaced was
-    /// holding. After a rejection, a candidate token that is the very
-    /// token maxd just rejected stops as unavailable with no new
+    /// wrote, fresh sessions, the cold-start probe, and the draft the chat
+    /// it replaced was holding. After a rejection, a candidate token that
+    /// is the very token maxd just rejected stops as unavailable with no new
     /// session, instead of looping through reconnects maxd keeps
     /// rejecting. Returns whether the attempt ended unavailable, so a
     /// queued request cannot resurrect the sessions it dropped.
@@ -67,7 +73,10 @@ extension IOSRootView {
             guard resolveReconnectCandidate(
                 trigger: trigger, candidateToken: token
             ) == .start else {
-                becomeUnavailable(reason: IOSConnection.tokenRejectedReason)
+                becomeUnavailable(
+                    reason: IOSConnection.tokenRejectedReason,
+                    transition: .unavailableTokenRejected
+                )
                 return true
             }
             currentToken = token
@@ -85,12 +94,17 @@ extension IOSRootView {
         case .unpaired:
             onUnpaired()
             return true
-        case .unavailable(let reason):
-            becomeUnavailable(reason: reason)
+        case .unavailable(let reason, let transition):
+            becomeUnavailable(reason: reason, transition: transition)
             return true
         }
-        chatSession?.setForegroundActive(scenePhase == .active)
-        await chatSession?.start()
+        // The same probe as a cold start: a maxd that still fails leaves
+        // the app unavailable with its way back, instead of a chat that
+        // shows the error and never recovers.
+        await connectAndStart()
+        if case .unavailable = connection {
+            return true
+        }
         if let draft, !draft.isEmpty {
             chatSession?.restoreDraft(draft, dictated: dictated)
         }
@@ -108,14 +122,18 @@ extension IOSRootView {
         connection = .offline(session, reason)
     }
 
-    /// Drops every session and shows the reason there is no connection.
-    private func becomeUnavailable(reason: String) {
+    /// Drops every session and shows the reason there is no connection,
+    /// keeping the transition that decided it so a rejected token can
+    /// offer pairing again.
+    private func becomeUnavailable(
+        reason: String, transition: ConnectionAttemptTransition?
+    ) {
         chatSession?.stopWatching()
         chatSession = nil
         sideChatList = nil
         goalsSession = nil
         feedSession = nil
         ideasSession = nil
-        connection = .unavailable(reason)
+        connection = .unavailable(reason, transition)
     }
 }

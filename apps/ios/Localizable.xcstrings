@@ -757,6 +757,22 @@
         }
       }
     },
+    "Pair again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar eşleştir"
+          }
+        }
+      }
+    },
     "Pair this iPhone with Max on your Mac." : {
       "localizations" : {
         "en" : {
