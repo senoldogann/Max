@@ -99,7 +99,7 @@ must match `E2EHarness.defaultReplyText`; override it per run with
 Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 
 - `testChatSendAndScriptedReply` — types in the composer (Turkish label
-  "Mesaj Gönder"), taps "Gönder", and waits for the scripted reply bubble.
+  "Mesaj"), taps "Gönder", and waits for the scripted reply bubble.
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, the
   app's own appearance choice, and reaches the composer. It does not
   screenshot-verify the palette.

@@ -19,7 +19,7 @@ enum E2EHarness {
     /// the comment so a catalog rename is easy to trace.
     enum Label {
         /// Composer field, MaxKit "Message".
-        static let composer = "Mesaj Gönder"
+        static let composer = "Mesaj"
         /// Composer send button, MaxKit "Send".
         static let send = "Gönder"
         /// iOS tab chat destination and the chat activity rows name, "Chat".
