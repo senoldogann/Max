@@ -94,6 +94,7 @@ final class AvatarTests: XCTestCase {
             ("browser_navigate", .browserUse),
             ("browser_look", .searching),
             ("browser_find", .searching),
+            ("browser_check", .browserUse),
             ("web_search", .searching),
             ("memory_edit", .memorySaving),
             ("create_goal", .creating),
