@@ -107,16 +107,14 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     return run
 
 
-def latest_finished_for_prompt(path: Path, title: str, prompt: str) -> datetime | None:
+def latest_tidy_finish(path: Path) -> datetime | None:
     """Find the last finish of a memory tidy run, for the cooldown across restart.
 
     Tidy conversations carry the stable ``title_kind = 'memory_tidy'``
     marker, so the match does not depend on the title or prompt wording:
     rewording them cannot skip the gap, and an owner chat with the same
-    words cannot impose one. ``title`` and ``prompt`` are kept only so the
-    existing call site does not change; they are not matched on.
+    words cannot impose one.
     """
-    del title, prompt
     with closing(connect(path)) as db:
         row = cast(
             tuple[str | None] | None,

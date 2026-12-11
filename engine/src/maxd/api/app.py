@@ -51,7 +51,7 @@ from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import PROMPT, TITLE, MemoryConsolidation
+from maxd.memory.consolidation import MemoryConsolidation
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.private_data import ensure_private_data_dir, tighten_private_files
@@ -64,7 +64,7 @@ from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.chat_queue import MessageIDConflict
 from maxd.store.goals import GoalStore, ScheduleStore
-from maxd.store.run_queue import latest_finished_for_prompt
+from maxd.store.run_queue import latest_tidy_finish
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +202,7 @@ def _start_memory_maintenance(
     tidy = RunToolAccess(f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}", memory.mcp.tokens)
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
-        latest_finished_for_prompt(settings.database_path, TITLE, PROMPT),
+        latest_tidy_finish(settings.database_path),
     )
 
 
