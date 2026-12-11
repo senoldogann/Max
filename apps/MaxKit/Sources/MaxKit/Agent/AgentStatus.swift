@@ -61,8 +61,13 @@ public enum AgentStatus: String, Equatable, Sendable {
     }
 
     /// True when registering again could change anything.
+    ///
+    /// macOS reports an agent that was never registered as `notFound` (its
+    /// Background Task Management record does not exist yet), not as
+    /// `notRegistered`, so both mean "register it". A plist that is really
+    /// missing makes `register()` throw, which the caller shows.
     public var canRegister: Bool {
-        self == .notRegistered
+        self == .notRegistered || self == .notFound
     }
 }
 

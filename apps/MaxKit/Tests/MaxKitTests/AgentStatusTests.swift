@@ -30,7 +30,7 @@ final class AgentStatusTests: XCTestCase {
         XCTAssertTrue(AgentStatus.notRegistered.canRegister)
         XCTAssertFalse(AgentStatus.enabled.canRegister)
         XCTAssertFalse(AgentStatus.requiresApproval.canRegister)
-        XCTAssertFalse(AgentStatus.notFound.canRegister)
+        XCTAssertTrue(AgentStatus.notFound.canRegister)
     }
 
     func testLabelsAndDetailsComeFromTheCatalog() {
