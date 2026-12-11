@@ -5,8 +5,8 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Dictation and Setup, follow after a
-/// separator. Nothing unbuilt is listed.
+/// Mac-only built sections, Dictation, Reports and Setup, follow after
+/// a separator. Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
 /// Devices and Permissions share one client to Max on this Mac, read
@@ -16,6 +16,9 @@ struct MacSettingsView: View {
     let onboarding: OnboardingSession
     let agent: AgentRegistration
     let engineInstall: EngineInstallSession
+    /// The shared problem-report center, for the Reports pane's counts
+    /// and its button into the report window.
+    let reportCenter: MacReportCenter
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
@@ -31,7 +34,7 @@ struct MacSettingsView: View {
                     }
                 }
                 Section {
-                    ForEach([MacSettingsPane.dictation, .setup]) { pane in
+                    ForEach([MacSettingsPane.dictation, .reports, .setup]) { pane in
                         sidebarRow(pane)
                     }
                 }
@@ -87,6 +90,8 @@ struct MacSettingsView: View {
             AppearanceSettingsScreen()
         case .dictation:
             dictationPane
+        case .reports:
+            MacReportsPane(center: reportCenter)
         case .setup:
             setupPane
         }
@@ -174,12 +179,13 @@ struct MacSettingsView: View {
 }
 
 /// One sidebar section. The first three mirror the iOS Settings rows;
-/// Dictation and Setup exist only on the Mac.
+/// Dictation, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
     case dictation
+    case reports
     case setup
 
     var id: String { rawValue }
@@ -189,7 +195,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .devices, .permissions, .appearance:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .dictation, .setup:
+        case .dictation, .reports, .setup:
             nil
         }
     }
@@ -201,6 +207,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .dictation:
             return String(localized: "Dictation")
+        case .reports:
+            return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
         case .devices, .permissions, .appearance:
@@ -215,6 +223,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .dictation:
             return .microphone
+        case .reports:
+            return .reportProblem
         case .setup, .devices, .permissions, .appearance:
             return .listChecks
         }

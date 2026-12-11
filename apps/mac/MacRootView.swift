@@ -23,6 +23,9 @@ struct MacRootView: View {
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
     let engineConnectionGeneration: Int
+    /// The app's problem-report center: the root keeps its context
+    /// current and flushes its outbox whenever Max is usable.
+    let reportCenter: MacReportCenter
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
     @State var isRetrying = false
@@ -68,6 +71,7 @@ struct MacRootView: View {
             }
         }
         .modifier(MacScreenDiagnostics(selection: selection))
+        .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)
@@ -274,6 +278,7 @@ struct MacRootView: View {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
         engineConnectionGeneration: 0,
+        reportCenter: MacReportCenter(),
         showInspector: .constant(false),
         inspectorPanel: .constant(.live)
     )

@@ -84,6 +84,15 @@ public struct ReportSheet: View {
         .onAppear { isNoteFocused = true }
     }
 
+    /// The editor's vertical padding, so its first line starts 12 pt into
+    /// the card on both platforms: the iPhone's text view insets its text
+    /// by 8 pt itself, the Mac's not at all.
+    #if os(macOS)
+        private static let editorVerticalPadding: CGFloat = 12
+    #else
+        private static let editorVerticalPadding: CGFloat = 4
+    #endif
+
     /// The note in a grouped card. The placeholder sits exactly where the
     /// editor draws its first line, so the caret starts on it.
     private var noteField: some View {
@@ -102,7 +111,7 @@ public struct ReportSheet: View {
                 .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.vertical, Self.editorVerticalPadding)
                 .frame(minHeight: 140)
                 .focused($isNoteFocused)
                 .accessibilityLabel(Text(localized("What went wrong?")))
@@ -143,8 +152,8 @@ public struct ReportSheet: View {
         }
     }
 
-    /// The screenshot as a phone-shaped thumbnail, what happens to it, and
-    /// one switch to leave it out.
+    /// The screenshot as a thumbnail in its own shape (a tall phone screen,
+    /// a wide Mac window), what happens to it, and one switch to leave it out.
     private func screenshotCard(_ data: Data) -> some View {
         SettingsCard {
             HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
@@ -171,12 +180,12 @@ public struct ReportSheet: View {
 
     @ViewBuilder
     private func thumbnail(_ data: Data) -> some View {
-        if let image = platformImage(data) {
+        if case let (image, pixels)? = platformImage(data) {
             let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            let size = Self.thumbnailSize(for: pixels)
             image
                 .resizable()
-                .scaledToFill()
-                .frame(width: 44, height: 88)
+                .frame(width: size.width, height: size.height)
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(MaxTheme.ColorToken.groupedSeparator.color, lineWidth: 1) }
                 .opacity(includeScreenshot ? 1 : 0.4)
@@ -184,11 +193,26 @@ public struct ReportSheet: View {
         }
     }
 
-    private func platformImage(_ data: Data) -> Image? {
+    /// The screenshot's own shape scaled to fit 132 × 88 pt: a phone screen
+    /// comes out tall and narrow, a Mac window wide.
+    private static func thumbnailSize(for pixels: CGSize) -> CGSize {
+        let scale = min(132 / pixels.width, 88 / pixels.height)
+        return CGSize(width: (pixels.width * scale).rounded(), height: (pixels.height * scale).rounded())
+    }
+
+    /// The decoded screenshot and its size, or nil when the data is not an
+    /// image with an area.
+    private func platformImage(_ data: Data) -> (Image, CGSize)? {
         #if os(macOS)
-            return NSImage(data: data).map { Image(nsImage: $0) }
+            guard let image = NSImage(data: data), image.size.width > 0, image.size.height > 0 else {
+                return nil
+            }
+            return (Image(nsImage: image), image.size)
         #else
-            return UIImage(data: data).map { Image(uiImage: $0) }
+            guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
+                return nil
+            }
+            return (Image(uiImage: image), image.size)
         #endif
     }
 

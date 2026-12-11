@@ -41,8 +41,11 @@ final class ReportTests: XCTestCase {
         }
         XCTAssertEqual(outboxAction(for: .http(status: 401)), .waitForRepair)
         XCTAssertEqual(outboxAction(for: .http(status: 404)), .needsMacUpdate)
+        // 426 is a version mismatch, like 404: keep the entry and
+        // retry once the API versions match, never failed forever.
+        XCTAssertEqual(outboxAction(for: .http(status: 426)), .needsMacUpdate)
         XCTAssertEqual(outboxAction(for: .http(status: 507)), .storeFull)
-        for status in [400, 409, 422, 426, 499] {
+        for status in [400, 409, 422, 499] {
             XCTAssertEqual(
                 outboxAction(for: .http(status: status)), .failed(status: status)
             )

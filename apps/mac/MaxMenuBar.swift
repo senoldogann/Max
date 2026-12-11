@@ -13,6 +13,9 @@ struct MaxMenuBar: View {
     @Bindable var session: MenuBarSession
     @Bindable var agent: AgentRegistration
     let engineInstall: EngineInstallSession
+    /// Opens the shared report window; a sheet inside this panel would
+    /// lose clicks, so the report gets its own window.
+    let reportCenter: MacReportCenter
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
 
@@ -43,6 +46,12 @@ struct MaxMenuBar: View {
                 } label: {
                     menuRowLabel("Show live view", icon: .panelRight)
                 }
+                Button {
+                    openWindow.openReport(center: reportCenter)
+                } label: {
+                    menuRowLabel("Report a Problem…", icon: .reportProblem)
+                }
+                .accessibilityIdentifier("menu-bar-report-problem")
             }
             .buttonStyle(MenuRowButtonStyle())
             Divider()
