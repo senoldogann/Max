@@ -6,6 +6,8 @@ import SwiftUI
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
 /// connection they show why.
 struct IOSRootView: View {
+    /// Push registration and notification taps, owned by the app delegate.
+    let push: PushRegistrar
     @State var connection: IOSConnection
     /// Hands the app back to pairing once this iPhone is no longer paired.
     let onUnpaired: () -> Void
@@ -35,7 +37,12 @@ struct IOSRootView: View {
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
 
-    init(connection: IOSConnection, onUnpaired: @escaping () -> Void) {
+    init(
+        connection: IOSConnection,
+        onUnpaired: @escaping () -> Void,
+        push: PushRegistrar
+    ) {
+        self.push = push
         _connection = State(initialValue: connection)
         _currentToken = State(initialValue: connection.token)
         self.onUnpaired = onUnpaired
@@ -75,37 +82,47 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            mainScreen
-            if isDrawerPresented {
-                drawerScrim
-                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+        VStack(spacing: 0) {
+            if push.showsExplanation {
+                PushExplanationRow(
+                    onTurnOn: { Task { await push.requestPermission() } },
+                    onDismiss: { push.dismissExplanation() }
+                )
+            }
+            ZStack(alignment: .leading) {
+                mainScreen
+                if isDrawerPresented {
+                    drawerScrim
+                    drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+                }
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
-        .task { await connectAndStart() }
+        .modifier(IOSPushHooks(
+            push: push,
+            onStart: { await connectAndStart() },
+            connectedClient: {
+                if case .connected(let client, _) = connection { return client }
+                return nil
+            },
+            onDestination: openPushedDestination
+        ))
         .onChange(of: scenePhase) { _, phase in
             chatSession?.setForegroundActive(phase == .active)
         }
         .modifier(IOSDiagnosticsHooks(selection: selection))
-        .sheet(item: $profileSheetSegment) { segment in
-            ProfileSheet(
-                avatarState: avatarState,
-                connection: connection,
-                chatSession: chatSession,
-                initialSegment: segment,
-                onOpenConversation: openConversation
-            )
-                .presentationDetents([.large])
-        }
-        .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheet(connection: connection, onUnpaired: {
-                isSettingsPresented = false
-                chatSession?.stopWatching()
-                onUnpaired()
-            })
-                .presentationDetents([.large])
-        }
+        .modifier(IOSRootSheets(
+            avatarState: avatarState,
+            connection: connection,
+            chatSession: chatSession,
+            profileSheetSegment: $profileSheetSegment,
+            isSettingsPresented: $isSettingsPresented,
+            onOpenConversation: openConversation,
+            onUnpaired: onUnpaired,
+            unavailableButton: { dismissSheet in
+                unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
+            }
+        ))
     }
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.
@@ -189,6 +206,14 @@ struct IOSRootView: View {
                             )
                         case .staleToken:
                             Task { await reconnect(trigger: .tokenRejected(currentToken)) }
+                        case .updateNeeded(let side):
+                            // The engine changed API version mid-session:
+                            // the same unavailable state the version gate
+                            // shows at connect, with no retry into 426s.
+                            becomeUnavailable(
+                                reason: chatSession.lastConnectionError ?? "",
+                                transition: .unavailableUpdateNeeded(side)
+                            )
                         case .live:
                             break
                         }
@@ -220,36 +245,6 @@ struct IOSRootView: View {
                 unavailableView
             }
         }
-    }
-
-    /// Why there is no connection, with its way back: "Pair again" when
-    /// maxd rejected the token, "Try again" for any other failure.
-    private var unavailableView: some View {
-        IOSUnavailableView(
-            reason: connection.unavailableReason ?? "",
-            button: unavailableButton(for: connection.unavailableAction)
-        )
-    }
-
-    private func unavailableButton(for action: UnavailableAction?) -> IOSUnavailableButton? {
-        switch action {
-        case .pairAgain:
-            return IOSUnavailableButton(title: "Pair again", perform: { pairAgain() })
-        case .tryAgain:
-            return IOSUnavailableButton(
-                title: "Try again",
-                perform: { Task { await reconnect(trigger: .engineBack) } }
-            )
-        case nil:
-            return nil
-        }
-    }
-
-    /// Clears the dead pairing and hands the app back to the pairing
-    /// screen. No confirmation: the token is already rejected.
-    private func pairAgain() {
-        PairedDeviceStore.clear()
-        onUnpaired()
     }
 
     // MARK: - Drawer
@@ -342,6 +337,23 @@ struct IOSRootView: View {
         profileSheetSegment = .activity
     }
 
+    /// Opens the screen a tapped push asked for: an approval opens the
+    /// profile sheet on Approvals, a finished run the Feed tab, a blocked
+    /// run the profile sheet on Activity.
+    private func openPushedDestination(_ destination: PushDestination) {
+        closeDrawer()
+        switch destination {
+        case .approvals:
+            isSettingsPresented = false
+            profileSheetSegment = .approvals
+        case .feed:
+            selection = .feed
+        case .activity:
+            isSettingsPresented = false
+            profileSheetSegment = .activity
+        }
+    }
+
     /// Opens one conversation in the Chat tab, from a feed row or an
     /// accepted chat idea.
     private func openConversation(_ id: String) {
@@ -365,6 +377,7 @@ struct IOSRootView: View {
 #Preview {
     IOSRootView(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
-        onUnpaired: {}
+        onUnpaired: {},
+        push: PushRegistrar(defaults: .standard)
     )
 }

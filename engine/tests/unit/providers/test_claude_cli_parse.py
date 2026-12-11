@@ -173,11 +173,14 @@ def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
 
 
 def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
-    command = build_command(Path("/opt/homebrew/bin/claude"), "You are Max.", None)
+    command = build_command(
+        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None
+    )
     assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
     assert command[command.index("--setting-sources") + 1] == ""
-    assert command[command.index("--system-prompt") + 1] == "You are Max."
+    assert command[command.index("--system-prompt-file") + 1] == "/data/.system-prompt-1.txt"
+    assert "--system-prompt" not in command
     assert "--strict-mcp-config" in command
     assert "--no-session-persistence" in command
 
@@ -206,7 +209,9 @@ def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
 
 def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() -> None:
     url = "http://127.0.0.1:8770/mcp"
-    command = build_command(Path("/opt/homebrew/bin/claude"), "You are Max.", url)
+    command = build_command(
+        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url
+    )
     assert command[command.index("--allowedTools") + 1] == "mcp__max__*"
     assert command[command.index("--tools") + 1] == ""
     assert command.count("--strict-mcp-config") == 1

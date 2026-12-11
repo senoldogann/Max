@@ -223,6 +223,16 @@ def _waiting_approval(events: Iterable[RunEvent]) -> tuple[str, str] | None:
     return approval_id, summary
 
 
+def _approval_outcome(events: Iterable[RunEvent]) -> str | None:
+    """The last approval resolution a run recorded, if any."""
+    outcome: str | None = None
+    for event in events:
+        if event.type == "approval_resolved":
+            status = event.data.get("status")
+            outcome = status if isinstance(status, str) else None
+    return outcome
+
+
 def _waiting_item(
     run: Run,
     prompt: str | None,
@@ -253,6 +263,45 @@ def _waiting_item(
     )
 
 
+def _outcome(
+    kind: ActivityKind,
+    prompt: str | None,
+    scheduled: bool,
+    error_message: str | None,
+    events: list[RunEvent],
+) -> tuple[ActivityTitleKind, str, str, ActivityState, tuple[ActivityActionKind, ...]]:
+    """A finished row's title, detail, state and actions, by kind."""
+    if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
+        # Startup recovery cut this run short: say so, and show what the
+        # owner had asked for. The row links through conversation_id,
+        # the same way every other row links.
+        return "restarted", RESTARTED_TITLE, prompt_excerpt(prompt), "interrupted", ()
+    title_kind, title = _title(prompt, scheduled)
+    if kind in ("failed", "interrupted"):
+        state: ActivityState = "interrupted" if kind == "interrupted" else "failed"
+        return title_kind, title, error_message or "", state, ()
+    names = _tool_names(events)
+    detail = ", ".join(names)
+    actions = action_kinds(names)
+    if title_kind == "memory_tidy":
+        detail, actions = _tidy_detail(events, detail, actions)
+    return title_kind, title, detail, "finished", actions
+
+
+def _tidy_detail(
+    events: list[RunEvent], detail: str, actions: tuple[ActivityActionKind, ...]
+) -> tuple[str, tuple[ActivityActionKind, ...]]:
+    """A tidy whose Memory approval was denied or expired unanswered
+    ends skipped, not failed: the run is done and this line says why
+    MEMORY.md was left alone."""
+    outcome = _approval_outcome(events)
+    if outcome == "expired":
+        return "Skipped: memory approval expired without an answer", ()
+    if outcome == "denied":
+        return "Skipped: memory approval was denied", ()
+    return detail, actions
+
+
 def _item(
     run: Run,
     events: list[RunEvent],
@@ -279,28 +328,9 @@ def _item(
     if kind is None:
         return None
     prompt = _prompt(run, run_prompts, schedule_prompts)
-    actions: tuple[ActivityActionKind, ...] = ()
-    if kind == "interrupted" and error_message == INTERRUPTED_MESSAGE:
-        # Startup recovery cut this run short: say so, and show what the
-        # owner had asked for. The row links through conversation_id,
-        # the same way every other row links.
-        title_kind: ActivityTitleKind = "restarted"
-        title = RESTARTED_TITLE
-        detail = prompt_excerpt(prompt)
-    elif kind in ("failed", "interrupted"):
-        title_kind, title = _title(prompt, run.schedule_id is not None)
-        detail = error_message or ""
-    else:
-        title_kind, title = _title(prompt, run.schedule_id is not None)
-        names = _tool_names(events)
-        detail = ", ".join(names)
-        actions = action_kinds(names)
-    if kind == "interrupted":
-        state: ActivityState = "interrupted"
-    elif kind == "failed":
-        state = "failed"
-    else:
-        state = "finished"
+    title_kind, title, detail, state, actions = _outcome(
+        kind, prompt, run.schedule_id is not None, error_message, events
+    )
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,

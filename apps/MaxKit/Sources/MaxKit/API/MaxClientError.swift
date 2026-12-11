@@ -4,6 +4,11 @@ import Foundation
 /// response body so callers can show the engine's own reason.
 public enum MaxClientError: Error, Equatable {
     case http(statusCode: Int, body: String)
+    /// The engine answered 426: it no longer speaks this build's API
+    /// version, so this app must update. The same state the version gate
+    /// shows at connect; never retried, since the answer cannot change
+    /// until the app does. `body` is the engine's own detail.
+    case updateNeeded(body: String)
     case invalidResponse
     /// The request URL for a route could not be built, so the call never left the app.
     case invalidURL(path: String)
@@ -15,9 +20,73 @@ public enum MaxClientError: Error, Equatable {
     case decodingFailed(detail: String, codingPath: String, typeName: String)
     /// The event stream closed before a `done` or `error` event on every attempt.
     case streamEndedEarly(runID: String, lastEventID: String?)
+    /// A permission-policy call the caller can handle: a stale revision, a
+    /// missing device proof, or an unknown category or choice. The engine's
+    /// own code and readable message travel with it.
+    case policy(PolicyFailure)
+}
+
+/// One refused permission-policy call, as the engine names it in its
+/// `detail` object. Codes come from `docs/permissions.md`.
+public struct PolicyFailure: Error, Equatable, Sendable {
+    /// The reason behind the engine's code. `unexpected` is any other code.
+    public enum Reason: String, Equatable, Sendable {
+        case staleRevision = "stale_revision"
+        case needsDeviceProof = "needs_device_proof"
+        case unknownCategory = "unknown_category"
+        case unknownChoice = "unknown_choice"
+        case preconditionRequired = "precondition_required"
+        case unexpected
+    }
+
+    public let statusCode: Int
+    public let code: String
+    public let message: String
+
+    public init(statusCode: Int, code: String, message: String) {
+        self.statusCode = statusCode
+        self.code = code
+        self.message = message
+    }
+
+    public var reason: Reason {
+        Reason(rawValue: code) ?? .unexpected
+    }
+
+    /// The failure an error body carries, or nil when the body has no
+    /// `detail` object with a code.
+    init?(statusCode: Int, wire: Data) {
+        struct Envelope: Decodable {
+            struct Detail: Decodable {
+                let code: String
+                let error: String
+            }
+            let detail: Detail
+        }
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: wire) else {
+            return nil
+        }
+        self.init(
+            statusCode: statusCode,
+            code: envelope.detail.code,
+            message: envelope.detail.error
+        )
+    }
 }
 
 extension MaxClientError {
+    /// The error for one non-success HTTP answer: a 426 is the engine
+    /// refusing this build's API version, which is its own update-needed
+    /// state, not a plain HTTP failure. Every transport path (REST, the
+    /// event stream, the live view) builds its error here, so no path can
+    /// surface a 426 as a retryable or generic failure.
+    static func httpError(statusCode: Int, body: String) -> MaxClientError {
+        if statusCode == 426 {
+            return .updateNeeded(body: body)
+        }
+        return .http(statusCode: statusCode, body: body)
+    }
+
     /// The decoding failure for one response body, keeping the field
     /// that failed instead of only the decoder's message.
     init(decoding error: Error) {
@@ -77,6 +146,8 @@ extension MaxClientError: LocalizedError {
         switch self {
         case .http(let statusCode, let body):
             return String(localized: "maxd returned HTTP \(statusCode): \(body)", bundle: .module)
+        case .updateNeeded:
+            return updateNeededMessage(side: .app)
         case .invalidResponse:
             return String(localized: "maxd returned a response that was not HTTP", bundle: .module)
         case .invalidURL(let path):
@@ -88,6 +159,12 @@ extension MaxClientError: LocalizedError {
                 return String(localized: "the event stream of run \(runID) ended early after event \(lastEventID)", bundle: .module)
             }
             return String(localized: "the event stream of run \(runID) ended early", bundle: .module)
+        case .policy(let failure):
+            return String(
+                localized: "maxd refused the permission change (\(failure.code)): \(failure.message)",
+                table: "PermissionPolicy",
+                bundle: .module
+            )
         }
     }
 }

@@ -51,7 +51,8 @@ private struct DrawerViewPreview: View {
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         initialSegment: .activity,
-        onOpenConversation: { _ in }
+        onOpenConversation: { _ in },
+        unavailableButton: nil
     )
 }
 
@@ -61,7 +62,8 @@ private struct DrawerViewPreview: View {
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         initialSegment: .activity,
-        onOpenConversation: { _ in }
+        onOpenConversation: { _ in },
+        unavailableButton: nil
     )
         .preferredColorScheme(.dark)
 }
@@ -69,14 +71,16 @@ private struct DrawerViewPreview: View {
 #Preview("Settings, light") {
     SettingsSheet(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
-        onUnpaired: {}
+        onUnpaired: {},
+        unavailableButton: nil
     )
 }
 
 #Preview("Settings, dark") {
     SettingsSheet(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
-        onUnpaired: {}
+        onUnpaired: {},
+        unavailableButton: nil
     )
         .preferredColorScheme(.dark)
 }

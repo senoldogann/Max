@@ -63,7 +63,7 @@ final class ChatLiveBrowserTests: XCTestCase {
     func testCardStaysWhileTheRunWaitsOnTheOwner() {
         var transcript = browsingRun()
         transcript = applying(
-            .approvalRequested(id: "a1", category: .send, summary: "Send the reply"),
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
             at: now, to: transcript)
         XCTAssertTrue(transcript.hasPendingApproval)
         XCTAssertTrue(showsLiveBrowserCard(transcript))
@@ -160,7 +160,7 @@ final class ChatLiveBrowserTests: XCTestCase {
     func testStatusLineNeedsApprovalWhileWaiting() {
         var transcript = browsingRun()
         transcript = applying(
-            .approvalRequested(id: "a1", category: .send, summary: "Send the reply"),
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
             at: now, to: transcript)
         XCTAssertEqual(
             chatStatusLine(for: transcript, locale: english),

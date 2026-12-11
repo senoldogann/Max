@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import FullAutoGate
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
@@ -22,7 +23,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -32,8 +33,9 @@ from maxd.providers.base import (
     ToolCall,
 )
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore
+from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import PolicyStore
 
 _RUN = RunContext("owner-chat", "full_auto", None)
 
@@ -64,11 +66,15 @@ class _Setup:
         self.memory = MemoryTools(files, FullAutoGate())
         browser = BrowserService(BrowserConfig.from_settings(settings))
         self.mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
-        consolidation = MemoryConsolidation(tmp_path, files)
+        policy = PolicyStore(settings.database_path)
+        consolidation = MemoryConsolidation(tmp_path, files, policy, COOLDOWN)
         self.memory.on_memory_change(consolidation.changed)
-        self.restricted: ToolRegistry = consolidation_registry(consolidation)
-        self.tidy = LocalMcp(browser, self.restricted, RunTokens())
         broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
+        tidy_tokens = RunTokens()
+        self.restricted: ToolRegistry = consolidation_registry(
+            consolidation, ApprovalGate(broker, tidy_tokens, policy)
+        )
+        self.tidy = LocalMcp(browser, self.restricted, tidy_tokens)
         self.app: FastAPI = create_app_with_maintenance(
             settings, provider, self.mcp, broker, MemoryMaintenance(consolidation, self.tidy)
         )
@@ -87,7 +93,7 @@ async def _scenario(tmp_path: Path) -> None:
     setup = _Setup(tmp_path, provider)
     app = setup.app
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://max"
@@ -110,8 +116,11 @@ async def _scenario(tmp_path: Path) -> None:
         assert connection is not None and connection.url.endswith(MEMORY_MCP_PATH)
         await setup.append("one more fact")
         assert len(app.state.run_tasks) == 1
+        [tidy_run] = RunStore(settings.database_path).list_in_flight()
         edit = await setup.restricted.call(
-            _RUN, "memory_write", {"file": "memory", "content": "stale rewrite"}
+            RunContext(tidy_run.id, "full_auto", None),
+            "memory_write",
+            {"file": "memory", "content": "stale rewrite"},
         )
         assert edit.is_error and "changed during" in edit.text
         assert "one more fact" in (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
@@ -171,9 +180,9 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         connection = provider.connections[0]
         assert connection is not None
-        limited = {"Authorization": f"Bearer {connection.token}"}
+        limited = {"X-Max-API": "3", "Authorization": f"Bearer {connection.token}"}
         chat_token = setup.mcp.tokens.mint(RunContext("chat-run", "full_auto", None))
-        broad = {"Authorization": f"Bearer {chat_token}"}
+        broad = {"X-Max-API": "3", "Authorization": f"Bearer {chat_token}"}
         assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
         assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401
         assert (await client.post(MCP_PATH, json=listing, headers=limited)).status_code == 401
@@ -248,11 +257,115 @@ def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     browser = BrowserService(BrowserConfig.from_settings(settings))
     tokens = RunTokens()
-    consolidation = MemoryConsolidation(tmp_path, files)
+    consolidation = MemoryConsolidation(
+        tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN
+    )
     mcp = LocalMcp(browser, MemoryTools(files, FullAutoGate()).registry(), tokens)
-    shared = LocalMcp(browser, consolidation_registry(consolidation), tokens)
+    shared = LocalMcp(browser, consolidation_registry(consolidation, FullAutoGate()), tokens)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     with pytest.raises(ValueError, match="own run tokens"):
         _ = create_app_with_maintenance(
             settings, WaitingProvider(), mcp, broker, MemoryMaintenance(consolidation, shared)
         )
+
+
+def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        from datetime import UTC, datetime, timedelta
+
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        consolidation = MemoryConsolidation(
+            tmp_path,
+            files,
+            PolicyStore(tmp_path / "maxd.sqlite3"),
+            cooldown=timedelta(seconds=0.05),
+        )
+        launched: list[str] = []
+
+        def launch(snapshot: str) -> asyncio.Task[None]:
+            launched.append(snapshot)
+            return asyncio.create_task(asyncio.sleep(0))
+
+        # Last finish is now, so the change lands inside the cooldown.
+        consolidation.start_with(launch, datetime.now(UTC))
+        consolidation.changed(17000)
+        assert launched == []
+        async with asyncio.timeout(2):
+            while not launched:
+                await asyncio.sleep(0.01)
+        assert len(launched) == 1
+
+    asyncio.run(scenario())
+
+
+def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        from datetime import timedelta
+
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        consolidation = MemoryConsolidation(
+            tmp_path,
+            files,
+            PolicyStore(tmp_path / "maxd.sqlite3"),
+            cooldown=timedelta(seconds=0.05),
+        )
+        attempts = 0
+
+        def launch(_snapshot: str) -> asyncio.Task[None]:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RuntimeError("fixture launch failure")
+            (tmp_path / "MEMORY.md").write_text("small", encoding="utf-8")
+            return asyncio.create_task(asyncio.sleep(0))
+
+        consolidation.start_with(launch, None)
+        consolidation.changed(17000)
+        assert attempts == 1
+        # The failed launch recorded a finish, so an immediate change does
+        # not retry inside the cooldown.
+        consolidation.changed(17000)
+        assert attempts == 1
+        async with asyncio.timeout(2):
+            while attempts < 2:
+                await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+
+
+def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        from datetime import timedelta
+
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        consolidation = MemoryConsolidation(
+            tmp_path,
+            files,
+            PolicyStore(tmp_path / "maxd.sqlite3"),
+            cooldown=timedelta(seconds=0.05),
+        )
+        launched = 0
+
+        def launch(_snapshot: str) -> asyncio.Task[None]:
+            nonlocal launched
+            launched += 1
+            if launched == 2:
+                (tmp_path / "MEMORY.md").write_text("small", encoding="utf-8")
+            return asyncio.create_task(asyncio.sleep(0))
+
+        consolidation.start_with(launch, None)
+        consolidation.changed(17000)
+        assert launched == 1
+        async with asyncio.timeout(2):
+            while launched < 2:
+                await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())

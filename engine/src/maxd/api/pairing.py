@@ -10,7 +10,7 @@ from fastapi.sse import ServerSentEvent
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from maxd.api.auth import require_device, require_local_device
-from maxd.pairing.input import caller_identity, device_name
+from maxd.pairing.input import caller_identity, device_name, renamed_device_name
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import InvalidCode, Pairing, TooManyAttempts
 from maxd.store.tokens import Device, DeviceKind
@@ -51,6 +51,12 @@ class PairingDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     allow: bool
+
+
+class RenameDeviceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
 
 
 class DeviceOut(BaseModel):
@@ -180,6 +186,18 @@ def register_devices(router: APIRouter, sessions: DeviceSessions, pairing: Pairi
             )
             for d in sessions.store.list_active()
         ]
+
+    @router.patch("/v1/devices/{device_id}", status_code=204)
+    async def rename(device_id: int, body: RenameDeviceBody, _current: _ACTIVE) -> Response:
+        # The local token and any paired device may rename any device: the
+        # owner owns both ends, and the phone is where a wrong name is seen.
+        try:
+            name = renamed_device_name(body.name)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        if not sessions.store.rename(device_id, name):
+            raise HTTPException(status_code=404, detail="Device not found.")
+        return Response(status_code=204)
 
     @router.delete("/v1/devices/{device_id}", status_code=204)
     async def revoke(device_id: int, current: _ACTIVE) -> Response:

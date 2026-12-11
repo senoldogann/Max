@@ -1,0 +1,376 @@
+"""Run lifecycle edges: Stop mid-act, atomic completion, start failure, watchdog.
+
+Task 142 (B4, N3, N4, N10): every allowed gate decision re-checks liveness
+per step, the scheduled/private completion commits reply + terminal event +
+status in one transaction, a start failure after the run row commits marks
+the run error, and a scheduled run that outlives its limit is stopped like a
+user Stop with a ``timed_out`` terminal event. Chat runs have no watchdog.
+"""
+
+import asyncio
+import sqlite3
+from collections.abc import AsyncIterator, Callable
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import pytest
+from pytest import MonkeyPatch
+
+from maxd.action_identity import ActionIdentity
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.approval_gate import ApprovalGate
+from maxd.agent.tools.desktop import DesktopTools
+from maxd.agent.tools.gate import ToolTarget
+from maxd.api.run_execute import finish_existing_run
+from maxd.api.run_launch import RunLauncher, RunToolAccess, timed_out_message
+from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.input import Step
+from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.view import AxNode
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
+from maxd.recovery import recover_interrupted_runs
+from maxd.schedules.due import DueSlot
+from maxd.schedules.models import ApprovalMode, ScheduleSpec
+from maxd.settings import Settings
+from maxd.store import ConversationStore, Run, RunStore, connect
+from maxd.store.approvals import ApprovalStore
+from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
+from maxd.store.run_queue import MessageRun, enqueue
+
+_NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+_DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
+
+
+def _desktop_ready() -> None:
+    return None
+
+
+def _terminal_events(settings: Settings, run_id: str) -> list[dict[str, object]]:
+    events = RunStore(settings.database_path).list_events(run_id, 0)
+    return [
+        cast(dict[str, object], event.data) for event in events if event.type in ("done", "error")
+    ]
+
+
+async def _wait_finished(settings: Settings, run_id: str) -> Run:
+    store = RunStore(settings.database_path)
+    async with asyncio.timeout(5):
+        while True:
+            run = store.get_run(run_id)
+            if run is not None and run.status in ("done", "error"):
+                return run
+            await asyncio.sleep(0.01)
+
+
+def _only_run_id(settings: Settings) -> str:
+    with connect(settings.database_path) as db:
+        rows = db.execute("SELECT id FROM runs ORDER BY rowid").fetchall()
+    assert len(rows) == 1
+    return cast(str, rows[0][0])
+
+
+# --- B4: Stop during a multi-step act -------------------------------------
+
+
+class _Driver:
+    """One Save button; the first applied step stops the run, as Stop would."""
+
+    def __init__(self, stop: Callable[[], None]) -> None:
+        self.applied: list[str] = []
+        self._stop = stop
+
+    def identify(self, app: str | None) -> str:
+        return "test.editor"
+
+    def read(self, app: str | None) -> Snapshot:
+        return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
+
+    def focus(self, app: str) -> None:
+        self.applied.append("focus")
+
+    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+        def act() -> None:
+            self.applied.append(step.action)
+            self._stop()
+
+        return PreparedControl(ActionIdentity("test.editor", "AXButton", "Save", ()), act)
+
+
+@pytest.mark.parametrize("mode", ["full_auto", "ask_risky"])
+def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
+    tmp_path: Path, mode: ApprovalMode
+) -> None:
+    """full_auto and risk-free steps alike re-check liveness per step."""
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        conversations = ConversationStore(settings.database_path)
+        chat = conversations.create_conversation("act")
+        assert conversations.update_conversation(chat.id, None, mode) is not None
+        record = enqueue(
+            settings.database_path, MessageRun(chat.id, "save twice", "scripted", mode, None)
+        )
+        assert record is not None
+        run = RunContext(record.id, mode, None)
+        tokens = RunTokens()
+        token = tokens.mint(run)
+        broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
+        gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
+
+        def stop() -> None:
+            # What a user Stop leaves behind: token revoked, run terminal.
+            tokens.revoke(token)
+            RunStore(settings.database_path).try_interrupt_run(record.id, "Stopped by the owner.")
+
+        driver = _Driver(stop)
+        service = DesktopService(driver)
+        try:
+            tools = DesktopTools(service, gate).registry()
+            assert not (await tools.call(run, "desktop_look", {})).is_error
+            result = await tools.call(
+                run,
+                "desktop_act",
+                {"steps": [{"action": "click", "ref": "a1"}, {"action": "click", "ref": "a1"}]},
+            )
+            assert result.is_error
+            assert "This run has ended" in result.text
+            assert "Steps completed: 1" in result.text
+            assert driver.applied == ["click"]
+            # A fresh check for the stopped run is refused outright.
+            decision = await gate.check(
+                run, "desktop_act", ToolTarget("", "click", "AXButton", "Save")
+            )
+            assert not decision.allowed
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+# --- N3/extra: atomic scheduled/private completion -------------------------
+
+
+def test_finish_existing_run_rolls_back_reply_and_status_on_a_crash_point(
+    tmp_path: Path,
+) -> None:
+    """Failing after the reply insert leaves nothing behind; retry ends once."""
+    import logging
+
+    settings = Settings(data_dir=tmp_path)
+    conversations = ConversationStore(settings.database_path)
+    chat = conversations.create_conversation("scheduled")
+    record = enqueue(
+        settings.database_path, MessageRun(chat.id, "check", "scripted", "full_auto", None)
+    )
+    assert record is not None
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute(
+            "CREATE TRIGGER fail_terminal BEFORE INSERT ON run_events"
+            " BEGIN SELECT RAISE(ABORT, 'forced crash'); END"
+        )
+    with pytest.raises(sqlite3.Error):
+        finish_existing_run(settings.database_path, record, Done(), "the reply")
+    store = RunStore(settings.database_path)
+    run = store.get_run(record.id)
+    assert run is not None and run.status == "running"
+    assert [message.role for message in conversations.list_messages(chat.id)] == ["user"]
+    assert store.list_events(record.id, 0) == []
+
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute("DROP TRIGGER fail_terminal")
+    assert finish_existing_run(settings.database_path, record, Done(), "the reply")
+    # A second finish (or recovery) writes nothing: exactly one terminal event.
+    assert not finish_existing_run(settings.database_path, record, Done(), "the reply")
+    assert recover_interrupted_runs(store, logging.getLogger(__name__)) == 0
+    assert _terminal_events(settings, record.id) == [{"type": "done"}]
+    replies = [m for m in conversations.list_messages(chat.id) if m.role == "assistant"]
+    assert [reply.text for reply in replies] == ["the reply"]
+    assert replies[0].run_id == record.id
+    finished = store.get_run(record.id)
+    assert finished is not None and finished.status == "done"
+
+
+# --- N4: start failure after the run row commits ---------------------------
+
+
+class _IdleProvider:
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        yield Done()
+
+
+def test_a_failing_history_build_marks_the_scheduled_run_error(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+        RunStore(settings.database_path).initialize()
+        broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
+        launcher = RunLauncher(settings, _IdleProvider(), _desktop_ready, None, broker, 60)
+        schedule = ScheduleStore(settings.database_path).create(
+            ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
+        )
+
+        def broken_history(self: ConversationStore, conversation_id: str) -> list[object]:
+            raise RuntimeError("history unavailable")
+
+        monkeypatch.setattr(ConversationStore, "list_messages", broken_history)
+        with pytest.raises(RuntimeError, match="history unavailable"):
+            launcher.scheduled(DueSlot(schedule, _DUE))
+        run_id = _only_run_id(settings)
+        run = RunStore(settings.database_path).get_run(run_id)
+        assert run is not None and run.status == "error" and run.finished_at is not None
+        assert _terminal_events(settings, run_id) == [
+            {"type": "error", "code": "interrupted", "message": "maxd could not start this run"}
+        ]
+        await launcher.close()
+
+    asyncio.run(scenario())
+
+
+# --- N10: scheduled watchdog -----------------------------------------------
+
+
+class _SlowProvider:
+    """Streams one delta, then works for ``delay`` seconds unless cancelled."""
+
+    def __init__(self, tokens: RunTokens, delay: float) -> None:
+        self.tokens = tokens
+        self.delay = delay
+        self.token: str | None = None
+        self.cancelled = False
+
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        self.token = mcp.token if mcp is not None else None
+        yield TextDelta("working")
+        try:
+            await asyncio.sleep(self.delay)
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        yield Done()
+
+
+def _launcher(
+    settings: Settings, provider: _SlowProvider, tokens: RunTokens, limit: float
+) -> RunLauncher:
+    broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
+    return RunLauncher(
+        settings,
+        provider,
+        _desktop_ready,
+        RunToolAccess("http://127.0.0.1:1/mcp", tokens),
+        broker,
+        limit,
+    )
+
+
+def test_a_scheduled_run_past_the_limit_times_out_like_a_stop(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+        RunStore(settings.database_path).initialize()
+        tokens = RunTokens()
+        provider = _SlowProvider(tokens, 60)
+        launcher = _launcher(settings, provider, tokens, 0.05)
+        schedule = ScheduleStore(settings.database_path).create(
+            ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
+        )
+        launcher.scheduled(DueSlot(schedule, _DUE))
+        run_id = _only_run_id(settings)
+        finished = await _wait_finished(settings, run_id)
+        assert finished.status == "error"
+        assert _terminal_events(settings, run_id) == [
+            {"type": "error", "code": "timed_out", "message": timed_out_message(30)}
+        ]
+        assert provider.cancelled
+        assert provider.token is not None and tokens.resolve(provider.token) is None
+        await launcher.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_chat_run_has_no_watchdog(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+        RunStore(settings.database_path).initialize()
+        tokens = RunTokens()
+        provider = _SlowProvider(tokens, 0.3)
+        launcher = _launcher(settings, provider, tokens, 0.05)
+        chat = ConversationStore(settings.database_path).create_conversation("chat")
+        run_id = launcher.interactive(chat.id, "hi", None)
+        assert run_id is not None
+        finished = await _wait_finished(settings, run_id)
+        assert finished.status == "done"
+        assert _terminal_events(settings, run_id) == [{"type": "done"}]
+        await launcher.close()
+
+    asyncio.run(scenario())
+
+
+class _AskingProvider:
+    """One risky fixture action through the real gate, then done."""
+
+    def __init__(self, gate: ApprovalGate, tokens: RunTokens) -> None:
+        self.gate = gate
+        self.tokens = tokens
+
+    async def stream(
+        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+    ) -> AsyncIterator[StreamEvent]:
+        assert mcp is not None
+        run = self.tokens.resolve(mcp.token)
+        assert run is not None
+        await self.gate.check(
+            run, "browser_act", ToolTarget("https://mail.example/", "click", "button", "Send reply")
+        )
+        yield Done()
+
+
+def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+        RunStore(settings.database_path).initialize()
+        tokens = RunTokens()
+        approvals = ApprovalStore(settings.database_path)
+        broker = ApprovalBroker(approvals, 60)
+        provider = _AskingProvider(
+            ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens
+        )
+        launcher = RunLauncher(
+            settings,
+            provider,
+            _desktop_ready,
+            RunToolAccess("http://127.0.0.1:1/mcp", tokens),
+            broker,
+            0.2,
+        )
+        schedule = ScheduleStore(settings.database_path).create(
+            ScheduleSpec(
+                prompt="Check the inbox", kind="once", run_at=_DUE, approval_mode="ask_risky"
+            ),
+            _NOW,
+        )
+        launcher.scheduled(DueSlot(schedule, _DUE))
+        run_id = _only_run_id(settings)
+        finished = await _wait_finished(settings, run_id)
+        assert finished.status == "error"
+        assert _terminal_events(settings, run_id) == [
+            {"type": "error", "code": "timed_out", "message": timed_out_message(30)}
+        ]
+        assert approvals.list("pending", 10) == []
+        assert len(approvals.list("expired", 10)) == 1
+        await launcher.close()
+
+    asyncio.run(scenario())

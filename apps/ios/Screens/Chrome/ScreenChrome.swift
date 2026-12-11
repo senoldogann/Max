@@ -121,12 +121,22 @@ struct TopBarIdentity: View {
 
     /// The status line under the name pill: what Max is doing, in the
     /// approval accent while the run waits on the owner.
+    ///
+    /// The chrome is see-through and the transcript scrolls under it, so the
+    /// line sits in its own capsule like the name pill; bare text would land
+    /// on top of a bubble or the live browser frame and stop being readable.
     private func statusText(_ line: ChatStatusLine) -> some View {
         MaxTheme.verbatim(
             line.text, style: .caption,
             color: line.needsApproval ? AvatarState.askRisky.accent : .textSecondary
         )
         .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
     }
 
     private var namePill: some View {

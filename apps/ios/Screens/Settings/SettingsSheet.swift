@@ -20,6 +20,20 @@ struct SettingsSheet: View {
     let connection: IOSConnection
     /// Called after this iPhone unpairs itself in Devices.
     let onUnpaired: () -> Void
+    /// The way back the root built for this connection, so the pushed
+    /// pages offer the same button as the main screen instead of
+    /// deciding again; nil while unpaired or connected.
+    let unavailableButton: IOSUnavailableButton?
+
+    init(
+        connection: IOSConnection,
+        onUnpaired: @escaping () -> Void,
+        unavailableButton: IOSUnavailableButton?
+    ) {
+        self.connection = connection
+        self.onUnpaired = onUnpaired
+        self.unavailableButton = unavailableButton
+    }
 
     var body: some View {
         NavigationStack {
@@ -45,9 +59,15 @@ struct SettingsSheet: View {
                 case "Appearance":
                     AppearanceSettingsView()
                 case "Permissions":
-                    PermissionsSettingsView(connection: connection)
+                    PermissionsSettingsView(
+                        connection: connection, unavailableButton: unavailableButton
+                    )
                 case "Devices":
-                    DevicesSettingsView(connection: connection, onUnpaired: onUnpaired)
+                    DevicesSettingsView(
+                        connection: connection,
+                        onUnpaired: onUnpaired,
+                        unavailableButton: unavailableButton
+                    )
                 default:
                     // The catalog lists only built rows, so no other row can be pushed.
                     EmptyView()

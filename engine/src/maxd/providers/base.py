@@ -3,7 +3,8 @@
 A provider streams typed events for a run: text deltas, tool calls, token
 usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
 are protocol-level categories (``auth``, ``entitlement``, ``quota``,
-``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``);
+``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``,
+``timed_out``);
 provider response bodies are never logged or surfaced, only the code and a
 short message.
 
@@ -16,7 +17,17 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
-from maxd.approvals.types import ApprovalRequested, ApprovalResolved, category_of, resolution_of
+from maxd.approvals.types import (
+    ApprovalDetail,
+    ApprovalRequested,
+    ApprovalResolved,
+    ApprovalTitleArgs,
+    categories_of,
+    category_of,
+    icon_of,
+    resolution_of,
+    title_key_of,
+)
 from maxd.json_types import JsonObject, JsonValue
 
 ErrorCode = Literal[
@@ -28,6 +39,7 @@ ErrorCode = Literal[
     "malformed",
     "unavailable",
     "interrupted",
+    "timed_out",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -39,6 +51,7 @@ ERROR_CODES: tuple[str, ...] = (
     "malformed",
     "unavailable",
     "interrupted",
+    "timed_out",
 )
 
 
@@ -154,12 +167,34 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             return {"type": "done"}
         case Error(code=code, message=message):
             return {"type": "error", "code": code, "message": message}
-        case ApprovalRequested(approval_id=key, category=category, summary=summary):
+        case ApprovalRequested(
+            approval_id=key,
+            category=category,
+            summary=summary,
+            categories=categories,
+            title_key=title_key,
+            title_args=title_args,
+            icon=icon,
+            details=details,
+        ):
             return {
                 "type": "approval_requested",
                 "approval_id": key,
                 "category": category,
+                "categories": list(categories),
                 "summary": summary,
+                "title_key": title_key,
+                "title_args": {
+                    "site": title_args.site,
+                    "app": title_args.app,
+                    "control": title_args.control,
+                    "goal": title_args.goal,
+                    "file": title_args.file,
+                },
+                "icon": icon,
+                "details": [
+                    {"label": d.label, "value": d.value, "sensitive": d.sensitive} for d in details
+                ],
             }
         case ApprovalResolved(approval_id=key, status=status):
             return {"type": "approval_resolved", "approval_id": key, "status": status}
@@ -192,10 +227,40 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             | "malformed"
             | "unavailable"
             | "interrupted"
+            | "timed_out"
         ):
             return code
         case _:
             raise ValueError(f"unknown error code {code!r}")
+
+
+def _approval_details(raw: JsonValue) -> tuple[ApprovalDetail, ...]:
+    if not isinstance(raw, list):
+        return ()
+    rows: list[ApprovalDetail] = []
+    for item in raw[:20]:
+        if not isinstance(item, dict):
+            continue
+        label, value = item.get("label"), item.get("value")
+        if isinstance(label, str) and isinstance(value, str):
+            rows.append(ApprovalDetail(label, value, item.get("sensitive") is True))
+    return tuple(rows)
+
+
+def _approval_title_args(raw: JsonValue) -> ApprovalTitleArgs:
+    """Typed title arguments from a stored event. An event stored before
+    title kinds existed has none and reads as unnamed, so the apps word
+    the generic title instead of an old engine sentence."""
+    if not isinstance(raw, dict):
+        return ApprovalTitleArgs()
+
+    def arg(key: str) -> str:
+        value = raw.get(key)
+        return value if isinstance(value, str) else ""
+
+    return ApprovalTitleArgs(
+        site=arg("site"), app=arg("app"), control=arg("control"), goal=arg("goal"), file=arg("file")
+    )
 
 
 def event_from_dict(data: JsonObject) -> RunEvent:
@@ -226,10 +291,18 @@ def event_from_dict(data: JsonObject) -> RunEvent:
         case "error":
             return Error(code=_require_error_code(data), message=_require_string(data, "message"))
         case "approval_requested":
+            category = category_of(data.get("category"))
             return ApprovalRequested(
                 _require_string(data, "approval_id"),
-                category_of(data.get("category")),
+                category,
                 _require_string(data, "summary"),
+                # Events stored before the set existed adapt on read to
+                # their one category; the log is never rewritten.
+                categories=categories_of(data.get("categories"), category),
+                title_key=title_key_of(data.get("title_key")),
+                title_args=_approval_title_args(data.get("title_args")),
+                icon=icon_of(data.get("icon")),
+                details=_approval_details(data.get("details")),
             )
         case "approval_resolved":
             return ApprovalResolved(

@@ -148,7 +148,7 @@ private final class RecordingEngine: URLProtocol {
         case ("GET", "/v1/health"):
             body = #"{"status":"ok"}"#
         case ("GET", "/v1/version"):
-            body = #"{"api_version":2,"engine_version":"test","chat_queue":true}"#
+            body = #"{"api_version":3,"engine_version":"test","chat_queue":true}"#
         case ("GET", "/v1/conversations"):
             body = "[]"
         case ("GET", "/v1/conversations/c-new/messages"):

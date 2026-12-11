@@ -48,7 +48,7 @@ async def _two_runs(tmp_path: Path) -> list[str]:
     assert (tmp_path / "SOUL.md").is_file()
     assert (tmp_path / "MEMORY.md").is_file()
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://maxd.test", trust_env=False

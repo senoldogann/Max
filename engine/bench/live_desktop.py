@@ -53,7 +53,7 @@ async def desktop_server(data: Path) -> AsyncGenerator[tuple[str, str, DesktopLi
 
 
 async def measure(endpoint: str, token: str, seconds: float) -> tuple[int, int, float]:
-    async with connect(endpoint, proxy=None) as websocket:
+    async with connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as websocket:
         await websocket.send(json.dumps({"token": token}))
         await websocket.send(json.dumps({"watch": "desktop"}))
         first = await asyncio.wait_for(websocket.recv(), 12)
@@ -82,7 +82,9 @@ async def measure(endpoint: str, token: str, seconds: float) -> tuple[int, int, 
 async def measure_stall(endpoint: str, token: str, pause: float) -> None:
     """Measure network recovery; this does not time pixels presented by a native viewer."""
     async with (
-        connect(endpoint, proxy=None, max_queue=1) as websocket,
+        connect(
+            endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+        ) as websocket,
         asyncio.timeout(pause + 8),
     ):
         await websocket.send(json.dumps({"token": token}))

@@ -4,6 +4,10 @@ private struct PairingDecisionRequest: Encodable {
     var allow: Bool
 }
 
+private struct RenameDeviceRequest: Encodable {
+    var name: String
+}
+
 /// The pairing and device routes of task 83's engine contract.
 ///
 /// Creating a code, listing pending pairings and deciding one are local-only
@@ -41,5 +45,13 @@ extension MaxClient {
     /// which cannot be revoked.
     public func revokeDevice(id: Int) async throws {
         try await performVoid(.delete, path: "v1/devices/\(id)")
+    }
+
+    /// Renames one device in maxd, so both apps show the owner's name for
+    /// it. The name must already pass `deviceRenameName`.
+    public func renameDevice(id: Int, name: String) async throws {
+        try await performVoid(
+            .patch, path: "v1/devices/\(id)", body: RenameDeviceRequest(name: name)
+        )
     }
 }

@@ -69,6 +69,31 @@ final class ConnectionStateTests: XCTestCase {
         )
     }
 
+    /// An engine that changed API version mid-session lands in the same
+    /// update-needed state the version gate shows, from any state, naming
+    /// the side to update; a reachable engine of this build's version is
+    /// the way back.
+    func testUpdateNeededSignalFromEveryState() {
+        for state: ChatConnectionState in [.live, .lost, .staleToken] {
+            XCTAssertEqual(
+                resolveConnectionTransition(state: state, signal: .updateNeeded(.app)),
+                .updateNeeded(.app)
+            )
+            XCTAssertEqual(
+                resolveConnectionTransition(state: state, signal: .updateNeeded(.mac)),
+                .updateNeeded(.mac)
+            )
+        }
+        XCTAssertEqual(
+            resolveConnectionTransition(state: .updateNeeded(.app), signal: .reachable),
+            .live
+        )
+        XCTAssertEqual(
+            resolveConnectionTransition(state: .updateNeeded(.app), signal: .unreachable),
+            .lost
+        )
+    }
+
     // MARK: - Connection attempt outcomes
 
     func testConnectedAttemptOpensChat() {
@@ -83,6 +108,22 @@ final class ConnectionStateTests: XCTestCase {
         XCTAssertEqual(
             resolveConnectionAttempt(outcome: .tokenRejected),
             .unavailableTokenRejected
+        )
+    }
+
+    /// A 426 is the update-needed state, never an HTTP error to retry.
+    func testUpdateNeededAttemptIsUnavailableUpdateNeeded() {
+        XCTAssertEqual(
+            resolveConnectionAttempt(outcome: .updateNeeded),
+            .unavailableUpdateNeeded(.app)
+        )
+        XCTAssertEqual(
+            connectionAttemptOutcome(for: MaxClientError.updateNeeded(body: "")),
+            .updateNeeded
+        )
+        XCTAssertEqual(
+            connectionAttemptOutcome(for: MaxClientError.http(statusCode: 426, body: "")),
+            .updateNeeded
         )
     }
 
@@ -103,8 +144,12 @@ final class ConnectionStateTests: XCTestCase {
             unavailableAction(transition: .unavailableHTTPError(statusCode: 502)), .tryAgain
         )
         XCTAssertEqual(unavailableAction(transition: .unavailableOtherError), .tryAgain)
+        XCTAssertEqual(unavailableAction(transition: .unavailableUpdateNeeded(.mac)), .tryAgain)
+        XCTAssertEqual(unavailableAction(transition: .unavailableUpdateNeeded(.app)), .tryAgain)
         XCTAssertNil(unavailableAction(transition: .openChat))
-        XCTAssertNil(unavailableAction(transition: .openOffline))
+        // Offline opens the chat on its cached history, but every other
+        // screen has no session, so it tries again like the failures.
+        XCTAssertEqual(unavailableAction(transition: .openOffline), .tryAgain)
     }
 
     func testTransportFailureIsAConnectionErrorOutcome() {

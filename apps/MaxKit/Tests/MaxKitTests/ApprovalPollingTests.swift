@@ -11,6 +11,7 @@ final class ApprovalPollingTests: XCTestCase {
             runID: "run-\(id)",
             tool: "send_message",
             category: .send,
+            categories: [.send],
             summary: "Send the reply",
             status: .pending,
             createdAt: "2026-12-10T10:00:00Z",

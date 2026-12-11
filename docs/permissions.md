@@ -1,8 +1,17 @@
 # Permissions: engine policy
 
-**Status: proposed.** Task #129. On 2026-12-11 the owner approved the v1 scope below after
-the independent security and tool/domain reviews both requested changes. This document
-implements no policy. Implementation waits for #125 and the rollout prerequisites.
+**Status: engine policy built; device proof not built.** The engine stores the policy
+(a revision and the seven category choices), serves the read/tighten API below, and
+enforces the stored policy in the approval gate: explicit Ask and Block apply in every
+mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
+fails closed for categorized tools, a mid-run change to Block expires pending cards in
+that category, Memory Block/Ask reaches the nightly consolidation, and `desktop_act`
+against Max or MaxAgent is hard-denied. The device API is API 3 (see
+[Architecture](architecture.md), Versions).
+What is not built is the biometric device proof, and with it loosening: a `PATCH` that
+would loosen any mode answers 403 `needs_device_proof` and writes nothing, while
+tightening needs no proof. The proof design below is the contract for that work, not a
+description of running code.
 
 ## What the owner controls
 
@@ -75,19 +84,18 @@ a paired bearer alone must never suffice to loosen policy.
 
 ## Approvals and running work
 
-The current `ApprovalStore.open` in `store/approvals.py` requires
-`approval_mode='ask_risky'`; the gate in `agent/tools/gate.py` returns early for
-Full Auto. Change both, so an effective Ask can create the same pending card in
-either mode. Decisions keep their run and verified target, and are not tied to
-the UI's interpretation of the category.
+An effective Ask creates the same pending card in either mode, Full Auto included;
+an effective Block refuses without asking. Decisions keep their run and verified
+target, and are not tied to the UI's interpretation of the category.
 
-Wire responses and `approval_requested` events carry a nonempty `categories`
-array with distinct IDs in stable catalog order, not a chosen primary category.
-Persist the set with the card; the existing `approvals.category` CHECK in
-`store/db.py` requires an approval table rebuild. Backfill each old category as a
-one-element set, preserving IDs, status, timestamps and device decisions; adapt
-old stored events on read, without rewriting the event log. Unknown categories
-never allow execution.
+An approval record carries every applicable category: the approvals list
+(`GET /v1/approvals`) and `approval_requested` events carry a nonempty `categories`
+array with distinct IDs in stable catalog order, and the set is persisted with the
+card. The single `category` stays filled with the most specific one for older
+readers. Migration 13 rebuilds the approvals table and backfills each old category
+as a one-element set, preserving IDs, status, timestamps and device decisions; old
+stored events adapt on read to `[category]`, without rewriting the event log.
+Unknown categories never allow execution.
 
 At start, bind the stored mode and policy revision to the run. The decision for
 an in-flight run can narrow but not broaden: compare the start rule against the

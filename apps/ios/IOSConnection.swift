@@ -29,7 +29,13 @@ enum IOSConnection {
     /// file means unpaired, so pasting a pairing link works there; any other
     /// token file problem is shown as the reason.
     static func connect() -> IOSConnection {
-        if let credentials = PairedDeviceStore.load() {
+        let stored: PairedCredentials?
+        do {
+            stored = try PairedDeviceStore.load()
+        } catch {
+            return .unavailable(error.localizedDescription, nil)
+        }
+        if let credentials = stored {
             return .connected(
                 MaxClient(
                     baseURL: credentials.baseURL,
@@ -77,6 +83,22 @@ enum IOSConnection {
         )
     }
 
+    /// The sentence for an engine on another API version, naming the side
+    /// to update with both versions, in the same words as the Mac app.
+    static func updateReason(side: UpdateSide, engineAPIVersion: Int) -> String {
+        let app = ClientVersion.current.apiVersion
+        switch side {
+        case .mac:
+            return String(
+                localized: "Update Max on the Mac. The engine speaks API version \(engineAPIVersion); this app speaks \(app)."
+            )
+        case .app:
+            return String(
+                localized: "Update this app. This app speaks API version \(app); the engine speaks \(engineAPIVersion)."
+            )
+        }
+    }
+
     /// Why there is no connection, or nil when connected.
     var unavailableReason: String? {
         switch self {
@@ -87,13 +109,21 @@ enum IOSConnection {
         }
     }
 
-    /// The way back the unavailable screen offers, from the transition
-    /// that made the app unavailable; nil when no attempt decided it.
+    /// The way back a screen without a session offers, from the
+    /// transition that left the app without one. While offline the chat
+    /// keeps its cached history but the other screens have no session,
+    /// so they try again; unavailable maps from the transition that made
+    /// the app unavailable; nil when connected, unpaired, or no attempt
+    /// decided it.
     var unavailableAction: UnavailableAction? {
-        guard case .unavailable(_, let transition?) = self else {
+        switch self {
+        case .connected, .unpaired, .unavailable(_, nil):
             return nil
+        case .offline:
+            return MaxKit.unavailableAction(transition: .openOffline)
+        case .unavailable(_, let transition?):
+            return MaxKit.unavailableAction(transition: transition)
         }
-        return MaxKit.unavailableAction(transition: transition)
     }
 }
 

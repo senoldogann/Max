@@ -288,7 +288,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleme kodu oluşturuluyor"
+            "value" : "Eşleştirme kodu oluşturuluyor"
           }
         }
       }
@@ -331,6 +331,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reddet"
+          }
+        }
+      }
+    },
+    "Device name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz adı"
           }
         }
       }
@@ -404,7 +414,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleme"
+            "value" : "Eşleştirme"
           }
         }
       }
@@ -762,7 +772,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max artık “%@” için beklemiyor. Eşlenip eşlenmediğini Ayarlar'daki Cihazlar bölümünden kontrol edin."
+            "value" : "Max artık “%@” için beklemiyor. Eşleştirilip eşleştirilmediğini Ayarlar'daki Cihazlar bölümünden kontrol edin."
           }
         }
       }
@@ -794,7 +804,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, eşleme için kullanılamayacak bir adres döndürdü."
+            "value" : "Max, eşleştirme için kullanılamayacak bir adres döndürdü."
           }
         }
       }
@@ -923,22 +933,6 @@
         }
       }
     },
-    "Onboarding" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Onboarding"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kurulum"
-          }
-        }
-      }
-    },
     "Open Max" : {
       "localizations" : {
         "en" : {
@@ -1050,7 +1044,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşle"
+            "value" : "Eşleştir"
           }
         }
       }
@@ -1066,7 +1060,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone eşle"
+            "value" : "iPhone eşleştir"
           }
         }
       }
@@ -1082,7 +1076,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” eşlensin mi?"
+            "value" : "“%@” eşleştirilsin mi?"
           }
         }
       }
@@ -1098,7 +1092,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşleme QR kodu"
+            "value" : "Eşleştirme QR kodu"
           }
         }
       }
@@ -1171,6 +1165,16 @@
         }
       }
     },
+    "Rename device" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazı yeniden adlandır"
+          }
+        }
+      }
+    },
     "Rename…" : {
       "localizations" : {
         "tr" : {
@@ -1192,7 +1196,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erişimi kaldır"
+            "value" : "Eşleştirmeyi kaldır"
           }
         }
       }
@@ -1208,7 +1212,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ erişimini kaldır"
+            "value" : "%@ için eşleştirmeyi kaldır"
           }
         }
       }
@@ -1224,7 +1228,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” cihazının erişimi kaldırılsın mı?"
+            "value" : "“%@” için eşleştirme kaldırılsın mı?"
           }
         }
       }
@@ -1303,6 +1307,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Önce bu Mac'te Tailscale'i kurun."
+          }
+        }
+      }
+    },
+    "Setup" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulum"
           }
         }
       }
@@ -1500,7 +1514,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar'dan yeniden eşleyin."
+            "value" : "%@ için eşleştirme isteği yanıtlanmadan sona erdi. Ayarlar'dan yeniden eşleştirin."
           }
         }
       }
@@ -1533,6 +1547,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu uygulama API sürümü %lld konuşuyor; motor %lld konuşuyor."
+          }
+        }
+      }
+    },
+    "This device" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz"
           }
         }
       }

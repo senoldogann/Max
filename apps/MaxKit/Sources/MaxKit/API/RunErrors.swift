@@ -16,6 +16,7 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public static let malformed = Self(rawValue: "malformed")
     public static let unavailable = Self(rawValue: "unavailable")
     public static let interrupted = Self(rawValue: "interrupted")
+    public static let timedOut = Self(rawValue: "timed_out")
 
     // Reserved for a display-only caption in the local chat cache.
     static let cachedCaption = Self(rawValue: "cached_caption")
@@ -88,6 +89,8 @@ public func runErrorText(for failure: MessageFailureOut, locale: Locale) -> Stri
         copy = .init("Max could not start this run.", locale: locale, bundle: .module)
     case .interrupted:
         copy = .init("Max stopped before this reply finished.", locale: locale, bundle: .module)
+    case .timedOut:
+        copy = .init("Timed out: the scheduled run took too long.", locale: locale, bundle: .module)
     default:
         return failure.message
     }

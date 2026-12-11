@@ -9,7 +9,19 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testSameApiVersionIsOk() {
-        XCTAssertEqual(compatibility(server: server(2), client: .current), .ok)
+        XCTAssertEqual(compatibility(server: server(3), client: .current), .ok)
+    }
+
+    /// The client 3 table: an API 2 engine asks for a Mac update, API 3
+    /// agrees, and an API 4 engine asks for an app update.
+    func testClientThreeAgainstServerTwoThreeAndFour() {
+        let client = ClientVersion(apiVersion: 3)
+        XCTAssertEqual(compatibility(server: server(2), client: client), .updateMac)
+        XCTAssertEqual(compatibility(server: server(3), client: client), .ok)
+        XCTAssertEqual(compatibility(server: server(4), client: client), .updateApp)
+        XCTAssertEqual(updateSide(compatibility(server: server(2), client: client)), .mac)
+        XCTAssertNil(updateSide(compatibility(server: server(3), client: client)))
+        XCTAssertEqual(updateSide(compatibility(server: server(4), client: client)), .app)
     }
 
     func testV1AppWithV2EngineAsksForAnAppUpdate() {
@@ -19,16 +31,11 @@ final class ApiCompatibilityTests: XCTestCase {
         )
     }
 
-    func testCurrentAppWithV1EngineAsksForAMacUpdate() {
-        XCTAssertEqual(
-            compatibility(server: server(1), client: .current),
-            .updateMac
-        )
-    }
-
     func testTheShippedVersionsMatchTheEngine() {
         // Pinned to API_VERSION in engine/src/maxd/api/app.py.
-        XCTAssertEqual(ClientVersion.current.apiVersion, 2)
+        XCTAssertEqual(ClientVersion.current.apiVersion, 3)
+        XCTAssertEqual(ClientVersion.apiHeaderField, "X-Max-API")
+        XCTAssertEqual(ClientVersion.current.apiHeaderValue, "3")
     }
 
     func testAnEngineManyVersionsAheadStillAsksForAnAppUpdate() {
@@ -39,9 +46,9 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testAnEngineDecodesThePublishedVersionFields() throws {
-        let json = Data(#"{"api_version":2,"engine_version":"0.1.0"}"#.utf8)
+        let json = Data(#"{"api_version":3,"engine_version":"0.1.0"}"#.utf8)
         let decoded = try JSONDecoder().decode(VersionOut.self, from: json)
-        XCTAssertEqual(decoded, server(2))
+        XCTAssertEqual(decoded, server(3))
         XCTAssertEqual(compatibility(server: decoded, client: .current), .ok)
     }
 }

@@ -16,7 +16,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.registry import ToolRegistry, ToolResult, ToolSpec
-from maxd.api.run_launch import RunLauncher, RunToolAccess
+from maxd.api.run_launch import SCHEDULED_RUN_LIMIT_SECONDS, RunLauncher, RunToolAccess
 from maxd.approvals.broker import ApprovalBroker
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -29,6 +29,7 @@ from maxd.settings import PushEnvironment, Settings
 from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -147,6 +148,7 @@ def _build(
         _desktop_ready,
         RunToolAccess("http://127.0.0.1:1/mcp", RunTokens()),
         broker,
+        SCHEDULED_RUN_LIMIT_SECONDS,
     )
     return _PushFixture(settings, devices, schedules, sender, notifier, broker, launcher, device_id)
 
@@ -207,10 +209,13 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         run_tokens = RunTokens()
         launcher = RunLauncher(
             settings,
-            _AskingProvider(ApprovalGate(broker, run_tokens), run_tokens),
+            _AskingProvider(
+                ApprovalGate(broker, run_tokens, PolicyStore(settings.database_path)), run_tokens
+            ),
             _desktop_ready,
             RunToolAccess("http://127.0.0.1:1/mcp", run_tokens),
             broker,
+            SCHEDULED_RUN_LIMIT_SECONDS,
         )
         schedule = schedules.create(
             ScheduleSpec(prompt=_PROMPT, kind="once", run_at=_DUE, approval_mode="ask_risky"), _NOW

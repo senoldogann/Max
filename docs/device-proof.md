@@ -1,0 +1,106 @@
+# Device proof for loosening permissions
+
+Status: design only. No code ships with this document. It implements `docs/permissions.md`, section "Editing permissions", and the wire shape in t3 decision 1040 (GET /v1/policy, PATCH /v1/policy/categories/{id}). It builds on task #153 (policy store and read/tighten API, merged as PR #182, 71f2ddb): the challenge and proof routes below land on top of it. Two independent reviewers (security, platform) said approve with changes; their verified findings are folded into this revision, and they re-check before anything is built.
+
+Loosening means: a policy choice that makes any mode less strict, enabling Full Auto on an existing chat, or a schedule change from Ask Risky to Full Auto. Tightening never needs proof. A paired bearer token alone never suffices to loosen policy.
+
+## 1. Keys
+
+One P-256 signing key per device, created once at enrollment in the Secure Enclave with `SecureEnclave.P256.Signing.PrivateKey(compactRepresentable:accessControl:authenticationContext:)`. The private key never leaves the enclave and cannot be exported. Before creating, check `SecureEnclave.isAvailable` and `LAContext.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics)`: a Mac with an enclave but no biometric sensor (for example an Intel T2 mini) cannot create a `.biometryCurrentSet` key. Access control is `SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.biometryCurrentSet, .privateKeyUsage], nil)`. `.biometryCurrentSet` invalidates the key when a face or finger is added or removed; `.privateKeyUsage` restricts the key to signing (the combination is documented under `SecAccessControlCreateFlags`; the Apple document on protecting keys with the Secure Enclave shows `.privateKeyUsage` alone). Persist `privateKey.dataRepresentation` — an enclave-encrypted blob — as binary Data in the Keychain (section 7); per signature, load it with `init(dataRepresentation:authenticationContext:)`, passing the same `LAContext` instance that was just evaluated, then sign immediately.
+
+Signing happens through the `LAContext` the user just authenticated with. The prompt is `LAContext.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason:)`. Apple Developer Documentation, "Logging a User into Your App with Face ID or Touch ID". There is no passcode fallback: `.deviceOwnerAuthentication` is never used here, so a passcode alone cannot loosen policy; the LA fallback button returns `userFallback`, which the app treats as a cancel and never turns into an app passcode path. Signatures are ECDSA P-256 with SHA-256 (CryptoKit hashes internally); the signature is the DER encoding and the public key is `derRepresentation` (SPKI), both base64url without padding everywhere, decoded strictly. Python verifies with `cryptography`'s `verify(sig, data, ECDSA(SHA256()))`, which takes the DER signature directly. The public key is sent to maxd only at enrollment (section 2) and is stored per device. A device without a Secure Enclave (Simulator, old hardware) has no key and cannot loosen anything.
+
+Mac: the same code path on Apple silicon Macs and on Touch ID Macs. "No Touch ID" means no paired biometric sensor: a Magic Keyboard with Touch ID works on a mini or Studio, and Apple Watch unlock does not satisfy biometrics, so it cannot loosen. Do not hard-reject a closed lid; rely on `canEvaluatePolicy` — when it is false there is no loosening from that Mac at all, and the app shows "Touch ID is not available on this Mac" / "Bu Mac'te Touch ID yok" and offers nothing else. Prompts come only from the foreground app on a user action. The Mac (kind `local`) enrolls its key at first launch after this ships, through the local-owner flow: the local token file on the Mac's disk is already the owner trust root, so no QR is needed for the Mac itself. That file (`<data_dir>/local-device-token`, 0600 in the 0700 data dir, `engine/src/maxd/store/local_token.py`) is readable by any process running as the owner — but so is the database next to it, so a process that could steal the Mac's proof key through local-owner enrollment could already read the whole policy store today. Mac enrollment through the local-owner flow is therefore no weaker than the status quo.
+
+## 2. Enrollment
+
+The public key reaches maxd only inside the existing owner pairing flow. Today `ExchangeBody` (`api/pairing.py`) takes only `code` and `device_name`, and the pending/decision paths carry no key handling at all: the key field, its storage and its approval gating are all new work, built only after this design is approved. New device: the phone creates its proof key first, then sends the public key (DER SubjectPublicKeyInfo, base64url without padding) as an extra field of POST /v1/pairing/exchange. The exchange returns a pending device; the owner approves it on the Mac (POST /v1/pairing/pending/{id}/decision). maxd writes the public key to the device row only when the owner allows the pairing; a denied or expired pairing stores nothing.
+
+Existing paired devices enroll later without a weaker path: the owner removes the device (DELETE /v1/devices/{id}) and pairs it again; the new pairing carries the public key. A bearer-only enrollment endpoint is explicitly rejected: a stolen bearer could enroll an attacker's key.
+
+Re-enrollment after a biometric change: `.biometryCurrentSet` invalidates the key, so the device can no longer sign. The app detects the invalid key, deletes the local key reference, and the device is unenrolled until it re-pairs (remove + re-pair). Reinstall, restore, or migration to new hardware also leaves the key unusable (`ThisDeviceOnly`, like the pairing token): re-pair, same as a biometric change. Signing needs an unlocked device. On re-pair maxd creates a new device row; the old row stays revoked.
+
+Device removal revokes the key: DELETE /v1/devices/{id} sets `revoked_at` and clears the stored public key in the same transaction; the old row is kept, revoked. A removed device's bearer is already dead (401); its proof key dies with it. Re-pairing after removal creates a new device row with a fresh key.
+
+## 3. Challenge
+
+POST /v1/policy/challenges (device-authenticated) returns 201 `{challenge_id, nonce, expires_at}`. `nonce` is 32 random bytes, base64url. TTL is 120 seconds. A challenge is single use, bound to the device that requested it, and stored with `consumed_at` NULL until used.
+
+The loosening PATCH carries proof in its body next to the change: `{choice, proof: {challenge_id, signature}}` for policy, and the same `proof` object next to `approval_mode` for the other two routes. The client sends only the new value and `{challenge_id, signature}`; any extra field is 422. maxd derives the target, the old value, the revision and the purpose from the route and its own stored state, builds the canonical bytes below from that state, and verifies the signature over exactly those bytes. The signature is over canonical bytes, UTF-8, LF-separated, trailing LF, no other whitespace:
+
+```
+device-proof/v1
+{device_id}
+{target}
+{old}
+{new}
+{revision}
+{purpose}
+{nonce}
+```
+
+- `device_id`: the integer device id, decimal (`devices.id INTEGER PRIMARY KEY` in `store/db.py`; `Device.id: int` in `store/tokens.py`).
+- `target`: `policy:{category}` | `conversation:{id}` | `schedule:{id}`.
+- `old`, `new`: the choice strings (`inherit`/`allow`/`ask`/`block`) for policy; the approval mode (`ask_risky`/`full_auto`) otherwise.
+- `revision`: the policy revision, decimal, for purpose `policy`; the literal `none` otherwise.
+- `purpose`: `policy` | `conversation_mode` | `schedule_mode`.
+- `nonce`: the base64url nonce from the challenge, exactly as issued.
+
+maxd verifies, in order: the challenge exists, belongs to the calling device, is not expired and not consumed; the signature verifies against the stored public key over exactly these bytes; the `old` value still matches the stored value. Then it consumes the challenge (sets `consumed_at`) and applies the write in the same BEGIN IMMEDIATE transaction as the revision bump. Any failure writes nothing. A missing or invalid proof answers 403 `needs_device_proof` with the error body shape from decision 1040 (`{detail: {code, error}}`). Unknown, expired, consumed and wrong-device challenges all share that one code; the detailed reason goes only to a structured log, never to the client. On 403 the app fetches a new challenge once and prompts again.
+
+## 4. Other loosenings that need the same proof
+
+| Change | Route today | Proof purpose |
+| --- | --- | --- |
+| Existing chat Ask Risky to Full Auto | PATCH /v1/conversations/{id}, `approval_mode` (`engine/src/maxd/api/conversations.py`; `ApprovalMode` in `engine/src/maxd/schedules/models.py:24`) | `conversation_mode` |
+| Schedule Ask Risky to Full Auto | PATCH /v1/schedules/{id}, `approval_mode` (`engine/src/maxd/api/goals.py`, `SchedulePatch` in `engine/src/maxd/schedules/models.py:153`) | `schedule_mode` |
+
+New chats default to Full Auto and new schedules to Ask Risky, so creation needs no proof: nothing existing is being loosened. Changing a mode from Full Auto to Ask Risky is tightening and needs no proof. One challenge cannot loosen two things: the signature binds the exact target, diff, revision and purpose.
+
+## 5. Failure table
+
+| Failure | HTTP | Code | App text (en / tr) |
+| --- | --- | --- | --- |
+| Cancelled | — (no request sent) | local | Biometric check cancelled. Nothing changed. / Biyometrik doğrulama iptal edildi. Hiçbir şey değişmedi. |
+| Biometry lockout | — (no request sent) | local | Too many failed attempts. Try again later. / Çok fazla başarısız deneme. Daha sonra yeniden deneyin. |
+| Biometrics not enrolled | — (no request sent) | local | No Face ID or Touch ID is set up. Set it up to use biometric approval. / Face ID veya Touch ID ayarlı değil. Biyometrik onay için ayarlayın. |
+| Biometrics not available | — (no request sent) | local | Biometric approval is not available on this device. / Bu cihazda biyometrik onay kullanılamıyor. |
+| Unenrolled | 403 | `needs_device_proof` | This device has no biometric approval key. Remove this device on your Mac and pair it again. / Bu cihazda biyometrik onay anahtarı yok. Bu cihazı Mac'inizden kaldırıp yeniden eşleyin. |
+| Biometric changed | — (local key invalid, no request sent) | local | Your Face ID or Touch ID changed. Set up biometric approval again. / Face ID veya Touch ID ayarınız değişti. Biyometrik onayı yeniden kurun. |
+| Revoked device | 401 | existing device-auth error | This device was removed. Pair it again to continue. / Bu cihaz kaldırıldı. Devam etmek için yeniden eşleyin. |
+| Challenge invalid | 403 | `needs_device_proof` | This approval is unknown, expired, already used, or from another device. Start again. / Bu onay bilinmiyor, süresi doldu, zaten kullanıldı veya başka bir cihazdan geldi. Yeniden başlayın. |
+| Revision race | 412 | `stale_revision` | Permissions changed just now. Review the current settings and try again. / İzinler az önce değişti. Güncel ayarları inceleyip yeniden deneyin. |
+
+There is no separate expired-challenge code: unknown, expired, consumed and wrong-device challenges all answer 403 `needs_device_proof`, and the detailed reason goes only to a structured log. The 401 for a revoked device is the existing device-auth failure (`missing or invalid device token`); the policy error object does not apply because auth runs before the route.
+
+## 6. Threats
+
+- Stolen bearer token: a stolen device token still lets the thief act as the device (existing risk, unchanged), but it cannot loosen policy: loosening needs a signature from the Secure Enclave key, which never leaves the device and needs a fresh biometric.
+- Mac local-owner enrollment: any process running as the owner can read the local token and enroll its own key. The same process can already write `maxd.sqlite3` and `MEMORY.md` directly (the data dir is 0700, owner-only), so same-user malware is out of scope, like a compromised maxd. Device proof protects remote devices and stolen bearers, not the owner's own account.
+- Malicious paired device: a paired device is a device the owner chose to trust. If its OS is compromised, the attacker can misuse that device's own key, but only for that device's policy changes, and only with a fresh biometric on that device. The owner can undo any change by tightening from the Mac (no proof needed) and can revoke the device, which kills its key.
+- Replay: the signature binds a single-use nonce, the exact diff, the revision and the purpose. A captured signature fails on reuse because the challenge is consumed, and fails on a different diff because the signed bytes differ.
+- Compromised maxd process: out of scope. maxd holds the policy store, the device table and the public keys; a compromised process can rewrite policy directly, so no client-side proof can help. This design protects the path between an honest device and an honest maxd; it does not protect maxd from itself.
+
+What this design does not protect against: a coerced owner (biometrics authenticate presence, not intent or freedom from duress); a device whose biometric enrollment is not the owner's (a face or finger the owner did not enroll is trusted as the owner); the owner loosening by mistake (tightening afterwards is always available without proof); and anything outside the loosening path — it does not make the bearer token, the pairing code, or the local token file safer than they already are.
+
+## 7. Exact places that change
+
+Engine (`engine/src/maxd/`):
+
+- `api/pairing.py`: `ExchangeBody` gains `proof_public_key` (DER SPKI, base64url without padding); `register_exchange` passes it to `Pairing.exchange`; `register_devices` revoke also clears the proof key. Today the body takes only `code` and `device_name` and the pending/decision paths carry no key handling; all of this is new work, approval-gated.
+- `pairing/state.py`: `Pairing.exchange` holds the key on the pending row; `decide(allow=True)` writes it; deny and expiry discard it.
+- `store/tokens.py`: the `devices` table gains `proof_public_key` (the next free migration, additive); `DeviceTokenStore.revoke` clears it.
+- `store/db.py`: the next free migration adds the column above plus a `policy_challenges` table (`challenge_id`, `device_id`, `nonce`, `expires_at`, `consumed_at`).
+- Policy routes (task #153, patch 147): POST /v1/policy/challenges; PATCH /v1/policy/categories/{id} gains the `proof` field and the verify-and-consume step in the same transaction as the revision bump.
+- `api/conversations.py`: `update_conversation` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
+- `api/goals.py`: `update_schedule` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
+
+MaxKit (`apps/MaxKit/Sources/MaxKit/`):
+
+- New `Pairing/DeviceProof.swift`: create the Secure Enclave key, prompt with `LAContext`, sign the canonical bytes.
+- `Pairing/PairedCredentials.swift`: a Keychain item holding the proof key's `dataRepresentation` as binary Data (generic password, `ThisDeviceOnly`; on macOS with `kSecUseDataProtectionKeychain` true). The private key itself stays in the enclave; only the enclave-encrypted blob is stored.
+- `Pairing/MaxClient+Pairing.swift`: the exchange sends `proof_public_key`.
+- Policy client calls (task #155): the PATCH gains the `proof` field, and a `createPolicyChallenge` call is added.
+- `apps/project.yml`: `INFOPLIST_KEY_NSFaceIDUsageDescription` on the MaxIOS target (Face ID prompt; the app crashes without it on Face ID devices). macOS needs none.
+
+Open questions: none. Reviewers validate the platform key handling and the trusted enrollment assumptions before code ships.

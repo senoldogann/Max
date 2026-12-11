@@ -33,17 +33,19 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.notify.service import build_notifier
+from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore
+from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
-from maxd.store.local_token import ensure_local_token
+from maxd.store.local_token import computer_name, ensure_local_token
+from maxd.store.policy import PolicyStore
 
 logger = logging.getLogger(__name__)
 
@@ -97,52 +99,67 @@ async def _serve(settings: Settings, app: FastAPI) -> None:
     await serve_listeners(settings, app, cast(FastAPI, app.state.tailnet_app))
 
 
-async def _run(
-    settings: Settings, config: ClaudeConfig | OpenCodeGoConfig | ScriptedConfig
-) -> None:
-    if isinstance(config, ScriptedConfig):
-        # Test mode only (settings refuse it otherwise): replay the script,
-        # with approval steps asked through the real gate and broker.
-        browser = BrowserService(BrowserConfig.from_settings(settings))
-        broker = ApprovalBroker(
-            ApprovalStore(settings.database_path), settings.approval_timeout_seconds
-        )
-        tokens = RunTokens()
-        gate = ApprovalGate(broker, tokens)
-        provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
-        mcp = LocalMcp(browser, ToolRegistry(()), tokens)
-        await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
-        return
-    if isinstance(config, OpenCodeGoConfig):
-        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
-            provider = OpenCodeGo(client, Secrets.system(), config.model, ())
-            await _serve(settings, create_app(settings, provider))
-        return
+async def _run_scripted(settings: Settings, config: ScriptedConfig) -> None:
+    # Test mode only (settings refuse it otherwise): replay the script,
+    # with approval steps asked through the real gate and broker.
+    browser = BrowserService(BrowserConfig.from_settings(settings))
+    broker = ApprovalBroker(
+        ApprovalStore(settings.database_path), settings.approval_timeout_seconds
+    )
+    tokens = RunTokens()
+    gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
+    provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
+    mcp = LocalMcp(browser, ToolRegistry(()), tokens)
+    await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
+
+
+async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None:
+    async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+        provider = OpenCodeGo(client, Secrets.system(), config.model, ())
+        await _serve(settings, create_app(settings, provider))
+
+
+def _tool_registry(
+    settings: Settings,
+    browser: BrowserService,
+    desktop: DesktopService,
+    gate: ApprovalGate,
+    memory_tools: MemoryTools,
+) -> ToolRegistry:
+    return (
+        BrowserTools(browser, gate)
+        .registry()
+        .combined(DesktopTools(desktop, gate).registry())
+        .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
+        .combined(memory_tools.registry())
+    )
+
+
+async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings))
     desktop = DesktopService(MacDriver())
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     tokens = RunTokens()
-    gate = ApprovalGate(broker, tokens)
+    policy = PolicyStore(settings.database_path)
+    gate = ApprovalGate(broker, tokens, policy)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-        consolidation = MemoryConsolidation(settings.data_dir, memory_files)
+        consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate)
         memory_tools.on_memory_change(consolidation.changed)
-        registry = (
-            BrowserTools(browser, gate)
-            .registry()
-            .combined(DesktopTools(desktop, gate).registry())
-            .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
-            .combined(memory_tools.registry())
-        )
+        registry = _tool_registry(settings, browser, desktop, gate, memory_tools)
         mcp = LocalMcp(browser, registry, tokens)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
             cwd=config.cwd,
         )
         # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp.
-        tidy = LocalMcp(browser, consolidation_registry(consolidation), RunTokens())
+        # Their gate shares the broker and policy but checks liveness
+        # against the tidy token set, never the chat one.
+        tidy_tokens = RunTokens()
+        tidy_gate = ApprovalGate(broker, tidy_tokens, policy)
+        tidy = LocalMcp(browser, consolidation_registry(consolidation, tidy_gate), tidy_tokens)
         app = create_app_with_maintenance(
             settings, claude_provider, mcp, broker, MemoryMaintenance(consolidation, tidy)
         )
@@ -162,6 +179,18 @@ async def _run(
                 await notifier.close()
     finally:
         await desktop.close()
+
+
+async def _run(
+    settings: Settings, config: ClaudeConfig | OpenCodeGoConfig | ScriptedConfig
+) -> None:
+    if isinstance(config, ScriptedConfig):
+        await _run_scripted(settings, config)
+        return
+    if isinstance(config, OpenCodeGoConfig):
+        await _run_opencode_go(settings, config)
+        return
+    await _run_claude(settings, config)
 
 
 def report_settings(settings: Settings) -> None:
@@ -187,13 +216,28 @@ def report_settings(settings: Settings) -> None:
 
 def main() -> None:
     """Run the engine daemon."""
-    settings = Settings.load()
+    settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
     report_settings(settings)
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    ensure_private_data_dir(settings.data_dir)
     token_store = DeviceTokenStore(settings.database_path)
-    token_store.initialize()
+    try:
+        token_store.initialize()
+    except NewerDatabaseError as error:
+        # Fail closed before anything else starts: an older maxd must not
+        # write to a schema it does not know.
+        logger.error(
+            "database_newer_than_maxd",
+            extra={
+                "stored_version": error.stored_version,
+                "known_version": error.known_version,
+                "database_path": str(settings.database_path),
+            },
+        )
+        raise SystemExit(1) from error
     token_file = ensure_local_token(token_store, settings.data_dir)
+    token_store.set_local_name(computer_name())
+    tighten_private_files(settings.data_dir)
     logger.info(
         "maxd_starting",
         extra={

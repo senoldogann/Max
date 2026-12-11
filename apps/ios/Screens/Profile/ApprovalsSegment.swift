@@ -177,13 +177,15 @@ struct ApprovalsSegment: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The category and the relative time, as one caption line.
+    /// Every category the approval covers and the relative time, as one
+    /// caption line.
     private func metaLine(_ approval: Approval) -> String {
+        let categories = approvalCategoryLine(approval.categories, locale: .current)
         guard let date = approvalDisplayDate(approval) else {
-            return approval.category.label
+            return categories
         }
         let time = relativeTimeText(date, now: .now, calendar: .current, locale: .current)
-        return "\(approval.category.label) · \(time)"
+        return "\(categories) · \(time)"
     }
 
     private func errorLine(_ text: String) -> some View {

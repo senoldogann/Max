@@ -9,10 +9,25 @@ struct DevicesSettingsView: View {
     let connection: IOSConnection
     /// Called after this iPhone unpairs itself.
     let onUnpaired: () -> Void
+    /// The way back the root built for this connection; nil while
+    /// unpaired or connected.
+    let unavailableButton: IOSUnavailableButton?
 
     @State private var devices: [Device]?
     @State private var failure: String?
     @State private var isUnpairPresented = false
+    @State private var renaming: Device?
+    @State private var renameText = ""
+
+    init(
+        connection: IOSConnection,
+        onUnpaired: @escaping () -> Void,
+        unavailableButton: IOSUnavailableButton?
+    ) {
+        self.connection = connection
+        self.onUnpaired = onUnpaired
+        self.unavailableButton = unavailableButton
+    }
 
     var body: some View {
         content
@@ -23,7 +38,10 @@ struct DevicesSettingsView: View {
                 buttonLabel: String(localized: "Back"),
                 buttonEdge: .leading
             )
-            .task { await load() }
+            // Reloads when the connection's client changes, so a
+            // reconnect tapped on this page loads the devices instead of
+            // leaving the spinner up.
+            .task(id: connection.token) { await load() }
             .alert(
                 Text(verbatim: String(localized: "Unpair this iPhone?")),
                 isPresented: $isUnpairPresented
@@ -33,13 +51,49 @@ struct DevicesSettingsView: View {
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {}
             }
+            .alert(
+                Text(verbatim: String(localized: "Rename device")),
+                isPresented: renamePresented
+            ) {
+                TextField(String(localized: "Device name"), text: $renameText)
+                Button(String(localized: "Save")) {
+                    Task { await rename() }
+                }
+                .disabled(deviceRenameName(renameText) == nil)
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            }
+    }
+
+    private var renamePresented: Binding<Bool> {
+        Binding(
+            get: { renaming != nil },
+            set: { isPresented in
+                if !isPresented { renaming = nil }
+            }
+        )
+    }
+
+    /// Renames the device in maxd, then reloads so the row shows the new
+    /// name on both apps.
+    private func rename() async {
+        guard case .connected(let client, _) = connection,
+            let device = renaming,
+            let name = deviceRenameName(renameText)
+        else { return }
+        renaming = nil
+        do {
+            try await client.renameDevice(id: device.id, name: name)
+            await load()
+        } catch {
+            failure = error.localizedDescription
+        }
     }
 
     @ViewBuilder
     private var content: some View {
         switch connection {
         case .offline(_, let reason), .unavailable(let reason, _):
-            IOSUnavailableView(reason: reason, button: nil)
+            IOSUnavailableView(reason: reason, button: unavailableButton)
         case .unpaired:
             IOSUnavailableView(
                 reason: String(localized: "Pair this iPhone with Max on your Mac."),
@@ -131,7 +185,12 @@ struct DevicesSettingsView: View {
             failure = error.localizedDescription
             return
         }
-        PairedDeviceStore.clear()
+        do {
+            try PairedDeviceStore.clear()
+        } catch {
+            failure = error.localizedDescription
+            return
+        }
         onUnpaired()
     }
 
@@ -164,10 +223,12 @@ struct DevicesSettingsView: View {
                 .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(device.name, style: .body)
+                MaxTheme.verbatim(presentation.nameText, style: .body)
                     .lineLimit(1)
                 MaxTheme.verbatim(
-                    "\(presentation.kindText) · \(presentation.lastSeenText)",
+                    presentation.subtitleText(
+                        thisDeviceText: String(localized: "This device")
+                    ),
                     style: .rowSubtitle
                 )
                 .lineLimit(1)
@@ -177,5 +238,11 @@ struct DevicesSettingsView: View {
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button(String(localized: "Rename")) {
+                renameText = device.name
+                renaming = device
+            }
+        }
     }
 }

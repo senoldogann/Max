@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from maxd.approvals.types import Approval, ApprovalRequest, ApprovalResolution
+from maxd.approvals.types import Approval, ApprovalCategory, ApprovalRequest, ApprovalResolution
 from maxd.store.approvals import ApprovalStore
 
 if TYPE_CHECKING:
@@ -18,6 +18,12 @@ class _Pending:
     run_id: str
     deadline: float
     waiter: asyncio.Future[ApprovalResolution]
+    loop: asyncio.AbstractEventLoop
+
+
+def _wake_expired(waiter: asyncio.Future[ApprovalResolution]) -> None:
+    if not waiter.done():
+        waiter.set_result("expired")
 
 
 class ApprovalBroker:
@@ -39,7 +45,7 @@ class ApprovalBroker:
         if approval is None:
             return None
         loop = asyncio.get_running_loop()
-        pending = _Pending(request.run_id, loop.time() + self._timeout, loop.create_future())
+        pending = _Pending(request.run_id, loop.time() + self._timeout, loop.create_future(), loop)
         self._pending[approval.id] = pending
         if self.notify is not None:
             # Tell the phone once; the wait below starts after the push is queued.
@@ -68,6 +74,19 @@ class ApprovalBroker:
         if decision is not None:
             pending.waiter.set_result("allowed" if allow else "denied")
         return decision
+
+    def expire_category(self, category: ApprovalCategory) -> None:
+        """Expire pending cards in ``category`` and wake their waiters.
+
+        Called after a policy change to Block, possibly from a worker
+        thread (the policy route), so waiters wake on their own loop.
+        The store expiry is already committed; the gate then refuses
+        instead of dispatching.
+        """
+        for approval_id in self.store.expire_category(category):
+            pending = self._pending.get(approval_id)
+            if pending is not None and not pending.waiter.done():
+                pending.loop.call_soon_threadsafe(_wake_expired, pending.waiter)
 
     def end_run(self, run_id: str) -> None:
         try:

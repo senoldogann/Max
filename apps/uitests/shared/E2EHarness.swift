@@ -192,15 +192,19 @@ enum E2EHarness {
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
-    /// The first non-button element whose accessibility label contains `text`.
+    /// The first non-button element whose accessibility label (or, for a
+    /// static text, value) contains `text`.
     ///
     /// Sidebar and menu rows are buttons that preview a chat's last reply, so
     /// a chat from an earlier test in the same phase would otherwise satisfy a
     /// lookup meant for the open transcript.
     static func transcriptElement(containingLabel text: String, in app: XCUIApplication) -> XCUIElement {
+        // The Mac exposes a card's text as a static text's value and iOS as
+        // the label. Only static texts are matched by value: other elements
+        // can carry a number there.
         let predicate = NSPredicate(
-            format: "label CONTAINS %@ AND elementType != %d",
-            text, XCUIElement.ElementType.button.rawValue
+            format: "(label CONTAINS %@ OR (elementType == %d AND value CONTAINS %@)) AND elementType != %d",
+            text, XCUIElement.ElementType.staticText.rawValue, text, XCUIElement.ElementType.button.rawValue
         )
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }

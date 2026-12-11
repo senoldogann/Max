@@ -29,6 +29,51 @@ final class MaxClientErrorTests: XCTestCase {
         XCTAssertFalse(isConnectionError(OtherError()))
     }
 
+    private func makeClient(protocolClass: URLProtocol.Type) -> MaxClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [protocolClass]
+        return MaxClient(
+            baseURL: URL(string: "http://maxd.test")!,
+            deviceToken: "test-token",
+            session: URLSession(configuration: configuration),
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+        )
+    }
+
+    /// A protected request carries the API version header; version
+    /// discovery does not, so the gate can always read the engine's
+    /// version and name the side to update.
+    func testVersionHeaderOnProtectedRequestsOnly() async throws {
+        VersionHeaderEngine.reset()
+        let client = makeClient(protocolClass: VersionHeaderEngine.self)
+
+        _ = try await client.serverInfo()
+        XCTAssertNil(VersionHeaderEngine.apiHeader(forPath: "/v1/version"))
+
+        _ = try await client.conversations(query: nil)
+        XCTAssertEqual(
+            VersionHeaderEngine.apiHeader(forPath: "/v1/conversations"),
+            ClientVersion.current.apiHeaderValue
+        )
+    }
+
+    /// A 426 answer is the typed update-needed error, not a plain HTTP
+    /// failure a caller might retry.
+    func testUpgradeRequiredMapsToUpdateNeeded() async {
+        let client = makeClient(protocolClass: UpgradeRequiredEngine.self)
+        do {
+            _ = try await client.conversations(query: nil)
+            XCTFail("a 426 answer must throw")
+        } catch let error as MaxClientError {
+            guard case .updateNeeded(let body) = error else {
+                return XCTFail("expected updateNeeded, got \(error)")
+            }
+            XCTAssertTrue(body.contains("API version"))
+        } catch {
+            XCTFail("expected MaxClientError, got \(error)")
+        }
+    }
+
     /// A response whose third conversation has a number where
     /// `title_kind` should be a string fails with the coding path of
     /// that field, not only the decoder's message.
@@ -84,6 +129,76 @@ private final class WrongFieldTypeEngine: URLProtocol {
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+/// Records the API version header of each request by path, answering the
+/// version route and an empty conversation list.
+private final class VersionHeaderEngine: URLProtocol {
+    nonisolated(unsafe) private static var headersByPath: [String: String?] = [:]
+
+    static func reset() {
+        headersByPath = [:]
+    }
+
+    static func apiHeader(forPath path: String) -> String? {
+        headersByPath[path] ?? nil
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let path = request.url?.path ?? ""
+        Self.headersByPath[path] = request.value(forHTTPHeaderField: "X-Max-API")
+        let body = path == "/v1/version"
+            ? #"{"api_version":3,"engine_version":"test"}"#
+            : "[]"
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+/// Refuses every request with 426, as an engine on a newer API version
+/// refuses a build that speaks an older one.
+private final class UpgradeRequiredEngine: URLProtocol {
+    override static func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: 426,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(
+            self,
+            didLoad: Data(#"{"detail":"this app speaks an old API version"}"#.utf8)
+        )
         client?.urlProtocolDidFinishLoading(self)
     }
 

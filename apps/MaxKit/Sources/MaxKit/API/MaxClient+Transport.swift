@@ -37,7 +37,15 @@ extension MaxClient {
     func perform<T: Decodable, B: Encodable>(
         _ method: Method, path: String, body: B
     ) async throws -> T {
-        let request = try jsonRequest(method: method, path: path, body: body)
+        try await perform(method, path: path, body: body, headers: [:])
+    }
+
+    /// A body-carrying call with extra request headers, such as the
+    /// `If-Match` revision a policy change must match.
+    func perform<T: Decodable, B: Encodable>(
+        _ method: Method, path: String, body: B, headers: [String: String]
+    ) async throws -> T {
+        let request = try jsonRequest(method: method, path: path, body: body, headers: headers)
         return try await decode(try await send(request, path: path))
     }
 
@@ -59,8 +67,17 @@ extension MaxClient {
     private func jsonRequest<B: Encodable>(
         method: Method, path: String, body: B
     ) throws -> URLRequest {
+        try jsonRequest(method: method, path: path, body: body, headers: [:])
+    }
+
+    private func jsonRequest<B: Encodable>(
+        method: Method, path: String, body: B, headers: [String: String]
+    ) throws -> URLRequest {
         var request = try authorizedRequest(method: method, path: path, query: [])
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         request.httpBody = try JSONEncoder().encode(body)
         return request
     }
@@ -192,6 +209,15 @@ extension MaxClient {
         request.httpMethod = method.rawValue
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Every protected route carries the API version this build speaks;
+        // version discovery stays header-free, so the gate can always read
+        // the engine's version and name the side to update.
+        if path != "v1/version" {
+            request.setValue(
+                ClientVersion.current.apiHeaderValue,
+                forHTTPHeaderField: ClientVersion.apiHeaderField
+            )
+        }
         return request
     }
 
@@ -201,7 +227,7 @@ extension MaxClient {
         }
         guard (200..<300).contains(http.statusCode) else {
             let text = String(decoding: body, as: UTF8.self)
-            throw MaxClientError.http(statusCode: http.statusCode, body: text)
+            throw MaxClientError.httpError(statusCode: http.statusCode, body: text)
         }
     }
 }

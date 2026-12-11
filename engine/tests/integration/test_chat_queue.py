@@ -45,8 +45,8 @@ async def _two_devices_send_into_one_ordered_chat(tmp_path: Path) -> None:
     provider = HeldReply()
     app = create_app(settings, provider)
     devices = DeviceTokenStore(settings.database_path)
-    mac = {"Authorization": f"Bearer {devices.create_device_token('Mac')}"}
-    phone = {"Authorization": f"Bearer {devices.create_device_token('iPhone')}"}
+    mac = {"X-Max-API": "3", "Authorization": f"Bearer {devices.create_device_token('Mac')}"}
+    phone = {"X-Max-API": "3", "Authorization": f"Bearer {devices.create_device_token('iPhone')}"}
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -100,7 +100,7 @@ async def _restart_interrupts_only_the_started_message(tmp_path: Path) -> None:
     held = HeldReply()
     app = create_app(settings, held)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -142,7 +142,7 @@ async def _stopping_all_does_not_dispatch_waiting_messages(tmp_path: Path) -> No
     held = HeldReply()
     app = create_app(settings, held)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -183,7 +183,7 @@ async def _failure_belongs_to_first_message_and_second_still_runs(tmp_path: Path
     held = HeldReply(fail_first=True)
     app = create_app(settings, held)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -240,7 +240,7 @@ async def _start_failure_terminalizes_claim_and_preserves_accepted_response(
     held = HeldReply()
     app = create_app(settings, held)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     original = ConversationStore.list_messages
 
     def broken_history(store: ConversationStore, conversation_id: str) -> list[Message]:

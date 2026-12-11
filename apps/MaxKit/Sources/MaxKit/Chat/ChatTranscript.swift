@@ -7,9 +7,20 @@ import Foundation
 /// preceded the request.
 public struct ChatApproval: Identifiable, Equatable, Sendable {
     public var id: String
+    /// The most specific category, as older engines sent it alone.
     public var category: ApprovalCategory
+    /// Every category the approval covers, in the engine's catalog order.
+    /// Never empty, so the card shows a row per category.
+    public var categories: [ApprovalCategory]
     /// What Max wants to do, as the engine worded it. Untrusted text.
     public var summary: String
+    /// The card's title kind and typed arguments, icon kind and detail
+    /// rows, as the engine built them from the resolved target. Nil or
+    /// empty from an older engine, which reads as the generic title.
+    public var titleKey: ApprovalTitleKey?
+    public var titleArgs: ApprovalTitleArgs
+    public var icon: ApprovalIcon?
+    public var details: [ApprovalDetail]
     public var status: ApprovalStatus
     public var afterMessageID: UUID?
     /// A decision call for this approval is in flight.
@@ -20,7 +31,12 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     public init(
         id: String,
         category: ApprovalCategory,
+        categories: [ApprovalCategory],
         summary: String,
+        titleKey: ApprovalTitleKey? = nil,
+        titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
+        icon: ApprovalIcon? = nil,
+        details: [ApprovalDetail] = [],
         status: ApprovalStatus,
         afterMessageID: UUID?,
         isDeciding: Bool,
@@ -28,7 +44,12 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     ) {
         self.id = id
         self.category = category
+        self.categories = categories.isEmpty ? [category] : categories
         self.summary = summary
+        self.titleKey = titleKey
+        self.titleArgs = titleArgs
+        self.icon = icon
+        self.details = details
         self.status = status
         self.afterMessageID = afterMessageID
         self.isDeciding = isDeciding
@@ -166,8 +187,8 @@ public func applying(
         }
     case .usage:
         break
-    case .approvalRequested(let id, let category, let summary):
-        next = requestingApproval(id: id, category: category, summary: summary, in: next)
+    case .approvalRequested(let request):
+        next = requestingApproval(request, in: next)
     case .approvalResolved(let id, let status):
         next = resolvingApproval(id: id, status: status, in: next)
     case .done:
@@ -226,15 +247,20 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
 /// transcript already holds is not added twice, so a resumed stream that
 /// replays the event leaves one card.
 public func requestingApproval(
-    id: String, category: ApprovalCategory, summary: String, in transcript: ChatTranscript
+    _ request: ApprovalRequestedEvent, in transcript: ChatTranscript
 ) -> ChatTranscript {
     var next = completingReplySegment(in: transcript)
-    guard !next.approvals.contains(where: { $0.id == id }) else { return next }
+    guard !next.approvals.contains(where: { $0.id == request.id }) else { return next }
     next.approvals.append(
         ChatApproval(
-            id: id,
-            category: category,
-            summary: summary,
+            id: request.id,
+            category: request.category,
+            categories: request.categories,
+            summary: request.summary,
+            titleKey: request.titleKey,
+            titleArgs: request.titleArgs,
+            icon: request.icon,
+            details: request.details,
             status: .pending,
             afterMessageID: next.messages.prefix(replyInsertionIndex(next)).last?.id,
             isDeciding: false,

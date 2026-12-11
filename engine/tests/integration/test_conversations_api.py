@@ -24,7 +24,7 @@ def api(tmp_path: Path) -> tuple[httpx.Client, ConversationStore]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
-    client = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    client = TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"})
     return cast(httpx.Client, client), ConversationStore(settings.database_path)
 
 
@@ -110,7 +110,7 @@ def test_rename_keeps_activity_and_requires_device_auth(
     store.add_message(newer.id, "user", "Newer")
     path = f"{PATH}/{chat.id}"
     with client:
-        invalid_auth = {"Authorization": "Bearer invalid"}
+        invalid_auth = {"X-Max-API": "3", "Authorization": "Bearer invalid"}
         assert client.get(PATH, headers=invalid_auth).status_code == 401
         assert client.patch(path, json={"title": "New"}, headers=invalid_auth).status_code == 401
         invalid = [{"title": " \t"}, {"title": "x" * 121}, {"title": 3}, {}]

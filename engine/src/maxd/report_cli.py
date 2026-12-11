@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from dataclasses import asdict, dataclass
@@ -98,5 +99,5 @@ def run(argv: list[str], settings: Settings) -> int:
 
 
 def main() -> None:
-    settings = Settings.from_env()
+    settings = Settings.from_env(os.environ)
     raise SystemExit(run(sys.argv[1:], settings))

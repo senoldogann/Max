@@ -16,6 +16,14 @@ def device_name(value: str) -> str:
     return name
 
 
+def renamed_device_name(value: str) -> str:
+    """An owner-chosen device name: trimmed, 1 to 60 characters."""
+    name = clean_display(value)
+    if not 1 <= len(name) <= 60:
+        raise ValueError("Device name must be 1 to 60 characters.")
+    return name
+
+
 def caller_identity(
     tailnet: bool, peer: str, login_header: str, forwarded: str
 ) -> tuple[str, str | None]:

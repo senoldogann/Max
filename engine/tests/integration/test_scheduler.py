@@ -151,7 +151,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
         ) as client:
             chat = await client.post("/v1/conversations", json={"title": "My chat"})
             assert chat.status_code == 201
@@ -263,7 +263,7 @@ def test_schedule_mutations_reschedule_without_advancing_clock(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -307,7 +307,7 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -329,6 +329,70 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
             assert patched.json()["run_at"] == "2026-12-10T08:59:54Z"
             assert await clock.slept() == 7.0
             assert not provider.messages
+
+    asyncio.run(scenario())
+
+
+def test_rescheduled_one_off_fires_once_more_at_its_new_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = RecordingProvider()
+        clock = FakeClock("2026-12-10T08:59:50Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        schedule_id = _seed(
+            settings,
+            ScheduleSpec(
+                prompt="Tell me",
+                kind="once",
+                run_at=_time("2026-12-10T09:00:00Z"),
+                approval_mode="full_auto",
+            ),
+        )
+        url = f"/v1/schedules/{schedule_id}"
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            ) as client,
+        ):
+            assert await clock.slept() == 10.0
+            await clock.advance("2026-12-10T09:00:00Z")
+            assert await clock.slept() == 60.0
+            assert len(_runs(settings)) == 1
+            # Pausing the spent one-off still works and keeps its slot.
+            paused = await client.patch(url, json={"enabled": False})
+            assert paused.status_code == 200, paused.text
+            assert paused.json()["last_slot"] == "2026-12-10T09:00:00Z"
+            assert await clock.slept() == 60.0
+            moved = await client.patch(
+                url, json={"run_at": "2026-12-10T10:00:00Z", "enabled": True}
+            )
+            assert moved.status_code == 200, moved.text
+            assert moved.json()["last_slot"] is None
+            assert await clock.slept() == 60.0
+            await clock.advance("2026-12-10T09:59:59Z")
+            assert await clock.slept() == 1.0
+            assert len(_runs(settings)) == 1
+            await clock.advance("2026-12-10T10:00:00Z")
+            assert await clock.slept() == 60.0
+            assert len(_runs(settings)) == 2
+            await clock.advance("2026-12-10T10:01:00Z")
+            assert await clock.slept() == 60.0
+            assert len(_runs(settings)) == 2
+            assert provider.messages == [[ChatMessage(role="user", text="Tell me")]] * 2
+            paused_again = await client.patch(url, json={"enabled": False})
+            assert paused_again.status_code == 200, paused_again.text
+            assert paused_again.json()["last_slot"] == "2026-12-10T10:00:00Z"
+            assert await clock.slept() == 60.0
+        schedule = ScheduleStore(settings.database_path).get(schedule_id)
+        assert schedule is not None and schedule.last_slot == _time("2026-12-10T10:00:00Z")
 
     asyncio.run(scenario())
 
@@ -421,7 +485,7 @@ def test_mismatched_stored_schedule_is_skipped_without_consuming_its_slot(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             with caplog.at_level(logging.WARNING, logger="maxd.api.run_launch"):
@@ -517,7 +581,7 @@ def test_follow_up_in_a_scheduled_chat_keeps_the_schedule_approval_mode(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -536,5 +600,120 @@ def test_follow_up_in_a_scheduled_chat_keeps_the_schedule_approval_mode(
             assert follow_up.status_code == 201, follow_up.text
             follow_run = store.get_run(follow_up.json()["run_id"])
             assert follow_run is not None and follow_run.approval_mode == "ask_risky"
+
+    asyncio.run(scenario())
+
+
+def test_builtin_and_clock_failures_do_not_stop_the_scheduler(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        from maxd.store.db import initialize_database
+
+        initialize_database(settings.database_path)
+        store = ScheduleStore(settings.database_path)
+        due_id = _seed(
+            settings,
+            ScheduleSpec(
+                prompt="Due",
+                kind="once",
+                run_at=_time("2026-12-10T09:00:00Z"),
+                approval_mode="full_auto",
+            ),
+        )
+        fired: list[str] = []
+        builtin_calls = 0
+
+        def check_builtin(_now: datetime) -> None:
+            nonlocal builtin_calls
+            builtin_calls += 1
+            if builtin_calls == 1:
+                raise RuntimeError("fixture builtin failure")
+
+        class FlakyClock:
+            def __init__(self) -> None:
+                self.sleeps = 0
+
+            def now(self) -> datetime:
+                return _time("2026-12-10T09:00:00Z")
+
+            async def sleep(self, seconds: float) -> None:
+                self.sleeps += 1
+                if self.sleeps == 1:
+                    raise RuntimeError("fixture clock failure")
+                await asyncio.Event().wait()
+
+        scheduler = scheduling.Scheduler(
+            store,
+            lambda due: fired.append(due.schedule.id),
+            FlakyClock(),
+            asyncio.Event(),
+            check_builtin,
+            failure_backoff_seconds=0.01,
+        )
+        with caplog.at_level(logging.ERROR, logger="maxd.schedules.scheduler"):
+            task = asyncio.create_task(scheduler.run())
+            try:
+                async with asyncio.timeout(2):
+                    while builtin_calls < 2:
+                        await asyncio.sleep(0.01)
+                # The loop survived both failures and ticked again; the
+                # fake fire does not consume the slot, so it may fire twice.
+                assert due_id in fired
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        failures = [rec for rec in caplog.records if rec.message == "scheduler_loop_failed"]
+        assert sorted(rec.__dict__["where"] for rec in failures) == ["check_builtin", "wait"]
+        assert all(rec.__dict__["error_type"] == "RuntimeError" for rec in failures)
+
+    asyncio.run(scenario())
+
+
+def test_one_invalid_schedule_row_is_skipped_and_the_rest_fire(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = RecordingProvider()
+        clock = FakeClock("2026-12-10T09:00:00Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, provider)
+        token = app.state.token_store.create_device_token("test")
+        good_id = _seed(
+            settings,
+            ScheduleSpec(prompt="Good", kind="once", run_at=clock.now(), approval_mode="full_auto"),
+        )
+        bad_id = _seed(
+            settings,
+            ScheduleSpec(prompt="Bad", kind="cron", cron="0 9 * * *", approval_mode="full_auto"),
+        )
+        with closing(connect(settings.database_path)) as db, db:
+            db.execute("UPDATE schedules SET cron='not a cron' WHERE id=?", (bad_id,))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            ) as client,
+        ):
+            with caplog.at_level(logging.ERROR, logger="maxd.store.goals"):
+                assert await clock.slept() == 60.0
+                [run_id] = _runs(settings)
+                run = RunStore(settings.database_path).get_run(run_id)
+                assert run is not None and run.schedule_id == good_id
+                await clock.advance("2026-12-10T09:01:00Z")
+                assert await clock.slept() == 60.0
+            listed = await client.get("/v1/schedules")
+            assert listed.status_code == 200
+            assert [row["id"] for row in listed.json()] == [good_id]
+        invalid = [rec for rec in caplog.records if rec.message == "schedule_row_invalid"]
+        assert len(invalid) == 1
+        assert invalid[0].__dict__["schedule_id"] == bad_id
+        assert invalid[0].__dict__["error_type"] == "ValidationError"
 
     asyncio.run(scenario())

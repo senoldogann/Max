@@ -83,7 +83,9 @@ def test_a_recovered_run_marks_the_message_it_never_replied_to(tmp_path: Path) -
     client, server, thread = _start_server(create_app(settings, None))
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     try:
-        messages = _messages(client, {"Authorization": f"Bearer {token}"}, conversation.id)
+        messages = _messages(
+            client, {"X-Max-API": "3", "Authorization": f"Bearer {token}"}, conversation.id
+        )
         assert [message["role"] for message in messages] == ["user"]
         assert messages[0]["failure"] == {
             "code": "interrupted",
@@ -106,7 +108,7 @@ def test_a_replied_run_leaves_the_message_without_a_failure(tmp_path: Path) -> N
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     client, server, thread = _start_server(create_app(settings, FakeProvider()))
     try:
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
         created = client.post("/v1/conversations", json={}, headers=headers, timeout=5)
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
