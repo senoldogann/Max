@@ -92,16 +92,20 @@ struct DrawerScrim: View {
     let onClose: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
+    private var dim: Double {
+        DrawerLayout.scrimOpacity(for: colorScheme)
+    }
+
     var body: some View {
         Color.black
-            .opacity(DrawerLayout.scrimOpacity(for: colorScheme))
+            .opacity(dim)
             .ignoresSafeArea()
             .contentShape(Rectangle())
             .onTapGesture(perform: onClose)
             .accessibilityElement()
             .accessibilityLabel("Close the menu")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(perform: onClose)
+            .accessibilityAction { onClose() }
             .transition(.opacity)
     }
 }
