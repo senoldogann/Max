@@ -135,7 +135,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 ## Icons
 
 - Lucide outline icons (ISC license), shipped as template SVG assets in the asset catalog, rendered at 24 pt with
-  stroke 1.75. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
+  stroke 1.75. Icons are decorative to VoiceOver (`MaxIcon.image`), never read by asset name; a
+  control whose only content is an icon carries a spoken label. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
   the only filled glyphs are status badges (the profile's connected bolt, `zap-filled`) and the heart and
   speech glyphs on the Soul and Memory cards (white at 50% opacity, the Lucide paths filled in code assets
   `heart-filled` and `message-circle-filled`).
@@ -255,12 +256,17 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
   at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
-  a row's `rowTitle` says when in words, "Weekdays at 09:00", over the prompt's first line in `rowSubtitle`
+  a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
+  schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
   and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
-  with the risky-action mode and delete; tapping the words edits it. With none, a muted clock circle, one
+  with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
+  edits it. With none, a muted clock circle, one
   sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
-  Cancel and Create or Save, then `groupedSurface` cards on `groupedBackground` — the prompt, focused on a
-  new schedule, and when: every day, weekdays, weekly with day chips, monthly with a day, or once with a
+  Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
+  truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
+  focused on a new schedule, and when: every day, weekdays, weekly with day chips (chosen: `userBubble`
+  with `background` text; unchosen: `groupedBackground`, since `surfaceMuted` is the card's own color in
+  dark mode), monthly with a day, or once with a
   date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
   read-only as Custom until another choice replaces it),
   Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
