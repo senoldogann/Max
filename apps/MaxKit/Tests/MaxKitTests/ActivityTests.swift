@@ -163,19 +163,16 @@ final class ActivityTests: XCTestCase {
 
     func testEachKindHasItsOwnIconAndTint() {
         XCTAssertEqual(
-            activityRowStyle(for: .chat), ActivityRowStyle(icon: .chat, tint: .textSecondary)
+            activityRowStyle(for: .chat),
+            ActivityRowStyle(icon: .chat, tint: .textPrimary, fill: .surfaceMuted, fillOpacity: 1)
         )
         XCTAssertEqual(
             activityRowStyle(for: .scheduled),
-            ActivityRowStyle(icon: .clockThree, tint: .statusBlue)
+            ActivityRowStyle(icon: .clockThree, tint: .statusBlue, fill: .statusBlue, fillOpacity: 0.15)
         )
-        XCTAssertEqual(
-            activityRowStyle(for: .interrupted),
-            ActivityRowStyle(icon: .alert, tint: .destructive)
-        )
-        XCTAssertEqual(
-            activityRowStyle(for: .failed), ActivityRowStyle(icon: .alert, tint: .destructive)
-        )
+        let failed = ActivityRowStyle(icon: .alert, tint: .destructive, fill: .destructive, fillOpacity: 0.15)
+        XCTAssertEqual(activityRowStyle(for: .interrupted), failed)
+        XCTAssertEqual(activityRowStyle(for: .failed), failed)
     }
 
     // MARK: - Row detail text

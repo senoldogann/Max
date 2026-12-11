@@ -114,6 +114,7 @@ final class LocalizationTests: XCTestCase {
         "Onayın",  // "your approval" (informal possessive), as in "Onayın bekleniyor"
         "dokun",  // "tap", the informal imperative of dokunmak
         "durdurdun",  // "you stopped", informal past tense
+        "ayın",  // "of the month" (genitive of ay), as in "Her ayın 5. günü"
     ]
 
     // MARK: - Helpers

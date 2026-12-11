@@ -52,7 +52,9 @@ public final class MemoryDocumentSession: Identifiable {
     }
 
     /// Loads the document, replacing any draft. A failure keeps what is
-    /// already shown; a draft caught in a conflict is named as kept.
+    /// already shown and says why in the owner's words (the Mac not
+    /// answering, this device offline); a draft caught in a conflict is
+    /// named as kept.
     public func load() async {
         guard !working else { return }
         working = true
@@ -69,7 +71,7 @@ public final class MemoryDocumentSession: Identifiable {
             if !Task.isCancelled {
                 issue = conflict && editing
                     ? String(localized: "Couldn’t load the new version. Your draft is still here.", bundle: .module)
-                    : String(localized: "Couldn’t open this file.", bundle: .module)
+                    : ownerFacingErrorText(for: error)
             }
         }
     }

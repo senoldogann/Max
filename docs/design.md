@@ -30,6 +30,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `statusGreen` | `#34A853` | same | connected, "Tracking" section dot |
 | `statusBlue` | `#2F6FDE` | same | "Goals" section dot |
 | `badgeYellow` | `#E3B341` | same | scheduled-once badge |
+| `onBadge` | `#111111` | same | the glyph on a `badgeYellow` badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
 | `cardText` | `#FFFFFF` | same | text and glyphs on the Soul and Memory image cards |
 | `groupedBackground` | `#F2F2F3` | `#1C1C1E` | the page behind grouped settings cards (settings sheet, its pages, report sheet) |
@@ -87,7 +88,7 @@ same text styles, which resolve to the smaller Mac sizes.
 | `rowSubtitle` | 15 regular (`.subheadline`), `textSecondary` | goal progress line, activity detail |
 | `caption` | 13 regular (`.footnote`), `textSecondary` | timestamps, "Every day 10:16" |
 | `sectionHeader` | 13 medium (`.footnote`), uppercase, tracking +0.5, `textSecondary` | "TABS", "CHANNELS" |
-| `cardTitle` | 22 bold (`.title2`), white | "SOUL", "MEMORY" |
+| `cardTitle` | 22 bold (`.title2`), uppercase, white | "SOUL", "MEMORY" |
 | `cardMeta` | 12 regular SF Mono (`.caption`), uppercase, tracking +1.5, white 70% | card subtitle and date |
 | `code` | 15 regular SF Mono (`.subheadline`) | inline code in chat |
 | `namePill` | 15 semibold (`.subheadline`) | avatar name pill |
@@ -127,8 +128,9 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
 
 - Lucide outline icons (ISC license), shipped as template SVG assets in the asset catalog, rendered at 24 pt with
   stroke 1.75. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
-  the only filled glyphs are status badges and the heart and speech glyphs on the Soul and Memory cards
-  (white at 50% opacity, the Lucide paths filled in code assets `heart-filled` and `message-circle-filled`).
+  the only filled glyphs are status badges (the profile's connected bolt, `zap-filled`) and the heart and
+  speech glyphs on the Soul and Memory cards (white at 50% opacity, the Lucide paths filled in code assets
+  `heart-filled` and `message-circle-filled`).
 - Mapping used in the reference screens:
   - Tab bar: `message-circle` (chat), `newspaper` (feed), `lightbulb` (ideas), `square-check` (goals),
     `shapes` (library).
@@ -146,7 +148,8 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
     `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`.
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
-    `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back).
+    `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
+    `chevron-down` (collapse the document viewer).
 
 ## Screens and components
 
@@ -220,12 +223,26 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   is a 36 pt muted capsule in a 44 pt target beside the title; while Max works on a batch, a placeholder row with a
   spinner tops the list.
 - **Library:** segmented capsule "Files | Media"; file rows with a document glyph tile and a type caption.
-- **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status (green bolt);
+- **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status: a green
+  filled bolt and "Connected", or a muted plug and "Not connected" / "Not paired" (the reason shows once, in
+  the segment below, never in the header);
   the avatar level with the close and share circles in the top row, the name and connection status
-  under it, then a capsule segmented bar with 5 icon segments: Activity (timeline rows with a 56 pt tinted icon circle, title,
-  detail, time), Approvals (approval history rows), Live view (desktop/browser preview card with an "Open browser"
-  capsule), Schedules (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge), Soul and Memory
-  (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or speech glyph).
+  under it, then a 44 pt capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
+  selected one on a 36 pt `surfaceMuted` capsule. Each segment starts 16 pt under the bar. Activity: rows
+  under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
+  `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
+  with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
+  what Max did — never the main chat, and "Replied" only beside another action; no dividers. Approvals:
+  the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
+  (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
+  engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
+  and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
+  at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
+  (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
+  pause, resume, the risky-action mode and delete live in the row's 44 pt ellipsis menu; creating one asks
+  how often in words — once, every day, weekdays, weekly, every hour — never for a cron or a time zone),
+  Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
+  speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly).
 - **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,
   hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
@@ -240,8 +257,10 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   Appearance is the shared screen above: phone-shaped live preview (avatar at 60% of header size, two
   assistant and two owner bubbles, composer mock), a horizontal swatch row with a ring on the selected
   swatch, avatar size and background, and System/Light/Dark checkmark rows.
-- **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left, title centered, edit + more
-  capsule on the right; an italic `textSecondary` "About this file" note above the rendered Markdown.
+- **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left (a "Done" capsule on the
+  Mac), title centered in `sheetTitle`, an Edit capsule on the right; an italic `rowSubtitle` "About this file"
+  note above the rendered Markdown. The editor page puts Cancel (`surfaceMuted`) and Save (`userBubble`)
+  capsules either side of the title and the text in a `surface` card.
 - **Dark sheets** (e.g. feed instructions editor) use `surface` dark tokens with two equal capsule buttons
   (Cancel, Save) below the card.
 - **States** (`MaxStateView`, `MaxInlineError` in MaxKit; every screen on both platforms uses them):

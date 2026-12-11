@@ -1,9 +1,11 @@
 import Foundation
 import SwiftUI
 
-/// The Soul and Memory document viewer: the file's localized title, its
-/// "About this file" note, and the rendered Markdown. Editing opens a
-/// separate calm editor sheet, so the viewer never flips into raw text.
+/// The Soul and Memory document viewer, per `docs/design.md` "Document
+/// viewer": a collapse control on the left, the file's title centered, an
+/// Edit capsule on the right, the italic "About this file" note, and the
+/// rendered Markdown. Editing opens `MemoryDocumentEditPage` in its own
+/// sheet, so the viewer never flips into raw text.
 ///
 /// Shared by the Mac inspector sheet and the iOS profile segment. Each
 /// target adds only its own chrome around it (the Mac's sheet size);
@@ -37,61 +39,74 @@ public struct MemoryDocumentEditor: View {
         .padding(MaxTheme.Spacing.screenMargin)
         .task { await session.load() }
         .sheet(isPresented: $showingEditor) {
-            MemoryDocumentEditSheet(session: session) { showingEditor = false }
+            MemoryDocumentEditPage(session: session) { showingEditor = false }
                 .background(MaxTheme.ColorToken.background.color)
                 .interactiveDismissDisabled(session.editing || session.working)
         }
     }
 
     private var header: some View {
-        HStack {
-            MaxTheme.verbatim(session.file.title, style: .profileName, color: .textPrimary)
-            Spacer()
-            memoryCapsuleButton(title: Text("Edit", bundle: .module)) {
-                session.beginEdit()
-                showingEditor = true
+        ZStack {
+            MaxTheme.verbatim(session.file.title, style: .sheetTitle)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                MemoryCloseButton(action: onDone)
+                Spacer()
+                MemoryCapsuleButton(title: localized("Edit"), icon: .pencil, fill: .surfaceMuted, ink: .textPrimary) {
+                    session.beginEdit()
+                    showingEditor = true
+                }
+                .disabled(session.document == nil || session.working || session.conflict)
             }
-            .disabled(session.document == nil || session.working || session.conflict)
-            memoryCapsuleButton(title: Text("Done", bundle: .module), action: onDone)
-                .keyboardShortcut(.cancelAction)
         }
     }
 
+    /// "About this file", then what the file holds, both quiet and italic
+    /// so the note never outweighs the document under it.
     private var about: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            MaxTheme.text(localized("About this file"), style: .rowTitle, color: .textPrimary)
-            MaxTheme.verbatim(session.file.about, style: .body, color: .textSecondary).italic()
+        VStack(alignment: .leading, spacing: 2) {
+            MaxTheme.text(localized("About this file"), style: .rowSubtitle).bold().italic()
+            MaxTheme.verbatim(session.file.about, style: .rowSubtitle).italic()
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The calm editor page: the document's text in a plain editor, with
-/// Cancel and Save capsules. It closes when the session leaves editing:
-/// a save, a cancel, or a reload after a conflict.
-private struct MemoryDocumentEditSheet: View {
+/// The calm editor page: the document's text in a `surface` card, with
+/// Cancel and Save capsules over it, Save the filled one. It closes when
+/// the session leaves editing: a save, a cancel, or a reload after a
+/// conflict. The iOS profile opens it straight from its Edit capsule; the
+/// viewer opens it from its own.
+public struct MemoryDocumentEditPage: View {
     @Bindable private var session: MemoryDocumentSession
     private let onDone: () -> Void
 
-    init(session: MemoryDocumentSession, onDone: @escaping () -> Void) {
+    public init(session: MemoryDocumentSession, onDone: @escaping () -> Void) {
         self.session = session
         self.onDone = onDone
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                MaxTheme.verbatim(session.file.title, style: .profileName, color: .textPrimary)
-                Spacer()
-                memoryCapsuleButton(title: Text("Cancel", bundle: .module), role: .cancel) {
-                    session.cancel()
+            ZStack {
+                MaxTheme.verbatim(session.file.title, style: .sheetTitle)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    MemoryCapsuleButton(title: localized("Cancel"), icon: nil, fill: .surfaceMuted, ink: .textPrimary) {
+                        session.cancel()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(session.working)
+                    Spacer()
+                    MemoryCapsuleButton(title: localized("Save"), icon: nil, fill: .userBubble, ink: .background) {
+                        Task { await session.save() }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(session.working || session.conflict)
                 }
-                .disabled(session.working)
-                memoryCapsuleButton(title: Text("Save", bundle: .module)) {
-                    Task { await session.save() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(session.working || session.conflict)
             }
             if let issue = session.issue {
                 MemoryDocumentNotice(session: session, message: issue)
@@ -99,8 +114,14 @@ private struct MemoryDocumentEditSheet: View {
             TextEditor(text: $session.draft)
                 .font(MaxTheme.TextStyle.code.font)
                 .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .scrollContentBackground(.hidden)
                 .accessibilityLabel(session.file.title)
                 .disabled(session.working)
+                .padding(12)
+                .background(
+                    MaxTheme.ColorToken.surface.color,
+                    in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+                )
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .onChange(of: session.editing) { _, editing in
@@ -109,46 +130,109 @@ private struct MemoryDocumentEditSheet: View {
     }
 }
 
-/// A load or save failure, with a reload when the draft is held by a
-/// conflict or nothing loaded yet.
+/// A load or save failure. When reloading helps (a conflict, or nothing
+/// loaded yet) it is the shared inline error with the reload as its
+/// action; otherwise the glyph and the sentence alone. Never red text.
 private struct MemoryDocumentNotice: View {
     @Bindable var session: MemoryDocumentSession
     let message: String
 
     var body: some View {
-        HStack {
-            MaxTheme.verbatim(message, style: .body, color: .destructive)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if session.conflict || session.document == nil {
-                Button {
-                    Task { await session.load() }
-                } label: {
-                    Text(
-                        session.conflict && session.editing
-                            ? localized("Discard draft and reload") : localized("Reload")
-                    )
-                }
-                .disabled(session.working)
+        if session.conflict || session.document == nil {
+            MaxInlineError(message: message, action: reload)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                MaxIcon.alert.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 14, height: 14)
+                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .accessibilityHidden(true)
+                MaxTheme.verbatim(message, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var reload: MaxStateAction {
+        MaxStateAction(
+            title: session.conflict && session.editing
+                ? localized("Discard draft and reload") : localized("Reload"),
+            isRunning: session.working
+        ) {
+            Task { await session.load() }
         }
     }
 }
 
-/// A theme capsule button: a `surfaceMuted` capsule with `textPrimary`
-/// ink, never the system blue text button.
-private func memoryCapsuleButton(
-    title: Text, role: ButtonRole? = nil, action: @escaping () -> Void
-) -> some View {
-    Button(role: role, action: action) {
-        title
-            .font(MaxTheme.TextStyle.body.font)
-            .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
-            .contentShape(Capsule())
+/// The viewer's way out: on iOS the 44 pt collapse circle of the sheets, on
+/// the Mac a "Done" capsule that Escape also presses.
+private struct MemoryCloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        #if os(iOS)
+            Button(action: action) {
+                MaxIcon.collapse.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
+                    .background(MaxTheme.ColorToken.surface.color, in: Circle())
+                    .overlay { Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
+                    .contentShape(Circle())
+            }
+            .buttonStyle(MaxPressedOpacityStyle())
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(Text(localized("Close")))
+        #else
+            MemoryCapsuleButton(title: localized("Done"), icon: nil, fill: .surfaceMuted, ink: .textPrimary, action: action)
+                .keyboardShortcut(.cancelAction)
+        #endif
     }
-    .buttonStyle(.plain)
+}
+
+/// A theme capsule button, never the system blue text button: a leading
+/// glyph when there is one, the label in `namePill`, 44 pt tall on iOS and
+/// the Mac's regular control height there.
+private struct MemoryCapsuleButton: View {
+    let title: LocalizedStringResource
+    let icon: MaxIcon?
+    let fill: MaxTheme.ColorToken
+    let ink: MaxTheme.ColorToken
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon {
+                    icon.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                        .foregroundStyle(ink.color)
+                        .accessibilityHidden(true)
+                }
+                MaxTheme.text(title, style: .namePill, color: ink)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: MemoryCapsuleButton.height)
+            .background(fill.color, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(MaxPressedOpacityStyle())
+    }
+
+    #if os(iOS)
+        private static let height: CGFloat = MaxTheme.Spacing.minTouchTarget
+    #else
+        private static let height: CGFloat = 30
+    #endif
 }
 
 /// Renders the headings, lists and inline Markdown used by Max's documents,

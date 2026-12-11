@@ -431,7 +431,7 @@ final class ApprovalTests: XCTestCase {
             (.pending, .payment, String(localized: "Pending", bundle: .module), .badgeYellow, .wallet),
             (.allowed, .send, String(localized: "Allowed", bundle: .module), .statusGreen, .send),
             (.denied, .delete, String(localized: "Denied", bundle: .module), .destructive, .fileText),
-            (.expired, .systemSettings, String(localized: "Expired", bundle: .module), .textTertiary, .settings),
+            (.expired, .systemSettings, String(localized: "Expired", bundle: .module), .textSecondary, .settings),
             (.pending, .unknown(raw: "teleport"), String(localized: "Pending", bundle: .module), .badgeYellow, .more),
         ]
         for (status, category, text, color, icon) in cases {
@@ -445,6 +445,27 @@ final class ApprovalTests: XCTestCase {
             XCTAssertEqual(row.statusColor, color)
             XCTAssertEqual(row.icon, icon)
         }
+    }
+
+    func testStatusLineNamesTheStatusThenWhenItWasDecided() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = try isoDate("2026-12-10T12:00:00+00:00")
+        let decided = approval(
+            id: "a1", status: .allowed, category: .send,
+            createdAt: "2026-12-10T08:00:00+00:00", decidedAt: "2026-12-10T09:05:00+00:00"
+        )
+        XCTAssertEqual(
+            approvalStatusLine(for: decided, now: now, calendar: calendar, locale: Locale(identifier: "en_US")),
+            "\(String(localized: "Allowed", bundle: .module)) · Today 09:05"
+        )
+        let unreadable = approval(
+            id: "a2", status: .denied, category: .send, createdAt: "soon", decidedAt: nil
+        )
+        XCTAssertEqual(
+            approvalStatusLine(for: unreadable, now: now, calendar: calendar, locale: Locale(identifier: "en_US")),
+            String(localized: "Denied", bundle: .module)
+        )
     }
 
     func testConversationApprovalModeParsesOnlyKnownModes() {

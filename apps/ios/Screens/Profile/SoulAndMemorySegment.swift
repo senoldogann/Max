@@ -1,17 +1,18 @@
 import SwiftUI
 import MaxKit
 
-/// The profile sheet's Soul and Memory segment: the assistant's name,
-/// an Edit capsule for SOUL.md, and the two 4:3 image cards. Each
-/// card is a grainy gradient made in code, with the document's title,
-/// subtitle and updated date. Tapping a card opens the shared MaxKit
-/// editor in a sheet, on the same session, so a save updates the card
-/// behind it.
+/// The profile sheet's Soul and Memory segment: the assistant's name, an
+/// Edit capsule for SOUL.md, and the two 4:3 image cards. Each card is a
+/// grainy gradient made in code, with the document's title, subtitle and
+/// updated date. Edit opens SOUL.md's editor page straight away; tapping a
+/// card opens the shared MaxKit viewer. Both run on the segment's session,
+/// so a save updates the card behind them.
 struct SoulAndMemorySegment: View {
 
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
-    @State private var selected: MemoryDocumentSession?
+    @State private var viewing: MemoryDocumentSession?
+    @State private var editing: MemoryDocumentSession?
 
     init(client: MaxClient) {
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
@@ -35,46 +36,79 @@ struct SoulAndMemorySegment: View {
                         gradient: Self.memoryGradient, grainSeed: 0xC2B2AE3D27D4EB4F
                     )
                 }
+                .opacity(loadFailed ? 0.5 : 1)
+                if loadFailed {
+                    MaxStateView(
+                        icon: .alert, title: "Couldn’t load Soul and Memory",
+                        failure: failureText, action: retry
+                    )
+                }
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .task {
-            async let soulLoad: Void = soul.load()
-            async let memoryLoad: Void = memory.load()
-            _ = await (soulLoad, memoryLoad)
-        }
-        .sheet(item: $selected) { session in
-            MemoryDocumentEditor(session: session) { selected = nil }
+        .task { await loadBoth() }
+        .sheet(item: $viewing) { session in
+            MemoryDocumentEditor(session: session) { viewing = nil }
                 .background(MaxTheme.ColorToken.background.color)
+        }
+        .sheet(item: $editing) { session in
+            MemoryDocumentEditPage(session: session) { editing = nil }
+                .background(MaxTheme.ColorToken.background.color)
+                .interactiveDismissDisabled(session.editing || session.working)
         }
     }
 
-    /// The card gradients are content colors, not theme tokens: a
-    /// dusty rose for Soul and an olive green for Memory.
+    private func loadBoth() async {
+        async let soulLoad: Void = soul.load()
+        async let memoryLoad: Void = memory.load()
+        _ = await (soulLoad, memoryLoad)
+    }
+
+    /// True when a file has nothing to show and its last load failed.
+    private var loadFailed: Bool {
+        [soul, memory].contains { $0.document == nil && $0.issue != nil && !$0.working }
+    }
+
+    /// The first failed file's reason, in the owner's words.
+    private var failureText: String {
+        [soul, memory].compactMap { $0.document == nil ? $0.issue : nil }.first ?? ""
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: "Try again", isRunning: soul.working || memory.working) {
+            Task { await loadBoth() }
+        }
+    }
+
+    /// The card gradients are content colors, not theme tokens: a dusty
+    /// rose for Soul and an olive green for Memory. Even the lightest stop
+    /// keeps the white card text above 4.5:1.
     private static let soulGradient = LinearGradient(
         colors: [
-            Color(red: 0.55, green: 0.42, blue: 0.48),
-            Color(red: 0.76, green: 0.54, blue: 0.60),
-            Color(red: 0.89, green: 0.71, blue: 0.75),
+            Color(red: 0.369, green: 0.275, blue: 0.314),
+            Color(red: 0.490, green: 0.353, blue: 0.400),
+            Color(red: 0.549, green: 0.420, blue: 0.478),
         ],
         startPoint: .topLeading, endPoint: .bottomTrailing
     )
 
     private static let memoryGradient = LinearGradient(
         stops: [
-            Gradient.Stop(color: Color(red: 0.38, green: 0.42, blue: 0.27), location: 0),
-            Gradient.Stop(color: Color(red: 0.55, green: 0.59, blue: 0.36), location: 0.55),
-            Gradient.Stop(color: Color(red: 0.78, green: 0.80, blue: 0.53), location: 1),
+            Gradient.Stop(color: Color(red: 0.247, green: 0.275, blue: 0.149), location: 0),
+            Gradient.Stop(color: Color(red: 0.337, green: 0.376, blue: 0.184), location: 0.55),
+            Gradient.Stop(color: Color(red: 0.431, green: 0.471, blue: 0.220), location: 1),
         ],
         startPoint: .topLeading, endPoint: .bottomTrailing
     )
 
+    /// Opens SOUL.md's editor in one tap: the label says what it does.
     private var editButton: some View {
         Button {
-            selected = soul
+            soul.beginEdit()
+            editing = soul
         } label: {
             HStack(spacing: 8) {
                 MaxIcon.pencil.image
@@ -86,12 +120,13 @@ struct SoulAndMemorySegment: View {
                     .accessibilityHidden(true)
                 MaxTheme.text("Edit", style: .rowTitle)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
             .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxPressedOpacityStyle())
+        .disabled(soul.document == nil || soul.working)
+        .opacity(soul.document == nil ? 0.4 : 1)
         .accessibilityLabel("Edit Soul")
     }
 
@@ -100,16 +135,15 @@ struct SoulAndMemorySegment: View {
         gradient: LinearGradient, grainSeed: UInt64
     ) -> some View {
         Button {
-            selected = session
+            viewing = session
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.verbatim(session.file.title, style: .cardTitle)
                 MaxTheme.verbatim(subtitle, style: .cardMeta)
-                    .opacity(0.7)
+                    .opacity(0.85)
                 Spacer(minLength: 8)
                 HStack(alignment: .bottom) {
-                    MaxTheme.verbatim(cardDate(session: session), style: .cardMeta)
-                        .opacity(0.7)
+                    cardDate(session: session)
                     Spacer(minLength: 8)
                     icon.image
                         .renderingMode(.template)
@@ -149,18 +183,25 @@ struct SoulAndMemorySegment: View {
                 )
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxPressedOpacityStyle())
         .accessibilityLabel(accessibilityLabel(session: session))
     }
 
-    private func cardDate(session: MemoryDocumentSession) -> String {
-        if let document = session.document {
-            return memoryCardDateText(
-                updatedAt: document.updatedAt, calendar: .current
-            ) ?? ""
+    /// The updated date; a placeholder shape of the same width while the
+    /// file loads, and nothing once a load failed or the date does not parse.
+    @ViewBuilder
+    private func cardDate(session: MemoryDocumentSession) -> some View {
+        if let document = session.document,
+            let date = memoryCardDateText(updatedAt: document.updatedAt, calendar: .current)
+        {
+            MaxTheme.verbatim(date, style: .cardMeta)
+                .opacity(0.85)
+        } else if session.issue == nil {
+            MaxTheme.verbatim("00.00.00", style: .cardMeta)
+                .redacted(reason: .placeholder)
+                .opacity(0.85)
+                .accessibilityHidden(true)
         }
-        return session.issue == nil
-            ? String(localized: "Loading") : String(localized: "Unavailable")
     }
 
     private func updatedText(session: MemoryDocumentSession) -> String? {
@@ -184,9 +225,9 @@ struct SoulAndMemorySegment: View {
     }
 }
 
-/// A subtle deterministic grain over a card gradient, drawn in code
-/// so no image asset is needed. The seed keeps the pattern stable
-/// between redraws.
+/// A fine deterministic grain over a card gradient, drawn in code so no
+/// image asset is needed: light and dark specks at 8%, dense enough to read
+/// as texture. The seed keeps the pattern stable between redraws.
 private struct CardGrain: View {
 
     let seed: UInt64
@@ -198,13 +239,13 @@ private struct CardGrain: View {
                 state = state &* 6364136223846793005 &+ 1442695040888963407
                 return Double((state >> 33) % 10_000) / 10_000
             }
-            for index in 0..<900 {
+            for index in 0..<2500 {
                 let x = next() * size.width
                 let y = next() * size.height
                 let shade = index % 2 == 0 ? Color.white : Color.black
                 context.fill(
                     Path(CGRect(x: x, y: y, width: 1.2, height: 1.2)),
-                    with: .color(shade.opacity(0.05))
+                    with: .color(shade.opacity(0.08))
                 )
             }
         }

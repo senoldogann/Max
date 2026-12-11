@@ -46,13 +46,37 @@ public func approvalRowPresentation(for approval: Approval) -> ApprovalRowPresen
         statusColor = .destructive
     case .expired:
         statusText = String(localized: "Expired", bundle: .module)
-        statusColor = .textTertiary
+        statusColor = .textSecondary
     }
     return ApprovalRowPresentation(
         statusText: statusText,
         statusColor: statusColor,
         icon: approvalCategoryIcon(approval.category)
     )
+}
+
+/// The headline of an approval in the lists: the same localized question
+/// the chat card asks ("Max bu siteyi açsın mı?"), never the engine's own
+/// summary, which stays as the line under it. An older engine that sent no
+/// title key reads as the generic title.
+public func approvalListTitle(for approval: Approval, locale: Locale) -> String {
+    approvalTitleText(
+        key: approval.titleKey,
+        args: approval.titleArgs ?? ApprovalTitleArgs(),
+        category: approval.category,
+        locale: locale
+    )
+}
+
+/// The caption under an approval in the lists: its status and when it was
+/// asked or decided, "Allowed · Today 14:05". The time is left out when
+/// maxd sent one that does not parse.
+public func approvalStatusLine(
+    for approval: Approval, now: Date, calendar: Calendar, locale: Locale
+) -> String {
+    let status = approvalRowPresentation(for: approval).statusText
+    guard let date = approvalDisplayDate(approval) else { return status }
+    return "\(status) · \(relativeTimeText(date, now: now, calendar: calendar, locale: locale))"
 }
 
 /// The decided approvals of every status merged into one history, newest first.

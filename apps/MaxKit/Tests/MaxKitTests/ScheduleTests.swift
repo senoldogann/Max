@@ -55,19 +55,31 @@ final class ScheduleTests: XCTestCase {
         )
     }
 
-    func testUnrecognisedCronStaysRaw() {
-        XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "*/15 * * * *", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "*/15 * * * *"
-        )
-        XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "0 9 1 * *", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "0 9 1 * *"
-        )
-        XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "0 9 * * 1-3", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "0 9 * * 1-3"
-        )
+    func testMinuteHourAndMonthCronReadAsWords() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        let expected: [(String, String, String)] = [
+            ("* * * * *", "Every minute", "Her dakika"),
+            ("*/1 * * * *", "Every minute", "Her dakika"),
+            ("*/15 * * * *", "Every 15 minutes", "15 dakikada bir"),
+            ("0 * * * *", "Every hour", "Her saat başı"),
+            ("30 * * * *", "Every hour at 30 min past", "Her saat başını 30 geçe"),
+            ("0 */2 * * *", "Every 2 hours", "2 saatte bir"),
+            ("0 9 1 * *", "Monthly on day 1 at 09:00", "Her ayın 1. günü, saat 09:00"),
+            ("15 8 * * *", "Every day at 08:15", "Her gün saat 08:15"),
+        ]
+        for (cron, englishText, turkishText) in expected {
+            XCTAssertEqual(cronSubtitle(cron, locale: english), englishText, cron)
+            XCTAssertEqual(cronSubtitle(cron, locale: turkish), turkishText, cron)
+        }
+    }
+
+    func testUnrecognisedCronReadsAsCustomNeverRaw() {
+        for cron in ["0 9 * * 1-3", "*/15 9 * * *", "0 9 1 6 *", "nonsense", "0 0 32 * *"] {
+            XCTAssertEqual(cronSubtitle(cron, locale: Locale(identifier: "en_US")), "Custom schedule", cron)
+        }
+        XCTAssertEqual(cronSubtitle("0 9 * * 1-3", locale: Locale(identifier: "tr")), "Özel zamanlama")
+        XCTAssertEqual(cronSubtitle(nil, locale: Locale(identifier: "en_US")), "Repeats")
     }
 
     func testOnceReadsInTheScheduleTimezone() {
@@ -76,7 +88,52 @@ final class ScheduleTests: XCTestCase {
             kind: .once, cron: nil, runAt: "2026-12-31T10:00:00Z",
             goalID: nil, timezone: "Europe/Helsinki"
         )
-        XCTAssertEqual(subtitle(once, goals: []), "Once on 31 Dec 2026 at 12:00")
+        XCTAssertEqual(subtitle(once, goals: []), "Once · 31 Dec 2026 at 12:00")
+        XCTAssertEqual(
+            scheduleSubtitle(
+                once, goals: [], calendar: Calendar(identifier: .gregorian), locale: Locale(identifier: "tr")
+            ),
+            "Bir kez · 31 Ara 2026, saat 12:00"
+        )
+    }
+
+    // MARK: - Create sheet
+
+    func testFrequencyBuildsItsCron() {
+        XCTAssertNil(scheduleCron(frequency: .once, hour: 9, minute: 30, weekday: 1))
+        XCTAssertEqual(scheduleCron(frequency: .daily, hour: 9, minute: 30, weekday: 1), "30 9 * * *")
+        XCTAssertEqual(scheduleCron(frequency: .weekdays, hour: 18, minute: 5, weekday: 1), "5 18 * * 1-5")
+        XCTAssertEqual(scheduleCron(frequency: .weekly, hour: 7, minute: 0, weekday: 0), "0 7 * * 0")
+        XCTAssertEqual(scheduleCron(frequency: .hourly, hour: 7, minute: 45, weekday: 3), "0 * * * *")
+        // Every built cron reads back as words, never "Custom schedule".
+        for frequency in ScheduleFrequency.allCases where frequency != .once {
+            let cron = scheduleCron(frequency: frequency, hour: 9, minute: 0, weekday: 3)
+            XCTAssertNotEqual(cronSubtitle(cron, locale: Locale(identifier: "en_US")), "Custom schedule")
+        }
+    }
+
+    func testWeekdaysFollowTheCalendarWeekInTheLocale() throws {
+        var monday = Calendar(identifier: .gregorian)
+        monday.firstWeekday = 2
+        let turkish = scheduleWeekdays(calendar: monday, locale: Locale(identifier: "tr"))
+        XCTAssertEqual(turkish.map(\.cronValue), [1, 2, 3, 4, 5, 6, 0])
+        XCTAssertEqual(turkish.first?.shortName, "Pzt")
+        var sunday = Calendar(identifier: .gregorian)
+        sunday.firstWeekday = 1
+        let english = scheduleWeekdays(calendar: sunday, locale: Locale(identifier: "en_US"))
+        XCTAssertEqual(english.map(\.cronValue), [0, 1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(english.map(\.shortName).first, "Sun")
+        let wednesday = try isoDate("2026-12-09T12:00:00+00:00")
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(scheduleCronWeekday(wednesday, calendar: utc), 3)
+    }
+
+    func testFrequencyLabels() {
+        XCTAssertEqual(
+            ScheduleFrequency.allCases.map { scheduleFrequencyLabel($0, locale: Locale(identifier: "tr")) },
+            ["Bir kez", "Her gün", "Hafta içi", "Haftada bir", "Her saat başı"]
+        )
     }
 
     func testSubtitleAddsTheLinkedGoalTitle() {
@@ -175,12 +232,14 @@ final class ScheduleTests: XCTestCase {
         )
         XCTAssertEqual(
             scheduleBlockedLine(decoded.blocked, locale: Locale(identifier: "en_US")),
-            "Needs claude-api; Max runs opencode-go."
+            "Made for Claude API, but Max now uses OpenCode Go. It runs again when you switch back."
         )
         XCTAssertEqual(
             scheduleBlockedLine(decoded.blocked, locale: Locale(identifier: "tr_TR")),
-            "claude-api gerekiyor; Max şu an opencode-go kullanıyor."
+            "Claude API için kuruldu ama Max şu an OpenCode Go kullanıyor. Geri geçtiğinde yeniden çalışır."
         )
+        XCTAssertEqual(scheduleProviderName("claude-subscription"), "Claude")
+        XCTAssertEqual(scheduleProviderName("some-new-provider"), "some-new-provider")
         XCTAssertNil(scheduleBlockedLine(nil, locale: Locale(identifier: "en_US")))
         XCTAssertNil(
             scheduleBlockedLine(
@@ -236,20 +295,22 @@ final class ScheduleTests: XCTestCase {
 
     // MARK: - Errors
 
-    func testErrorMessageShowsThe422Detail() {
+    func testARefusedWriteReadsAsOnePlainSentenceNeverTheEngineDetail() {
         let body = #"{"detail":[{"type":"value_error","loc":["body","cron"],"#
             + #""msg":"Use a valid five-field cron expression.","input":"nope"}]}"#
         let error = MaxClientError.http(statusCode: 422, body: body)
         XCTAssertEqual(
             scheduleErrorMessage(for: error),
-            "Use a valid five-field cron expression."
+            String(localized: "Max couldn’t save this schedule. Check it and try again.", bundle: .module)
         )
     }
 
-    func testErrorMessageShowsAStringDetail() {
+    func testOtherFailuresReadAsTheOwnerFacingText() {
         let error = MaxClientError.http(
             statusCode: 404, body: #"{"detail":"Schedule not found"}"#
         )
-        XCTAssertEqual(scheduleErrorMessage(for: error), "Schedule not found")
+        XCTAssertEqual(scheduleErrorMessage(for: error), ownerFacingText(for: .notFound))
+        let gateway = MaxClientError.http(statusCode: 502, body: "")
+        XCTAssertEqual(scheduleErrorMessage(for: gateway), ownerFacingText(for: .macNotAnswering))
     }
 }

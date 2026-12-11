@@ -78,12 +78,12 @@ final class MaxMacUITests: XCTestCase {
         openSidebarDestination(E2EHarness.Label.activity, in: app)
         assertActivityLoaded(in: app)
 
-        // The row shows the localized waiting detail ("Onayını
+        // The row shows the localized waiting detail ("Onayınızı
         // bekliyor: …", MaxKit "Waiting for your approval: %@"); its
         // accessibility label contains it, and the row is a button that
         // opens the approval.
         let row = app.buttons
-            .matching(NSPredicate(format: "label CONTAINS %@", "Onayını bekliyor"))
+            .matching(NSPredicate(format: "label CONTAINS %@", "Onayınızı bekliyor"))
             .firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "waiting activity row not found")
         E2EHarness.activate(row)
@@ -123,10 +123,9 @@ final class MaxMacUITests: XCTestCase {
     /// Activity has loaded when its refresh button is up and the column
     /// shows the empty state or at least one row. A failed load shows an
     /// error line instead of either, so this fails rather than passing on
-    /// the toolbar alone. Row labels start with what was asked and name
-    /// the chat they came from ("…, Ana sohbet · …", "…, Zamanlanmış
-    /// iş · …", or a waiting row's "Onayını bekliyor: …"); the " ·"
-    /// keeps the sidebar's own "Ana sohbet" row from counting as a row.
+    /// the toolbar alone. Every row carries the `activity-row` identifier,
+    /// so a row counts whatever its words say (the main chat is no longer
+    /// named on its rows).
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
         XCTAssertTrue(
@@ -134,15 +133,12 @@ final class MaxMacUITests: XCTestCase {
             "Etkinlik toolbar '\(E2EHarness.Label.refresh)' did not appear"
         )
         // On macOS a plain SwiftUI Text exposes its string as the
-        // accessibility value, not the label; rows carry explicit labels.
+        // accessibility value, not the label.
         let predicate = NSPredicate(
-            format: "label == %@ OR value == %@ OR label CONTAINS %@ OR label CONTAINS %@"
-                + " OR label CONTAINS %@",
+            format: "label == %@ OR value == %@ OR identifier == %@",
             E2EHarness.Label.activityEmpty,
             E2EHarness.Label.activityEmpty,
-            "Zamanlanmış iş ·",
-            "\(E2EHarness.Label.mainChat) ·",
-            "Onayını bekliyor"
+            "activity-row"
         )
         let loaded = app.descendants(matching: .any).matching(predicate).firstMatch
         if !loaded.waitForExistence(timeout: 15) {

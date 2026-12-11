@@ -40,6 +40,9 @@ public enum MaxTheme {
         case statusGreen
         case statusBlue
         case badgeYellow
+        /// The glyph on a `badgeYellow` badge: dark in both appearances,
+        /// because the badge color does not change with them.
+        case onBadge
         case destructive
         /// White text and glyphs on the Soul and Memory image cards, in both appearances.
         case cardText
@@ -69,6 +72,7 @@ public enum MaxTheme {
             case .statusGreen: return ColorPair(light: "#34A853", dark: "#34A853")
             case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")
             case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
+            case .onBadge: return ColorPair(light: "#111111", dark: "#111111")
             case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
             case .cardText: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
             case .groupedBackground: return ColorPair(light: "#F2F2F3", dark: "#1C1C1E")
@@ -145,7 +149,7 @@ public enum MaxTheme {
 
         public var isUppercase: Bool {
             switch self {
-            case .sectionHeader, .cardMeta: return true
+            case .sectionHeader, .cardTitle, .cardMeta: return true
             default: return false
             }
         }

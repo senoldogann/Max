@@ -1,22 +1,46 @@
 import SwiftUI
 
-/// The activity column: what Max did, newest first, with a 56 pt tinted icon circle per row.
+/// The activity column: what Max did, newest first, under "Today",
+/// "Yesterday" and date headers, with a 44 pt tinted icon circle per row.
 ///
 /// Every row opens something: a row waiting on an approval opens that approval
 /// through `onOpenApproval`, and every other row opens its conversation through
 /// `onOpenConversation`. Pull to refresh asks the engine again; the screen has no
 /// toolbar button because the iOS profile sheet has no navigation stack to show one.
 public struct ActivityScreen: View {
+    /// Whether the screen names itself. A host that already names it
+    /// (the iOS profile segment bar) embeds it without the title.
+    private enum Title {
+        case shown
+        case embedded
+    }
+
     @Bindable private var session: ActivitySession
+    private let title: Title
     private let onOpenApproval: (String) -> Void
     private let onOpenConversation: (String) -> Void
 
+    /// The screen under its large "Activity" title, as a window column.
     public init(
         session: ActivitySession,
         onOpenApproval: @escaping (String) -> Void,
         onOpenConversation: @escaping (String) -> Void
     ) {
         self.session = session
+        self.title = .shown
+        self.onOpenApproval = onOpenApproval
+        self.onOpenConversation = onOpenConversation
+    }
+
+    /// The screen without its title, for a host that already names the
+    /// segment; it starts right under the host's own bar.
+    public init(
+        embeddedSession session: ActivitySession,
+        onOpenApproval: @escaping (String) -> Void,
+        onOpenConversation: @escaping (String) -> Void
+    ) {
+        self.session = session
+        self.title = .embedded
         self.onOpenApproval = onOpenApproval
         self.onOpenConversation = onOpenConversation
     }
@@ -24,36 +48,17 @@ public struct ActivityScreen: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if session.isLoading && !session.hasLoaded {
-                    ProgressView()
-                        .padding(.vertical, MaxTheme.Spacing.sectionGap)
-                        .frame(maxWidth: .infinity)
-                } else if let errorText = session.errorText, session.items.isEmpty {
-                    MaxStateView(
-                        icon: .alert, title: localized("Couldn’t load activity"),
-                        failure: errorText, action: retry
-                    )
-                } else if session.items.isEmpty && session.hasLoaded {
-                    MaxStateView(
-                        icon: .list, title: localized("No activity yet"),
-                        message: localized("What Max does shows up here."), action: nil
-                    )
-                } else {
-                    if let errorText = session.errorText {
-                        MaxInlineError(message: errorText, action: retry)
-                            .padding(.bottom, MaxTheme.Spacing.listRowVertical)
-                    }
-                    ForEach(session.items) { item in
-                        ActivityRow(
-                            item: item,
-                            onOpenApproval: onOpenApproval,
-                            onOpenConversation: onOpenConversation
-                        )
-                        Divider().overlay(MaxTheme.ColorToken.separator.color)
-                    }
+                if title == .shown {
+                    MaxTheme.text(localized("Activity"), style: .screenTitle)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, MaxTheme.Spacing.sectionGap)
                 }
+                content
             }
-            .padding(MaxTheme.Spacing.screenMargin)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
+            .padding(.bottom, MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -86,6 +91,54 @@ public struct ActivityScreen: View {
         }
     }
 
+    @ViewBuilder
+    private var content: some View {
+        if session.isLoading && !session.hasLoaded {
+            ProgressView()
+                .padding(.vertical, MaxTheme.Spacing.sectionGap)
+                .frame(maxWidth: .infinity)
+        } else if let errorText = session.errorText, session.items.isEmpty {
+            MaxStateView(
+                icon: .alert, title: localized("Couldn’t load activity"),
+                failure: errorText, action: retry
+            )
+        } else if session.items.isEmpty && session.hasLoaded {
+            MaxStateView(
+                icon: .list, title: localized("No activity yet"),
+                message: localized("What Max does shows up here."), action: nil
+            )
+        } else {
+            if let errorText = session.errorText {
+                MaxInlineError(message: errorText, action: retry)
+                    .padding(.bottom, 8)
+            }
+            days
+        }
+    }
+
+    /// The rows under one header per calendar day. The first header sits
+    /// close under whatever is above it; later ones leave a section's air.
+    private var days: some View {
+        let now = Date.now
+        let groups = activityDays(session.items, calendar: .current)
+        return ForEach(groups) { day in
+            MaxTheme.verbatim(
+                activityDayTitle(day.start, now: now, calendar: .current, locale: .current),
+                style: .rowTitle
+            )
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, day.id == groups.first?.id ? 8 : 24)
+            .padding(.bottom, 8)
+            ForEach(day.items) { item in
+                ActivityRow(
+                    item: item,
+                    onOpenApproval: onOpenApproval,
+                    onOpenConversation: onOpenConversation
+                )
+            }
+        }
+    }
+
     private var retry: MaxStateAction {
         MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
             Task { await session.load() }
@@ -93,8 +146,8 @@ public struct ActivityScreen: View {
     }
 }
 
-/// One timeline row: the tinted icon circle, what was asked, which chat it
-/// came from and what Max did, and the time.
+/// One timeline row: the tinted icon circle, what was asked with the time
+/// beside it, and which chat it came from and what Max did under it.
 ///
 /// Every row is a button: a row carrying an approval id opens that approval,
 /// every other row opens its conversation.
@@ -112,6 +165,7 @@ private struct ActivityRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint(Text(localized("Opens the approval")))
+            .accessibilityIdentifier("activity-row")
         } else {
             Button {
                 onOpenConversation(item.conversationID)
@@ -128,36 +182,41 @@ private struct ActivityRow: View {
                     )
                 )
             )
+            .accessibilityIdentifier("activity-row")
         }
     }
 
     private var rowContent: some View {
         let style = activityRowStyle(for: item.kind)
-        let timeText = relativeTimeText(item.time, now: .now, calendar: .current, locale: .current)
+        let timeText = activityRowTimeText(item.time, calendar: .current, locale: .current)
         let detailText = secondText
         return HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(style.tint.color.opacity(MaxTheme.Spacing.sectionDotOpacity))
-                style.icon.image
-                    .foregroundStyle(style.tint.color)
-            }
-            .frame(
-                width: MaxTheme.Spacing.leadingAvatarSize,
-                height: MaxTheme.Spacing.leadingAvatarSize
-            )
+            style.icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: ActivityRowMetrics.glyph, height: ActivityRowMetrics.glyph)
+                .foregroundStyle(style.tint.color)
+                .frame(width: ActivityRowMetrics.circle, height: ActivityRowMetrics.circle)
+                .background(style.fill.color.opacity(style.fillOpacity), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(rowTitleText, style: .rowTitle)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    MaxTheme.verbatim(rowTitleText, style: .rowTitle)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    MaxTheme.verbatim(timeText, style: .caption)
+                }
                 if !detailText.isEmpty {
                     // A long approval summary stays whole for VoiceOver; the row shows two lines.
                     MaxTheme.verbatim(detailText, style: .rowSubtitle)
                         .lineLimit(2)
                 }
-                MaxTheme.verbatim(timeText, style: .caption)
             }
-            Spacer(minLength: 0)
+            // Centers a one-line row on its circle; a taller row starts level with it.
+            .frame(maxWidth: .infinity, minHeight: ActivityRowMetrics.circle, alignment: .leading)
         }
-        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .padding(.vertical, ActivityRowMetrics.vertical)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(timeText: timeText))
     }
@@ -180,6 +239,13 @@ private struct ActivityRow: View {
         let suffix = secondText.isEmpty ? "" : ", \(secondText)"
         return Text(verbatim: "\(rowTitleText)\(suffix), \(timeText)")
     }
+}
+
+/// The measures of one activity row, from `docs/design.md` "Profile sheet".
+private enum ActivityRowMetrics {
+    static let circle: CGFloat = 44
+    static let glyph: CGFloat = 22
+    static let vertical: CGFloat = 10
 }
 
 #Preview {

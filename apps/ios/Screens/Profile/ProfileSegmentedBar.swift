@@ -48,25 +48,27 @@ struct ProfileSegmentedBar: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                        .foregroundStyle(
-                            selection == segment
-                                ? MaxTheme.ColorToken.textPrimary.color
-                                : MaxTheme.ColorToken.textTertiary.color
-                        )
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        // Every glyph in full ink, as in the reference: the
+                        // muted capsule alone marks the selected segment.
+                        .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                        // A 44 pt tall touch target; the selection capsule
+                        // is drawn 4 pt inside it, 36 pt tall.
+                        .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
                         .background {
                             if selection == segment {
-                                Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
+                                Capsule()
+                                    .fill(MaxTheme.ColorToken.surfaceMuted.color)
+                                    .padding(.vertical, 4)
                             }
                         }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(segment.label)
                 .accessibilityAddTraits(selection == segment ? [.isSelected] : [])
             }
         }
-        .padding(4)
+        .padding(.horizontal, 4)
         .background(MaxTheme.ColorToken.surface.color, in: Capsule())
         .overlay {
             Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)

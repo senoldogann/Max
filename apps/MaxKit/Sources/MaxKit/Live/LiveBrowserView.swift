@@ -90,6 +90,17 @@ public final class LiveViewModel: Identifiable {
     /// the new owner.
     public func start() async {
         _ = owners.acquire()
+        openStream()
+    }
+
+    /// Opens the stream again after it failed, for the views that already
+    /// own it; a stream that is running, or has no owner left, is left alone.
+    public func retry() async {
+        guard owners.count > 0 else { return }
+        openStream()
+    }
+
+    private func openStream() {
         guard streamTask == nil else { return }
         errorMessage = nil
         streamTask = Task {
@@ -106,7 +117,7 @@ public final class LiveViewModel: Identifiable {
             } catch is CancellationError {
                 // Stopped: not an error.
             } catch {
-                errorMessage = ownerFacingErrorText(for: error)
+                errorMessage = liveStreamErrorText(for: error)
             }
             streamTask = nil
         }
@@ -121,7 +132,7 @@ public final class LiveViewModel: Identifiable {
         do {
             try await client.stop()
         } catch {
-            errorMessage = ownerFacingErrorText(for: error)
+            errorMessage = liveStreamErrorText(for: error)
         }
     }
 
@@ -160,13 +171,11 @@ public struct LiveBrowserView: View {
                     caption(frame: frame)
                 }
             } else if let error = model.errorMessage {
-                MaxTheme.verbatim(error, style: .caption, color: .destructive)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LiveStreamNotice(kind: .failed(error), retry: retry)
             } else if model.browserState.display == .idle {
                 idleState
             } else {
-                MaxTheme.text(localized("Waiting for the browser…"), style: .caption)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LiveStreamNotice(kind: .waiting(localized("Waiting for the browser…")), retry: retry)
             }
         }
         .task { await model.start() }
@@ -177,20 +186,28 @@ public struct LiveBrowserView: View {
         }
     }
 
+    private var retry: MaxStateAction {
+        MaxStateAction(title: localized("Try again"), isRunning: false) {
+            Task { await model.retry() }
+        }
+    }
+
     /// The idle state: an icon and one line, and no Live caption. The
-    /// frame is empty on purpose: a blank page is not a live picture.
+    /// frame is empty on purpose: a blank page is not a live picture. The
+    /// globe is neutral, so the screen's one accent stays its own.
     private var idleState: some View {
         VStack(spacing: 12) {
             MaxIcon.globe.image
+                .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.link.color)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(
-                    width: MaxTheme.Spacing.leadingAvatarSize,
-                    height: MaxTheme.Spacing.leadingAvatarSize
+                    width: MaxStateMetrics.iconCircle,
+                    height: MaxStateMetrics.iconCircle
                 )
-                .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
+                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .accessibilityHidden(true)
             MaxTheme.text(
                 localized("Max is not using the browser right now"), style: .body
