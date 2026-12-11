@@ -48,6 +48,39 @@ final class DeleteChatTests: XCTestCase {
         XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
     }
 
+    /// The connection drops while the delete is in flight. The outcome stays
+    /// on the list the drawer still reads, so the owner sees why the chat is
+    /// still there instead of nothing at all.
+    func testADeleteThatLosesTheConnectionKeepsItsReasonOnTheList() async {
+        DeleteEngine.reset(deleteStatus: DeleteEngine.noConnection)
+        let list = SideChatList(client: makeClient())
+        await list.load(openConversationID: nil, query: "")
+
+        let deleted = await list.delete(id: "c-old")
+
+        XCTAssertFalse(deleted)
+        XCTAssertEqual(list.failure, ownerFacingText(for: .deviceOffline))
+        XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
+    }
+
+    /// A reload fills the list again after a failure, which is what the drawer
+    /// does on a reconnect: the list it now holds is no longer empty and keeps
+    /// no stale error.
+    func testALoadAfterAFailureFillsTheListAgain() async {
+        DeleteEngine.reset(deleteStatus: 204)
+        DeleteEngine.listFails = true
+        let list = SideChatList(client: makeClient())
+        await list.load(openConversationID: nil, query: "")
+        XCTAssertTrue(list.rows.isEmpty)
+        XCTAssertNotNil(list.failure)
+
+        DeleteEngine.listFails = false
+        await list.load(openConversationID: nil, query: "")
+
+        XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
+        XCTAssertNil(list.failure)
+    }
+
     func testDeletingTheOpenChatOpensTheNewestRemainingAndRecaches() async throws {
         DeleteEngine.reset(deleteStatus: 204)
         let store = try makeCacheStore()
@@ -144,14 +177,20 @@ private final class DeleteSilentSpeaker: ReplySpeaking {
 /// DELETE with the status the test chose; a 204 also drops the chat from
 /// the list it serves.
 private final class DeleteEngine: URLProtocol {
+    /// The delete status that means the request never reached maxd.
+    static let noConnection = 0
+
     nonisolated(unsafe) static var requests: [String] = []
     nonisolated(unsafe) static var chats: [String] = []
     nonisolated(unsafe) static var deleteStatus = 204
+    /// When true the list request fails like a dropped connection.
+    nonisolated(unsafe) static var listFails = false
 
     static func reset(deleteStatus: Int) {
         requests = []
         chats = ["c-newer", "c-old"]
         self.deleteStatus = deleteStatus
+        listFails = false
     }
 
     override static func canInit(with request: URLRequest) -> Bool {
@@ -170,8 +209,16 @@ private final class DeleteEngine: URLProtocol {
         let body: String
         switch (method, path) {
         case ("GET", "/v1/conversations"):
+            if Self.listFails {
+                client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+                return
+            }
             body = "[" + Self.chats.map(Self.conversationJSON).joined(separator: ",") + "]"
         case ("DELETE", let path) where path.hasPrefix("/v1/conversations/"):
+            if Self.deleteStatus == Self.noConnection {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
             status = Self.deleteStatus
             if status == 204 {
                 Self.chats.removeAll { path.hasSuffix("/" + $0) }
