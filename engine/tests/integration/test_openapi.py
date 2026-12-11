@@ -289,19 +289,29 @@ def _unaccepted_removals(
     return [item for item in _breaking_changes(previous, committed) if item not in accepted]
 
 
+def _git(repo: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False)
+
+
 def _previous_committed_schema() -> JsonObject | None:
-    """engine/openapi.json on origin/main, or None before it first lands there."""
+    """engine/openapi.json on origin/main, or None before it first lands there.
+
+    A missing origin/main ref fails instead of skipping the check: CI needs
+    a full-history checkout (fetch-depth 0), and a local run needs a fetch.
+    """
     repo = Path(__file__).parents[3]
-    result = subprocess.run(
-        ["git", "show", "origin/main:engine/openapi.json"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=False,
+    ref = _git(repo, ["rev-parse", "--verify", "--quiet", "origin/main"])
+    assert ref.returncode == 0, (
+        "origin/main is missing, so the OpenAPI removal check cannot run. "
+        "Fetch it (`git fetch origin main`), or check out with full history in CI."
     )
-    if result.returncode != 0:
+    listed = _git(repo, ["ls-tree", "--name-only", "origin/main", "engine/openapi.json"])
+    assert listed.returncode == 0, f"git ls-tree failed: {listed.stderr.strip()}"
+    if not listed.stdout.strip():
         return None
-    return cast(JsonObject, json.loads(result.stdout))
+    shown = _git(repo, ["show", "origin/main:engine/openapi.json"])
+    assert shown.returncode == 0, f"git show failed: {shown.stderr.strip()}"
+    return cast(JsonObject, json.loads(shown.stdout))
 
 
 def test_committed_schema_removals_are_accepted() -> None:
