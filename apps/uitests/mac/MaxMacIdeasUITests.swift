@@ -27,7 +27,7 @@ final class MaxMacIdeasUITests: XCTestCase {
         /// Idea row accept button, "Accept".
         static let accept = "Kabul et"
         /// Idea row dismiss button, "Dismiss".
-        static let dismiss = "Kapat"
+        static let dismiss = "Gizle"
         /// Failure retry button, MaxKit "Try again".
         static let tryAgain = "Tekrar dene"
         /// Ideas empty state title, "No ideas yet".

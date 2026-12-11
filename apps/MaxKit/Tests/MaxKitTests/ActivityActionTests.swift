@@ -48,7 +48,7 @@ final class ActivityActionTests: XCTestCase {
         let item = Self.item(actions: [.browsedWeb, .readGoals])
         XCTAssertEqual(
             activityActionsText(for: item, locale: Locale(identifier: "tr")),
-            "Web'de araştırdı, Hedeflerine baktı"
+            "Web’de araştırdı, Hedeflerine baktı"
         )
         XCTAssertEqual(
             activityActionsText(for: item, locale: Locale(identifier: "en_US")),
@@ -60,8 +60,8 @@ final class ActivityActionTests: XCTestCase {
         let english = Locale(identifier: "en_US")
         let turkish = Locale(identifier: "tr")
         let expected: [(ActivityActionKind, String, String)] = [
-            (.browsedWeb, "Searched the web", "Web'de araştırdı"),
-            (.usedMac, "Used your Mac", "Mac'ini kullandı"),
+            (.browsedWeb, "Searched the web", "Web’de araştırdı"),
+            (.usedMac, "Used your Mac", "Mac’ini kullandı"),
             (.readGoals, "Looked at your goals", "Hedeflerine baktı"),
             (.updatedGoals, "Updated your goals", "Hedeflerini güncelledi"),
             (.updatedMemory, "Updated its memory", "Hafızasını güncelledi"),
@@ -84,7 +84,7 @@ final class ActivityActionTests: XCTestCase {
         item.isMainChat = true
         XCTAssertEqual(
             activitySecondaryText(for: item, locale: Locale(identifier: "tr")),
-            "Ana sohbet · Web'de araştırdı"
+            "Ana sohbet · Web’de araştırdı"
         )
         XCTAssertEqual(
             activitySecondaryText(for: item, locale: Locale(identifier: "en_US")),

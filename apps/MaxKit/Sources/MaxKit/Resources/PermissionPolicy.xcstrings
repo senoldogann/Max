@@ -6,13 +6,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ in Ask Risky, %2$@ in Full Auto"
+            "value" : "%1$@ when “Ask before risky actions” is on, %2$@ when it’s off"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Riskli işlerde sor modunda %1$@, Tam Otomatik'te %2$@"
+            "value" : "“Riskli işlemlerden önce sor” açıkken %1$@, kapalıyken %2$@"
           }
         }
       }
@@ -28,7 +28,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'inde Erişilebilirlik kapalı"
+            "value" : "Mac’inde Erişilebilirlik kapalı"
           }
         }
       }
@@ -204,7 +204,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Silme"
+            "value" : "Dosya ve veri silme"
           }
         }
       }
@@ -236,7 +236,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'inde düzelt"
+            "value" : "Mac’inde düzelt"
           }
         }
       }
@@ -246,13 +246,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grants are changed on the Mac, in System Settings → Privacy & Security."
+            "value" : "Change these on your Mac in System Settings → Privacy & Security."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İzinler Mac’te, Sistem Ayarları → Gizlilik ve Güvenlik’ten değiştirilir."
+            "value" : "Bunları Mac’te Sistem Ayarları → Gizlilik ve Güvenlik bölümünden değiştirebilirsin."
           }
         }
       }
@@ -284,7 +284,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'i kontrol etme"
+            "value" : "Mac’i kontrol etme"
           }
         }
       }
@@ -294,13 +294,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac permissions"
+            "value" : "Mac system permissions"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac izinleri"
+            "value" : "Mac sistem izinleri"
           }
         }
       }
@@ -348,7 +348,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sistem Ayarları'nı aç"
+            "value" : "Sistem Ayarları’nı aç"
           }
         }
       }
@@ -364,7 +364,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için Sistem Ayarları'nı aç"
+            "value" : "%@ için Sistem Ayarları’nı aç"
           }
         }
       }
@@ -380,7 +380,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ödeme"
+            "value" : "Ödeme yapma"
           }
         }
       }
@@ -396,7 +396,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İzinler başka bir cihazda değişti. Güncel hali gösteriliyor."
+            "value" : "İzinler başka bir cihazda değişti. Güncel ayarlar gösteriliyor."
           }
         }
       }
@@ -412,7 +412,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gönderme"
+            "value" : "Mesaj ve e-posta gönderme"
           }
         }
       }
@@ -476,7 +476,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Okunamadı. Onarmak için Engelle'yi seç."
+            "value" : "Okunamadı. Onarmak için Engelle’yi seç."
           }
         }
       }
@@ -492,7 +492,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Web'de gezinme"
+            "value" : "Web’de gezinme"
           }
         }
       }
@@ -550,13 +550,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd refused the permission change (%@): %@"
+            "value" : "Max didn’t accept this change (%@): %@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "maxd izin değişikliğini reddetti (%@): %@"
+            "value" : "Max bu değişikliği kabul etmedi (%@): %@"
           }
         }
       }

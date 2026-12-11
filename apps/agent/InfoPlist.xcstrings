@@ -12,7 +12,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, siz istediğinizde diğer uygulamaları sizin için okur ve denetler."
+            "value" : "Sen istediğinde Max diğer uygulamaları senin için okur ve kontrol eder."
           }
         }
       }
@@ -28,7 +28,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, siz istediğinizde bu uygulamayı sizin için kullanır."
+            "value" : "Sen istediğinde Max bu uygulamayı senin için kullanır."
           }
         }
       }
@@ -44,7 +44,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, sizin için masaüstü işleri yapabilmek için ekranı görür."
+            "value" : "Max, masaüstünde senin için iş yapabilmek üzere ekranı görür."
           }
         }
       }

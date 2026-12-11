@@ -78,12 +78,12 @@ final class MaxMacUITests: XCTestCase {
         openSidebarDestination(E2EHarness.Label.activity, in: app)
         assertActivityLoaded(in: app)
 
-        // The row shows the localized waiting detail ("Onayınızı
+        // The row shows the localized waiting detail ("Onayını
         // bekliyor: …", MaxKit "Waiting for your approval: %@"); its
         // accessibility label contains it, and the row is a button that
         // opens the approval.
         let row = app.buttons
-            .matching(NSPredicate(format: "label CONTAINS %@", "Onayınızı bekliyor"))
+            .matching(NSPredicate(format: "label CONTAINS %@", "Onayını bekliyor"))
             .firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "waiting activity row not found")
         E2EHarness.activate(row)
@@ -125,7 +125,7 @@ final class MaxMacUITests: XCTestCase {
     /// error line instead of either, so this fails rather than passing on
     /// the toolbar alone. Row labels start with what was asked and name
     /// the chat they came from ("…, Ana sohbet · …", "…, Zamanlanmış
-    /// iş · …", or a waiting row's "Onayınızı bekliyor: …"); the " ·"
+    /// iş · …", or a waiting row's "Onayını bekliyor: …"); the " ·"
     /// keeps the sidebar's own "Ana sohbet" row from counting as a row.
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
@@ -142,7 +142,7 @@ final class MaxMacUITests: XCTestCase {
             E2EHarness.Label.activityEmpty,
             "Zamanlanmış iş ·",
             "\(E2EHarness.Label.mainChat) ·",
-            "Onayınızı bekliyor"
+            "Onayını bekliyor"
         )
         let loaded = app.descendants(matching: .any).matching(predicate).firstMatch
         if !loaded.waitForExistence(timeout: 15) {

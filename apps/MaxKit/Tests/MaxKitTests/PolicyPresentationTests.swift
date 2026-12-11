@@ -56,7 +56,7 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertTrue(policyChoiceIsEnabled(.block, for: invalid, availability: .unenrolled))
         XCTAssertFalse(policyChoiceIsEnabled(.allow, for: invalid, availability: .unenrolled))
         XCTAssertEqual(
-            policyInvalidMessage(locale: turkish), "Okunamadı. Onarmak için Engelle'yi seç."
+            policyInvalidMessage(locale: turkish), "Okunamadı. Onarmak için Engelle’yi seç."
         )
     }
 
@@ -73,8 +73,8 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertFalse(policyHasDisabledLoosening(tight, availability: .canSign))
         XCTAssertEqual(
             policyLooseningFootnote(availability: .unenrolled, locale: turkish),
-            "Bu cihazda biyometrik onay anahtarı yok. "
-                + "Bu cihazı Mac'inizden kaldırıp yeniden eşleyin."
+            "Bu cihaz daha gevşek izinleri henüz onaylayamıyor. "
+                + "Mac’inden bu cihazı kaldır, sonra yeniden eşleştir."
         )
         XCTAssertNil(policyLooseningFootnote(availability: .canSign, locale: turkish))
     }
@@ -85,11 +85,11 @@ final class PolicyPresentationTests: XCTestCase {
         let payment = category(.payment, .inherit, askRisky: .ask, fullAuto: .allow)
         XCTAssertEqual(
             policyDefaultHint(for: payment, locale: english),
-            "Asks in Ask Risky, allows in Full Auto"
+            "Asks when “Ask before risky actions” is on, allows when it’s off"
         )
         XCTAssertEqual(
             policyDefaultHint(for: payment, locale: turkish),
-            "Riskli işlerde sor modunda sorar, Tam Otomatik'te izin verir"
+            "“Riskli işlemlerden önce sor” açıkken sorar, kapalıyken izin verir"
         )
         let web = category(.webBrowsing, .inherit, askRisky: .allow, fullAuto: .allow)
         XCTAssertNil(policyDefaultHint(for: web, locale: english))
@@ -104,7 +104,7 @@ final class PolicyPresentationTests: XCTestCase {
         )
         XCTAssertEqual(
             policyStaleRevisionMessage(locale: turkish),
-            "İzinler başka bir cihazda değişti. Güncel hali gösteriliyor."
+            "İzinler başka bir cihazda değişti. Güncel ayarlar gösteriliyor."
         )
     }
 
@@ -130,7 +130,7 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertFalse(policyShowsAccessibilityWarning(policy: policy, permissions: nil))
         XCTAssertEqual(
             policyAccessibilityOffMessage(locale: turkish),
-            "Mac'inde Erişilebilirlik kapalı"
+            "Mac’inde Erişilebilirlik kapalı"
         )
 
         let asking = PermissionPolicy(revision: 2, categories: [

@@ -13,7 +13,7 @@ import XCTest
 /// The fixture's batch is the minimum the engine accepts (three ideas):
 /// one chat idea, one schedule idea and one chat idea to dismiss. Keep
 /// the titles, prompts and reply below in step with the fixture. Unlike
-/// Mac, the iOS row buttons are labelled per idea ("Yap: <title>"), and
+/// Mac, the iOS row buttons are labelled per idea ("Kabul et: <title>"), and
 /// Schedules lives in the profile sheet.
 final class MaxIOSIdeasUITests: XCTestCase {
 
@@ -101,8 +101,8 @@ final class MaxIOSIdeasUITests: XCTestCase {
             assertTextExists(title, in: app)
         }
 
-        // Row buttons are labelled "Kapat: <title>" / "Yap: <title>".
-        activateButton("Kapat: \(Fixture.dismissedTitle)", in: app)
+        // Row buttons are labelled "Gizle: <title>" / "Kabul et: <title>".
+        activateButton("Gizle: \(Fixture.dismissedTitle)", in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
 
         openTab(Label.chat, in: app)
@@ -121,7 +121,7 @@ final class MaxIOSIdeasUITests: XCTestCase {
         // Schedule accept is a failure path here: the scripted provider
         // cannot run schedules, so maxd answers 503 and the app shows
         // that error; the idea stays listed and no schedule is created.
-        activateButton("Yap: \(Fixture.scheduleTitle)", in: app)
+        activateButton("Kabul et: \(Fixture.scheduleTitle)", in: app)
         assertTextExists(Fixture.scheduleError, in: app)
         assertTextExists(Fixture.scheduleTitle, in: app)
         activateButton(Label.openProfile, in: app)
@@ -133,7 +133,7 @@ final class MaxIOSIdeasUITests: XCTestCase {
         )
         activateButton(Label.closeProfile, in: app)
 
-        activateButton("Yap: \(Fixture.chatTitle)", in: app)
+        activateButton("Kabul et: \(Fixture.chatTitle)", in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
             "accepting the chat idea did not open Chat"

@@ -42,7 +42,7 @@ final class MaxMacPairingUITests: XCTestCase {
         openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
-            app.staticTexts["Önce bu Mac'te Tailscale'i kurun."].waitForExistence(timeout: 10),
+            app.staticTexts["Önce bu Mac’e Tailscale’i kur."].waitForExistence(timeout: 10),
             "pairing sheet did not show the Tailscale setup text"
         )
         E2EHarness.activate(app.buttons["Bitti"])
@@ -61,7 +61,7 @@ final class MaxMacPairingUITests: XCTestCase {
         openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
-            app.staticTexts["Önce bu Mac'te Tailscale'i kurun."].waitForExistence(timeout: 10),
+            app.staticTexts["Önce bu Mac’e Tailscale’i kur."].waitForExistence(timeout: 10),
             "pairing sheet did not show the Tailscale setup text"
         )
 
@@ -139,7 +139,7 @@ final class MaxMacPairingUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
         for (choice, message) in [
-            ("Açık", "E2E açık"), ("Koyu", "E2E koyu"), ("Sistem", "E2E sistem"),
+            ("Aydınlık", "E2E açık"), ("Karanlık", "E2E koyu"), ("Sistem", "E2E sistem"),
         ] {
             openSettings(in: app)
             let segment = appearanceSegment(choice, in: app)
@@ -250,10 +250,10 @@ final class MaxMacPairingUITests: XCTestCase {
             app.staticTexts[title].waitForExistence(timeout: 20),
             "pairing panel did not ask about '\(deviceName)'"
         )
-        let button = app.buttons[allow ? "Eşleştir" : "Eşleştirme"]
+        let button = app.buttons[allow ? "Eşleştir" : "Reddet"]
         XCTAssertTrue(
             button.waitForExistence(timeout: 5),
-            "pairing panel has no '\(allow ? "Eşleştir" : "Eşleştirme")' button"
+            "pairing panel has no '\(allow ? "Eşleştir" : "Reddet")' button"
         )
         waitForEnabled(button, timeout: 10)
         E2EHarness.activate(button)
@@ -263,7 +263,7 @@ final class MaxMacPairingUITests: XCTestCase {
     /// Revokes `name` from the Devices list and confirms the dialog.
     @MainActor
     private func revokeDevice(named name: String, in app: XCUIApplication) {
-        let revoke = app.buttons["\(name) için eşleştirmeyi kaldır"]
+        let revoke = app.buttons["\(name) cihazının eşleştirmesini kaldır"]
         XCTAssertTrue(
             revoke.waitForExistence(timeout: 10),
             "Devices list has no revoke button for '\(name)'"

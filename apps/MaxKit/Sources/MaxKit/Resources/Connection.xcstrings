@@ -12,7 +12,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'ine ulaşılamıyor"
+            "value" : "Mac’ine ulaşılamıyor"
           }
         }
       }
@@ -22,13 +22,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Make sure Tailscale is on on this iPhone, then try again."
+            "value" : "Make sure Tailscale is running on this iPhone, then try again."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone'da Tailscale'in açık olduğundan emin ol, sonra yeniden dene."
+            "value" : "Bu iPhone’da Tailscale’in açık olduğundan emin ol, sonra tekrar dene."
           }
         }
       }

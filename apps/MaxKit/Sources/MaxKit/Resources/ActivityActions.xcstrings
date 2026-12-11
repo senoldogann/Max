@@ -12,7 +12,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@'da geziniyor"
+            "value" : "%@ sitesinde geziniyor"
           }
         }
       }
@@ -28,7 +28,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Web'de geziniyor"
+            "value" : "Web’de geziniyor"
           }
         }
       }
@@ -60,7 +60,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hedeflere bakılıyor"
+            "value" : "Hedeflerine bakıyor"
           }
         }
       }
@@ -108,7 +108,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Web'de araştırdı"
+            "value" : "Web’de araştırdı"
           }
         }
       }
@@ -156,7 +156,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hafıza güncelleniyor"
+            "value" : "Hafızasını güncelliyor"
           }
         }
       }
@@ -172,7 +172,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hedefler güncelleniyor"
+            "value" : "Hedeflerini güncelliyor"
           }
         }
       }
@@ -188,7 +188,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'ini kullandı"
+            "value" : "Mac’ini kullandı"
           }
         }
       }
@@ -204,7 +204,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac kullanılıyor"
+            "value" : "Mac’ini kullanıyor"
           }
         }
       }

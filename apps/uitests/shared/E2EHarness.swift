@@ -19,7 +19,7 @@ enum E2EHarness {
     /// the comment so a catalog rename is easy to trace.
     enum Label {
         /// Composer field, MaxKit "Message".
-        static let composer = "Mesaj Gönder"
+        static let composer = "Mesaj"
         /// Composer send button, MaxKit "Send".
         static let send = "Gönder"
         /// Sidebar / tab chat destination, "Chat".
@@ -35,7 +35,7 @@ enum E2EHarness {
         /// Approvals panel allow button, "Allow".
         static let allow = "İzin ver"
         /// Read-only history line prefix, "Max is not reachable. …".
-        static let notReachable = "Max'e ulaşılamıyor"
+        static let notReachable = "Max’e ulaşılamıyor"
         /// Composer mic button when idle, "Record a voice message".
         static let record = "Sesli mesaj kaydet"
         /// Approvals toolbar button (Mac) and profile segment (iOS), "Approvals".

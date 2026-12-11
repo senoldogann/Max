@@ -12,7 +12,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max şu an meşgul. Birazdan yeniden dene."
+            "value" : "Max şu an meşgul. Birazdan tekrar dene."
           }
         }
       }
@@ -28,7 +28,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max yanıt vermiyor. Mac'inin açık ve Max'in çalışır durumda olduğundan emin ol, sonra yeniden dene."
+            "value" : "Mac’teki Max yanıt vermiyor. Mac’inin uyanık ve Max’in açık olduğundan emin ol, sonra tekrar dene."
           }
         }
       }
@@ -44,7 +44,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max bu cihazı artık kabul etmiyor. Yeniden eşleştir."
+            "value" : "Mac’teki Max bu cihazı artık kabul etmiyor. Yeniden eşleştir."
           }
         }
       }
@@ -60,7 +60,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max'in yanıtı bu uygulamada okunamadı. Max'i iki cihazda da güncelle."
+            "value" : "Mac’teki Max’in yanıtı bu uygulamada okunamadı. Max’i iki cihazda da güncelle."
           }
         }
       }
@@ -76,7 +76,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max bir sorunla karşılaştı. Yeniden dene; tekrarlarsa bildir."
+            "value" : "Mac’teki Max bir sorunla karşılaştı. Tekrar dene; sorun sürerse bildir."
           }
         }
       }
@@ -92,7 +92,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir şeyler ters gitti. Yeniden dene."
+            "value" : "Bir şeyler ters gitti. Tekrar dene."
           }
         }
       }
@@ -108,7 +108,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihaz çevrimdışı. İnternete bağlan, sonra yeniden dene."
+            "value" : "Bu cihaz çevrimdışı. İnternete bağlan, sonra tekrar dene."
           }
         }
       }
@@ -124,7 +124,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu artık Mac'inde yok."
+            "value" : "Bu artık Mac’inde yok."
           }
         }
       }
@@ -140,7 +140,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'in yanıt vermekte gecikti. Yeniden dene."
+            "value" : "Mac’in zamanında yanıt vermedi. Tekrar dene."
           }
         }
       }

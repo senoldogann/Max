@@ -34,7 +34,7 @@ final class LocalizationTests: XCTestCase {
         let resource = LocalizedStringResource(
             "Message", locale: Locale(identifier: "tr"), bundle: .module
         )
-        XCTAssertEqual(String(localized: resource), "Mesaj Gönder")
+        XCTAssertEqual(String(localized: resource), "Mesaj")
     }
 
     func testTurkishPluralResolvesFromMaxKitCatalog() {
@@ -57,7 +57,133 @@ final class LocalizationTests: XCTestCase {
         )
     }
 
+    // MARK: - Turkish copy rules
+
+    func testTurkishUsesTheCurlyApostrophe() throws {
+        let offenders = try shippedTurkishValues().filter { $0.value.contains("'") }
+        XCTAssertTrue(offenders.isEmpty, "Use ’ (U+2019), not ', in:\n\(describe(offenders))")
+    }
+
+    func testTurkishCallsMemoryHafiza() throws {
+        let offenders = try shippedTurkishValues().filter {
+            $0.value.contains("Bellek") || $0.value.contains("Belleğ")
+        }
+        XCTAssertTrue(offenders.isEmpty, "Memory is “Hafıza”, not “Bellek”, in:\n\(describe(offenders))")
+    }
+
+    func testTurkishHasNoEngineJargon() throws {
+        let jargon = try NSRegularExpression(pattern: #"\b(?:maxd|HTTP)\b"#, options: [.caseInsensitive])
+        let offenders = try shippedTurkishValues().filter { !matches(jargon, in: $0.value).isEmpty }
+        XCTAssertTrue(offenders.isEmpty, "Say “Max”, never maxd or HTTP, in:\n\(describe(offenders))")
+    }
+
+    func testTurkishNeverGluesASuffixToAPlaceholder() throws {
+        // "%@'da" is wrong for most values ("09:30'de", "github.io'da"):
+        // the sentence has to be rephrased so no suffix follows a placeholder.
+        let glued = try NSRegularExpression(pattern: #"%(?:\d+\$)?(?:@|lld|ld|d)['’]"#)
+        let offenders = try shippedTurkishValues().filter { !matches(glued, in: $0.value).isEmpty }
+        XCTAssertTrue(offenders.isEmpty, "Rephrase instead of a suffix after a placeholder in:\n\(describe(offenders))")
+    }
+
+    func testTurkishAddressesTheOwnerAsSen() throws {
+        // Plural "you" endings anywhere in a word: Mac'inizden, Onayınız, hesaplarınızla.
+        let pluralYou = try NSRegularExpression(pattern: #"\w*(?:iniz|ınız|unuz|ünüz)\w*"#)
+        let pronoun = try NSRegularExpression(
+            pattern: #"\b(?:siz|sizin|size|sizi|sizde|sizden|sizinle)\b"#, options: [.caseInsensitive]
+        )
+        // Formal imperatives: "-yin" after a vowel anywhere (deneyin, tarayın),
+        // "-in" after a consonant when it ends a sentence (kurun., izin verin.).
+        let imperative = try NSRegularExpression(
+            pattern: #"\b\w+(?:yin|yın|yun|yün)\b|\b\w+(?:in|ın|un|ün)(?=\.(?:\s|$))"#
+        )
+        // Informal "you" in the present ends in -sin: değiştirebilirsin, edebilirsin.
+        let informalPresent = try NSRegularExpression(pattern: #"s(?:in|ın|un|ün)$"#)
+        var offenders: [CatalogValue] = []
+        for item in try shippedTurkishValues() {
+            let formal = matches(pluralYou, in: item.value) + matches(pronoun, in: item.value)
+                + matches(imperative, in: item.value).filter {
+                    !Self.informalWords.contains($0) && matches(informalPresent, in: $0).isEmpty
+                }
+            if !formal.isEmpty { offenders.append(item) }
+        }
+        XCTAssertTrue(offenders.isEmpty, "Address the owner as “sen” in:\n\(describe(offenders))")
+    }
+
+    /// Informal words the formal-imperative pattern would otherwise flag.
+    private static let informalWords: Set<String> = [
+        "Onayın",  // "your approval" (informal possessive), as in "Onayın bekleniyor"
+        "dokun",  // "tap", the informal imperative of dokunmak
+        "durdurdun",  // "you stopped", informal past tense
+    ]
+
     // MARK: - Helpers
+
+    /// One Turkish value from a shipped catalog, with where it came from.
+    private struct CatalogValue {
+        let catalog: String
+        let key: String
+        let value: String
+    }
+
+    private struct Catalog: Decodable {
+        let strings: [String: CatalogEntry]
+    }
+
+    private struct CatalogEntry: Decodable {
+        let localizations: [String: CatalogLocalization]?
+    }
+
+    /// A plain value, plural or device variations, or substitutions, nested as Xcode writes them.
+    private struct CatalogLocalization: Decodable {
+        let stringUnit: CatalogStringUnit?
+        let variations: [String: [String: CatalogLocalization]]?
+        let substitutions: [String: CatalogLocalization]?
+    }
+
+    private struct CatalogStringUnit: Decodable {
+        let value: String
+    }
+
+    /// Every String Catalog the apps ship: MaxKit's, the iOS and Mac apps' and MaxAgent's.
+    private func shippedCatalogURLs() throws -> [URL] {
+        let folders = ["Sources/MaxKit/Resources", "../ios", "../mac", "../agent"]
+        let urls = try folders.flatMap { folder in
+            try FileManager.default.contentsOfDirectory(
+                at: packageRoot.appendingPathComponent(folder), includingPropertiesForKeys: nil
+            ).filter { $0.pathExtension == "xcstrings" }
+        }
+        XCTAssertGreaterThanOrEqual(urls.count, 11, "Expected every shipped catalog, found \(urls.count)")
+        return urls
+    }
+
+    private func shippedTurkishValues() throws -> [CatalogValue] {
+        try shippedCatalogURLs().flatMap { url in
+            let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
+            let name = url.deletingLastPathComponent().lastPathComponent + "/" + url.lastPathComponent
+            return catalog.strings.sorted { $0.key < $1.key }.flatMap { key, entry in
+                let turkish = entry.localizations?["tr"].map(values(in:)) ?? []
+                return turkish.map { CatalogValue(catalog: name, key: key, value: $0) }
+            }
+        }
+    }
+
+    private func values(in localization: CatalogLocalization) -> [String] {
+        let own = localization.stringUnit.map { [$0.value] } ?? []
+        let varied = (localization.variations ?? [:]).values.flatMap { $0.values.flatMap(values(in:)) }
+        let substituted = (localization.substitutions ?? [:]).values.flatMap(values(in:))
+        return own + varied + substituted
+    }
+
+    private func matches(_ pattern: NSRegularExpression, in text: String) -> [String] {
+        let range = NSRange(text.startIndex..., in: text)
+        return pattern.matches(in: text, range: range).compactMap { match in
+            Range(match.range, in: text).map { String(text[$0]) }
+        }
+    }
+
+    private func describe(_ values: [CatalogValue]) -> String {
+        values.map { "\($0.catalog) “\($0.key)”: \($0.value)" }.joined(separator: "\n")
+    }
 
     /// The MaxKit package root, derived from this file's location.
     private var packageRoot: URL {

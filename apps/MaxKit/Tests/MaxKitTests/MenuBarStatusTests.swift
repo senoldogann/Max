@@ -101,11 +101,11 @@ final class MenuBarStatusTests: XCTestCase {
     /// machine's locale, so this test pins the keys' English values.
     func testStatusTitlesAreEnglishInEnglishLocale() {
         XCTAssertEqual(englishString("Max is idle"), "Max is idle")
-        XCTAssertEqual(englishString("Max is working (\(1) runs)"), "Max is working (1 run)")
-        XCTAssertEqual(englishString("Max is working (\(2) runs)"), "Max is working (2 runs)")
+        XCTAssertEqual(englishString("Max is working (\(1) runs)"), "Max is working (1 task)")
+        XCTAssertEqual(englishString("Max is working (\(2) runs)"), "Max is working (2 tasks)")
         XCTAssertEqual(englishString("Max is not running"), "Max is not running")
-        XCTAssertEqual(englishString("Stop \(1) runs?"), "Stop 1 run?")
-        XCTAssertEqual(englishString("Stop \(3) runs?"), "Stop 3 runs?")
+        XCTAssertEqual(englishString("Stop \(1) runs?"), "Stop 1 task?")
+        XCTAssertEqual(englishString("Stop \(3) runs?"), "Stop 3 tasks?")
     }
 
     /// After a stop the poll comes back empty, so the status falls back to idle.
