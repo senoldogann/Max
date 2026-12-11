@@ -93,14 +93,17 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(approvalDecisionErrorText(for: proxyDown), ownerFacingErrorText(for: proxyDown))
     }
 
-    func testFailedDecisionKeepsTheCardPendingWithMaxdsMessage() {
-        let message = decisionErrorMessage(
+    func testFailedDecisionKeepsTheCardPendingWithTheAppsOwnWords() {
+        // The engine's own detail must not reach the card, even when it
+        // happens to word the same outcome: a 409 reads as the app's own
+        // sentence, never as the detail maxd answered with.
+        let message = approvalDecisionErrorText(
             for: MaxClientError.http(
                 statusCode: 409,
-                body: #"{"detail":"This approval is no longer pending."}"#
+                body: #"{"detail":"engine words"}"#
             )
         )
-        XCTAssertEqual(message, "This approval is no longer pending.")
+        XCTAssertEqual(message, String(localized: "This approval is no longer pending.", bundle: .module))
 
         var transcript = decidingApproval(id: "a1", in: requested("a1", in: running()))
         transcript = failingApprovalDecision(id: "a1", message: message, in: transcript)
@@ -324,6 +327,21 @@ final class ApprovalTests: XCTestCase {
             ),
             "Max, SOUL.md dosyasını yeniden yazsın mı?"
         )
+        // A bundle id reads as the app's name in the question.
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .desktopControlApp, args: ApprovalTitleArgs(app: "com.apple.Safari"),
+                category: .desktopControl, locale: english
+            ),
+            "Allow Max to control Safari?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .desktopControlApp, args: ApprovalTitleArgs(app: "com.apple.Safari"),
+                category: .desktopControl, locale: turkish
+            ),
+            "Max, Safari uygulamasını kontrol etsin mi?"
+        )
         // An unknown or missing kind reads as the generic question.
         XCTAssertEqual(
             approvalTitleText(
@@ -331,6 +349,41 @@ final class ApprovalTests: XCTestCase {
             ),
             "Max bunu göndersin mi?"
         )
+    }
+
+    func testBundleIDsReadAsAppNames() {
+        XCTAssertEqual(displayName(forBundleID: "com.apple.Safari"), "Safari")
+        XCTAssertEqual(displayName(forBundleID: "com.apple.mail"), "Mail")
+        XCTAssertEqual(displayName(forBundleID: "com.microsoft.VSCode"), "VSCode")
+        XCTAssertEqual(displayName(forBundleID: "Safari"), "Safari")
+        XCTAssertEqual(displayName(forBundleID: ""), "")
+    }
+
+    func testActionIDsReadAsWordsInBothLanguages() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        XCTAssertEqual(approvalActionLabel("click", locale: english), "Click")
+        XCTAssertEqual(approvalActionLabel("press", locale: english), "Press a key")
+        XCTAssertEqual(approvalActionLabel("memory_append", locale: english), "Append to memory")
+        XCTAssertEqual(approvalActionLabel("goal_update", locale: english), "Update a goal")
+        XCTAssertEqual(approvalActionLabel("frobnicate", locale: english), "Act")
+        XCTAssertEqual(approvalActionLabel("click", locale: turkish), "Tıklama")
+        XCTAssertEqual(approvalActionLabel("frobnicate", locale: turkish), "Eylem")
+    }
+
+    func testCardRowsNameTheAppAndTheAction() {
+        let english = Locale(identifier: "en_US")
+        let rows = approvalCardRows(
+            categories: [.desktopControl],
+            details: [
+                ApprovalDetail(label: "App", value: "com.apple.Safari"),
+                ApprovalDetail(label: "Action", value: "click"),
+                ApprovalDetail(label: "Action", value: "frobnicate"),
+            ],
+            locale: english
+        )
+        XCTAssertEqual(rows.map(\.label), ["Category", "App", "Action", "Action"])
+        XCTAssertEqual(rows.map(\.value), ["Mac control", "Safari", "Click", "Act"])
     }
 
     func testDetailRowsMaskSensitiveValuesAndLocalizeLabels() {

@@ -6,31 +6,45 @@ import Foundation
 /// one Max runs on (never "This Mac", which is wrong on a phone), the paired
 /// device in hand is "This iPhone", and any other paired device says when Max
 /// last saw it. "Paired device" is left out: every row but the Mac is one.
+/// A device that holds a proof key gains "Can approve": it can approve
+/// permission changes.
 public func phoneDeviceSubtitle(
     for device: Device, now: Date, calendar: Calendar, locale: Locale
 ) -> String {
+    let base: String
     switch device.kind {
     case .local:
-        return String(
+        base = String(
             localized: LocalizedStringResource(
                 "The Mac running Max", locale: locale, bundle: .module
             )
         )
     case .paired where device.current:
-        return String(
+        base = String(
             localized: LocalizedStringResource("This iPhone", locale: locale, bundle: .module)
         )
     case .paired:
         guard let lastSeenAt = device.lastSeenAt, let date = try? isoDate(lastSeenAt) else {
-            return String(
+            base = String(
                 localized: LocalizedStringResource("Never seen", locale: locale, bundle: .module)
             )
+            return withApproveMark(base, device: device, locale: locale)
         }
         let when = relativeTimeText(date, now: now, calendar: calendar, locale: locale)
-        return String(
+        base = String(
             localized: LocalizedStringResource(
                 "Last seen: \(when)", locale: locale, bundle: .module
             )
         )
     }
+    return withApproveMark(base, device: device, locale: locale)
+}
+
+/// The subtitle with "Can approve" after it, for a device that holds a
+/// proof key; the subtitle itself otherwise.
+private func withApproveMark(_ subtitle: String, device: Device, locale: Locale) -> String {
+    guard device.proofKey else { return subtitle }
+    return subtitle + " · " + String(
+        localized: LocalizedStringResource("Can approve", locale: locale, bundle: .module)
+    )
 }

@@ -5,15 +5,16 @@ import SwiftUI
 /// decision is the owner's.
 ///
 /// The title is worded here from the engine's closed title kind and its
-/// typed arguments; the summary and detail values are untrusted text, so
-/// they are shown verbatim, never as Markdown or links. A sensitive
-/// detail row renders as a mask whatever value arrived. An unknown
-/// category is a neutral card with only Deny enabled: this build cannot
-/// describe the action, so it never offers to allow it.
+/// typed arguments; the engine's English debug summary is never shown.
+/// Detail values are untrusted text, so they render verbatim, never as
+/// Markdown or links, except a bundle id, which reads as its app name,
+/// and an action id, which reads as its words. A sensitive detail row
+/// renders as a mask whatever value arrived. An unknown category is a
+/// neutral card with only Deny enabled: this build cannot describe the
+/// action, so it never offers to allow it.
 public struct ApprovalCard: View {
     private let approval: ChatApproval
     private let onDecide: (Bool) -> Void
-    @State private var summaryExpanded = false
     @Environment(\.locale) private var locale
 
     public init(approval: ChatApproval, onDecide: @escaping (Bool) -> Void) {
@@ -38,35 +39,16 @@ public struct ApprovalCard: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             ChatCardIcon(icon: cardIcon)
-            VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.verbatim(
-                    approvalTitleText(
-                        key: approval.titleKey,
-                        args: approval.titleArgs,
-                        category: approval.category,
-                        locale: locale
-                    ),
-                    style: .rowTitle
-                )
-                summary
-            }
+            MaxTheme.verbatim(
+                approvalTitleText(
+                    key: approval.titleKey,
+                    args: approval.titleArgs,
+                    category: approval.category,
+                    locale: locale
+                ),
+                style: .rowTitle
+            )
         }
-    }
-
-    /// Why Max wants this, in the engine's words: two lines, expandable
-    /// on tap when the summary runs longer.
-    private var summary: some View {
-        Button {
-            summaryExpanded.toggle()
-        } label: {
-            MaxTheme.verbatim(approval.summary, style: .rowSubtitle)
-                .lineLimit(summaryExpanded ? nil : 2)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint(Text(localized("Show the full summary")))
     }
 
     private var cardIcon: MaxIcon {
@@ -137,7 +119,7 @@ public struct ApprovalCard: View {
                     .disabled(approval.isDeciding)
                 }
                 if let error = approval.decisionError {
-                    MaxTheme.verbatim(error, style: .caption, color: .destructive)
+                    MaxTheme.verbatim(error, style: .caption)
                         .textSelection(.enabled)
                 }
             }

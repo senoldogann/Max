@@ -2476,6 +2476,38 @@
           }
         }
       }
+    },
+    "Can approve" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can approve"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylayabilir"
+          }
+        }
+      }
+    },
+    "This device can approve permission changes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device can approve permission changes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz izin değişikliklerini onaylayabilir."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

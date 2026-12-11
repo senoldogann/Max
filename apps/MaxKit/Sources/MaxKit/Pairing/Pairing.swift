@@ -30,20 +30,27 @@ public struct PairingCode: Codable, Equatable, Sendable {
 /// and never used as a localization key or as identity. The Tailscale login
 /// is nil when maxd could not read one for the exchange. `expiresAt` is when
 /// maxd revokes the device unless the owner answers; an unreadable date
-/// fails decoding instead of guessing a deadline.
+/// fails decoding instead of guessing a deadline. `proofKey` is whether the
+/// device sent a proof key with the exchange, so it can approve permission
+/// changes once paired; false from an older engine.
 public struct PendingDevice: Decodable, Equatable, Sendable, Identifiable {
     public var id: Int
     public var name: String
     public var tailscaleLogin: String?
     public var createdAt: String
     public var expiresAt: Date
+    public var proofKey: Bool
 
-    public init(id: Int, name: String, tailscaleLogin: String?, createdAt: String, expiresAt: Date) {
+    public init(
+        id: Int, name: String, tailscaleLogin: String?, createdAt: String,
+        expiresAt: Date, proofKey: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.tailscaleLogin = tailscaleLogin
         self.createdAt = createdAt
         self.expiresAt = expiresAt
+        self.proofKey = proofKey
     }
 
     public init(from decoder: Decoder) throws {
@@ -61,6 +68,7 @@ public struct PendingDevice: Decodable, Equatable, Sendable, Identifiable {
                 debugDescription: "expires_at is not an ISO 8601 date: \(rawExpiry)"
             )
         }
+        proofKey = try container.decodeIfPresent(Bool.self, forKey: .proofKey) ?? false
     }
 
     enum CodingKeys: String, CodingKey {
@@ -69,6 +77,7 @@ public struct PendingDevice: Decodable, Equatable, Sendable, Identifiable {
         case tailscaleLogin = "tailscale_login"
         case createdAt = "created_at"
         case expiresAt = "expires_at"
+        case proofKey = "proof_key"
     }
 }
 
@@ -82,7 +91,9 @@ public enum DeviceKind: String, Codable, Equatable, Sendable {
 /// One device that can use Max, from `GET /v1/devices`.
 ///
 /// `lastSeenAt` is nil for a device maxd has not seen since it paired.
-/// `current` marks the device this app is talking as.
+/// `current` marks the device this app is talking as. `proofKey` is
+/// whether the device holds an enrolled proof key, so it can approve
+/// permission changes; false from an older engine.
 public struct Device: Codable, Equatable, Sendable, Identifiable {
     public var id: Int
     public var name: String
@@ -90,6 +101,7 @@ public struct Device: Codable, Equatable, Sendable, Identifiable {
     public var createdAt: String
     public var lastSeenAt: String?
     public var current: Bool
+    public var proofKey: Bool
 
     public init(
         id: Int,
@@ -97,7 +109,8 @@ public struct Device: Codable, Equatable, Sendable, Identifiable {
         kind: DeviceKind,
         createdAt: String,
         lastSeenAt: String?,
-        current: Bool
+        current: Bool,
+        proofKey: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -105,6 +118,7 @@ public struct Device: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
         self.current = current
+        self.proofKey = proofKey
     }
 
     enum CodingKeys: String, CodingKey {
@@ -114,6 +128,18 @@ public struct Device: Codable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case lastSeenAt = "last_seen_at"
         case current
+        case proofKey = "proof_key"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        kind = try container.decode(DeviceKind.self, forKey: .kind)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        lastSeenAt = try container.decodeIfPresent(String.self, forKey: .lastSeenAt)
+        current = try container.decode(Bool.self, forKey: .current)
+        proofKey = try container.decodeIfPresent(Bool.self, forKey: .proofKey) ?? false
     }
 }
 
@@ -180,7 +206,8 @@ public func pairingCodeIsExpired(_ code: PairingCode, now: Date) -> Bool {
 
 /// How one device row draws itself: the device's own name, the kind words,
 /// the last-seen words, whether this is the device in hand, the glyph, and
-/// whether Revoke may be offered for it.
+/// whether Revoke may be offered for it. `canApprove` is whether the device
+/// holds a proof key, so it can approve permission changes.
 public struct DeviceRowPresentation: Equatable, Sendable {
     public var nameText: String
     public var kindText: String
@@ -188,10 +215,11 @@ public struct DeviceRowPresentation: Equatable, Sendable {
     public var isCurrent: Bool
     public var icon: MaxIcon
     public var canRevoke: Bool
+    public var canApprove: Bool
 
     public init(
         nameText: String, kindText: String, lastSeenText: String, isCurrent: Bool,
-        icon: MaxIcon, canRevoke: Bool
+        icon: MaxIcon, canRevoke: Bool, canApprove: Bool = false
     ) {
         self.nameText = nameText
         self.kindText = kindText
@@ -199,6 +227,7 @@ public struct DeviceRowPresentation: Equatable, Sendable {
         self.isCurrent = isCurrent
         self.icon = icon
         self.canRevoke = canRevoke
+        self.canApprove = canApprove
     }
 
     /// The line under the name: "This device · Paired device · 5 min ago",
@@ -241,7 +270,8 @@ public func deviceRowPresentation(
             lastSeenText: lastSeenText,
             isCurrent: device.current,
             icon: .laptop,
-            canRevoke: false
+            canRevoke: false,
+            canApprove: device.proofKey
         )
     case .paired:
         return DeviceRowPresentation(
@@ -254,7 +284,8 @@ public func deviceRowPresentation(
             lastSeenText: lastSeenText,
             isCurrent: device.current,
             icon: .smartphone,
-            canRevoke: true
+            canRevoke: true,
+            canApprove: device.proofKey
         )
     }
 }

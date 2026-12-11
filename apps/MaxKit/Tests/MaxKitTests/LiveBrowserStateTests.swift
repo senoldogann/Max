@@ -51,6 +51,29 @@ final class LiveBrowserStateTests: XCTestCase {
         XCTAssertEqual(state.display, .live)
     }
 
+    func testStreamEndingShowsEndedNotLive() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.applyStreamEnded()
+        XCTAssertEqual(state.display, .ended)
+    }
+
+    func testEndedWinsOverIdleAndFrame() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.browserIdle(true))
+        state.applyStreamEnded()
+        XCTAssertEqual(state.display, .ended)
+    }
+
+    func testFrameAfterEndedShowsLiveAgain() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.applyStreamEnded()
+        state.apply(.frame(Self.frame()))
+        XCTAssertEqual(state.display, .live)
+    }
+
     private static func frame() -> LiveFrame {
         LiveFrame(
             stream: .browser,

@@ -108,6 +108,11 @@ public final class LiveViewModel: Identifiable {
     private func openStream() {
         guard streamTask == nil else { return }
         errorMessage = nil
+        // A fresh stream starts from no frame: a retry never shows the
+        // frozen frame of the stream that just ended.
+        browserState = LiveBrowserStreamState()
+        latestFrameImage = nil
+        latestFrame = nil
         streamTask = Task {
             do {
                 for try await event in client.connect(
@@ -119,10 +124,13 @@ public final class LiveViewModel: Identifiable {
                 ) {
                     handle(event)
                 }
+                // The stream closed cleanly: the frame on screen is stale.
+                browserState.applyStreamEnded()
             } catch is CancellationError {
                 // Stopped: not an error.
             } catch {
                 errorMessage = liveStreamErrorText(for: error)
+                browserState.applyStreamEnded()
             }
             streamTask = nil
         }
@@ -165,7 +173,9 @@ public struct LiveBrowserView: View {
 
     public var body: some View {
         Group {
-            if let image = model.latestFrameImage, let frame = model.latestFrame,
+            if let error = model.errorMessage {
+                LiveStreamNotice(kind: .failed(error), retry: retry)
+            } else if let image = model.latestFrameImage, let frame = model.latestFrame,
                 model.browserState.display == .live
             {
                 VStack(alignment: .leading, spacing: 8) {
@@ -175,8 +185,13 @@ public struct LiveBrowserView: View {
                         .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
                     caption(frame: frame)
                 }
-            } else if let error = model.errorMessage {
-                LiveStreamNotice(kind: .failed(error), retry: retry)
+            } else if model.browserState.display == .ended {
+                // maxd closes the stream cleanly only when it shuts down, so
+                // the end is said with a way back once it is up again.
+                LiveStreamNotice(
+                    kind: .failed(String(localized: "The live view ended.", bundle: .module)),
+                    retry: retry
+                )
             } else if model.browserState.display == .idle {
                 idleState
             } else {

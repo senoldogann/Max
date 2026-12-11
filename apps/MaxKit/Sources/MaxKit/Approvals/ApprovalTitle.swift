@@ -78,19 +78,23 @@ private func browserTitleText(
 private func desktopTitleText(
     _ key: ApprovalTitleKey, args: ApprovalTitleArgs, locale: Locale
 ) -> String {
+    // The engine sends the app as a bundle id; the question names it as
+    // the owner knows it. The empty checks below still read the raw arg,
+    // so an engine that sent no app keeps the "this app" wording.
+    let app = displayName(forBundleID: args.app)
     switch key {
     case .desktopReadApp:
         return args.app.isEmpty
             ? titleText("Allow Max to read this app?", locale: locale)
-            : titleText("Allow Max to read the app \(args.app)?", locale: locale)
+            : titleText("Allow Max to read the app \(app)?", locale: locale)
     case .desktopControlApp:
         switch (args.control.isEmpty, args.app.isEmpty) {
         case (false, false):
-            return titleText("Allow Max to use “\(args.control)” in \(args.app)?", locale: locale)
+            return titleText("Allow Max to use “\(args.control)” in \(app)?", locale: locale)
         case (false, true):
             return titleText("Allow Max to use “\(args.control)” on this Mac?", locale: locale)
         case (true, false):
-            return titleText("Allow Max to control \(args.app)?", locale: locale)
+            return titleText("Allow Max to control \(app)?", locale: locale)
         case (true, true):
             return titleText("Allow Max to control this app?", locale: locale)
         }
@@ -98,7 +102,7 @@ private func desktopTitleText(
         switch (args.control.isEmpty, args.app.isEmpty) {
         case (false, false):
             return titleText(
-                "Allow Max to change “\(args.control)” in \(args.app)?", locale: locale
+                "Allow Max to change “\(args.control)” in \(app)?", locale: locale
             )
         case (false, true):
             return titleText(

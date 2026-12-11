@@ -56,6 +56,57 @@ final class EngineCopyTests: XCTestCase {
         }
     }
 
+    func testQuotaErrorNamesTheResetTime() {
+        let resetsAt = Int(Date().timeIntervalSince1970) + 3 * 3600
+        let failure = MessageFailureOut(
+            code: .quota, message: "wire diagnostic",
+            errorDetail: RunErrorDetail(kind: "quota", resetsAt: resetsAt)
+        )
+        let now = Date()
+        XCTAssertEqual(
+            runErrorText(for: failure, locale: en),
+            quotaResetText(resetsAt: resetsAt, now: now, locale: en)
+        )
+        XCTAssertEqual(
+            runErrorText(for: failure, locale: tr),
+            quotaResetText(resetsAt: resetsAt, now: now, locale: tr)
+        )
+    }
+
+    func testQuotaResetTextWordsTheRelativeTime() {
+        let now = Date(timeIntervalSince1970: 1_796_900_000)
+        XCTAssertEqual(
+            quotaResetText(resetsAt: 1_796_900_000 + 3 * 3600, now: now, locale: en),
+            "Your model provider’s usage limit was reached. It resets in 3 hours."
+        )
+        XCTAssertEqual(
+            quotaResetText(resetsAt: 1_796_900_000 + 3 * 3600, now: now, locale: tr),
+            "Model sağlayıcının kullanım sınırına ulaşıldı. 3 saat sonra sıfırlanır."
+        )
+        XCTAssertEqual(
+            quotaResetText(resetsAt: 1_796_900_000 - 60, now: now, locale: en),
+            "Your model provider’s usage limit was reached."
+        )
+    }
+
+    func testQuotaErrorEventCarriesTheResetTime() throws {
+        let wire = #"{"type":"error","code":"quota","message":"the limit is used up","resets_at":1796910800}"#
+        let event = try JSONDecoder().decode(RunEvent.self, from: Data(wire.utf8))
+        XCTAssertEqual(
+            event,
+            .error(
+                code: .quota, message: "the limit is used up",
+                detail: RunErrorDetail(kind: "quota", resetsAt: 1796910800)
+            )
+        )
+        // The same reset time inside error_detail reads the same.
+        let detailed = #"{"type":"error","code":"quota","message":"the limit is used up","error_detail":{"kind":"quota","resets_at":1796910800}}"#
+        XCTAssertEqual(
+            try JSONDecoder().decode(RunEvent.self, from: Data(detailed.utf8)),
+            event
+        )
+    }
+
     func testOldTitleKindAndNewHintLocalizeAnIdeasActivityRow() throws {
         let item = try activity(code: "interrupted", detailKind: "owner_stopped")
         XCTAssertEqual(item.titleKind, .prompt) // The legacy engine field remains readable by older apps.

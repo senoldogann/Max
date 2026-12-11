@@ -161,6 +161,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The installed engine's build id; absent from older engines and null in a development checkout.
     public var engineBuild: String?
     public var chatQueue: Bool?
+    /// Whether this Mac can send pushes: nil from an older engine, which
+    /// never said, so the phone keeps asking as before.
+    public var pushAvailable: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -172,6 +175,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineVersion = "engine_version"
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
+        case pushAvailable = "push_available"
     }
 }
 
@@ -256,6 +260,7 @@ extension RunEvent: Decodable {
         case code
         case message
         case errorDetail = "error_detail"
+        case resetsAt = "resets_at"
         case approvalID = "approval_id"
         case category
         case categories
@@ -290,7 +295,20 @@ extension RunEvent: Decodable {
         case "error":
             let code = try container.decode(RunErrorCode.self, forKey: .code)
             let message = try container.decode(String.self, forKey: .message)
-            let detail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+            var detail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+            // The reset time rides both the event and its detail; the event's
+            // own field fills a detail that has none, so the quota copy never
+            // depends on which of the two the engine sent.
+            if let resetsAt = try container.decodeIfPresent(Int.self, forKey: .resetsAt),
+                detail?.resetsAt == nil
+            {
+                detail = RunErrorDetail(
+                    kind: detail?.kind ?? code.rawValue,
+                    requiredProvider: detail?.requiredProvider,
+                    configuredProvider: detail?.configuredProvider,
+                    resetsAt: resetsAt
+                )
+            }
             self = .error(code: code, message: message, detail: detail)
         case "approval_requested":
             let id = try container.decode(String.self, forKey: .approvalID)

@@ -46,7 +46,8 @@ final class PairingTests: XCTestCase {
                 [{"id":7,"name":"Owner's iPhone",
                   "tailscale_login":"owner@example.com",
                   "created_at":"2026-12-10T10:29:00+00:00",
-                  "expires_at":"2026-12-10T10:31:00.250000+00:00"}]
+                  "expires_at":"2026-12-10T10:31:00.250000+00:00",
+                  "proof_key":true}]
                 """#.utf8
             )
         )
@@ -56,6 +57,22 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(pending[0].tailscaleLogin, "owner@example.com")
         XCTAssertEqual(pending[0].createdAt, "2026-12-10T10:29:00+00:00")
         XCTAssertEqual(pending[0].expiresAt.timeIntervalSince1970, 1_796_898_660.25, accuracy: 0.001)
+        XCTAssertTrue(pending[0].proofKey)
+    }
+
+    func testPendingDeviceWithoutAProofKeyReadsAsCannotApprove() throws {
+        let pending = try JSONDecoder().decode(
+            [PendingDevice].self,
+            from: Data(
+                #"""
+                [{"id":7,"name":"Owner's iPhone",
+                  "tailscale_login":null,
+                  "created_at":"2026-12-10T10:29:00+00:00",
+                  "expires_at":"2026-12-10T10:31:00.250000+00:00"}]
+                """#.utf8
+            )
+        )
+        XCTAssertFalse(pending[0].proofKey)
     }
 
     func testPendingDeviceWithoutAReadableExpiryThrows() {
@@ -86,6 +103,10 @@ final class PairingTests: XCTestCase {
         XCTAssertNil(devices[0].lastSeenAt)
         XCTAssertTrue(devices[0].current)
         XCTAssertEqual(devices[1].lastSeenAt, "2026-12-10T10:31:00+00:00")
+        // An older engine sends no proof_key: the device reads as
+        // unable to approve, never as a decoding failure.
+        XCTAssertFalse(devices[0].proofKey)
+        XCTAssertFalse(devices[1].proofKey)
 
         XCTAssertThrowsError(
             try JSONDecoder().decode(
@@ -234,6 +255,30 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(row.lastSeenText, "5 min ago")
         XCTAssertEqual(row.icon, .smartphone)
         XCTAssertTrue(row.canRevoke)
+    }
+
+    func testKeyedDeviceSaysItCanApprove() throws {
+        let now = try isoDate("2026-12-10T12:00:00+02:00")
+        let device = Device(
+            id: 7, name: "iPhone", kind: .paired,
+            createdAt: "2026-12-10T09:00:00+00:00",
+            lastSeenAt: "2026-12-10T11:55:00+02:00", current: false, proofKey: true
+        )
+        let row = deviceRowPresentation(
+            for: device, now: now, calendar: calendar, locale: english
+        )
+        XCTAssertTrue(row.canApprove)
+        XCTAssertEqual(
+            phoneDeviceSubtitle(for: device, now: now, calendar: calendar, locale: english),
+            "Last seen: 5 min ago · Can approve"
+        )
+        XCTAssertEqual(
+            phoneDeviceSubtitle(
+                for: device, now: now, calendar: calendar,
+                locale: Locale(identifier: "tr")
+            ),
+            "Son görülme: 5 dk önce · Onaylayabilir"
+        )
     }
 
     func testDeviceRenameNameTrimsAndBounds() {

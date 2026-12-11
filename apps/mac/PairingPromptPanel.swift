@@ -108,6 +108,11 @@ private struct PairingPromptView: View {
             MaxTheme.text(
                 "This device will be able to use Max with your accounts.", style: .rowSubtitle
             )
+            if device.proofKey {
+                MaxTheme.text(
+                    "This device can approve permission changes.", style: .rowSubtitle
+                )
+            }
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 MaxTheme.verbatim(
                     pairingCountdownText(expiresAt: device.expiresAt, now: context.date, locale: locale),
