@@ -67,6 +67,7 @@ class RunLauncher:
         self._broker = broker
         self._closing = False
         self._stopping_all = 0
+        self._blocked_logged: set[tuple[str, str]] = set()
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         self.tasks.discard(task)
@@ -279,12 +280,6 @@ class RunLauncher:
 
     def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
         schedule = due.schedule
-        if schedule.provider != self.settings.provider:
-            return StartFailure(
-                f"Schedule requires {schedule.provider}; "
-                f"Max is configured for {self.settings.provider}.",
-                False,
-            )
         if schedule.needs_desktop:
             try:
                 self._desktop_ready()
@@ -293,7 +288,29 @@ class RunLauncher:
         return None
 
     def scheduled(self, due: DueSlot) -> None:
+        """Fire one due slot, unless its provider is not the configured one.
+
+        A blocked schedule is skipped: no run is created and its slot is
+        not consumed, so when the provider matches again the skipped slot
+        runs at the next tick and a one-off schedule runs late rather than
+        never. The reason reaches the owner as the schedule's
+        ``blocked``; here it is logged once per schedule and
+        provider per process, not once per tick.
+        """
         schedule = due.schedule
+        if schedule.provider != self.settings.provider:
+            key = (schedule.id, schedule.provider)
+            if key not in self._blocked_logged:
+                self._blocked_logged.add(key)
+                logger.warning(
+                    "schedule_blocked",
+                    extra={
+                        "schedule_id": schedule.id,
+                        "provider": schedule.provider,
+                        "configured_provider": self.settings.provider,
+                    },
+                )
+            return
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
         self._launch(message, self._scheduled_failure(due))
 

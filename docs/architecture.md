@@ -140,8 +140,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
     switches provider.
   - `claude-api`: Messages API with prompt caching and the owner's Console key.
   - `opencode-go`: OpenAI-compatible Chat Completions with streaming tool calls.
-  - Default: `claude-subscription` (owner's decision); each schedule can pin its own. No other providers until
-    the owner asks.
+  - Default: `claude-subscription` (owner's decision). A schedule runs on the configured provider: creating
+    or updating one pinned to another provider is refused, and a body that omits the provider gets the
+    configured one. No other providers until the owner asks.
 - **Approval gate:** two modes per conversation and per schedule. `full_auto` never asks (owner's decision).
   For the proposed API 3 policy, the owner decided on 2026-12-11 that explicit Ask and Block also apply in Full
   Auto. This is not active in API 2; see [Permissions](permissions.md) for the rollout.
@@ -238,9 +239,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   run once at their earlier occurrence. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
-  are stored together before the model is invoked. A provider mismatch or a locked or sleeping display for a
-  desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that mode: it waits for the owner's
-  decision on each risky action instead of running it as `full_auto`.
+  are stored together before the model is invoked. A stored schedule whose provider no longer matches the
+  configured one is skipped without consuming its slot and lists a `blocked`; when the provider
+  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never. A locked
+  or sleeping display for a desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that
+  mode, and so does its chat: it waits for the owner's decision on each risky action instead of running
+  it as `full_auto`.
 - **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
   Markdown the owner can edit. Both go into every system prompt. The agent edits them through two tools and tells the
   owner when it changes SOUL.md. A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"

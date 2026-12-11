@@ -2051,6 +2051,22 @@
         }
       }
     },
+    "Needs %@; Max runs %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs %@; Max runs %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ gerekiyor; Max şu an %@ kullanıyor."
+          }
+        }
+      }
+    },
     "Needs desktop" : {
       "localizations" : {
         "en" : {
@@ -2599,18 +2615,18 @@
         }
       }
     },
-    "Scheduled work runs without asking for now." : {
+    "Scheduled work asks before risky actions." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scheduled work runs without asking for now."
+            "value" : "Scheduled work asks before risky actions."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlanmış işler şimdilik sormadan çalışır."
+            "value" : "Zamanlanmış işler riskli işlemlerden önce sorar."
           }
         }
       }

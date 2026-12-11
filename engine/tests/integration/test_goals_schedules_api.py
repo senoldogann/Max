@@ -8,20 +8,20 @@ from fastapi.testclient import TestClient
 
 from maxd.api import create_app
 from maxd.schedules.models import ScheduleSpec
-from maxd.settings import Settings
+from maxd.settings import ProviderName, Settings
 from maxd.store import MIGRATIONS, DeviceTokenStore, connect
 from maxd.store.goals import ScheduleStore
 
 
-def _client(tmp_path: Path) -> httpx.Client:
-    settings = Settings(data_dir=tmp_path)
+def _client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
+    settings = Settings(data_dir=tmp_path, provider=provider)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     return cast(httpx.Client, TestClient(app, headers={"Authorization": f"Bearer {token}"}))
 
 
 def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:
-    with _client(tmp_path) as client:
+    with _client(tmp_path, "claude-subscription") as client:
         goal = client.post("/v1/goals", json={"title": "Plan week", "category": "Life"})
         assert goal.status_code == 201
         key = cast(str, goal.json()["id"])
@@ -71,14 +71,14 @@ def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:
 
 
 def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) -> None:
-    with _client(tmp_path) as client:
+    with _client(tmp_path, "claude-subscription") as client:
         client.headers.pop("Authorization")
         for path in ("/v1/goals", "/v1/schedules"):
             for method in ("GET", "POST"):
                 assert client.request(method, path).status_code == 401
             for method in ("GET", "PATCH", "DELETE"):
                 assert client.request(method, f"{path}/example").status_code == 401
-    with _client(tmp_path) as client:
+    with _client(tmp_path, "claude-subscription") as client:
         base = {"prompt": "Plan", "kind": "cron", "cron": "0 9 * * *"}
         for update, field in (
             ({"timezone": "Mars/Missing"}, "timezone"),
@@ -94,7 +94,7 @@ def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) 
 
 
 def test_patch_once_schedule_run_at_stores_utc_and_rejects_invalid(tmp_path: Path) -> None:
-    with _client(tmp_path) as client:
+    with _client(tmp_path, "claude-subscription") as client:
         goal = client.post("/v1/goals", json={"title": "Plan week", "category": "Life"})
         key = cast(str, goal.json()["id"])
         schedule = client.post(
@@ -122,7 +122,7 @@ def test_patch_once_schedule_run_at_stores_utc_and_rejects_invalid(tmp_path: Pat
 def test_once_run_at_must_be_in_the_future_but_pausing_an_old_one_works(
     tmp_path: Path,
 ) -> None:
-    with _client(tmp_path) as client:
+    with _client(tmp_path, "claude-subscription") as client:
         past = client.post(
             "/v1/schedules",
             json={"prompt": "Call", "kind": "once", "run_at": "2020-01-01T09:00:00Z"},
@@ -165,9 +165,70 @@ def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:
         db.execute("PRAGMA user_version = 2")
         db.execute("INSERT INTO conversations VALUES ('older', 'Old chat', '2026-12-01')")
     for _ in range(2):
-        with _client(tmp_path) as client:
+        with _client(tmp_path, "claude-subscription") as client:
             assert client.get("/v1/goals").json() == []
             assert client.get("/v1/conversations").json()[0]["id"] == "older"
     with closing(connect(settings.database_path)) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_schedules_run_on_the_configured_provider(tmp_path: Path) -> None:
+    with _client(tmp_path, "opencode-go") as client:
+        # A body that omits the provider gets the configured one.
+        created = client.post(
+            "/v1/schedules",
+            json={"prompt": "Plan", "kind": "cron", "cron": "0 9 * * *"},
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["provider"] == "opencode-go"
+        assert created.json()["approval_mode"] == "ask_risky"
+        assert created.json()["blocked"] is None
+        url = f"/v1/schedules/{created.json()['id']}"
+
+        # A body that names another provider is refused, on create and patch.
+        for provider in ("claude-api", "claude-subscription"):
+            refused = client.post(
+                "/v1/schedules",
+                json={
+                    "prompt": "Plan",
+                    "kind": "cron",
+                    "cron": "0 9 * * *",
+                    "provider": provider,
+                },
+            )
+            assert refused.status_code == 422, refused.text
+            assert refused.json()["detail"][0]["loc"] == ["body", "provider"]
+            assert "opencode-go" in refused.json()["detail"][0]["msg"]
+            patched = client.patch(url, json={"provider": provider})
+            assert patched.status_code == 422, patched.text
+            assert patched.json()["detail"][0]["loc"] == ["body", "provider"]
+        assert [row["id"] for row in client.get("/v1/schedules").json()] == [created.json()["id"]]
+        assert client.get(url).json()["provider"] == "opencode-go"
+
+        # A stored schedule on another provider lists why it cannot run,
+        # can still be paused, and unblocks when its provider is fixed.
+        stored = ScheduleStore(Settings(data_dir=tmp_path).database_path).create(
+            ScheduleSpec(
+                prompt="Old",
+                kind="cron",
+                cron="0 9 * * *",
+                provider="claude-api",
+            ),
+            datetime(2026, 12, 10, tzinfo=UTC),
+        )
+        stored_url = f"/v1/schedules/{stored.id}"
+        reason = {
+            "kind": "provider_mismatch",
+            "provider": "claude-api",
+            "configured_provider": "opencode-go",
+        }
+        assert client.get(stored_url).json()["blocked"] == reason
+        listed = {row["id"]: row for row in client.get("/v1/schedules").json()}
+        assert listed[stored.id]["blocked"] == reason
+        paused = client.patch(stored_url, json={"enabled": False})
+        assert paused.status_code == 200, paused.text
+        assert paused.json()["blocked"] == reason
+        fixed = client.patch(stored_url, json={"provider": "opencode-go"})
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["blocked"] is None

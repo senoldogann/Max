@@ -304,7 +304,7 @@ def _create_app(
     register_live_route(tailnet, sessions, live_hub, desktop)
     register_approvals(protected, approval_broker)
     register_goals(protected, goals)
-    register_schedules(protected, schedules, schedules_changed, clock)
+    register_schedules(protected, schedules, schedules_changed, clock, settings.provider)
     register_activity(protected, ActivityStore(settings.database_path))
     register_feed(protected, settings.database_path)
     register_ideas(protected, ideas, schedules, schedules_changed)
