@@ -17,6 +17,16 @@ final class ReportOutboxTests: XCTestCase {
         ReportEngine.requests = []
     }
 
+    /// The Mac's Application Support is the user's shared folder: the
+    /// outbox stays inside Max's own, apart from maxd's `reports`.
+    func testMacOutboxLivesInMaxsOwnFolder() {
+        let support = URL(fileURLWithPath: "/Users/owner/Library/Application Support", isDirectory: true)
+        XCTAssertEqual(
+            ReportOutbox.directory(inApplicationSupport: support).path,
+            "/Users/owner/Library/Application Support/Max/ReportOutbox"
+        )
+    }
+
     func testSendDeliversAndDeletesTheEntry() async throws {
         let directory = try makeDirectory()
         let outbox = ReportOutbox(directory: directory)
@@ -82,6 +92,37 @@ final class ReportOutboxTests: XCTestCase {
             report, client: nil, versionsMatch: true, now: now
         )
         XCTAssertEqual(result, .queued(.waiting))
+    }
+
+    /// A 426 (API version mismatch) keeps the entry like a 404,
+    /// shown as an update to make, and the next flush once the
+    /// versions match delivers it: never failed forever.
+    func testVersionMismatchKeepsEntryUntilVersionsMatch() async throws {
+        let outbox = ReportOutbox(directory: try makeDirectory())
+        let report = try makeReport(screenshot: false)
+        let client = makeClient()
+        ReportEngine.statuses = [426]
+
+        let result = try await outbox.send(
+            report, client: client, versionsMatch: true, now: now
+        )
+        XCTAssertEqual(result, .queued(.needsMacUpdate))
+        var counts = await outbox.counts()
+        XCTAssertEqual(counts, ReportOutboxCounts(waiting: 1, failed: 0))
+
+        // While the versions still differ the flush holds.
+        counts = await outbox.flush(
+            client: client, versionsMatch: false, now: now
+        )
+        XCTAssertEqual(counts, ReportOutboxCounts(waiting: 1, failed: 0))
+        XCTAssertEqual(ReportEngine.requests.count, 1)
+
+        ReportEngine.statuses = [201]
+        counts = await outbox.flush(
+            client: client, versionsMatch: true, now: now
+        )
+        XCTAssertEqual(counts, ReportOutboxCounts(waiting: 0, failed: 0))
+        XCTAssertEqual(ReportEngine.requests.count, 2)
     }
 
     func testFailedEntryIsKeptVisibleAndNotResent() async throws {
