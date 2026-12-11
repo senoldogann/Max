@@ -1045,6 +1045,38 @@
         }
       }
     },
+    "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max on the Mac. The engine speaks API version %lld; this app speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max'i güncelle. Motor API sürümü %lld kullanıyor; bu uygulama %lld kullanıyor."
+          }
+        }
+      }
+    },
+    "Update this app. This app speaks API version %lld; the engine speaks %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update this app. This app speaks API version %lld; the engine speaks %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamayı güncelle. Bu uygulama API sürümü %lld kullanıyor; motor %lld kullanıyor."
+          }
+        }
+      }
+    },
     "Use 1 to 120 characters." : {
       "localizations" : {
         "tr" : {

@@ -78,13 +78,16 @@ public enum ConnectionAttemptOutcome: Equatable, Sendable {
 /// Where one connection attempt leaves the app, as a pure function of its
 /// outcome. Only a connection error opens the chat offline, on its cached
 /// history; a rejected token and every other failure are unavailable with
-/// a reason, and no chat session is started for them.
+/// a reason, and no chat session is started for them. An engine that
+/// answers with another API version is unavailable too, before any
+/// conversation data loads, naming the side to update.
 public enum ConnectionAttemptTransition: Equatable, Sendable {
     case openChat
     case openOffline
     case unavailableTokenRejected
     case unavailableHTTPError(statusCode: Int)
     case unavailableOtherError
+    case unavailableUpdateNeeded(UpdateSide)
 }
 
 /// The transition for one connection attempt outcome.
@@ -124,7 +127,9 @@ public func unavailableAction(
     switch transition {
     case .unavailableTokenRejected:
         return .pairAgain
-    case .unavailableHTTPError, .unavailableOtherError:
+    case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded:
+        // After updating Max on the Mac the owner tries again here; an
+        // app update relaunches the app anyway.
         return .tryAgain
     case .openChat, .openOffline:
         return nil
