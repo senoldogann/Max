@@ -90,6 +90,7 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
     assert {tool.name for tool in tools.tools} == {
         "browser_navigate",
         "browser_look",
+        "browser_find",
         "browser_act",
     }
     navigated = await client.call_tool("browser_navigate", {"url": url})

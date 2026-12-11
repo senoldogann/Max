@@ -26,6 +26,7 @@ ActivityActionKind = Literal[
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_navigate": "browsed_web",
     "browser_look": "browsed_web",
+    "browser_find": "browsed_web",
     "browser_act": "browsed_web",
     "desktop_look": "used_mac",
     "desktop_act": "used_mac",

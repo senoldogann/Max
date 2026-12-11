@@ -20,7 +20,7 @@ from maxd.browser.driver import (
     parse_snapshot_refs,
 )
 from maxd.browser.snapshot import parse_snapshot
-from maxd.browser.view.render import PreviousView, RenderedView, render_view
+from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
 
 _HINTS: dict[str, str] = {
     "stale_ref": "look again and use a ref from the new view",
@@ -50,7 +50,7 @@ def _outcome_line(result: StepResult) -> str:
 
 
 class BrowserView:
-    """The model-facing browser: navigate, look, and act for a settled diff."""
+    """The model-facing browser: navigate, look, find, and act for a settled diff."""
 
     def __init__(self, session: ChromeSession) -> None:
         self._session = session
@@ -111,6 +111,28 @@ class BrowserView:
             return await self._full_view()
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
+
+    async def find(self, text: str) -> str:
+        """Lines and links of the whole current page that contain ``text``.
+
+        The refs it shows become actable, merged into the issued refs without
+        touching the diff base; a ref from an earlier view stays as it was.
+        """
+        self._epoch = self.epoch + 1
+        try:
+            snapshot = await self._session.snapshot()
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+        found = render_find(snapshot, text, secrets.token_hex(8))
+        shown = set(found.refs)
+        self._visible_refs.update(
+            {
+                ref: target
+                for ref, target in parse_snapshot_refs(snapshot.text).items()
+                if ref in shown
+            }
+        )
+        return found.text
 
     async def act(self, steps: Sequence[Step]) -> str:
         return await self.act_checked(steps, None, None)

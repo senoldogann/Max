@@ -70,7 +70,9 @@ class MemoryTools:
                 (
                     _spec(
                         "memory_append",
-                        "Append one Markdown bullet line to MEMORY.md.",
+                        "Save one lasting fact or preference the owner told you about themselves "
+                        "or how they like to work, as one Markdown bullet. Use it whenever "
+                        "you learn one; never store secrets.",
                         _Append,
                     ),
                     self.memory_append,
