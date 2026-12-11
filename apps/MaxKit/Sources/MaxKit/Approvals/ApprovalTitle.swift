@@ -1,0 +1,142 @@
+import Foundation
+
+/// The approval card's question, worded from the engine's closed title
+/// kind and its typed arguments through the catalog (en + tr), so the
+/// headline is in the owner's language and no engine-written sentence
+/// reaches it. An unknown or missing kind reads as the generic question
+/// for the category. Argument values are untrusted text and only ever
+/// fill a named slot (site, app, control, goal, file).
+public func approvalTitleText(
+    key: ApprovalTitleKey?,
+    args: ApprovalTitleArgs,
+    category: ApprovalCategory,
+    locale: Locale
+) -> String {
+    switch key ?? .generic {
+    case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm:
+        return browserTitleText(key ?? .generic, args: args, locale: locale)
+    case .desktopReadApp, .desktopControlApp, .settingsChange:
+        return desktopTitleText(key ?? .generic, args: args, locale: locale)
+    case .memoryAppend, .memoryEdit, .goalRead, .goalUpdate:
+        return memoryGoalTitleText(key ?? .generic, args: args, locale: locale)
+    case .generic:
+        return genericTitleText(category: category, locale: locale)
+    }
+}
+
+private func titleText(_ value: String.LocalizationValue, locale: Locale) -> String {
+    String(localized: LocalizedStringResource(value, locale: locale, bundle: .module))
+}
+
+private func browserTitleText(
+    _ key: ApprovalTitleKey, args: ApprovalTitleArgs, locale: Locale
+) -> String {
+    switch key {
+    case .browserOpenSite:
+        return args.site.isEmpty
+            ? titleText("Allow Max to open this site?", locale: locale)
+            : titleText("Allow Max to open \(args.site)?", locale: locale)
+    case .browserReadSite:
+        return args.site.isEmpty
+            ? titleText("Allow Max to read this site?", locale: locale)
+            : titleText("Allow Max to read \(args.site)?", locale: locale)
+    case .browserUseControl:
+        switch (args.control.isEmpty, args.site.isEmpty) {
+        case (false, false):
+            return titleText("Allow Max to use “\(args.control)” on \(args.site)?", locale: locale)
+        case (false, true):
+            return titleText("Allow Max to use “\(args.control)”?", locale: locale)
+        case (true, false):
+            return titleText("Allow Max to act on \(args.site)?", locale: locale)
+        case (true, true):
+            return titleText("Allow Max to act in the browser?", locale: locale)
+        }
+    default:
+        switch (args.control.isEmpty, args.site.isEmpty) {
+        case (false, false):
+            return titleText(
+                "Allow Max to submit the form with “\(args.control)” on \(args.site)?",
+                locale: locale
+            )
+        case (false, true):
+            return titleText(
+                "Allow Max to submit the form with “\(args.control)”?", locale: locale
+            )
+        case (true, false):
+            return titleText("Allow Max to submit the form on \(args.site)?", locale: locale)
+        case (true, true):
+            return titleText("Allow Max to submit this form?", locale: locale)
+        }
+    }
+}
+
+private func desktopTitleText(
+    _ key: ApprovalTitleKey, args: ApprovalTitleArgs, locale: Locale
+) -> String {
+    switch key {
+    case .desktopReadApp:
+        return args.app.isEmpty
+            ? titleText("Allow Max to read this app?", locale: locale)
+            : titleText("Allow Max to read the app \(args.app)?", locale: locale)
+    case .desktopControlApp:
+        switch (args.control.isEmpty, args.app.isEmpty) {
+        case (false, false):
+            return titleText("Allow Max to use “\(args.control)” in \(args.app)?", locale: locale)
+        case (false, true):
+            return titleText("Allow Max to use “\(args.control)” on this Mac?", locale: locale)
+        case (true, false):
+            return titleText("Allow Max to control \(args.app)?", locale: locale)
+        case (true, true):
+            return titleText("Allow Max to control this app?", locale: locale)
+        }
+    default:
+        switch (args.control.isEmpty, args.app.isEmpty) {
+        case (false, false):
+            return titleText(
+                "Allow Max to change “\(args.control)” in \(args.app)?", locale: locale
+            )
+        case (false, true):
+            return titleText(
+                "Allow Max to change “\(args.control)” in system settings?", locale: locale
+            )
+        case (true, _):
+            return titleText("Allow Max to change system settings?", locale: locale)
+        }
+    }
+}
+
+private func memoryGoalTitleText(
+    _ key: ApprovalTitleKey, args: ApprovalTitleArgs, locale: Locale
+) -> String {
+    switch key {
+    case .memoryAppend:
+        return args.file.isEmpty
+            ? titleText("Allow Max to append to its memory?", locale: locale)
+            : titleText("Allow Max to append to \(args.file)?", locale: locale)
+    case .memoryEdit:
+        return args.file.isEmpty
+            ? titleText("Allow Max to edit its memory?", locale: locale)
+            : titleText("Allow Max to rewrite \(args.file)?", locale: locale)
+    case .goalRead:
+        return args.goal.isEmpty
+            ? titleText("Allow Max to read your goals?", locale: locale)
+            : titleText("Allow Max to read the goal “\(args.goal)”?", locale: locale)
+    default:
+        return args.goal.isEmpty
+            ? titleText("Allow Max to update this goal's progress?", locale: locale)
+            : titleText("Allow Max to update the progress of “\(args.goal)”?", locale: locale)
+    }
+}
+
+private func genericTitleText(category: ApprovalCategory, locale: Locale) -> String {
+    switch category {
+    case .payment:
+        return titleText("Allow Max to make this payment?", locale: locale)
+    case .send:
+        return titleText("Allow Max to send this?", locale: locale)
+    case .delete:
+        return titleText("Allow Max to delete this?", locale: locale)
+    case .systemSettings:
+        return titleText("Allow Max to change system settings?", locale: locale)
+    }
+}

@@ -66,7 +66,7 @@ final class RunEventTests: XCTestCase {
         XCTAssertEqual(frames.map(\.id), ["8", "9", "10"])
         let events = try frames.map { try decode($0.data) }
         XCTAssertEqual(events, [
-            .approvalRequested(id: "a1", category: .systemSettings, summary: "Change a setting"),
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .systemSettings, summary: "Change a setting")),
             .approvalResolved(id: "a1", status: .allowed),
             .done,
         ])

@@ -10,7 +10,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from maxd.approvals.types import ApprovalCategory, ApprovalResolution
+from maxd.approvals.types import (
+    ApprovalCategory,
+    ApprovalIcon,
+    ApprovalResolution,
+    ApprovalTitleKey,
+)
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
@@ -152,11 +157,34 @@ class ErrorEvent(BaseModel):
     error_detail: RunErrorDetail | None = None
 
 
+class ApprovalDetailEvent(BaseModel):
+    label: str
+    value: str
+    sensitive: bool = False
+
+
+class ApprovalTitleArgsEvent(BaseModel):
+    """The typed values a card title may name; empty means unnamed."""
+
+    site: str = ""
+    app: str = ""
+    control: str = ""
+    goal: str = ""
+    file: str = ""
+
+
 class ApprovalRequestedEvent(BaseModel):
     type: Literal["approval_requested"]
     approval_id: str
     category: ApprovalCategory
     summary: str
+    #: Card presentation, additive: a closed title kind plus typed
+    #: arguments the apps word in the owner's language. Generic on
+    #: events stored before it existed.
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
+    icon: ApprovalIcon = "generic"
+    details: list[ApprovalDetailEvent] = []
 
 
 class ApprovalResolvedEvent(BaseModel):

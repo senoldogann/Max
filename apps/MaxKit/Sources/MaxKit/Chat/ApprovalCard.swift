@@ -1,16 +1,20 @@
 import SwiftUI
 
-/// The card Max shows in the chat before a risky action: the category, what
-/// it wants to do, and Allow and Deny while the decision is the owner's.
+/// The card Max shows in the chat before a risky action: what it wants to
+/// do, where and with which account or app, and Allow and Deny while the
+/// decision is the owner's.
 ///
-/// An unknown category is a neutral card with only Deny enabled: this build
-/// cannot describe the action, so it never offers to allow it.
-///
-/// The summary is untrusted text, so it is shown verbatim, never as Markdown
-/// or links.
+/// The title is worded here from the engine's closed title kind and its
+/// typed arguments; the summary and detail values are untrusted text, so
+/// they are shown verbatim, never as Markdown or links. A sensitive
+/// detail row renders as a mask whatever value arrived. An unknown
+/// category is a neutral card with only Deny enabled: this build cannot
+/// describe the action, so it never offers to allow it.
 public struct ApprovalCard: View {
     private let approval: ChatApproval
     private let onDecide: (Bool) -> Void
+    @State private var summaryExpanded = false
+    @Environment(\.locale) private var locale
 
     public init(approval: ChatApproval, onDecide: @escaping (Bool) -> Void) {
         self.approval = approval
@@ -33,35 +37,76 @@ public struct ApprovalCard: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            ChatCardIcon(icon: categoryIcon)
+            ChatCardIcon(icon: cardIcon)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(localized(cardTitle), style: .rowTitle)
-                MaxTheme.verbatim(approval.summary, style: .rowSubtitle)
-                    .textSelection(.enabled)
+                if approval.category.isUnknown {
+                    MaxTheme.text(localized("Approval needed"), style: .rowTitle)
+                } else {
+                    MaxTheme.verbatim(
+                        approvalTitleText(
+                            key: approval.titleKey,
+                            args: approval.titleArgs,
+                            category: approval.category,
+                            locale: locale
+                        ),
+                        style: .rowTitle
+                    )
+                }
+                summary
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
-    /// An unknown category asks for a decision this build cannot describe,
-    /// so the card reads as a neutral approval request, never as an allow.
-    private var cardTitle: String.LocalizationValue {
-        approval.category.isUnknown ? "Approval needed" : "Allow Max to continue?"
+    /// Why Max wants this, in the engine's words: two lines, expandable
+    /// on tap when the summary runs longer.
+    private var summary: some View {
+        Button {
+            summaryExpanded.toggle()
+        } label: {
+            MaxTheme.verbatim(approval.summary, style: .rowSubtitle)
+                .lineLimit(summaryExpanded ? nil : 2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text(localized("Show the full summary")))
     }
 
-    private var categoryIcon: MaxIcon {
-        approvalCategoryIcon(approval.category)
+    private var cardIcon: MaxIcon {
+        approval.icon.map(approvalIconGlyph) ?? approvalCategoryIcon(approval.category)
+    }
+
+    private var detailRows: [ApprovalDetailRow] {
+        approval.details.isEmpty
+            ? [
+                ApprovalDetailRow(
+                    label: String(localized: "Category", bundle: .module),
+                    value: approval.category.label
+                )
+            ]
+            : approvalDetailRows(approval.details, locale: locale)
     }
 
     private var details: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            MaxTheme.text(localized("Category"), style: .caption)
-            MaxTheme.verbatim(approval.category.label, style: .caption, color: .textPrimary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(detailRows.enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        MaxTheme.verbatim(row.label, style: .caption)
+                            .frame(width: 96, alignment: .leading)
+                        MaxTheme.verbatim(row.value, style: .caption, color: .textPrimary)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxHeight: 180)
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .background(MaxTheme.ColorToken.surfaceMuted.color, in: RoundedRectangle(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder

@@ -8,6 +8,54 @@ from maxd.json_types import JsonObject
 type ApprovalCategory = Literal["payment", "send", "delete", "system_settings"]
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
+#: The closed set of glyphs an approval card may carry. The apps map each
+#: kind to their own icon; an unknown kind from a newer engine reads as
+#: generic there, so adding a kind here never breaks an older app.
+type ApprovalIcon = Literal[
+    "browser", "desktop", "mail", "github", "memory", "goal", "settings", "generic"
+]
+#: The closed set of card-title kinds. The engine sends the kind plus typed
+#: arguments and the apps word the question through their catalog (en + tr),
+#: so no engine-written sentence becomes the card's headline. An unknown
+#: kind from a newer engine reads as generic in the apps.
+type ApprovalTitleKey = Literal[
+    "browser_open_site",
+    "browser_read_site",
+    "browser_use_control",
+    "browser_submit_form",
+    "desktop_read_app",
+    "desktop_control_app",
+    "settings_change",
+    "memory_append",
+    "memory_edit",
+    "goal_read",
+    "goal_update",
+    "generic",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalTitleArgs:
+    """The typed values a card title may name: a site, an app, the resolved
+    control, a goal or a memory file. Values only, never a sentence; empty
+    means the title does not name it."""
+
+    site: str = ""
+    app: str = ""
+    control: str = ""
+    goal: str = ""
+    file: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalDetail:
+    """One key/value row of the approval card, built by the engine from the
+    resolved target. A sensitive row's value arrives already masked; the
+    apps mask it again so a raw value can never render."""
+
+    label: str
+    value: str
+    sensitive: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +63,12 @@ class ApprovalRequested:
     approval_id: str
     category: ApprovalCategory
     summary: str
+    #: Card presentation, additive on the wire. Generic on events stored
+    #: before it existed; the apps word the title from the kind then.
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgs = ApprovalTitleArgs()
+    icon: ApprovalIcon = "generic"
+    details: tuple[ApprovalDetail, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +84,10 @@ class ApprovalRequest:
     category: ApprovalCategory
     summary: str
     target: JsonObject
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgs = ApprovalTitleArgs()
+    icon: ApprovalIcon = "generic"
+    details: tuple[ApprovalDetail, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +108,12 @@ class Approval:
     conversation_id: str | None = None
     conversation_title: str | None = None
     schedule_id: str | None = None
+    #: The card presentation the gate built for this approval. Rows stored
+    #: before it existed derive one from their target when listed.
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgs = ApprovalTitleArgs()
+    icon: ApprovalIcon = "generic"
+    details: tuple[ApprovalDetail, ...] = ()
 
 
 def category_of(raw: object) -> ApprovalCategory:
@@ -66,3 +130,31 @@ def resolution_of(raw: object) -> ApprovalResolution:
             return cast(ApprovalResolution, raw)
         case _:
             raise ValueError("Unknown approval resolution.")
+
+
+def title_key_of(raw: object) -> ApprovalTitleKey:
+    match raw:
+        case (
+            "browser_open_site"
+            | "browser_read_site"
+            | "browser_use_control"
+            | "browser_submit_form"
+            | "desktop_read_app"
+            | "desktop_control_app"
+            | "settings_change"
+            | "memory_append"
+            | "memory_edit"
+            | "goal_read"
+            | "goal_update"
+        ):
+            return cast(ApprovalTitleKey, raw)
+        case _:
+            return "generic"
+
+
+def icon_of(raw: object) -> ApprovalIcon:
+    match raw:
+        case "browser" | "desktop" | "mail" | "github" | "memory" | "goal" | "settings":
+            return cast(ApprovalIcon, raw)
+        case _:
+            return "generic"

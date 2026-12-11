@@ -17,7 +17,16 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
-from maxd.approvals.types import ApprovalRequested, ApprovalResolved, category_of, resolution_of
+from maxd.approvals.types import (
+    ApprovalDetail,
+    ApprovalRequested,
+    ApprovalResolved,
+    ApprovalTitleArgs,
+    category_of,
+    icon_of,
+    resolution_of,
+    title_key_of,
+)
 from maxd.json_types import JsonObject, JsonValue
 
 ErrorCode = Literal[
@@ -157,12 +166,32 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             return {"type": "done"}
         case Error(code=code, message=message):
             return {"type": "error", "code": code, "message": message}
-        case ApprovalRequested(approval_id=key, category=category, summary=summary):
+        case ApprovalRequested(
+            approval_id=key,
+            category=category,
+            summary=summary,
+            title_key=title_key,
+            title_args=title_args,
+            icon=icon,
+            details=details,
+        ):
             return {
                 "type": "approval_requested",
                 "approval_id": key,
                 "category": category,
                 "summary": summary,
+                "title_key": title_key,
+                "title_args": {
+                    "site": title_args.site,
+                    "app": title_args.app,
+                    "control": title_args.control,
+                    "goal": title_args.goal,
+                    "file": title_args.file,
+                },
+                "icon": icon,
+                "details": [
+                    {"label": d.label, "value": d.value, "sensitive": d.sensitive} for d in details
+                ],
             }
         case ApprovalResolved(approval_id=key, status=status):
             return {"type": "approval_resolved", "approval_id": key, "status": status}
@@ -202,6 +231,35 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             raise ValueError(f"unknown error code {code!r}")
 
 
+def _approval_details(raw: JsonValue) -> tuple[ApprovalDetail, ...]:
+    if not isinstance(raw, list):
+        return ()
+    rows: list[ApprovalDetail] = []
+    for item in raw[:20]:
+        if not isinstance(item, dict):
+            continue
+        label, value = item.get("label"), item.get("value")
+        if isinstance(label, str) and isinstance(value, str):
+            rows.append(ApprovalDetail(label, value, item.get("sensitive") is True))
+    return tuple(rows)
+
+
+def _approval_title_args(raw: JsonValue) -> ApprovalTitleArgs:
+    """Typed title arguments from a stored event. An event stored before
+    title kinds existed has none and reads as unnamed, so the apps word
+    the generic title instead of an old engine sentence."""
+    if not isinstance(raw, dict):
+        return ApprovalTitleArgs()
+
+    def arg(key: str) -> str:
+        value = raw.get(key)
+        return value if isinstance(value, str) else ""
+
+    return ApprovalTitleArgs(
+        site=arg("site"), app=arg("app"), control=arg("control"), goal=arg("goal"), file=arg("file")
+    )
+
+
 def event_from_dict(data: JsonObject) -> RunEvent:
     """Parse a stream event from its JSON object form.
 
@@ -234,6 +292,10 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 _require_string(data, "approval_id"),
                 category_of(data.get("category")),
                 _require_string(data, "summary"),
+                title_key=title_key_of(data.get("title_key")),
+                title_args=_approval_title_args(data.get("title_args")),
+                icon=icon_of(data.get("icon")),
+                details=_approval_details(data.get("details")),
             )
         case "approval_resolved":
             return ApprovalResolved(

@@ -60,7 +60,7 @@ final class ChatTimelineTests: XCTestCase {
     func testApprovalCompletesTheSegmentAndStaysByItsMessage() {
         let started = startingRun(with: "Send it", at: now, in: .idle(messages: []))
         let collecting = applying(.textDelta("Sending."), at: now, to: started)
-        let waiting = requestingApproval(id: "one", category: .send, summary: "Send", in: collecting)
+        let waiting = requestingApproval(ApprovalRequestedEvent(id: "one", category: .send, summary: "Send"), in: collecting)
         let stopped = failingRun(with: "Stopped", in: waiting)
 
         let owner = ChatTimelineRow.ID.message(started.messages[0].id)

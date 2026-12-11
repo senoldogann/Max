@@ -111,3 +111,61 @@ private func fallbackApprovalSourceTitle(scheduled: Bool, locale: Locale) -> Str
         localized: LocalizedStringResource("New chat", locale: locale, bundle: .module)
     )
 }
+
+/// The glyph of one approval icon kind, shared by the chat card and the lists.
+public func approvalIconGlyph(_ icon: ApprovalIcon) -> MaxIcon {
+    switch icon {
+    case .browser: return .globe
+    case .desktop: return .monitor
+    case .mail: return .chat
+    case .github: return .laptop
+    case .memory: return .fileText
+    case .goal: return .goals
+    case .settings: return .settings
+    case .generic: return .shieldCheck
+    }
+}
+
+/// One detail row as the card draws it: a localized label for the labels the
+/// engine is known to send, the value verbatim, and a mask in place of a
+/// sensitive value so a raw secret can never render even if one arrived.
+public struct ApprovalDetailRow: Equatable, Sendable {
+    public var label: String
+    public var value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
+public func approvalDetailRows(
+    _ details: [ApprovalDetail], locale: Locale
+) -> [ApprovalDetailRow] {
+    details.map { detail in
+        ApprovalDetailRow(
+            label: approvalDetailLabel(detail.label, locale: locale),
+            value: detail.sensitive ? "••••••••" : detail.value
+        )
+    }
+}
+
+private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
+    let key: String.LocalizationValue?
+    switch label {
+    case "Site": key = "Site"
+    case "App": key = "App"
+    case "Action": key = "Action"
+    case "Button": key = "Button"
+    case "Control": key = "Control"
+    case "Form fields": key = "Form fields"
+    case "Key": key = "Key"
+    case "Typed text": key = "Typed text"
+    case "File": key = "File"
+    case "Goal": key = "Goal"
+    case "Category": key = "Category"
+    default: key = nil
+    }
+    guard let key else { return label }
+    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+}
