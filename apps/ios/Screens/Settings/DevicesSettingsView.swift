@@ -17,8 +17,12 @@ struct DevicesSettingsView: View {
     var body: some View {
         content
             .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
-            .navigationTitle("Devices")
-            .navigationBarTitleDisplayMode(.inline)
+            .settingsHeader(
+                title: String(localized: "Devices"),
+                buttonIcon: .back,
+                buttonLabel: String(localized: "Back"),
+                buttonEdge: .leading
+            )
             .task { await load() }
             .alert(
                 Text(verbatim: String(localized: "Unpair this iPhone?")),
