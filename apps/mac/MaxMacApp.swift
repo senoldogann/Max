@@ -47,8 +47,10 @@ struct MaxMacApp: App {
                     agentRegistration.refresh()
                     engineInstall.startIfNeeded(agent: agentRegistration)
                 }
+                // No window-wide tint: the chat reads the theme accent itself,
+                // and the light ink accent of dark mode would turn the system's
+                // white-on-tint controls unreadable.
                 .appearanceSettings(appearance)
-                .tint(Color(pair: appearance.tokens.accent))
                 .preferredColorScheme(colorScheme(for: appearance.settings.mode))
                 .onReceive(
                     NotificationCenter.default.publisher(

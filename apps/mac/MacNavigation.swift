@@ -2,10 +2,30 @@ import MaxKit
 import SwiftUI
 
 /// Which panel the inspector shows; the app owns the choice so the menu bar item can set it.
-enum InspectorPanel: Equatable {
+/// The cases run in the order of the inspector's segmented bar, which matches the
+/// iPhone profile's segments.
+enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
+    case approvals
     case live
     case memory
-    case approvals
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .approvals: return String(localized: "Approvals")
+        case .live: return String(localized: "Live view")
+        case .memory: return String(localized: "Soul and Memory")
+        }
+    }
+
+    var icon: MaxIcon {
+        switch self {
+        case .approvals: return .shieldCheck
+        case .live: return .monitor
+        case .memory: return .fingerprint
+        }
+    }
 }
 
 /// The destinations in the sidebar, with the title and icon each row shows.
@@ -21,7 +41,9 @@ enum Destination: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .chat: return String(localized: "Chat")
+        // Not "Chat": that key's Turkish names the main chat, and this row
+        // opens whichever chat is open.
+        case .chat: return String(localized: "sidebar.chat", defaultValue: "Chat")
         case .activity: return String(localized: "Activity")
         case .feed: return String(localized: "Feed")
         case .ideas: return String(localized: "Ideas")
@@ -38,6 +60,18 @@ enum Destination: String, CaseIterable, Identifiable {
         case .ideas: return .ideas
         case .goals: return .goals
         case .schedules: return .clockThree
+        }
+    }
+
+    /// ⌘1 to ⌘6, in sidebar order.
+    var shortcut: KeyEquivalent {
+        switch self {
+        case .chat: return "1"
+        case .activity: return "2"
+        case .feed: return "3"
+        case .ideas: return "4"
+        case .goals: return "5"
+        case .schedules: return "6"
         }
     }
 }

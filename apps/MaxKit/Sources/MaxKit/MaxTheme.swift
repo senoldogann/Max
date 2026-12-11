@@ -114,7 +114,14 @@ public enum MaxTheme {
 
         public var font: Font {
             switch self {
-            case .screenTitle: return .system(.title, design: .default, weight: .semibold)
+            case .screenTitle:
+                // The Mac's `.title` is 22 pt, which reads as a heading rather
+                // than a page title in a wide window; its large title is 26 pt.
+                #if os(macOS)
+                    return .system(.largeTitle, design: .default, weight: .bold)
+                #else
+                    return .system(.title, design: .default, weight: .semibold)
+                #endif
             case .profileName: return .system(.title2, design: .default, weight: .semibold)
             case .profileHeaderName: return .system(.title3, design: .default, weight: .semibold)
             case .sheetTitle: return .system(.headline, design: .default, weight: .semibold)

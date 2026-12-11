@@ -17,6 +17,18 @@ final class SideChatTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), ["other"])
     }
 
+    func testIdeaRunsAreNotRows() {
+        let rows = sideChatRows(
+            from: [
+                conversation("ideas", titleKind: .ideas),
+                conversation("tidy", titleKind: .memoryTidy),
+                conversation("chat"),
+            ],
+            excluding: nil, locale: Locale(identifier: "en_US")
+        )
+        XCTAssertEqual(Set(rows.map(\.id)), ["tidy", "chat"])
+    }
+
     func testTheOpenChatIsMatchedByIDNotByTitle() {
         let rows = sideChatRows(
             from: [
@@ -187,7 +199,8 @@ final class SideChatTests: XCTestCase {
         lastMessageAt: String? = nil,
         preview: String? = nil,
         approvalMode: String? = nil,
-        origin: ConversationOrigin = .chat
+        origin: ConversationOrigin = .chat,
+        titleKind: ConversationTitleKind = .literal
     ) -> ConversationOut {
         ConversationOut(
             id: id,
@@ -198,7 +211,7 @@ final class SideChatTests: XCTestCase {
             preview: preview,
             approvalMode: approvalMode,
             origin: origin,
-            titleKind: .literal
+            titleKind: titleKind
         )
     }
 

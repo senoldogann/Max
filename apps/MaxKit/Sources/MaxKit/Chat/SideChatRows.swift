@@ -23,16 +23,19 @@ public enum SideChatSearch {
     public static let debounceMilliseconds = 250
 }
 
-/// The rows for the drawer's list, newest activity first, without the open conversation.
+/// The rows for the drawer's list, newest activity first, without the open conversation
+/// and without the idea-generation runs.
 ///
 /// The search happens in the engine, which matches the title and the message text. Its
 /// answer is shown as it arrives, minus the open chat, because a local match on the
-/// title and preview would drop rows the engine found in an older message.
+/// title and preview would drop rows the engine found in an older message. The engine
+/// starts the idea runs itself and Ideas already shows what they made, so they are
+/// noise in a list of the owner's chats; Activity still opens them.
 public func sideChatRows(
     from conversations: [ConversationOut], excluding openID: String?, locale: Locale
 ) -> [DrawerSideChat] {
     conversations
-        .filter { $0.id != openID }
+        .filter { $0.id != openID && $0.titleKind != .ideas }
         .map { drawerSideChat(from: $0, locale: locale) }
         .sorted(by: newestActivityFirst)
 }

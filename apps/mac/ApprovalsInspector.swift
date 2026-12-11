@@ -24,16 +24,9 @@ struct ApprovalsInspector: View {
                 Section {
                     askFirstRow
                 }
-                // The switch above is for the open chat only; the lists
-                // below hold approvals from every chat and scheduled job.
-                Section {
-                    MaxTheme.text(
-                        "Approvals from every chat and scheduled job.", style: .caption
-                    )
-                }
                 if let errorText = session.errorText {
                     Section {
-                        errorRow(errorText)
+                        MaxInlineError(message: errorText, action: retry)
                     }
                 }
                 if session.isLoading && !session.hasLoaded {
@@ -44,13 +37,15 @@ struct ApprovalsInspector: View {
                     }
                 } else if session.hasLoaded {
                     if !session.pending.isEmpty {
-                        Section("Waiting for you") {
+                        Section {
                             ForEach(session.pending) { approval in
                                 pendingRow(approval)
                             }
+                        } header: {
+                            sectionHeader("Waiting for you", showsScope: true)
                         }
                     }
-                    Section("History") {
+                    Section {
                         if session.history.isEmpty {
                             MaxTheme.text("No approvals yet.", style: .rowSubtitle)
                         } else {
@@ -58,14 +53,41 @@ struct ApprovalsInspector: View {
                                 historyRow(approval)
                             }
                         }
+                    } header: {
+                        sectionHeader("History", showsScope: session.pending.isEmpty)
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(MaxTheme.ColorToken.background.color)
             .onAppear { scrollToHighlighted(proxy) }
             .onChange(of: highlightedApprovalID) { _, _ in scrollToHighlighted(proxy) }
             .onChange(of: session.pending) { _, _ in scrollToHighlighted(proxy) }
         }
         .task { await reloadWhileOpen() }
+    }
+
+    /// A list's header. The first list under the switch also says that the
+    /// lists, unlike the switch, hold approvals from every chat and
+    /// scheduled job.
+    private func sectionHeader(_ title: LocalizedStringResource, showsScope: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // VoiceOver reads the title as written, not spelled out in capitals.
+            MaxTheme.text(title, style: .sectionHeader)
+                .accessibilityLabel(Text(title))
+            if showsScope {
+                MaxTheme.text("Approvals from every chat and scheduled job.", style: .caption)
+                    .textCase(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: "Try again", isRunning: session.isLoading) {
+            Task { await session.load() }
+        }
     }
 
     /// Scrolls the highlighted approval into view, once its row is on screen.
@@ -98,7 +120,7 @@ struct ApprovalsInspector: View {
             Toggle(isOn: askFirst) {
                 MaxTheme.text("Ask before risky actions", style: .body)
             }
-            .tint(MaxTheme.ColorToken.statusGreen.color)
+            .toggleStyle(.switch)
             .disabled(!chatSession.canSetApprovalMode)
             .accessibilityIdentifier("ask-first-switch")
             MaxTheme.text(
@@ -107,9 +129,8 @@ struct ApprovalsInspector: View {
             )
             .fixedSize(horizontal: false, vertical: true)
             if let error = chatSession.approvalModeError {
-                MaxTheme.verbatim(error, style: .caption, color: .destructive)
+                MaxTheme.verbatim(error, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
             }
         }
         .padding(.vertical, 4)
@@ -150,11 +171,11 @@ struct ApprovalsInspector: View {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(MacPrimaryButtonStyle())
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(MacSecondaryButtonStyle())
             }
             .disabled(session.decidingIDs.contains(approval.id))
         }
@@ -203,17 +224,5 @@ struct ApprovalsInspector: View {
         }
         let time = relativeTimeText(date, now: .now, calendar: .current, locale: .current)
         return "\(categories) · \(time)"
-    }
-
-    private func errorRow(_ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            MaxTheme.verbatim(text, style: .caption, color: .destructive)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            Button("Try again") {
-                Task { await session.load() }
-            }
-            .disabled(session.isLoading)
-        }
     }
 }

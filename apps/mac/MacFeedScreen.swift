@@ -2,21 +2,28 @@ import MaxKit
 import SwiftUI
 
 /// The feed column: finished scheduled work, newest first, following
-/// `docs/design.md` "Ideas / Feed": a 56 pt illustration tile, a two-line
-/// title and a subtitle, separated by full-width dividers.
+/// `docs/design.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
+/// title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer
 /// (`FeedSession`, `feedRowModel`). Selecting a row opens its conversation
-/// in Chat.
+/// in Chat. The feed reloads each time it is shown, so it needs no refresh
+/// button.
 struct MacFeedScreen: View {
     @Bindable private var session: FeedSession
     private var onOpenConversation: (String) -> Void
+    private var onOpenSchedules: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
 
-    init(session: FeedSession, onOpenConversation: @escaping (String) -> Void) {
+    init(
+        session: FeedSession,
+        onOpenConversation: @escaping (String) -> Void,
+        onOpenSchedules: @escaping () -> Void
+    ) {
         self.session = session
         self.onOpenConversation = onOpenConversation
+        self.onOpenSchedules = onOpenSchedules
     }
 
     var body: some View {
@@ -31,19 +38,12 @@ struct MacFeedScreen: View {
                 content
             }
             .padding(MaxTheme.Spacing.screenMargin)
+            .readableColumn()
         }
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .toolbar {
-            Button("Refresh", systemImage: "arrow.clockwise") {
-                Task { await session.load() }
-            }
-            .disabled(session.isLoading)
-        }
         .task {
-            if !session.hasLoaded {
-                await session.load()
-            }
+            await session.load()
         }
     }
 
@@ -60,7 +60,8 @@ struct MacFeedScreen: View {
         } else if session.items.isEmpty && session.hasLoaded {
             MaxStateView(
                 icon: .feed, title: "Nothing finished yet",
-                message: "When a schedule runs, its result shows up here.", action: nil
+                message: "When a schedule runs, its result shows up here.",
+                action: MaxStateAction(title: "Go to Schedules", isRunning: false, perform: onOpenSchedules)
             )
         } else {
             ForEach(session.items) { item in
@@ -80,7 +81,8 @@ struct MacFeedScreen: View {
     }
 }
 
-/// The 56 pt rounded tile behind a feed or idea row's glyph.
+/// The rounded tile behind a feed or idea row's glyph: 40 pt with an 18 pt
+/// glyph, the Mac size of the iPhone's 56 pt tile.
 struct MacRowTile: View {
     let icon: MaxIcon
     let tint: MaxTheme.ColorToken
@@ -90,15 +92,12 @@ struct MacRowTile: View {
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+            .frame(width: 18, height: 18)
             .foregroundStyle(tint.color)
-            .frame(
-                width: MaxTheme.Spacing.leadingAvatarSize,
-                height: MaxTheme.Spacing.leadingAvatarSize
-            )
+            .frame(width: 40, height: 40)
             .background(
                 MaxTheme.ColorToken.surfaceMuted.color,
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
             .accessibilityHidden(true)
     }
@@ -114,7 +113,7 @@ private struct MacFeedRow: View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
                 MacRowTile(icon: row.icon, tint: row.tint)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)
                     MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)

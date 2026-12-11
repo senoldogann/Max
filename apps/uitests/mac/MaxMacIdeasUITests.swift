@@ -22,11 +22,11 @@ final class MaxMacIdeasUITests: XCTestCase {
         static let ideas = "Fikirler"
         /// Sidebar feed destination, "Feed".
         static let feed = "Akış"
-        /// Ideas toolbar button, "New ideas".
+        /// Ideas toolbar text button, "New ideas".
         static let newIdeas = "Yeni fikirler"
         /// Idea row accept button, "Accept".
         static let accept = "Kabul et"
-        /// Idea row dismiss button, "Dismiss".
+        /// Idea row hide button, "Hide".
         static let dismiss = "Gizle"
         /// Failure retry button, MaxKit "Try again".
         static let tryAgain = "Tekrar dene"
@@ -36,6 +36,8 @@ final class MaxMacIdeasUITests: XCTestCase {
         static let feedEmpty = "Henüz biten iş yok"
         /// Sidebar schedules destination, "Schedules".
         static let schedules = "Zamanlamalar"
+        /// Feed empty state action, "Go to Schedules".
+        static let goToSchedules = "Zamanlamalara git"
         /// Schedules create row, MaxKit "Create a schedule".
         static let createSchedule = "Zamanlama oluştur"
     }
@@ -152,8 +154,8 @@ final class MaxMacIdeasUITests: XCTestCase {
         openSidebarDestination(Label.feed, in: app)
         assertTextExists(Label.feedEmpty, in: app)
         XCTAssertTrue(
-            app.buttons[E2EHarness.Label.refresh].waitForExistence(timeout: 15),
-            "Akış toolbar '\(E2EHarness.Label.refresh)' did not appear"
+            app.buttons[Label.goToSchedules].waitForExistence(timeout: 15),
+            "Akış empty state '\(Label.goToSchedules)' did not appear"
         )
     }
 

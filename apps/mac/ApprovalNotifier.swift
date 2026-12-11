@@ -28,6 +28,9 @@ final class ApprovalNotifier: NSObject {
     /// Bumped after a decision made from a notification, so an open panel
     /// reloads without waiting for its next poll.
     private(set) var decisionCount = 0
+    /// How many approvals waited at the last successful poll: the badge on
+    /// the main window's inspector toggle. A failed poll keeps the last count.
+    private(set) var pendingCount = 0
 
     private var client: MaxClient?
     private var pollTask: Task<Void, Never>?
@@ -108,6 +111,7 @@ final class ApprovalNotifier: NSObject {
             return
         }
         failedPolls = 0
+        pendingCount = pending.count
         await flushQueuedDecisions()
         takeDownDecidedNotifications(pending: pending)
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)

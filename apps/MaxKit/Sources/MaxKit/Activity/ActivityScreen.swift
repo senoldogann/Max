@@ -59,6 +59,7 @@ public struct ActivityScreen: View {
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
+            .readableColumn()
         }
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)

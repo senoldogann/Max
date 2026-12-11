@@ -2,80 +2,45 @@ import MaxKit
 import SwiftUI
 
 /// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
+///
+/// The window toolbar has no title and no background on every destination:
+/// each page carries its own title, and the content scrolls under the
+/// toolbar's buttons with the soft scroll edge, as on the iPhone.
 struct MacRootView: View {
     /// Internal, not private, because the detail columns live in
     /// `MacRootView+Columns.swift`; the sessions below are too.
     @State var selection: Destination? = .chat
-    @State private var connection: MacConnection = .unavailable(String(localized: "Starting Max…"))
+    @State var connection: MacConnection = .starting
     @State private var isConnecting = false
     @State private var reconnectWhenIdle = false
     @State var activitySession: ActivitySession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
     @State var schedulesSession: SchedulesSession?
-    @State private var approvalsSession: ApprovalsSession?
+    @State var approvalsSession: ApprovalsSession?
     /// Scroll the approvals panel to this request, if any.
-    @State private var highlightedApprovalID: String?
+    @State var highlightedApprovalID: String?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
     let engineConnectionGeneration: Int
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
-    @State private var isRetrying = false
+    @State var isRetrying = false
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
-    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
-                Section {
-                    ForEach(Destination.allCases) { destination in
-                        Label {
-                            Text(destination.title)
-                        } icon: {
-                            destination.icon.image
-                        }
-                        .tag(destination)
-                    }
-                }
-                if let sideChatList {
-                    Section {
-                        MacSidebarChats(
-                            list: sideChatList,
-                            searchText: $chatSearchText,
-                            onOpen: openSideChat,
-                            onRename: renameSideChat
-                        )
-                    } header: {
-                        Text("Chats")
-                    }
-                }
-            }
-            .safeAreaInset(edge: .top) {
-                VStack(spacing: 6) {
-                    AvatarView(state: avatarState, size: appearance.tokens.avatarDiameter,
-                               background: appearance.tokens.avatarBackground.map { Color(pair: $0) }) { state in
-                        connection.session?.reactionFinished(state)
-                    }
-                    if let statusLine {
-                        MaxTheme.verbatim(
-                            statusLine.text, style: .caption,
-                            color: statusLine.needsApproval ? .link : .textSecondary
-                        )
-                        .lineLimit(1)
-                    }
-                }
-                .padding(.vertical, 12)
-            }
-            // Side chats scroll under the avatar; the soft edge fades them instead of
-            // cutting them off.
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .navigationSplitViewColumnWidth(min: 220, ideal: 240)
+            sidebar
         } detail: {
             detail
                 .background(MaxTheme.ColorToken.background.color)
         }
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // The toolbar shows no title, but the Window menu and Mission
+        // Control still name the page.
+        .navigationTitle(Text(verbatim: selection?.title ?? "Max"))
         .toolbar {
             if sideChatList != nil {
                 Button {
@@ -118,16 +83,69 @@ struct MacRootView: View {
         }
     }
 
-    /// Reloads the side chats without changing the search.
-    private func reloadSideChats() async {
-        await sideChatList?.load(
-            openConversationID: connection.session?.openConversationID,
-            query: chatSearchText
-        )
+    // MARK: - Sidebar
+
+    private var sidebar: some View {
+        List {
+            Section {
+                ForEach(Destination.allCases) { destination in
+                    MacDestinationRow(
+                        destination: destination,
+                        isSelected: isDestinationSelected(destination)
+                    ) {
+                        selection = destination
+                    }
+                }
+            }
+            if let sideChatList {
+                Section {
+                    MacSidebarChats(
+                        list: sideChatList,
+                        searchText: $chatSearchText,
+                        selectedChatID: selectedChatID,
+                        onOpen: openSideChat,
+                        onRename: renameSideChat
+                    )
+                } header: {
+                    MaxTheme.text("Chats", style: .sectionHeader)
+                }
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            MacSidebarIdentity(avatarState: avatarState, statusLine: statusLine) { state in
+                connection.session?.reactionFinished(state)
+            }
+        }
+        // Side chats scroll under the avatar; the soft edge fades them instead of
+        // cutting them off.
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .navigationSplitViewColumnWidth(min: 220, ideal: 240)
     }
 
-    /// Opens one side chat in the Chat destination, then reloads so the list
-    /// drops it and takes back the chat it replaced.
+    /// The open chat while Chat shows, so its row in the list carries the
+    /// selection; nil on every other destination.
+    private var selectedChatID: String? {
+        guard selection == .chat else { return nil }
+        return connection.session?.openConversationID
+    }
+
+    /// One selection in the sidebar at a time: on Chat, the open chat's row
+    /// is selected when the list holds it, and the Chat row only for a new
+    /// chat that is not in the list yet.
+    private func isDestinationSelected(_ destination: Destination) -> Bool {
+        guard destination == selection else { return false }
+        guard destination == .chat, let selectedChatID else { return true }
+        return !(sideChatList?.rows.contains { $0.id == selectedChatID } ?? false)
+    }
+
+    /// Reloads the side chats without changing the search. The open chat
+    /// stays in the list, where it is marked as selected.
+    private func reloadSideChats() async {
+        await sideChatList?.load(openConversationID: nil, query: chatSearchText)
+    }
+
+    /// Opens one side chat in the Chat destination, then reloads so its
+    /// title and preview are current.
     func openSideChat(_ id: String) {
         selection = .chat
         Task {
@@ -162,12 +180,14 @@ struct MacRootView: View {
         return chatStatusLine(for: session.transcript, locale: .current)
     }
 
+    // MARK: - Connection
+
     /// Opens maxd, checks its API version, and starts the chat only when they agree.
     ///
     /// A second call while one is in flight is a no-op. The draft the chat
     /// being replaced was holding survives the reconnect: it is read after
     /// the new connect, so text typed while maxd was coming back is kept too.
-    private func connect() async {
+    func connect() async {
         guard !isConnecting else { return }
         isConnecting = true
         defer {
@@ -188,12 +208,7 @@ struct MacRootView: View {
             approvalsSession = ApprovalsSession(client: client)
             sideChatList = SideChatList(client: client)
         } else {
-            activitySession = nil
-            feedSession = nil
-            ideasSession = nil
-            schedulesSession = nil
-            approvalsSession = nil
-            sideChatList = nil
+            dropSessions()
         }
         let draft = connection.session?.draft
         let dictated = connection.session?.draftIsDictated == true
@@ -209,7 +224,7 @@ struct MacRootView: View {
     }
 
     /// Runs the launch check again without overlapping a retry.
-    private func retry() {
+    func retry() {
         guard !isRetrying else { return }
         isRetrying = true
         Task {
@@ -218,130 +233,24 @@ struct MacRootView: View {
         }
     }
 
-    @ViewBuilder
-    private var detail: some View {
-        switch (selection, connection) {
-        case (.activity, .ready(_, _, _, _, _)):
-            activityColumn
-        case (.feed, .ready(_, _, _, _, _)):
-            feedColumn
-        case (.ideas, .ready(_, _, _, _, _)):
-            ideasColumn
-        case (.chat, .ready(let session, let live, let desktop, _, let client)):
-            ChatScreen(session: session)
-                .onChange(of: session.connectionState) { _, state in
-                    switch state {
-                    case .lost:
-                        switchToOffline(session: session)
-                    case .staleToken:
-                        Task { await connect() }
-                    case .updateNeeded:
-                        // Re-probing lands on the needs-update screen the
-                        // version gate shows, naming the side to update.
-                        Task { await connect() }
-                    case .live:
-                        break
-                    }
-                }
-                .toolbar {
-                    Button("Reconnect", systemImage: "arrow.clockwise") {
-                        Task { await connect() }
-                    }
-                    .disabled(session.transcript.isRunning)
-                    Button("Live view", systemImage: "sidebar.trailing") {
-                        toggleInspector(.live)
-                    }
-                    Button("Soul and Memory", systemImage: "doc.text") {
-                        toggleInspector(.memory)
-                    }
-                    Button {
-                        toggleInspector(.approvals)
-                    } label: {
-                        Label {
-                            Text("Approvals")
-                        } icon: {
-                            MaxIcon.shieldCheck.image
-                        }
-                    }
-                    .help("Approvals")
-                    .accessibilityLabel("Approvals")
-                }
-                .inspector(isPresented: $showInspector) {
-                    Group {
-                        switch inspectorPanel {
-                        case .live:
-                            // A hidden inspector keeps its content alive, so the panel
-                            // exists only while shown: closing must stop both streams.
-                            if showInspector {
-                                LivePanelView(browser: live, desktop: desktop, choice: .browser)
-                                    .padding(MaxTheme.Spacing.screenMargin)
-                            }
-                        case .memory:
-                            MemoryInspector(client: client)
-                        case .approvals:
-                            if let approvalsSession {
-                                ApprovalsInspector(
-                                    session: approvalsSession,
-                                    chatSession: session,
-                                    highlightedApprovalID: highlightedApprovalID
-                                )
-                            } else {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }
-                    }
-                    .inspectorColumnWidth(min: 280, ideal: 360)
-                }
-        case (.goals, .ready(_, _, _, let goals, _)):
-            GoalsScreen(session: goals)
-        case (.schedules, .ready(_, _, _, _, _)):
-            schedulesColumn
-        case (.chat, .offline(let session, _)):
-            offlineChat(session: session)
-        case (_, .needsUpdate(let update)):
-            MacUpdateScreen(update: update, isRetrying: isRetrying, onTryAgain: retry)
-        case (_, .unavailable(let reason)), (_, .offline(_, let reason)):
-            MacNotRunningScreen(reason: reason, isRetrying: isRetrying, onTryAgain: retry)
-        default:
-            // No destination is selected; every listed destination is built.
-            Color.clear
-        }
-    }
-
-    /// The chat on its cached history. A retry that reaches maxd turns the
-    /// session live; the root then reconnects fully so Goals and Live come back.
-    private func offlineChat(session: ChatSession) -> some View {
-        ChatScreen(session: session)
-            // Without the live chat's inspector, the window toolbar draws an
-            // opaque background with a hairline under it; hide it to match.
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .toolbar {
-                Button("Reconnect", systemImage: "arrow.clockwise") {
-                    Task { await connect() }
-                }
-            }
-            .onChange(of: session.isConnected) { _, connected in
-                if connected { Task { await connect() } }
-            }
-            .onChange(of: session.connectionState) { _, state in
-                if state == .staleToken { Task { await connect() } }
-                if case .updateNeeded = state { Task { await connect() } }
-            }
-    }
-
     /// Moves a live chat that lost maxd to the offline state: the other
     /// destinations show why they have nothing, and the chat keeps its
     /// session, so the draft and the transcript survive the move.
-    private func switchToOffline(session: ChatSession) {
+    func switchToOffline(session: ChatSession) {
+        dropSessions()
+        connection = .offline(session)
+    }
+
+    private func dropSessions() {
         activitySession = nil
         feedSession = nil
         ideasSession = nil
         schedulesSession = nil
         approvalsSession = nil
         sideChatList = nil
-        connection = .offline(session, session.lastConnectionError ?? "")
     }
+
+    // MARK: - Inspector
 
     /// A waiting-notification click: the chat, with the Approvals panel open.
     /// With an approval id, from an activity row, the panel opens on that row.
@@ -357,15 +266,18 @@ struct MacRootView: View {
         openApprovalsPanel(approvalID: id)
     }
 
-    private func toggleInspector(_ panel: InspectorPanel) {
-        if showInspector && inspectorPanel == panel {
+    /// Shows or hides the inspector. Opening it while approvals wait shows
+    /// them, since the toggle's badge is what invited the click.
+    func toggleInspector() {
+        if showInspector {
             showInspector = false
-        } else {
-            inspectorPanel = panel
-            showInspector = true
+            return
         }
+        if approvalNotifier.pendingCount > 0 {
+            inspectorPanel = .approvals
+        }
+        showInspector = true
     }
-
 }
 
 #Preview {

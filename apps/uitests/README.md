@@ -103,7 +103,7 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, the
   app's own appearance choice, and reaches the composer. It does not
   screenshot-verify the palette.
-- `testActivityReloadsOnReappear` — opens Etkinlik, returns to Ana sohbet,
+- `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line
   instead and fails the test).
@@ -142,8 +142,8 @@ Mac stopped screen (`MaxMacStoppedUITests`, task 112, guarded by
 `MAX_E2E_STOPPED=1`):
 
 - `testStoppedScreenTryAgainRecoversWhenMaxdStarts` — with no maxd and
-  an empty data directory the launch stops on "Max'in motoru bu Mac'te
-  çalışmıyor." with "Tekrar dene"; pressing it while maxd is still down
+  an empty data directory the launch stops on "Max çalışmıyor" with
+  "Tekrar dene"; pressing it while maxd is still down
   keeps the stopped screen and the button re-enables; the test then
   POSTs `stopped-ready` to the script's signal listener, the script
   starts maxd on the same data directory, and pressing Try again in

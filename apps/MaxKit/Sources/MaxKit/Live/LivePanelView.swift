@@ -34,8 +34,8 @@ public struct LivePanelView: View {
     }
 
     public var body: some View {
+        // No title: the Mac inspector's segmented bar already names the panel.
         VStack(alignment: .leading, spacing: 12) {
-            MaxTheme.text(localized("Live view"), style: .sheetTitle)
             Picker(localized("Live view"), selection: $choice) {
                 MaxTheme.text(localized("Browser"), style: .body)
                     .tag(LiveStreamChoice.browser)

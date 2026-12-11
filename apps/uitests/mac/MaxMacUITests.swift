@@ -32,7 +32,7 @@ final class MaxMacUITests: XCTestCase {
         )
     }
 
-    /// Activity reloads on reappear: open Etkinlik, go back to Ana sohbet,
+    /// Activity reloads on reappear: open Etkinlik, go back to Sohbet,
     /// return to Etkinlik, and it loads again (empty state or rows, with
     /// the refresh toolbar button present both times).
     @MainActor
@@ -46,10 +46,10 @@ final class MaxMacUITests: XCTestCase {
         openSidebarDestination(E2EHarness.Label.activity, in: app)
         assertActivityLoaded(in: app)
 
-        openSidebarDestination(E2EHarness.Label.mainChat, in: app)
+        openSidebarDestination(E2EHarness.Label.sidebarChat, in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 10),
-            "composer did not return with Ana sohbet"
+            "composer did not return with Sohbet"
         )
 
         openSidebarDestination(E2EHarness.Label.activity, in: app)
@@ -83,7 +83,7 @@ final class MaxMacUITests: XCTestCase {
         // accessibility label contains it, and the row is a button that
         // opens the approval.
         let row = app.buttons
-            .matching(NSPredicate(format: "label CONTAINS %@", "Onayınızı bekliyor"))
+            .matching(NSPredicate(format: "label CONTAINS %@", "Onayını bekliyor"))
             .firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "waiting activity row not found")
         E2EHarness.activate(row)

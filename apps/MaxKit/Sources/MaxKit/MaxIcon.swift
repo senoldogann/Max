@@ -26,6 +26,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case squarePlus = "square-plus"
     case settings = "settings"
     case close = "x"
+    /// The Mac toolbar's inspector toggle.
+    case panelRight = "panel-right"
 
     // Chat
     /// The send state of the composer, in place of the microphone.
