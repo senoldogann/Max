@@ -181,24 +181,6 @@ public struct HealthOut: Codable, Equatable, Sendable {
     }
 }
 
-/// A risky-action category, mirroring the engine's `RiskCategory` without `none`.
-public enum ApprovalCategory: String, Codable, Equatable, Sendable {
-    case payment
-    case send
-    case delete
-    case systemSettings = "system_settings"
-
-    /// The label the approval card shows for this category.
-    public var label: String {
-        switch self {
-        case .payment: return String(localized: "Payment", bundle: .module)
-        case .send: return String(localized: "Send", bundle: .module)
-        case .delete: return String(localized: "Delete", bundle: .module)
-        case .systemSettings: return String(localized: "System settings", bundle: .module)
-        }
-    }
-}
-
 /// The final decision on one approval, not the end of the run itself.
 public enum ApprovalResolution: String, Codable, Equatable, Sendable {
     case allowed
@@ -290,8 +272,9 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
 /// One run event payload, decoded on its `type` field.
 ///
 /// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
-/// `approval_requested` and `approval_resolved`. Unknown event types and
-/// approval values throw instead of falling back.
+/// `approval_requested` and `approval_resolved`. An unknown event type
+/// throws, so the stream can skip it; an unknown approval category decodes
+/// as `.unknown` instead of failing.
 public enum RunEvent: Equatable, Sendable {
     case started
     case textDelta(String)
@@ -316,7 +299,6 @@ extension RunEvent {
 /// Thrown when a run event payload does not match the published schema.
 public enum RunEventDecodingError: Error, Equatable {
     case unknownType(String)
-    case unknownApprovalCategory(String)
     case unknownApprovalResolution(String)
     case missingField(String)
 }
@@ -367,11 +349,8 @@ extension RunEvent: Decodable {
         case "approval_requested":
             let id = try container.decode(String.self, forKey: .approvalID)
             let raw = try container.decode(String.self, forKey: .category)
-            guard let category = ApprovalCategory(rawValue: raw) else {
-                throw RunEventDecodingError.unknownApprovalCategory(raw)
-            }
             let summary = try container.decode(String.self, forKey: .summary)
-            self = .approvalRequested(id: id, category: category, summary: summary)
+            self = .approvalRequested(id: id, category: ApprovalCategory(rawValue: raw), summary: summary)
         case "approval_resolved":
             let id = try container.decode(String.self, forKey: .approvalID)
             let raw = try container.decode(String.self, forKey: .status)

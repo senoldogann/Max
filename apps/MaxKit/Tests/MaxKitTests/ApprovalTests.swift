@@ -147,6 +147,26 @@ final class ApprovalTests: XCTestCase {
         XCTAssertNil(approval.scheduleID)
     }
 
+    /// An unknown category from a newer engine decodes over REST instead
+    /// of dropping the whole approvals list, and round-trips unchanged.
+    func testUnknownCategoryDecodesFromRESTAndRoundTrips() throws {
+        let approval = try JSONDecoder().decode(
+            Approval.self,
+            from: Data(
+                #"{"id":"a9","run_id":"r1","tool":"teleport","category":"teleport","summary":"Teleport","status":"pending","created_at":"2026-12-10T04:31:00+00:00","decided_at":null,"decided_by_device":null}"#
+                    .utf8
+            )
+        )
+        XCTAssertEqual(approval.category, .unknown(raw: "teleport"))
+        XCTAssertTrue(approval.category.isUnknown)
+        XCTAssertEqual(approval.category.rawValue, "teleport")
+
+        let decoded = try JSONDecoder().decode(
+            Approval.self, from: JSONEncoder().encode(approval)
+        )
+        XCTAssertEqual(decoded.category, .unknown(raw: "teleport"))
+    }
+
     func testSourceTextNamesTheChatOrScheduledJob() {
         let english = Locale(identifier: "en_US")
         let turkish = Locale(identifier: "tr")
@@ -209,6 +229,7 @@ final class ApprovalTests: XCTestCase {
             (.allowed, .send, String(localized: "Allowed", bundle: .module), .statusGreen, .send),
             (.denied, .delete, String(localized: "Denied", bundle: .module), .destructive, .fileText),
             (.expired, .systemSettings, String(localized: "Expired", bundle: .module), .textTertiary, .settings),
+            (.pending, .unknown(raw: "teleport"), String(localized: "Pending", bundle: .module), .badgeYellow, .more),
         ]
         for (status, category, text, color, icon) in cases {
             let row = approvalRowPresentation(
@@ -262,6 +283,28 @@ final class ApprovalTests: XCTestCase {
             ApprovalCategory.systemSettings.label,
             String(localized: "System settings", bundle: .module)
         )
+        XCTAssertEqual(
+            ApprovalCategory.unknown(raw: "teleport").label,
+            String(localized: "Unknown", bundle: .module)
+        )
+    }
+
+    /// The unknown-category note's English and Turkish copy, resolved from
+    /// the catalog: the card shows this line instead of offering Allow.
+    func testUnknownCategoryNote() {
+        let key: String.LocalizationValue =
+            "Max asks about an action this app does not know yet; update this app to allow it."
+        XCTAssertEqual(
+            englishString(key),
+            "Max asks about an action this app does not know yet; update this app to allow it."
+        )
+        let turkish = String(localized: LocalizedStringResource(
+            key, locale: Locale(identifier: "tr"), bundle: .module
+        ))
+        XCTAssertEqual(
+            turkish,
+            "Max, bu uygulamanın henüz bilmediği bir işlem için onay istiyor; izin vermek için bu uygulamayı güncelle."
+        )
     }
 
     /// The category labels' English copy, resolved from the catalog in
@@ -272,6 +315,7 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(englishString("Send"), "Send")
         XCTAssertEqual(englishString("Delete"), "Delete")
         XCTAssertEqual(englishString("System settings"), "System settings")
+        XCTAssertEqual(englishString("Unknown"), "Unknown")
     }
 
     private static let decidedJSON =
