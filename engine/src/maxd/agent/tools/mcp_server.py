@@ -15,6 +15,7 @@ from starlette.types import Receive, Scope, Send
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.progress_watch import observed_result, stop_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.browser.service import BrowserService
 
@@ -52,17 +53,25 @@ class LocalMcp:
                     ],
                     isError=True,
                 )
-            # Count this call so an item tool can tell whether another tool is
-            # still running in the same model step (the drawn-too-early rule).
-            alongside = run.activity.begin()
-            try:
-                result = (
-                    ToolResult("draw it from the results", True)
-                    if name in ITEM_TOOLS and alongside
-                    else await registry.call(run, name, cast(JsonObject, arguments))
-                )
-            finally:
-                run.activity.end()
+            # A run the progress watchdog stopped runs no more tools; the
+            # refusal repeats the reason until the stream ends the run.
+            refusal = stop_refusal(run)
+            if refusal is not None:
+                result = refusal
+            else:
+                # Count this call so an item tool can tell whether another
+                # tool is still running in the same model step (the
+                # drawn-too-early rule).
+                alongside = run.activity.begin()
+                try:
+                    result = (
+                        ToolResult("draw it from the results", True)
+                        if name in ITEM_TOOLS and alongside
+                        else await registry.call(run, name, cast(JsonObject, arguments))
+                    )
+                finally:
+                    run.activity.end()
+                result = observed_result(run, name, cast(JsonObject, arguments), result)
             content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
             content.extend(
                 types.ImageContent(

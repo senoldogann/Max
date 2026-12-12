@@ -49,6 +49,10 @@ final class EngineCopyTests: XCTestCase {
             (.interrupted, "Max stopped before this reply finished.", "Max bu yanıtı bitiremeden durdu."),
             (.timedOut, "Timed out: this took too long.", "Zaman aşımı: bu iş çok uzun sürdü."),
             (.tooLate, "Skipped: this scheduled run was more than 7 days late.", "Atlandı: bu zamanlanmış çalışma 7 günden fazla gecikmişti."),
+            (
+                .noProgress, "Stopped: Max kept repeating the same step without getting further.",
+                "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."
+            ),
         ]
         for (code, english, turkish) in cases {
             let failure = MessageFailureOut(code: code, message: "wire diagnostic", errorDetail: nil)
@@ -69,6 +73,10 @@ final class EngineCopyTests: XCTestCase {
                 "Zaman aşımı: hafıza düzenleme işi çok uzun sürdü."
             ),
             ("timed_out_text_job", "Timed out: the job took too long.", "Zaman aşımı: iş çok uzun sürdü."),
+            (
+                "timed_out_silent", "Stopped: no output and no tool activity for 10 minutes.",
+                "Durduruldu: 10 dakikadır çıktı ya da araç etkinliği yok."
+            ),
         ]
         for (kind, english, turkish) in cases {
             let detail = RunErrorDetail(kind: kind, requiredProvider: nil, configuredProvider: nil)
@@ -118,6 +126,42 @@ final class EngineCopyTests: XCTestCase {
         XCTAssertEqual(applying(error, at: now, to: transcript, locale: tr).failure, "Message from the newer engine.")
         let row = try activity(code: "new_engine_failure", detailKind: "owner_stopped")
         XCTAssertEqual(activityDetailText(for: row, locale: tr), "legacy text")
+    }
+
+    func testNoProgressShowsOneLocalizedLineNotTheEngineReason() throws {
+        // Task 339 round-2 review: the engine's no_progress reason names
+        // the repeated tools in English; the chat line and the Activity
+        // row show the localized line instead, in both locales.
+        let reason = "Stopped: browser_act and browser_look alternate, after a warning."
+        let event = try JSONDecoder().decode(
+            RunEvent.self,
+            from: Data(#"{"type":"error","code":"no_progress","message":"\#(reason)"}"#.utf8)
+        )
+        let transcript = ChatTranscript.idle(messages: [])
+        let now = Date(timeIntervalSince1970: 0)
+        XCTAssertEqual(
+            applying(event, at: now, to: transcript, locale: en).failure,
+            "Stopped: Max kept repeating the same step without getting further."
+        )
+        XCTAssertEqual(
+            applying(event, at: now, to: transcript, locale: tr).failure,
+            "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."
+        )
+        let wire = """
+            {"id":"r","conversation_id":"c","kind":"failed","title":"Read the page",
+             "icon":"alert","title_kind":"prompt","state":"failed","detail":"\(reason)",
+             "time":"2026-12-10T00:00:00Z","error_code":"no_progress"}
+            """
+        let row = try JSONDecoder().decode(ActivityItem.self, from: Data(wire.utf8))
+        XCTAssertEqual(row.detail, reason)
+        XCTAssertEqual(
+            activityDetailText(for: row, locale: en),
+            "Stopped: Max kept repeating the same step without getting further."
+        )
+        XCTAssertEqual(
+            activityDetailText(for: row, locale: tr),
+            "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."
+        )
     }
 
     func testCachedHistoryReformatsTheFailureInTheNewLocale() throws {

@@ -8,9 +8,11 @@ from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from maxd.agent.local_time import LocalTimeUnavailable, system_locale
+from maxd.agent.progress import SILENCE_LIMIT_SECONDS as SILENCE_LIMIT_SECONDS
+from maxd.agent.progress import SILENCE_MESSAGE
 from maxd.agent.prompt import (
     build_system_prompt,
     context_block,
@@ -20,6 +22,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.api.run_silence import SilenceTimeout, watched_events
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -192,42 +195,72 @@ async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
 async def _stream_run(
     settings: Settings,
     provider: Provider,
+    broker: ApprovalBroker,
     run: RunContext,
     plan: RunPlan,
     mcp: McpConnection | None,
 ) -> _Outcome:
     store = RunStore(settings.database_path)
-    text: list[str] = []
     prompt = plan.prompt()
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     events = provider.stream(prompt.history, prompt.system, mcp)
-    cleanup = (
-        aclosing(cast(AsyncGenerator[StreamEvent], events))
-        if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
-        else nullcontext(events)
+    # The silence watch wraps the stream and closes it on the way out, so a
+    # run ended here (silence, progress stop, a private reply) never leaves
+    # the provider child running behind its terminal event.
+    watched = watched_events(
+        events, run.activity, lambda: broker.waiting(run.run_id), SILENCE_LIMIT_SECONDS
     )
-    async with cleanup as stream:
-        async for event in stream:
-            if isinstance(event, Done):
-                # A private reply's commit writes (the ideas store fsyncs);
-                # keep it off the event loop, under that store's lock.
-                reply = (
-                    await asyncio.to_thread(plan.finish_private_reply)
-                    if plan.finish_private_reply
-                    else "".join(text)
-                )
-                return _Outcome(event, reply, run.activity.items())
-            if isinstance(event, Error):
-                if plan.finish_private_reply is not None:
-                    event = Error(event.code, "The provider could not complete this job.")
-                return _Outcome(event, "")
-            kept = plan.keep(event)
-            if kept is None:
-                continue
-            await persist_event(store, run.run_id, kept)
-            if isinstance(kept, TextDelta):
-                text.append(kept.text)
+    return await _consume_watched(watched, store, run, plan)
+
+
+def _stopped_outcome(run: RunContext) -> _Outcome | None:
+    """The watchdog's stop as the run's outcome, else None: whatever the
+    model says next, the run ends with that reason."""
+    stopped = run.activity.stop_reason()
+    if stopped is None:
+        return None
+    # The reason names tools and counts only, never arguments or results.
+    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id, "reason": stopped})
+    return _Outcome(Error("no_progress", stopped), "")
+
+
+async def _consume_watched(
+    watched: AsyncGenerator[StreamEvent], store: RunStore, run: RunContext, plan: RunPlan
+) -> _Outcome:
+    """Consume the silence-watched stream to the run's outcome."""
+    text: list[str] = []
+    try:
+        async with aclosing(watched) as stream:
+            async for event in stream:
+                stopped = _stopped_outcome(run)
+                if stopped is not None:
+                    return stopped
+                if isinstance(event, Done):
+                    # A private reply's commit writes (the ideas store fsyncs);
+                    # keep it off the event loop, under that store's lock.
+                    reply = (
+                        await asyncio.to_thread(plan.finish_private_reply)
+                        if plan.finish_private_reply
+                        else "".join(text)
+                    )
+                    return _Outcome(event, reply, run.activity.items())
+                if isinstance(event, Error):
+                    if plan.finish_private_reply is not None:
+                        event = Error(event.code, "The provider could not complete this job.")
+                    return _Outcome(event, "")
+                kept = plan.keep(event)
+                if kept is None:
+                    continue
+                await persist_event(store, run.run_id, kept)
+                if isinstance(kept, TextDelta):
+                    text.append(kept.text)
+    except SilenceTimeout:
+        logger.warning("run_silent", extra={"run_id": run.run_id})
+        return _Outcome(Error("timed_out", SILENCE_MESSAGE), "")
+    stopped = _stopped_outcome(run)
+    if stopped is not None:
+        return stopped
     return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
 
 
@@ -309,7 +342,7 @@ async def execute_run(
         try:
             lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
             with lease as connection:
-                outcome = await _stream_run(settings, provider, run, plan, connection)
+                outcome = await _stream_run(settings, provider, broker, run, plan, connection)
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = _Outcome(Error("malformed", str(error)), "")

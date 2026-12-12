@@ -54,6 +54,31 @@
   A row without its `title_kind` still fails to decode; a `title_kind` the
   apps do not know reads as unknown and shows the row's title as it arrived
   (see Versions).
+- **Progress watchdog:** every MCP tool result is judged by a pure
+  `observe(history, call, result)` over the run's earlier calls. The same call
+  failing three times in a row (or succeeding three times with the identical
+  result), two calls alternating A-B-A-B with the identical result on each
+  side every round, or five tool failures in a row append a nudge to the tool
+  result; the pattern continuing appends an ask (stop calling tools and ask
+  the owner in the reply), then a stop: later tool calls are refused without
+  running and the run ends with a `no_progress` error. Its message is the
+  reason, kept in the stored detail and the log; the apps word `no_progress`
+  from their own catalog, so the reason's tool names stay out of the chat
+  bubble, the Activity row and the push. A changed approach, a success, or a
+  changed result while polling clears the pattern, so scrolling and looking
+  at each new screen is progress. Results are compared as returned, so a
+  result that differs on every call is never identical twice. That holds for
+  every result fenced with a per-call nonce (browser and desktop views, also
+  after a navigate, a find or an act; `calendar_events` and `reminders_list`;
+  `goal_list`, `goal_create`, `schedule_list` and `schedule_create`; a
+  `memory_recall` that finds something) and for results that count (the file
+  name of a `browser_screenshot`, the revision of a `memory_append`). For
+  those calls the watchdog catches a call that keeps failing and a streak of
+  failures, while calls that succeed and change nothing end only at the run's
+  time limit. Separately, a silence watch
+  fails a run after 600 seconds with no provider output and no tool working
+  (`timed_out`, with a `timed_out_silent` error detail so the apps word it
+  apart from a wall-clock timeout); approval waits never count toward it.
 - **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read
   at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
   values. The engine speaks one JSON object per invocation over stdin/stdout (see
