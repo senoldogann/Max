@@ -302,7 +302,8 @@ final class ChatStaleLoadTests: StaleLoadTestCase {
         let (session, store) = try makeSession()
         try await open(session, "A")
         let openB = Task { await session.open(conversationID: "B") }
-        let deleting = Task { await session.conversationWasDeleted(id: "A") }
+        await until("B is being selected") { session.selectingConversationID == "B" }
+        await session.conversationWasDeleted(id: "A")
         let messagesB = try await held("GET /v1/conversations/B/messages")
         try await answerMode("B")
 
@@ -314,7 +315,5 @@ final class ChatStaleLoadTests: StaleLoadTestCase {
         XCTAssertFalse(session.isLoading)
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the delete listed the chats")
         try await assertCache(store, holds: "B", texts: ["from B"], after: session)
-        // The delete had nothing to wait for, so it is over already.
-        XCTAssertNotNil(deleting)
     }
 }

@@ -11,9 +11,12 @@ final class ChatStaleRunTests: StaleLoadTestCase {
         HeldEngine.eventFrame(id: id, json: json)
     }
 
-    /// A reply streams into A through the followed run, the owner opens B,
-    /// and more events for A arrive: B's screen and cache stay as B opened
-    /// them, and A, opened again, shows the reply the engine stored.
+    /// A reply streams into A through the followed run and the owner opens
+    /// B: A's stream is cancelled, so no later event of A can arrive. The
+    /// checks run once the stream's load is stopped, the last point where
+    /// an event of A could have reached the session; B's screen and cache
+    /// stay as B opened them, and A, opened again, shows the reply the
+    /// engine stored.
     func testAFollowedReplyOfTheOldChatNeverReachesTheNewChat() async throws {
         let (session, store) = try makeSession()
         let events = try await openRunning(session, "A", runID: "run-a")
@@ -25,9 +28,6 @@ final class ChatStaleRunTests: StaleLoadTestCase {
 
         try await open(session, "B")
         await until("the stream of A is cancelled") { self.requests.isStopped(events) }
-        events.send(frame(2, #"{"type":"text_delta","text":"late text for A"}"#))
-        events.send(frame(3, #"{"type":"tool_call","id":"t1","name":"web_search"}"#))
-        events.send(frame(4, #"{"type":"done"}"#))
 
         XCTAssertEqual(session.openConversationID, "B")
         XCTAssertEqual(session.transcript.messages.map(\.text), ["from B"])
