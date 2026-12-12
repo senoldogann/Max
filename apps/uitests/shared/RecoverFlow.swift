@@ -62,6 +62,7 @@ enum RecoverFlow {
             Date().timeIntervalSince(signalled), 10,
             "not-reachable line appeared later than 10 s after the signal"
         )
+        E2EHarness.assertSaysNotReachable(notReachable)
         let composer = E2EHarness.composer(in: app)
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing after the loss")
         XCTAssertFalse(composer.isEnabled, "composer is still editable after maxd died")

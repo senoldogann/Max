@@ -143,6 +143,7 @@ final class MaxMacApprovalUITests: XCTestCase {
             notReachable.waitForExistence(timeout: 25),
             "the not-reachable line did not appear. Accessibility tree:\n\(app.debugDescription)"
         )
+        E2EHarness.assertSaysNotReachable(notReachable)
         assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
         let composer = E2EHarness.composer(in: app)
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing offline")
@@ -190,6 +191,7 @@ final class MaxMacApprovalUITests: XCTestCase {
             notReachable.waitForExistence(timeout: 10),
             "the not-reachable line did not appear within 10 s of the signal. Accessibility tree:\n\(app.debugDescription)"
         )
+        E2EHarness.assertSaysNotReachable(notReachable)
         XCTAssertLessThan(
             Date().timeIntervalSince(signalled), 10,
             "not-reachable line appeared later than 10 s after the signal"

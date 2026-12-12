@@ -79,3 +79,12 @@ def test_port_override_needs_test_mode() -> None:
         assert str(error) == "MAX_PORT needs MAX_TEST_MODE=1"
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_port_override_that_is_not_a_number_names_the_variable() -> None:
+    try:
+        Settings.from_env({"MAX_TEST_MODE": "1", "MAX_PORT": "abc"})
+    except ValueError as error:
+        assert str(error) == "MAX_PORT must be an integer, got 'abc'"
+    else:
+        raise AssertionError("expected ValueError")

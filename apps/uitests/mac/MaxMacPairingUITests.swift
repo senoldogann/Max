@@ -192,10 +192,12 @@ final class MaxMacPairingUITests: XCTestCase {
         english.terminate()
 
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
+        let turkishComposer = E2EHarness.composer(in: app)
         XCTAssertTrue(
-            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            turkishComposer.waitForExistence(timeout: 20),
             "Turkish composer did not appear after relaunch"
         )
+        XCTAssertEqual(turkishComposer.label, "Mesaj", "the composer is not named in Turkish")
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 

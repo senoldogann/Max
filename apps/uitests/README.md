@@ -74,10 +74,11 @@ CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
 
 On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
-`MAX_PORT` and `MAX_TAILNET_PORT` (maxd honours `MAX_PORT` in test mode
-only); the script hands the port to the apps under test, which read
-`MAX_PORT` next to `MAX_DATA_DIR`. `MAX_UI_TEST_SIMULATOR` picks the
-simulator by udid:
+`MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in
+test mode only (`MAX_TEST_MODE=1`), so a `MAX_PORT` left in the host
+environment cannot move the owner's app; the harness hands the apps under
+test both variables next to `MAX_DATA_DIR`. `MAX_UI_TEST_SIMULATOR` picks
+the simulator by udid:
 
 ```sh
 MAX_PORT=18770 MAX_TAILNET_PORT=18771 MAX_UI_TEST_SIMULATOR=<udid> \

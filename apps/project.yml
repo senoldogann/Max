@@ -75,7 +75,8 @@ targets:
         # profile. Ad hoc, macOS refuses to launch an app that claims one
         # (RunningBoard error 5, launchd 162), so a build without
         # MAX_DEVELOPMENT_TEAM, as the UI tests make, passes
-        # MAX_MAC_ENTITLEMENTS= to sign without it.
+        # MAX_MAC_ENTITLEMENTS= to sign without it. A build with a team must
+        # keep it: scripts/check_mac_entitlements.sh stops one that does not.
         MAX_MAC_ENTITLEMENTS: mac/MaxMac.entitlements
         CODE_SIGN_ENTITLEMENTS: $(MAX_MAC_ENTITLEMENTS)
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
@@ -86,6 +87,10 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    preBuildScripts:
+      - name: Check the signing entitlements
+        script: /bin/bash "$SRCROOT/scripts/check_mac_entitlements.sh"
+        basedOnDependencyAnalysis: false
     postBuildScripts:
       - name: Bundle the Max engine
         script: /bin/bash "$SRCROOT/scripts/bundle_engine.sh"

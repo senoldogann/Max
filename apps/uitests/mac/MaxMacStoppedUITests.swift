@@ -21,6 +21,8 @@ final class MaxMacStoppedUITests: XCTestCase {
 
     /// The stopped screen ("Max is not running", `MacNotRunningScreen`).
     private static let stoppedScreen = "engine-not-running"
+    /// Its title in Turkish, "Max is not running".
+    private static let notRunningTitle = "Max çalışmıyor"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -99,12 +101,22 @@ final class MaxMacStoppedUITests: XCTestCase {
         stoppedTitle(in: app).buttons[E2EHarness.ID.stateAction].firstMatch
     }
 
-    /// The stopped screen is up: its state view and an enabled Try again.
+    /// The stopped screen is up: its state view, titled in the Turkish the
+    /// test launches in, and an enabled Try again.
     @MainActor
     private func assertStoppedScreen(in app: XCUIApplication) {
         XCTAssertTrue(
             stoppedTitle(in: app).waitForExistence(timeout: 25),
             "'\(Self.stoppedScreen)' did not appear. Accessibility tree:\n\(app.debugDescription)"
+        )
+        // A Mac text carries its string as the value, so both are matched.
+        let titled = NSPredicate(
+            format: "label CONTAINS %@ OR value CONTAINS %@", Self.notRunningTitle, Self.notRunningTitle
+        )
+        XCTAssertTrue(
+            stoppedTitle(in: app).staticTexts.matching(titled).firstMatch.waitForExistence(timeout: 5),
+            "the stopped screen is not titled '\(Self.notRunningTitle)'. "
+                + "Accessibility tree:\n\(app.debugDescription)"
         )
         let button = tryAgainButton(in: app)
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no Try again button")

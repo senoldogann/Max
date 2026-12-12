@@ -51,8 +51,10 @@ nonisolated struct EngineHealthCheck: Sendable {
         return false
     }
 
+    /// The engine MaxAgent just started: always on the default port, because
+    /// MaxAgent passes maxd no `MAX_PORT`, whatever port a test run gave the app.
     private func localClient(session: URLSession) throws -> MaxClient {
-        guard let url = URL(string: "http://127.0.0.1:8770") else { preconditionFailure("invalid loopback URL") }
+        let url = LocalEngine.baseURL(environment: [:])
         let token = try LocalDeviceToken.read(dataDirectory: root)
         return MaxClient(baseURL: url, deviceToken: token, session: session, diagnostics: .shared)
     }

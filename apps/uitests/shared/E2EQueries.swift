@@ -67,6 +67,15 @@ extension E2EHarness {
         return row
     }
 
+    /// The read-only history line says, in the Turkish the tests launch in,
+    /// that Max cannot be reached (MaxKit "Can’t reach Max on your Mac. …").
+    /// The line is found by identifier; this reads the words the owner sees.
+    static func assertSaysNotReachable(_ line: XCUIElement) {
+        let words = "Max\u{2019}e ulaşılamıyor"
+        let shown = displayedText(of: line)
+        XCTAssertTrue(shown.contains(words), "the offline line says '\(shown)', not '\(words)'")
+    }
+
     /// What a text element shows: a Mac text carries its string as the
     /// value and an iOS one as the label, so both are read.
     static func displayedText(of element: XCUIElement) -> String {

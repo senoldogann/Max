@@ -228,7 +228,10 @@ def _test_port(env: Mapping[str, str], test_mode: bool) -> int:
         return DEFAULT_PORT
     if not test_mode:
         raise ValueError("MAX_PORT needs MAX_TEST_MODE=1")
-    port = int(given)
+    try:
+        port = int(given)
+    except ValueError as error:
+        raise ValueError(f"MAX_PORT must be an integer, got {given!r}") from error
     if not 1 <= port <= 65535:
         raise ValueError(f"MAX_PORT must be in [1, 65535], got {port}")
     return port
