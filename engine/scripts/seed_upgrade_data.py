@@ -24,7 +24,8 @@ and the new build restarts it from turn one.
 Seed fills the engine the way an owner's would be filled: a long and a
 short conversation, approvals decided both ways, a finished, a stopped
 and a failed run, an explicit Ask and Block in the permission policy,
-goals, schedules (one switched off), both memory files, a paired second
+goals, ideas (one manual refresh, which also reserves the daily ideas
+slot), schedules (one switched off), both memory files, a paired second
 device and a problem report, all from a fixed seed with no personal
 data. The shell writes settings.json before the first start (a settings
 PUT restarts the engine) and passes the API version each app expects,
@@ -35,9 +36,9 @@ the manifest or stdout. Verify re-reads everything, prints one line per
 check plus a skip line for everything the smoke cannot cover, and exits
 nonzero when any check fails. Chat runs one chat round end to end with
 the test provider, after the manifest checks, because it adds a
-message. The client, seed plan, manifest and pure comparisons are in
-upgrade_client.py, upgrade_data.py, upgrade_manifest.py and
-upgrade_checks.py.
+message. The client, seed plan, ideas seed, manifest and pure
+comparisons are in upgrade_client.py, upgrade_data.py,
+upgrade_ideas.py, upgrade_manifest.py and upgrade_checks.py.
 """
 
 import argparse
@@ -65,6 +66,7 @@ from upgrade_data import (
     snapshot,
     wait_run,
 )
+from upgrade_ideas import seed_ideas
 from upgrade_json import JsonShapeError, optional_text, parse
 from upgrade_manifest import Manifest, conversation_ids, manifest_from_json, manifest_to_json
 
@@ -122,6 +124,10 @@ def check(args: argparse.Namespace) -> int:
 def seed(args: argparse.Namespace) -> int:
     client = connect_args(args)
     seed_conversations(client)
+    # Before goals and memory exist, so the daily ideas job can never
+    # take the day first and the manual refresh reserves it instead
+    # (task 364 round 4; see upgrade_ideas.seed_ideas).
+    seed_ideas(client)
     seed_settings(client)
     paired_token = pair_device(client)
     body = file_report(client)
@@ -132,6 +138,8 @@ def seed(args: argparse.Namespace) -> int:
             f"problem {manifest.settings_problem!r}"
         )
     row, digest = report_state(Path(string_option(args, "data_dir")))
+    if row is None:
+        raise ApiError("no problem_reports row for the seed report after filing it")
     if digest is None:
         raise ApiError("the seed report's screenshot file is missing after filing it")
     manifest = replace(manifest, report_body=body, report_row=row, report_screenshot_sha256=digest)
@@ -142,7 +150,8 @@ def seed(args: argparse.Namespace) -> int:
     print(
         f"seeded: {len(manifest.conversations)} conversations, "
         f"{sum(len(item.messages) for item in manifest.conversations)} messages, "
-        f"{len(manifest.goals)} goals, {len(manifest.devices)} devices"
+        f"{len(manifest.goals)} goals, {len(manifest.ideas)} ideas, "
+        f"{len(manifest.devices)} devices"
     )
     return 0
 

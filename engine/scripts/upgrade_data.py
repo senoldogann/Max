@@ -16,6 +16,7 @@ from contextlib import closing
 from pathlib import Path
 
 from upgrade_client import TIMEOUT_SECONDS, ApiError, Client, http_json
+from upgrade_ideas import ideas_turn
 from upgrade_json import (
     Json,
     JsonObject,
@@ -89,6 +90,8 @@ def provider_script(phase: str) -> JsonObject:
             {"type": "wait", "milliseconds": 30000},
         ]
     )
+    # The manual ideas refresh seed_ideas runs last (task 364 round 4).
+    turns.append(ideas_turn())
     return {"turns": turns}
 
 
@@ -177,13 +180,11 @@ def seed_conversations(client: Client) -> list[str]:
 
 def seed_schedules(client: Client) -> None:
     """The two seed schedules. A scripted engine refuses to store any
-    schedule, so upgrade-smoke seeds these in a separate start of the old
-    build under its real provider name. The schedules themselves do not
-    fire (yearly, and one switched off), but that start also runs the
-    ideas job, which calls the provider executable (a placeholder, so
-    nothing is reached) and adds its conversation and ideas; the
-    snapshot waits for that run to settle and compares the ideas too
-    (task 364 re-check N2)."""
+    schedule, so upgrade-smoke seeds these in a separate start of the
+    old build under its real provider name. The schedules do not fire
+    (yearly, and one switched off), and that start's daily ideas job
+    finds today's slot already taken by seed_ideas (task 364 round 4).
+    """
     for prompt, cron, enabled in (
         ("Seed yearly schedule.", "0 9 1 1 *", True),
         ("Seed switched-off schedule.", "0 9 * * *", False),
@@ -306,7 +307,7 @@ def _settled_conversations(client: Client) -> list[Conversation]:
             text(item.row, "id")
             for item in conversations
             for message in item.messages
-            if optional_text(message, "run_state") == "running"
+            if optional_text(message, "run_state") in ("queued", "running")
         ]
         if not running:
             return conversations
@@ -362,35 +363,31 @@ def snapshot(client: Client) -> Manifest:
     )
 
 
-#: The stored report fields the upgrade must not change (task 364 N1).
-REPORT_ROW_FIELDS = (
-    "body_sha256",
-    "body_json",
-    "status",
-    "device_id",
-    "received_at",
-    "screenshot_bytes",
-    "has_screenshot",
-)
-
-
-def report_state(data_dir: Path) -> tuple[JsonObject, str | None]:
+def report_state(data_dir: Path) -> tuple[JsonObject | None, str | None]:
     """The seeded report's stored row and its screenshot file's sha256.
 
     Read from the data directory, not the API: the intake is write-only
     and answers a re-PUT from the row's body hash alone, rewriting a
     lost screenshot file, so only the stored row and file prove the
-    upgrade kept them (task 364 re-check N1).
+    upgrade kept them (task 364 re-check N1). Row and file are read
+    independently and either may be missing: a lost screenshot must
+    not hide a rewritten row, or the other way round (round 4). Every
+    column is read, so one the new engine adds shows up as a new
+    field. Raises only when SQLite itself cannot answer.
     """
-    with closing(sqlite3.connect(data_dir / "maxd.sqlite3")) as connection:
-        row = connection.execute(
-            f"SELECT {', '.join(REPORT_ROW_FIELDS)} FROM problem_reports WHERE id = ?",
-            (REPORT_ID,),
-        ).fetchone()
-    if row is None:
-        raise ApiError(f"no problem_reports row for the seed report in {data_dir}")
     screenshot = data_dir / "reports" / f"{REPORT_ID}.jpg"
-    if not screenshot.is_file():
-        raise ApiError(f"the seed report's screenshot file is missing: {screenshot}")
-    digest = hashlib.sha256(screenshot.read_bytes()).hexdigest()
-    return dict(zip(REPORT_ROW_FIELDS, row, strict=True)), digest
+    try:
+        digest: str | None = hashlib.sha256(screenshot.read_bytes()).hexdigest()
+    except OSError:
+        digest = None
+    database = (data_dir / "maxd.sqlite3").absolute().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(database, uri=True)) as connection:
+            cursor = connection.execute("SELECT * FROM problem_reports WHERE id = ?", (REPORT_ID,))
+            row = cursor.fetchone()
+            names = [column[0] for column in cursor.description]
+    except sqlite3.Error as error:
+        raise ApiError(f"reading the seed report's row in {data_dir}: {error}") from error
+    if row is None:
+        return None, digest
+    return dict(zip(names, row, strict=True)), digest

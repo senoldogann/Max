@@ -106,10 +106,14 @@ PY
 # script file it runs the scripted test provider; without one it runs
 # the default provider name with a placeholder executable, so schedules
 # can be stored (a scripted engine refuses them) and nothing is called.
+# TZ=UTC in both forms: the stable engine gates its daily ideas job on
+# the UTC day and hour, the new one on the local day and hour, so both
+# must agree on "today" or a morning run turns red on the clock, not on
+# data loss (task 364 round 4).
 start_engine() {
     local script_file="$1"
     if [[ -n "$script_file" ]]; then
-        env -i HOME="$home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" MAX_DATA_DIR="$root" \
+        env -i HOME="$home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" TZ=UTC MAX_DATA_DIR="$root" \
             MAX_LOG_DIR="$logs" MAX_TEST_MODE=1 MAX_PROVIDER=scripted \
             MAX_SCRIPTED_PROVIDER_FILE="$script_file" MAX_TAILNET_PORT="$tailnet" \
             "$python" - "$port" "$engine/.venv/bin/maxd" >"$scratch/daemon.log" 2>&1 <<'PY' &
@@ -125,7 +129,7 @@ with patch.object(Settings, "load", return_value=settings):
     runpy.run_path(sys.argv[2], run_name="__main__")
 PY
     else
-        env -i HOME="$home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" MAX_DATA_DIR="$root" \
+        env -i HOME="$home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" TZ=UTC MAX_DATA_DIR="$root" \
             MAX_LOG_DIR="$logs" MAX_CLAUDE_PATH=/usr/bin/true \
             MAX_TAILNET_PORT="$tailnet" \
             "$python" - "$port" "$engine/.venv/bin/maxd" >"$scratch/daemon.log" 2>&1 <<'PY' &

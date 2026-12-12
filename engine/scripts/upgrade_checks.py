@@ -151,20 +151,34 @@ def report_checks(
     before: Manifest, row: JsonObject | None, screenshot_sha256: str | None
 ) -> list[Check]:
     """The stored report row and screenshot file, compared before any
-    re-PUT can repair them (task 364 re-check N1)."""
+    re-PUT can repair them (task 364 re-check N1). Row and screenshot
+    are compared independently: a lost file never hides a changed row
+    (round 4), and a column only the new engine stores is a new
+    field, reported like a new API field, not a failure."""
     problems: list[str] = []
-    if before.report_row is None or row is None:
-        problems.append("the manifest or the data directory holds no report row")
+    added: list[str] = []
+    if before.report_row is None:
+        problems.append("the manifest holds no report row")
+    elif row is None:
+        problems.append("the data directory holds no report row")
     else:
         for key, value in before.report_row.items():
-            if type(row.get(key)) is not type(value) or row.get(key) != value:
-                problems.append(f"{key}: {value!r} -> {row.get(key)!r}")
+            if key not in row:
+                problems.append(f"{key}: {value!r} -> gone")
+            elif type(row[key]) is not type(value) or row[key] != value:
+                problems.append(f"{key}: {value!r} -> {row[key]!r}")
+        added = sorted(set(row) - set(before.report_row))
     if before.report_screenshot_sha256 != screenshot_sha256:
         problems.append(
             f"screenshot sha256 {str(before.report_screenshot_sha256)[:12]} -> "
             f"{str(screenshot_sha256)[:12]}"
         )
-    return _problem_checks("problem report row and screenshot unchanged", problems)
+    checks = _problem_checks("problem report row and screenshot unchanged", problems)
+    checks += [
+        Check(f"new field problem_reports.{key} (added by the new engine)", True, "")
+        for key in added
+    ]
+    return checks
 
 
 def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:

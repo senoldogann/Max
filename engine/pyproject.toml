@@ -62,6 +62,7 @@ include = [
     "scripts/upgrade_checks.py",
     "scripts/upgrade_client.py",
     "scripts/upgrade_data.py",
+    "scripts/upgrade_ideas.py",
     "scripts/upgrade_json.py",
     "scripts/upgrade_manifest.py",
 ]

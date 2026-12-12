@@ -209,10 +209,10 @@ finish_old_install || fail "finishing OLD's install"
 stop_engine || fail "stopping OLD after seeding"
 # A scripted engine refuses to store schedules, so they are seeded in a
 # second start of OLD under its real provider name. The schedules do
-# not fire, but that start runs the ideas job, which calls the provider
-# executable (a placeholder, so nothing is reached) and adds its
-# conversation and ideas; seed-schedules waits for that run to settle
-# and the snapshot compares the ideas too.
+# not fire, and that start's daily ideas job finds today's slot taken
+# by the seed's manual refresh (TZ=UTC in start_engine makes both
+# engines agree on the day), so it adds no conversation and calls no
+# provider; seed-schedules' snapshot compares the seeded ideas too.
 start_engine ""
 wait_health || fail "OLD did not answer its health check under its real provider name (daemon log above)"
 "$python" "$seed" seed-schedules --base-url "$endpoint" \

@@ -7,6 +7,7 @@ seed/verify cycle runs in apps/scripts/upgrade-smoke.sh on a Mac.
 
 import copy
 import importlib.util
+import json
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -43,8 +44,12 @@ from upgrade_manifest import Conversation, Manifest, Policy  # noqa: E402
 
 def test_the_old_script_covers_every_seeded_run() -> None:
     turns = upgrade_data.provider_script("old")["turns"]
-    # Long and short conversations, two approvals, a failure, a stop.
-    assert len(turns) == upgrade_data.LONG_TURNS + upgrade_data.SHORT_TURNS + 4
+    # Long and short conversations, two approvals, a failure, a stop,
+    # and the manual ideas refresh last.
+    assert len(turns) == upgrade_data.LONG_TURNS + upgrade_data.SHORT_TURNS + 5
+    seeded = json.loads(turns[-1][0]["text"])
+    assert [idea["kind"] for idea in seeded] == ["chat", "chat", "schedule"]
+    assert seeded[2]["cron"] != upgrade_checks.STARTER_IDEA_CRON
     kinds = [step["type"] for turn in turns for step in turn]
     assert kinds.count("approval") == 2
     assert kinds.count("error") == 1
@@ -60,38 +65,58 @@ def test_the_new_script_is_the_one_chat_round() -> None:
     }
 
 
+def _seed_conversation() -> Conversation:
+    return Conversation(
+        row={
+            "id": "conv-1",
+            "title": "Seed approvals",
+            "title_kind": "manual",
+            "approval_mode": "ask_risky",
+            "created_at": "2026-01-01T00:00:00Z",
+        },
+        messages=[
+            {
+                "id": "msg-1",
+                "role": "user",
+                "text": "hi",
+                "created_at": "2026-01-01T00:00:01Z",
+                "run_state": None,
+                "failure": None,
+            },
+            {
+                "id": "msg-2",
+                "role": "assistant",
+                "text": "hello",
+                "created_at": "2026-01-01T00:00:02Z",
+                "run_state": "done",
+                "failure": {"code": "transient", "detail": {"kind": "provider"}},
+            },
+        ],
+    )
+
+
+def _seed_report_row() -> dict[str, _Json]:
+    # Every problem_reports column, as report_state now reads them all.
+    return {
+        "id": upgrade_data.REPORT_ID,
+        "platform": "macos",
+        "body_sha256": "d" * 64,
+        "body_json": "{}",
+        "device_id": 1,
+        "engine_version": "seed",
+        "status": "open",
+        "closed_by": None,
+        "closed_at": None,
+        "received_at": "2026-01-01T00:00:00Z",
+        "screenshot_bytes": 8,
+        "has_screenshot": 1,
+    }
+
+
 def _manifest() -> Manifest:
     return Manifest(
         engine_version={"api_version": 3, "engine_build": "seed-build"},
-        conversations=[
-            Conversation(
-                row={
-                    "id": "conv-1",
-                    "title": "Seed approvals",
-                    "title_kind": "manual",
-                    "approval_mode": "ask_risky",
-                    "created_at": "2026-01-01T00:00:00Z",
-                },
-                messages=[
-                    {
-                        "id": "msg-1",
-                        "role": "user",
-                        "text": "hi",
-                        "created_at": "2026-01-01T00:00:01Z",
-                        "run_state": None,
-                        "failure": None,
-                    },
-                    {
-                        "id": "msg-2",
-                        "role": "assistant",
-                        "text": "hello",
-                        "created_at": "2026-01-01T00:00:02Z",
-                        "run_state": "done",
-                        "failure": {"code": "transient", "detail": {"kind": "provider"}},
-                    },
-                ],
-            )
-        ],
+        conversations=[_seed_conversation()],
         approvals=[
             {
                 "id": "appr-1",
@@ -129,15 +154,7 @@ def _manifest() -> Manifest:
         settings_problem=None,
         memory_sha256={"soul": "a" * 64, "memory": "b" * 64},
         report_body={"id": upgrade_data.REPORT_ID},
-        report_row={
-            "body_sha256": "d" * 64,
-            "body_json": "{}",
-            "status": "open",
-            "device_id": 1,
-            "received_at": "2026-01-01T00:00:00Z",
-            "screenshot_bytes": 8,
-            "has_screenshot": 1,
-        },
+        report_row=_seed_report_row(),
         report_screenshot_sha256="e" * 64,
         skips=list(upgrade_data.SKIPS),
     )
@@ -280,6 +297,23 @@ def test_the_report_row_and_screenshot_are_compared() -> None:
         before, before.report_row, before.report_screenshot_sha256
     )
     assert all(check.ok for check in checks)
+    # Round 4 (Run D): the row changed and the file is gone; both are
+    # named, and the row is not reported missing.
+    rewritten = dict(before.report_row, body_json='{"x": 1}')
+    checks = upgrade_checks.report_checks(before, rewritten, None)
+    details = [check.detail for check in checks if not check.ok]
+    assert any(detail.startswith("body_json:") for detail in details), details
+    assert any("screenshot sha256" in detail and detail.endswith("-> None") for detail in details)
+    assert not any("holds no report row" in detail for detail in details)
+    # has_screenshot True is not 1: the row comparison is type-strict.
+    typed = dict(before.report_row, has_screenshot=True)
+    checks = upgrade_checks.report_checks(before, typed, before.report_screenshot_sha256)
+    assert [check.detail for check in checks if not check.ok] == ["has_screenshot: 1 -> True"]
+    # A column only the new engine stores is a new field, not a failure.
+    grown = dict(before.report_row, new_column="x")
+    checks = upgrade_checks.report_checks(before, grown, before.report_screenshot_sha256)
+    assert all(check.ok for check in checks)
+    assert any("new field problem_reports.new_column" in check.name for check in checks)
 
 
 def test_a_new_policy_category_must_inherit() -> None:
@@ -310,6 +344,11 @@ def test_only_the_new_engines_starter_idea_may_appear() -> None:
     other = copy.deepcopy(offered)
     other.ideas.append({"id": "idea-other", "title": "Other", "kind": "chat", "cron": None})
     assert _failure_names(_manifest(), other) == {"ideas unchanged"}
+    # A schedule idea in another slot is not the starter: without the
+    # cron condition this would pass as the starter (round 4).
+    wrong_slot = copy.deepcopy(_manifest())
+    wrong_slot.ideas.append(dict(starter, id="idea-wrong-slot", cron="15 18 * * 5"))
+    assert _failure_names(_manifest(), wrong_slot) == {"ideas unchanged"}
     twice = copy.deepcopy(offered)
     twice.ideas.append(dict(starter, id="idea-starter-2"))
     assert _failure_names(_manifest(), twice) == {"ideas unchanged"}

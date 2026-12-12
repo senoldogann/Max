@@ -70,34 +70,38 @@ def _short(value: Json) -> str:
     return rendered if len(rendered) <= 80 else rendered[:77] + "..."
 
 
-def _value_differences(
-    path: str, before: Json, now: Json, problems: list[str], added_fields: set[str]
-) -> None:
+def _value_differences(path: str, before: Json, now: Json) -> tuple[list[str], set[str]]:
     """Compare one value type-strictly, recursing into objects and lists.
 
-    Python ``==`` would pass ``enabled: 1`` for ``true`` and ``2.0`` for
-    ``2``, which the Swift decoder rejects (task 364 re-check N3): bool
-    is not int and int is not float here. A key only the new engine
-    serves, at any depth, is an added field, not a problem.
+    Returns (problems, fields only the new value has). Python ``==``
+    would pass ``enabled: 1`` for ``true`` and ``2.0`` for ``2``, which
+    the Swift decoder rejects (task 364 re-check N3): bool is not int
+    and int is not float here. A key only the new engine serves, at
+    any depth, is an added field, not a problem.
     """
+    problems: list[str] = []
+    added_fields: set[str] = set()
     if isinstance(before, dict) and isinstance(now, dict):
         for key, value in before.items():
             child = f"{path}.{key}" if path else key
             if key not in now:
                 problems.append(f"field {child} is gone (was {_short(value)})")
             else:
-                _value_differences(child, value, now[key], problems, added_fields)
+                found, added = _value_differences(child, value, now[key])
+                problems += found
+                added_fields |= added
         added_fields |= {f"{path}.{key}" if path else key for key in set(now) - set(before)}
-        return
-    if isinstance(before, list) and isinstance(now, list):
+    elif isinstance(before, list) and isinstance(now, list):
         if len(before) != len(now):
             problems.append(f"field {path} changed length {len(before)} -> {len(now)}")
-            return
-        for index, (old, new) in enumerate(zip(before, now, strict=True)):
-            _value_differences(f"{path}[{index}]", old, new, problems, added_fields)
-        return
-    if type(before) is not type(now) or before != now:
+        else:
+            for index, (old, new) in enumerate(zip(before, now, strict=True)):
+                found, added = _value_differences(f"{path}[{index}]", old, new)
+                problems += found
+                added_fields |= added
+    elif type(before) is not type(now) or before != now:
         problems.append(f"field {path} changed {_short(before)} -> {_short(now)}")
+    return problems, added_fields
 
 
 def row_differences(before: list[JsonObject], now: list[JsonObject]) -> tuple[list[str], list[str]]:
@@ -117,9 +121,7 @@ def row_differences(before: list[JsonObject], now: list[JsonObject]) -> tuple[li
         if current is None:
             problems.append(f"id {row_id(row)} is gone")
             continue
-        row_problems: list[str] = []
-        row_added: set[str] = set()
-        _value_differences("", row, current, row_problems, row_added)
+        row_problems, row_added = _value_differences("", row, current)
         problems += [f"id {row_id(row)}: {problem}" for problem in row_problems]
         added_fields |= row_added
     for row in now:
