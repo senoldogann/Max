@@ -167,11 +167,13 @@ private struct MacAppearance: ViewModifier {
     /// Pins every window to the choice, and hands them back to the system on
     /// System.
     static func apply(_ mode: AppearanceChoice) {
+        // `NSApplication.shared`, not `NSApp`: this also runs from the App's
+        // init, before AppKit has set the `NSApp` global.
         guard let name = appearanceName(for: mode) else {
-            NSApp.appearance = nil
+            NSApplication.shared.appearance = nil
             return
         }
-        NSApp.appearance = NSAppearance(named: NSAppearance.Name(rawValue: name))
+        NSApplication.shared.appearance = NSAppearance(named: NSAppearance.Name(rawValue: name))
     }
 }
 
