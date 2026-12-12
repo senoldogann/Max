@@ -53,6 +53,7 @@ def _limits(seconds: float, concurrency: int) -> RunLimits:
         tidy_seconds=seconds,
         text_job_seconds=seconds,
         scheduled_concurrency=concurrency,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 
@@ -214,6 +215,7 @@ def test_the_limits_are_the_stated_minutes_and_concurrency() -> None:
             tidy_seconds=5 * 60,
             text_job_seconds=5 * 60,
             scheduled_concurrency=2,
+            advance_retry_seconds=(1.0, 5.0, 15.0),
         )
         == RUN_LIMITS
     )
