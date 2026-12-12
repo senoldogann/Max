@@ -2,9 +2,9 @@ name: apps
 
 # Runs on every pull request so "build and test the apps" can be required on main:
 # when no app inputs changed, the jobs are skipped, and skipped jobs pass.
-# The UI suites launch a real maxd, so API and store changes are app inputs too.
-# The Mac app bundles the engine, so any engine source or lockfile change also
-# runs the Mac build and its install smoke (the mac output below).
+# On a push to main, "changed" means changed since the last successful run of this
+# workflow on main (verified_base.sh), so a failed, cancelled or replaced run is
+# always covered by the next one, whatever that push touches.
 on:
   pull_request:
   push:
@@ -15,36 +15,54 @@ permissions:
 
 concurrency:
   group: apps-${{ github.ref }}
-  # Never cancel a push to main: changed.sh diffs against github.event.before,
-  # so a cancelled main run whose next push touches other paths would leave
-  # its changes untested. Pull requests still cancel superseded runs.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Cancelling is safe on main too: the newer run diffs against the last
+  # successful run, which is older than the cancelled one, so it tests the
+  # cancelled run's changes as well.
+  cancel-in-progress: true
 
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # verified_base.sh reads this workflow's past runs on main
     outputs:
-      apps: ${{ steps.diff.outputs.apps }}
-      mac: ${{ steps.diff-mac.outputs.mac }}
+      kit: ${{ steps.kit.outputs.kit }}
+      apps: ${{ steps.apps.outputs.apps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - id: diff
+      - id: base
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ engine/openapi.json .github/workflows/apps.yml .github/scripts/
-      # The Mac app bundles the engine (bundle_engine.sh), so an engine
-      # source or lockfile change must rebuild it even when no app file moved.
-      - id: diff-mac
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: echo "sha=$(.github/scripts/verified_base.sh apps.yml)" >> "$GITHUB_OUTPUT"
+      # MaxKit tests: the package, the avatar manifest (AvatarTests) and the
+      # report fixture shared with the engine (DiagnosticsTests).
+      - id: kit
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: .github/scripts/changed.sh "$BASE" mac apps/ assets/brand/ engine/src/ engine/uv.lock .github/workflows/apps.yml .github/scripts/
+          BASE: ${{ steps.base.outputs.sha }}
+        run: >-
+          .github/scripts/changed.sh "$BASE" kit
+          apps/MaxKit/ assets/brand/ engine/tests/fixtures/report-events.json
+          .github/workflows/apps.yml .github/scripts/changed.sh .github/scripts/verified_base.sh
+      # The Mac build and the UI suites: the apps, the brand assets, and the engine
+      # the Mac app bundles (bundle_engine.sh copies src/maxd, pyproject.toml, uv.lock
+      # and .python-version) and the UI suites start from source (e2e-maxd.sh).
+      - id: apps
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: >-
+          .github/scripts/changed.sh "$BASE" apps
+          apps/ assets/brand/
+          engine/src/ engine/pyproject.toml engine/uv.lock engine/.python-version
+          .github/workflows/apps.yml .github/scripts/changed.sh .github/scripts/verified_base.sh
 
   maxkit:
     name: MaxKit tests
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.kit == 'true'
     # macos-latest currently resolves to the macos-26-arm64 image with Xcode 26.x
     # (Swift 6.3), which is what the apps need. Pin the image here if that changes.
     runs-on: macos-latest
@@ -65,14 +83,14 @@ jobs:
         run: swift test --build-system swiftbuild
 
   # Build the Mac app and smoke the engine it bundles: install-smoke.sh
-  # installs the bundled wheel with the bundled uv under a scratch HOME and
-  # starts the relocated maxd, so a broken bundle fails here instead of on
-  # the owner's Mac. Separate from ui-mac so it stays green (and readable)
-  # when the UI suites fail, and so an engine-only change runs it alone.
+  # installs the bundled engine with the bundled uv under a scratch HOME,
+  # checks the updater's build-id decision and starts the relocated maxd, so a
+  # broken bundle fails here instead of on the owner's Mac. Separate from
+  # ui-mac so it stays green (and readable) when the UI suites fail.
   mac-build:
     name: Mac build and install smoke
     needs: changes
-    if: needs.changes.outputs.mac == 'true'
+    if: needs.changes.outputs.apps == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
 
