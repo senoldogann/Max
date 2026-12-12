@@ -320,21 +320,15 @@ build_ios() {
 }
 
 # ui_test <scheme> <destination> [xcodebuild arguments...]: one test run
-# against the one build, so no invocation compiles or links anything. With a
-# phase folder, the run writes its result bundle there under a fresh name:
-# one phase can run several invocations, and a taken bundle path fails the
-# run.
+# against the one build, so no invocation compiles or links anything. Each
+# attempt writes its log and its result bundle into its own folder under the
+# phase, and a refused Simulator launch runs the same invocation again
+# (ui-test-launch-retry.sh, task 467).
 ui_test() {
   ui_scheme=$1
   ui_destination=$2
   shift 2
-  if [ -n "$phase_artifacts" ]; then
-    ui_bundle=$(mktemp -d "$phase_artifacts/run.XXXXXX")
-    set -- -resultBundlePath "$ui_bundle/result.xcresult" "$@"
-  fi
-  xcodebuild test-without-building \
-    -project Max.xcodeproj -scheme "$ui_scheme" \
-    -destination "$ui_destination" "$@"
+  run_test_attempts "$ui_scheme" "$ui_destination" "$@"
 }
 
 # run_approvals <window> <phase-command...>: an approvals phase whose maxd
@@ -377,6 +371,7 @@ run_pairing() {
 . "$apps_dir/scripts/ui-test-maxd-wait.sh"
 . "$apps_dir/scripts/ui-test-phases-record.sh"
 . "$apps_dir/scripts/ui-test-failed-artifacts.sh"
+. "$apps_dir/scripts/ui-test-launch-retry.sh"
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
 
 planned_phases=0

@@ -18,6 +18,9 @@ record_phase() {
 start_phase_artifacts() { :; }
 finish_phase_artifacts() { :; }
 phase_artifact_note() { :; }
+# The phase record's addition for a phase that failed, such as the number of
+# refused Simulator launches it cost (task 467).
+phase_outcome_note() { :; }
 
 # run_recorded_phase <results-file> <blocker> <name> <command...>: run the
 # command in a subshell with `set -e` and the caller's `phase_cleanup` as
@@ -42,6 +45,8 @@ run_recorded_phase() {
   (
     set -e
     trap phase_cleanup EXIT
+    # The phase's name, for the messages a phase prints about itself.
+    phase_name=$recorded_name
     start_phase_artifacts "$recorded_name"
     "$@"
   )
@@ -53,7 +58,8 @@ run_recorded_phase() {
   else
     echo "=== UI test phase $recorded_name failed with status $recorded_status" >&2
     finish_phase_artifacts "$recorded_name" failed
-    record_phase "$recorded_file" "$recorded_name" failed "status $recorded_status"
+    record_phase "$recorded_file" "$recorded_name" failed \
+      "status $recorded_status$(phase_outcome_note "$recorded_name")"
   fi
 }
 

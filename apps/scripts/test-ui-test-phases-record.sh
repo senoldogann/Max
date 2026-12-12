@@ -7,6 +7,8 @@
 # Also checks ui-test-failed-artifacts.sh: a failed phase keeps its app log,
 # maxd log and diagnostics with the device token redacted, a passing phase
 # keeps nothing, and the summary names a failed phase's folder.
+# Also checks ui-test-launch-retry.sh: a refused Simulator launch is retried a
+# bounded number of times, and a run in which a test started never is.
 # Runs no UI test and starts nothing. Usage: apps/scripts/test-ui-test-phases-record.sh
 set -eu
 
@@ -14,6 +16,7 @@ scripts_dir=$(cd "$(dirname "$0")" && pwd)
 . "$scripts_dir/ui-test-phases-record.sh"
 . "$scripts_dir/ui-test-maxd-wait.sh"
 . "$scripts_dir/ui-test-failed-artifacts.sh"
+. "$scripts_dir/ui-test-launch-retry.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ui-phases-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -293,11 +296,109 @@ run_recorded_phase "$artifacts_run" "" dropped drops_a_file
 check_file "a failed phase's folder is kept" "$work/artifacts/kept/run.log"
 check_absent "a passing phase's folder is removed" "$work/artifacts/dropped"
 
+# Task 467: a refused Simulator launch is retried a bounded number of times,
+# and a run in which a test started is never retried. `xcodebuild` is a shell
+# function here, so no Xcode and no simulator are needed.
+check_contains() {
+  if printf '%s' "$2" | grep -F -q "$3"; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: output was: $2"
+    failures=$((failures + 1))
+  fi
+}
+
+phase_name=retry-check
+phase_artifacts="$work/artifacts/retry-check"
+mkdir -p "$phase_artifacts"
+launch_attempts=3
+launch_wait_seconds=0
+refusals_left_file="$work/refusals-left"
+attempts_file="$work/attempts"
+
+refusal_text() {
+  printf 'iOSSimulator: Failed to launch app with identifier: dev.senoldogan.max.uitests.ios.xctrunner\n'
+  printf 'FBSOpenApplicationServiceErrorDomain Code=1\n'
+  printf 'The request was denied by service delegate (SBMainWorkspace) for reason: Busy ("Application failed preflight checks").\n'
+}
+
+fake_xcodebuild() {
+  printf 'attempt\n' >>"$attempts_file"
+  refusals_left=$(cat "$refusals_left_file")
+  if [ "$refusals_left" -gt 0 ]; then
+    printf '%s' "$((refusals_left - 1))" >"$refusals_left_file"
+    refusal_text
+    return 65
+  fi
+  case "$fake_mode" in
+    pass)
+      printf '** TEST SUCCEEDED **\n'
+      return 0
+      ;;
+    test-failed)
+      printf "Test Case '-[MaxIOSUITests.testTightenSendToBlock]' failed (1.2 seconds).\n"
+      return 65
+      ;;
+    *)
+      printf 'xcodebuild: error: the build failed\n'
+      return 65
+      ;;
+  esac
+}
+
+xcodebuild() { fake_xcodebuild "$@"; }
+
+retry_case() {
+  : >"$attempts_file"
+  printf '%s' "$2" >"$refusals_left_file"
+  fake_mode=$3
+  retry_output=$(run_test_attempts MaxIOS 'platform=iOS Simulator,id=fake' 2>&1) && retry_status=0 || retry_status=$?
+  retry_attempts=$(wc -l <"$attempts_file" | tr -d ' ')
+}
+
+retry_case "two refusals then a pass" 2 pass
+check_status "a refused launch is retried until the run passes" "$retry_status" 0
+check_status "two refusals cost three attempts" "$retry_attempts" 3
+check_contains "each refusal is one warning line naming the phase" \
+  "$retry_output" "ui test phase retry-check: attempt 1 of 3"
+check_contains "the warning names the Simulator's own error" \
+  "$retry_output" "Application failed preflight checks"
+check_status "the refusals are remembered for the phase record" \
+  "$(cat "$phase_artifacts/launch-refusals")" 2
+
+retry_case "the attempts are used up" 9 pass
+check_status "a launch that is always refused fails the phase" "$retry_status" 65
+check_status "the retries stop at the attempt limit" "$retry_attempts" 3
+check_contains "the last message says the attempts are used up" \
+  "$retry_output" "the Simulator refused the test runner on all 3 attempts"
+check_contains "the phase record says how many launches were refused" \
+  "$(phase_outcome_note retry-check)" "after 3 launch refusal(s)"
+
+retry_case "a failing test" 0 test-failed
+check_status "a failing test keeps its status" "$retry_status" 65
+check_status "a phase in which a test ran is never retried" "$retry_attempts" 1
+
+retry_case "a build failure" 0 build-failed
+check_status "a build failure keeps its status" "$retry_status" 65
+check_status "a build failure is never retried" "$retry_attempts" 1
+
+# The phase record carries the count into the results file.
+refuses_twice() {
+  remember_refusals 2
+  false
+}
+
+recorded_run="$work/retry-record"
+: >"$recorded_run"
+run_recorded_phase "$recorded_run" "" noted refuses_twice 2>/dev/null
+check_contains "the results file carries the refusal count" \
+  "$(cat "$recorded_run")" "after 2 launch refusal(s)"
+
 ran=$(wc -l <"$cleanups" | tr -d ' ')
-if [ "$ran" -eq 9 ]; then
+if [ "$ran" -eq 10 ]; then
   echo "ok   every phase that ran ran its cleanup"
 else
-  echo "FAIL cleanup ran $ran times, expected 9"
+  echo "FAIL cleanup ran $ran times, expected 10"
   failures=$((failures + 1))
 fi
 

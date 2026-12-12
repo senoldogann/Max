@@ -108,6 +108,12 @@ and its folder is removed. The folder holds (task 477):
 - `maxd.log` — maxd's own output for the phase, copied before the data
   directory goes (the phase log is printed into the job log as well).
 
+A run whose Simulator refused to launch the test runner before a single test
+started is run again, up to `UI_TEST_LAUNCH_ATTEMPTS` (default 3) times with
+`UI_TEST_LAUNCH_WAIT_SECONDS` (default 15) between attempts, and the phase
+record says how many launches were refused; a run in which a test started, a
+build failure and a crash of the app under test are never retried (task 467).
+
 The run prints each kept folder with its size, the summary names it, and the
 workflow uploads the root as `ui-test-artifacts-mac` or
 `ui-test-artifacts-ios` when the job fails. The test maxd's device token is
