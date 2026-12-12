@@ -214,14 +214,20 @@ struct MacRootView: View {
             next.session?.stopWatching()
             return
         }
-        if case .ready(_, _, _, _, let client) = next {
+        switch next {
+        case .ready(_, _, _, _, let client):
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
             ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
             sideChatList = SideChatList(client: client)
-        } else {
+        case .offline:
+            // maxd is only away: the list sessions are kept, so an open
+            // editor sheet keeps the draft the owner typed while it
+            // restarts (task 304). The next ready connect rebuilds them.
+            break
+        case .starting, .needsUpdate, .unavailable:
             dropSessions()
         }
         let draft = connection.session?.draft
@@ -250,8 +256,15 @@ struct MacRootView: View {
     /// Moves a live chat that lost maxd to the offline state: the other
     /// destinations show why they have nothing, and the chat keeps its
     /// session, so the draft and the transcript survive the move.
+    ///
+    /// The list sessions are kept too. The schedule editor sheet is
+    /// presented by `SchedulesScreen`, so dropping its session would close
+    /// the sheet and lose the draft the owner typed while maxd restarted
+    /// (task 304). They are rebuilt on the new client when it returns.
     func switchToOffline(session: ChatSession) {
-        dropSessions()
+        feedSession = nil
+        ideasSession = nil
+        sideChatList = nil
         connection = .offline(session)
     }
 

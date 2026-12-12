@@ -59,11 +59,18 @@ struct ProfileSheet: View {
         )
     }
 
-    /// Rebuilds the sessions when the connection's client changes, so a
-    /// reconnect tapped in the sheet loads the segments on the live
-    /// client, and losing the connection drops them back to the
+    /// Rebuilds the sessions when the connection changes, so a reconnect
+    /// tapped in the sheet loads the segments on the live client, and a
+    /// connection that only the owner can bring back drops them to the
     /// unavailable view with its way back.
+    ///
+    /// A connection that is only away keeps them. The open editor sheet is
+    /// presented by `SchedulesScreen`, so dropping its session would close
+    /// the sheet and lose the draft the owner typed while Max on the Mac
+    /// restarted (task 304). The same segment, rebuilt on the new client
+    /// when it returns, carries that draft across the restart.
     private func rebuildSessions() {
+        if connection.key.keepsSessions { return }
         let sessions = Self.sessions(for: connection)
         activitySession = sessions.activity
         schedulesSession = sessions.schedules
@@ -84,7 +91,7 @@ struct ProfileSheet: View {
             segmentContent
         }
         .background(MaxTheme.ColorToken.background.color)
-        .onChange(of: connection.token) { _, _ in rebuildSessions() }
+        .onChange(of: connection.key) { _, _ in rebuildSessions() }
     }
 
     /// The avatar sits in the same row as the close circle, level with it,
@@ -163,10 +170,11 @@ struct ProfileSheet: View {
         switch segment {
         case .activity:
             if let activitySession {
-                // The screen loads only until it has loaded once, so ask
-                // again each time the segment appears to keep the rows fresh.
-                // A row waiting on an approval opens the Approvals segment,
-                // the same sheet keyed by segment the root view presents.
+                // The screen loads on every appearance, and again for a
+                // session a reconnect built, so switching back to the
+                // segment shows current rows. A row waiting on an approval
+                // opens the Approvals segment, the same sheet keyed by
+                // segment the root view presents.
                 ActivityScreen(
                     embeddedSession: activitySession,
                     onOpenApproval: { _ in segment = .approvals },
@@ -175,7 +183,6 @@ struct ProfileSheet: View {
                         onOpenConversation(id)
                     }
                 )
-                .task { await activitySession.load() }
             } else {
                 unavailable
             }

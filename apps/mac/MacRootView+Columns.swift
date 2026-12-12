@@ -28,12 +28,25 @@ extension MacRootView {
             MacUpdateScreen(side: side, isRetrying: isRetrying, onTryAgain: retry)
         case (_, .unavailable(let problem)):
             MacNotRunningScreen(problem: problem, isRetrying: isRetrying, onTryAgain: retry)
+        // The list sessions are kept while maxd is only away, so these two
+        // keep their rows; a fresh session from the reconnect loads them
+        // again (task 304).
+        case (.activity, .offline(_)):
+            if activitySession == nil { notRunning } else { activityColumn }
+        case (.schedules, .offline(_)):
+            if schedulesSession == nil { notRunning } else { schedulesColumn }
         case (_, .offline(_)):
-            MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
+            notRunning
         default:
             // No destination is selected; every listed destination is built.
             Color.clear
         }
+    }
+
+    /// The screen for a destination with nothing to show while maxd is
+    /// away: why it is away and the way back.
+    private var notRunning: some View {
+        MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
     /// The live chat with its inspector and the one toolbar toggle for it.
