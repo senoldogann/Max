@@ -25,7 +25,7 @@ from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
-from maxd.browser.driver.read import close_pages, read_snapshot
+from maxd.browser.driver.read import close_pages, open_background_page, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import (
@@ -246,7 +246,7 @@ class ChromeSession:
             return startup
         context = self._context
         assert context is not None
-        return await context.new_page()
+        return await open_background_page(context, self._config.action_timeout_ms)
 
     async def navigate(self, run_id: str, url: str) -> str:
         """Go to ``url``, settle, and return the final URL."""

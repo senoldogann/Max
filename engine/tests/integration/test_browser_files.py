@@ -173,7 +173,7 @@ def test_the_file_chooser_takes_run_files_and_asks_for_any_other(tmp_path: Path)
         fixture = PolicyFixture(tmp_path, 5)
         service = _service(tmp_path, 1024 * 1024)
         tools = BrowserTools(service, fixture.gate)
-        files = BrowserFileTools(service, fixture.gate, tmp_path)
+        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
         other = tmp_path / "private" / "notes.txt"
         other.parent.mkdir()
         other.write_text("owner's own notes")
@@ -213,7 +213,7 @@ def test_the_screenshot_is_a_png_of_the_run_tab(tmp_path: Path) -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = _service(tmp_path, 1024 * 1024)
         tools = BrowserTools(service, fixture.gate)
-        files = BrowserFileTools(service, fixture.gate, tmp_path)
+        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
         try:
             full_auto = fixture.run("full_auto")
             empty = await files.screenshot(full_auto, {})

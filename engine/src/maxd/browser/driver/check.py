@@ -74,12 +74,11 @@ class CheckRefusedError(BrowserDriverError):
 async def _bring_to_front(page: Page) -> None:
     """Make the checking run's tab the front tab before a check step.
 
-    Runs share one headed Chrome: another run opening a tab brings that
-    tab to the front and pushes this one to the background, where a
-    press-and-hold widget can notice and reset. Playwright has no
-    background-tab open, and creating targets over raw CDP would bypass
-    its page lifecycle, so the checking tab is brought back to the
-    front before each step instead.
+    Runs share one headed Chrome and open their tabs in the background
+    (task 327), so the checking tab may sit behind the owner's tab or
+    another run's tab that a page brought forward, where a
+    press-and-hold widget can notice and reset. The checking tab is
+    brought to the front before each step.
     """
     await page.bring_to_front()
 

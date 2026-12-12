@@ -20,6 +20,7 @@ from typing import cast
 from playwright.async_api import Download, FileChooser, Page
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.files_logic import (
     chooser_notice,
     failed_notice,
@@ -31,12 +32,19 @@ from maxd.browser.driver.files_logic import (
     too_large_notice,
     unique_name,
 )
-from maxd.browser.driver.types import BrowserConfig, BrowserDriverError
+from maxd.browser.driver.types import (
+    BrowserConfig,
+    BrowserDriverError,
+    ElementRef,
+    TargetNotActionableError,
+)
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
 #: How often a navigation that turned into a download checks that it arrived.
 _START_POLL_S = 0.02
+
+_IS_FILE_INPUT = "(node) => node instanceof HTMLInputElement && node.type === 'file'"
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 
@@ -159,6 +167,23 @@ class RunFiles:
     async def screenshot(self, page: Page) -> bytes:
         """A PNG of the page's viewport, as the owner would see the tab."""
         return await page.screenshot(type="png", timeout=self._timeout_ms)
+
+    async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
+        """A PNG cropped to one element of the page's latest view (task 327)."""
+        locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
+        return await locator.screenshot(type="png", timeout=self._timeout_ms)
+
+    async def fill_file_input(
+        self, page: Page, ref: str, issued: ElementRef, files: list[Path]
+    ) -> None:
+        """Give ``files`` straight to a file input of the latest view; no chooser opens."""
+        locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
+        if not await locator.evaluate(_IS_FILE_INPUT, timeout=self._timeout_ms):
+            raise TargetNotActionableError(
+                f"ref {ref} is not a file input; click it with browser_act to open its file "
+                "chooser, then call browser_upload without a ref"
+            )
+        await locator.set_input_files(files, timeout=self._timeout_ms)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""

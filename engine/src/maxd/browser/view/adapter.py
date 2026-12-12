@@ -34,6 +34,7 @@ from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
+from maxd.browser.view.verify import page_state, render_verification, wants_check
 from maxd.local_network import is_local_address, is_local_url
 
 #: How long an act or navigation waits for the downloads it started to finish.
@@ -174,10 +175,17 @@ class BrowserView:
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
 
-    async def screenshot(self) -> Screenshot:
-        """A PNG of the run's current tab, saved in the run's folder; it never opens a tab."""
+    async def screenshot(self, element: tuple[str, ElementRef] | None) -> Screenshot:
+        """A PNG of the run's current tab, or of one element of its latest view (a ref and
+        what the view issued for it), saved in the run's folder; it never opens a tab."""
         files = self._session.files
-        png = await self._session.on_page(self._run_id, files.screenshot)
+        if element is None:
+            png = await self._session.on_page(self._run_id, files.screenshot)
+        else:
+            ref, issued = element
+            png = await self._session.on_page(
+                self._run_id, lambda page: files.element_screenshot(page, ref, issued)
+            )
         return Screenshot(png, files.save_screenshot(self._run_id, png))
 
     def downloads_dir(self) -> Path:
@@ -193,6 +201,13 @@ class BrowserView:
         run_files = self._session.files
         await self._session.on_page(
             self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page)
+        )
+
+    async def fill_file_input(self, ref: str, issued: ElementRef, files: list[Path]) -> None:
+        """Give ``files`` to the file input ``ref`` of the latest view; no chooser opens."""
+        run_files = self._session.files
+        await self._session.on_page(
+            self._run_id, lambda page: run_files.fill_file_input(page, ref, issued, files)
         )
 
     async def look(self) -> str:
@@ -254,6 +269,7 @@ class BrowserView:
         """
         self._epoch = self.epoch + 1
         started_local = self._issued_local
+        before = self._previous
         try:
             result = await self._session.act_checked(self._run_id, steps, approved, live, commits)
         except BrowserDriverError as error:
@@ -275,8 +291,19 @@ class BrowserView:
         # A new tab is a new generation: reading the epoch drops the diff
         # base, so the new tab's view is full, not a diff.
         _ = self.epoch
-        lines.append(self._render(snapshot, self._previous, started_local))
+        view = self._render(snapshot, self._previous, started_local)
+        after = self._previous
+        if after is not None and wants_check([step.action for step in steps]):
+            lines.append(self._step_check(before, after))
+        lines.append(view)
         return "\n".join(lines)
+
+    @staticmethod
+    def _step_check(before: PreviousView | None, after: PreviousView) -> str:
+        """What the steps changed, fenced as page text (see ``maxd.browser.view.verify``)."""
+        earlier = None if before is None else page_state(before.url, before.body)
+        check = render_verification(earlier, page_state(after.url, after.body))
+        return fence_untrusted(after.url, check, secrets.token_hex(8))
 
     async def _full_view(self, gate_saw_local: bool) -> str:
         snapshot = await self._session.snapshot(self._run_id)

@@ -133,7 +133,7 @@ def _tool_registry(
     memory_tools: MemoryTools,
 ) -> ToolRegistry:
     return (
-        controlled_tools(browser, desktop, gate, home=Path.home())
+        controlled_tools(browser, desktop, gate, home=Path.home(), data_dir=settings.data_dir)
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),

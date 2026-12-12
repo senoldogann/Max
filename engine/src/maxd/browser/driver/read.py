@@ -1,12 +1,23 @@
-"""Read one page into a raw snapshot, and close pages: thin Playwright adapters."""
+"""Open a run's tab, read a page into a raw snapshot, close pages: thin Playwright adapters.
 
+A run's tab opens in the background (task 327): Chrome creates it behind the
+tab the owner is on, so a run starting never brings Chrome to the front or
+takes the owner's tab away. Playwright has no background open, so the tab is
+created over CDP and picked up when Playwright attaches to it, by target id.
+"""
+
+import asyncio
 import contextlib
+from collections.abc import Awaitable, Callable
 from typing import TypedDict, cast
 
+from playwright.async_api import BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Page
 
-from maxd.browser.driver.types import RawSnapshot
+from maxd.browser.driver.types import BrowserDriverError, RawSnapshot
+from maxd.json_types import JsonObject
+
+type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 
 _VIEWPORT_SCRIPT = """() => ({
   width: window.innerWidth,
@@ -23,6 +34,46 @@ class _PageView(TypedDict):
     scrollX: int
     scrollY: int
     title: str
+
+
+async def _target_id(context: BrowserContext, page: Page) -> str:
+    session = await context.new_cdp_session(page)
+    try:
+        info = await cast(_Send, session.send)("Target.getTargetInfo", {})
+    finally:
+        await session.detach()
+    target = info["targetInfo"]
+    if not isinstance(target, dict) or not isinstance(target.get("targetId"), str):
+        raise BrowserDriverError("the browser did not describe the run's tab")
+    return cast(str, target["targetId"])
+
+
+async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page:
+    """A new tab behind the current one, once Playwright has attached to it."""
+    browser = context.browser
+    if browser is None:
+        raise BrowserDriverError("the browser is not connected")
+    opened: asyncio.Queue[Page] = asyncio.Queue()
+    listener = opened.put_nowait
+    context.on("page", listener)
+    try:
+        session = await browser.new_browser_cdp_session()
+        try:
+            created = await cast(_Send, session.send)(
+                "Target.createTarget", {"url": "about:blank", "background": True}
+            )
+        finally:
+            await session.detach()
+        target = created["targetId"]
+        async with asyncio.timeout(timeout_ms / 1000):
+            while True:
+                page = await opened.get()
+                if await _target_id(context, page) == target:
+                    return page
+    except TimeoutError as error:
+        raise BrowserDriverError("the browser did not open the run's tab") from error
+    finally:
+        context.remove_listener("page", listener)
 
 
 async def read_snapshot(page: Page, timeout_ms: int, served_from: str | None) -> RawSnapshot:
