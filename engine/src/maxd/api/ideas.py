@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ValidationError
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.responses import CreatedRun
+from maxd.engine_closing import EngineClosing
 from maxd.ideas.models import StoredIdea
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.schedules.models import ProviderName as ScheduleProviderName
@@ -139,6 +140,8 @@ def register_ideas(
     async def refresh_ideas() -> CreatedRun:
         try:
             run_id = await ideas.refresh(ideas.clock.now())
+        except EngineClosing:
+            raise HTTPException(503, detail="engine is stopping") from None
         except (OSError, ValidationError):
             raise HTTPException(503, detail="Ideas are unavailable.") from None
         except LocalTimeUnavailable as error:
@@ -158,6 +161,9 @@ def register_ideas(
         idea = await take(idea_id)
         try:
             return _accept(ideas, idea, schedules, changed)
+        except EngineClosing:
+            await _off_loop(lambda: ideas.store.restore(idea))
+            raise HTTPException(503, detail="engine is stopping") from None
         except Exception:
             await _off_loop(lambda: ideas.store.restore(idea))
             raise
