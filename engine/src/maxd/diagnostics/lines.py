@@ -70,7 +70,14 @@ class RequestAnswered:
 
 @dataclass(frozen=True, slots=True)
 class ProviderCall:
-    """One call to the model provider, written by the caller that has the run."""
+    """One call to the model provider, written by the caller that has the run.
+
+    ``code`` is how the provider's stream ended, and ``None`` means it ended
+    with a reply. A text job's checks that run while the stream is open (a
+    tool call, a reply that is too long) are ``malformed`` here; a reply that
+    the job rejects or cannot save at its commit is reported on
+    ``run_finalized`` only.
+    """
 
     run_id: RunID
     provider: ProviderName

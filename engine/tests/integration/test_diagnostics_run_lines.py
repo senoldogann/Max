@@ -2,7 +2,8 @@
 
 Every run here goes through the real launcher, a real store and the real sink
 file: a private run that finishes, a stream that raises, ends on an ``Error``
-event, ends with no terminal event, is rejected as a text job, or is stopped.
+event, ends with no terminal event, is rejected as a text job (in the stream,
+or at its commit), or is stopped.
 Each test waits for the run task itself, so the line is on disk when it reads.
 The last two end a run whose row cannot give a duration: it gets no end line,
 and the run still ends as it would have.
