@@ -49,14 +49,6 @@ public struct EngineSchemaRefusal: Equatable, Sendable {
     public var receipt: String { "\(build)\n\(schema)\n" }
 }
 
-/// After rolling an engine back, the restored engine can open the live database only if the
-/// failed one did not migrate it. When the database moved past the version recorded before
-/// activation and a backup of that version exists, the backup goes back in place.
-public func engineDatabaseRestoreNeeded(live: Int?, beforeActivation: Int?, hasBackup: Bool) -> Bool {
-    guard hasBackup, let live, let beforeActivation else { return false }
-    return live > beforeActivation
-}
-
 private extension Character {
     var isASCIIDigit: Bool { isASCII && isNumber }
 }
