@@ -1,11 +1,19 @@
 """Seed plan and snapshot for the upgrade test (task 364).
 
-Standard library only, public HTTP API only (see upgrade_client.py). Used
-by seed_upgrade_data.py.
+Standard library only (see upgrade_client.py). Used by
+seed_upgrade_data.py. The snapshot reads the public HTTP API; the one
+exception is the problem report's stored row and screenshot file, read
+from the data directory because the report intake is write-only and a
+re-PUT would repair a lost screenshot instead of detecting it (task
+364 re-check N1), the same way the shell reads the database schema.
 """
 
 import base64
+import hashlib
+import sqlite3
 import time
+from contextlib import closing
+from pathlib import Path
 
 from upgrade_client import TIMEOUT_SECONDS, ApiError, Client, http_json
 from upgrade_json import (
@@ -47,6 +55,8 @@ SKIPS = [
     "device last_seen_at and current: in-memory and caller-relative, not stored data",
     "schedule blocked: derived from the running provider, which differs per phase",
     "settings from the environment or defaults: only settings.json values are compared",
+    "runs and run events: no read route for them at the stable tag",
+    "policy challenges: the challenges route is write-only, and none are seeded",
 ]
 
 
@@ -168,8 +178,12 @@ def seed_conversations(client: Client) -> list[str]:
 def seed_schedules(client: Client) -> None:
     """The two seed schedules. A scripted engine refuses to store any
     schedule, so upgrade-smoke seeds these in a separate start of the old
-    build under its real provider name; nothing fires (yearly, and one
-    switched off) and no provider is called."""
+    build under its real provider name. The schedules themselves do not
+    fire (yearly, and one switched off), but that start also runs the
+    ideas job, which calls the provider executable (a placeholder, so
+    nothing is reached) and adds its conversation and ideas; the
+    snapshot waits for that run to settle and compares the ideas too
+    (task 364 re-check N2)."""
     for prompt, cron, enabled in (
         ("Seed yearly schedule.", "0 9 1 1 *", True),
         ("Seed switched-off schedule.", "0 9 * * *", False),
@@ -273,6 +287,34 @@ def _without(row: JsonObject, ignored: tuple[str, ...]) -> JsonObject:
     return {key: value for key, value in row.items() if key not in ignored}
 
 
+def _settled_conversations(client: Client) -> list[Conversation]:
+    """Every conversation with its messages, once no run is still going.
+
+    A start under the real provider name runs the ideas job, which adds
+    a conversation whose run settles on its own schedule; a snapshot
+    taken mid-run would turn verify red later for timing, not data
+    loss (task 364 re-check N2). Bounded: a run that never settles is
+    an error naming it, not a hang.
+    """
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    while True:
+        conversations = [
+            Conversation(row=row, messages=messages(client, text(row, "id")))
+            for row in objects(client.get("/v1/conversations"))
+        ]
+        running = [
+            text(item.row, "id")
+            for item in conversations
+            for message in item.messages
+            if optional_text(message, "run_state") == "running"
+        ]
+        if not running:
+            return conversations
+        if time.monotonic() >= deadline:
+            raise ApiError(f"runs in conversations {running} did not settle before the snapshot")
+        time.sleep(0.25)
+
+
 def snapshot(client: Client) -> Manifest:
     """Everything the API serves about the seeded data, rows whole.
 
@@ -282,10 +324,7 @@ def snapshot(client: Client) -> Manifest:
     "file"): the phases set different environments on purpose, and a
     PUT would restart the engine, so the shell writes the file.
     """
-    conversations = [
-        Conversation(row=row, messages=messages(client, text(row, "id")))
-        for row in objects(client.get("/v1/conversations"))
-    ]
+    conversations = _settled_conversations(client)
     approvals = [
         row
         for status in APPROVAL_STATUSES
@@ -307,6 +346,7 @@ def snapshot(client: Client) -> Manifest:
             },
         ),
         goals=objects(client.get("/v1/goals")),
+        ideas=objects(client.get("/v1/ideas")),
         schedules=[_without(row, SCHEDULE_IGNORE) for row in objects(client.get("/v1/schedules"))],
         devices=[_without(row, DEVICE_IGNORE) for row in objects(client.get("/v1/devices"))],
         settings_file={key: value for key, value in values.items() if sources.get(key) == "file"},
@@ -316,5 +356,41 @@ def snapshot(client: Client) -> Manifest:
             for name in MEMORY_FILES
         },
         report_body=None,
+        report_row=None,
+        report_screenshot_sha256=None,
         skips=list(SKIPS),
     )
+
+
+#: The stored report fields the upgrade must not change (task 364 N1).
+REPORT_ROW_FIELDS = (
+    "body_sha256",
+    "body_json",
+    "status",
+    "device_id",
+    "received_at",
+    "screenshot_bytes",
+    "has_screenshot",
+)
+
+
+def report_state(data_dir: Path) -> tuple[JsonObject, str | None]:
+    """The seeded report's stored row and its screenshot file's sha256.
+
+    Read from the data directory, not the API: the intake is write-only
+    and answers a re-PUT from the row's body hash alone, rewriting a
+    lost screenshot file, so only the stored row and file prove the
+    upgrade kept them (task 364 re-check N1).
+    """
+    with closing(sqlite3.connect(data_dir / "maxd.sqlite3")) as connection:
+        row = connection.execute(
+            f"SELECT {', '.join(REPORT_ROW_FIELDS)} FROM problem_reports WHERE id = ?",
+            (REPORT_ID,),
+        ).fetchone()
+    if row is None:
+        raise ApiError(f"no problem_reports row for the seed report in {data_dir}")
+    screenshot = data_dir / "reports" / f"{REPORT_ID}.jpg"
+    if not screenshot.is_file():
+        raise ApiError(f"the seed report's screenshot file is missing: {screenshot}")
+    digest = hashlib.sha256(screenshot.read_bytes()).hexdigest()
+    return dict(zip(REPORT_ROW_FIELDS, row, strict=True)), digest

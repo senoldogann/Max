@@ -8,14 +8,16 @@ and the new build restarts it from turn one.
 
     seed_upgrade_data.py script old|new
     seed_upgrade_data.py check --base-url URL --token-file PATH \
-        --expect-api N [--expect-build BUILD]
+        --expect-api N --expect-build BUILD
     seed_upgrade_data.py seed --base-url URL --token-file PATH \
-        --manifest PATH --paired-token-file PATH --expect-api N
+        --manifest PATH --paired-token-file PATH --expect-api N \
+        --data-dir PATH
     seed_upgrade_data.py seed-schedules --base-url URL --token-file PATH \
         --manifest PATH --expect-api N
     seed_upgrade_data.py verify --base-url URL --token-file PATH \
         --manifest PATH --paired-token-file PATH --expect-api N \
-        --tailnet-port PORT [--expect-build BUILD]
+        --tailnet-port PORT --expect-build BUILD \
+        --data-dir PATH
     seed_upgrade_data.py chat --base-url URL --token-file PATH \
         --manifest PATH --expect-api N
 
@@ -33,27 +35,29 @@ the manifest or stdout. Verify re-reads everything, prints one line per
 check plus a skip line for everything the smoke cannot cover, and exits
 nonzero when any check fails. Chat runs one chat round end to end with
 the test provider, after the manifest checks, because it adds a
-message. The client, seed plan and manifest are in upgrade_client.py,
-upgrade_data.py and upgrade_manifest.py.
+message. The client, seed plan, manifest and pure comparisons are in
+upgrade_client.py, upgrade_data.py, upgrade_manifest.py and
+upgrade_checks.py.
 """
 
 import argparse
 import json
 import os
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from upgrade_client import ApiError, Client, build_matches, connect, http_status_json
+from upgrade_checks import Check, build_check, manifest_checks, report, report_checks
+from upgrade_client import ApiError, Client, connect, http_status_json
 from upgrade_data import (
     CHAT_REPLY,
-    POLICY_CHOICES,
     REPORT_ID,
     file_report,
     messages,
     pair_device,
     provider_script,
+    report_state,
     seed_conversations,
     seed_schedules,
     seed_settings,
@@ -61,21 +65,13 @@ from upgrade_data import (
     snapshot,
     wait_run,
 )
-from upgrade_json import JsonObject, JsonShapeError, optional_text, parse
-from upgrade_manifest import (
-    Manifest,
-    conversation_ids,
-    manifest_from_json,
-    manifest_to_json,
-    row_differences,
-)
+from upgrade_json import JsonShapeError, optional_text, parse
+from upgrade_manifest import Manifest, conversation_ids, manifest_from_json, manifest_to_json
 
-
-@dataclass(frozen=True)
-class Check:
-    name: str
-    ok: bool
-    detail: str
+#: The settings.json the shell writes before OLD first starts; seed
+#: asserts it reached the manifest, so the settings check cannot pass
+#: while comparing nothing (task 364 re-check N8).
+SEEDED_SETTINGS = {"opencode_go_model": "seed-model"}
 
 
 def read_text(path: str) -> str:
@@ -112,30 +108,14 @@ def connect_args(args: argparse.Namespace) -> Client:
     )
 
 
-def report(checks: list[Check]) -> int:
-    """Print one line per check; the number of failures."""
-    for check in checks:
-        detail = f" ({check.detail})" if check.detail and not check.ok else ""
-        print(f"{'ok' if check.ok else 'FAIL'} - {check.name}{detail}")
-    return sum(0 if check.ok else 1 for check in checks)
-
-
 def check(args: argparse.Namespace) -> int:
     """The app's health verdict on the version reply: the API version the
     app expects (connect refuses another) and the app's build-match rule."""
     client = connect_args(args)
-    checks = [Check(f"version reports api_version {client.api_version}", True, "")]
-    expect_build: object = args.expect_build
-    if isinstance(expect_build, str):
-        checks.append(
-            Check(
-                "version reports the expected build",
-                build_matches(client.version, expect_build),
-                f"expected {expect_build}, got "
-                f"build {optional_text(client.version, 'engine_build')!r} "
-                f"version {optional_text(client.version, 'engine_version')!r}",
-            )
-        )
+    checks = [
+        Check(f"version reports api_version {client.api_version}", True, ""),
+        build_check(client.version, string_option(args, "expect_build")),
+    ]
     return 1 if report(checks) else 0
 
 
@@ -145,7 +125,16 @@ def seed(args: argparse.Namespace) -> int:
     seed_settings(client)
     paired_token = pair_device(client)
     body = file_report(client)
-    manifest = replace(snapshot(client), report_body=body)
+    manifest = snapshot(client)
+    if manifest.settings_file != SEEDED_SETTINGS or manifest.settings_problem is not None:
+        raise ApiError(
+            f"seeded settings did not reach the manifest: {manifest.settings_file!r}, "
+            f"problem {manifest.settings_problem!r}"
+        )
+    row, digest = report_state(Path(string_option(args, "data_dir")))
+    if digest is None:
+        raise ApiError("the seed report's screenshot file is missing after filing it")
+    manifest = replace(manifest, report_body=body, report_row=row, report_screenshot_sha256=digest)
     write_manifest(string_option(args, "manifest"), manifest)
     token_path = Path(string_option(args, "paired_token_file"))
     token_path.write_text(paired_token)
@@ -164,113 +153,15 @@ def seed_schedules_command(args: argparse.Namespace) -> int:
     before = read_manifest(path)
     client = connect_args(args)
     seed_schedules(client)
-    refreshed = replace(snapshot(client), report_body=before.report_body)
-    write_manifest(path, refreshed)
-    print(f"seeded: {len(refreshed.schedules)} schedules")
-    return 0
-
-
-def _rows_check(name: str, before: list[JsonObject], now: list[JsonObject]) -> list[Check]:
-    problems, added_fields = row_differences(before, now)
-    checks = [Check(name, not problems, "; ".join(problems[:5]))]
-    checks += [
-        Check(f"new field {name.split()[0]}.{added} (added by the new engine)", True, "")
-        for added in added_fields
-    ]
-    return checks
-
-
-def _messages_check(before: Manifest, now: Manifest) -> list[Check]:
-    now_by_id = {str(item.row.get("id")): item for item in now.conversations}
-    problems: list[str] = []
-    added_fields: set[str] = set()
-    for item in before.conversations:
-        current = now_by_id.get(str(item.row.get("id")))
-        if current is None:
-            continue  # the conversations check names the lost id
-        order_before = [str(row.get("id")) for row in item.messages]
-        order_now = [str(row.get("id")) for row in current.messages]
-        if order_before != order_now:
-            problems.append(
-                f"conversation {str(item.row.get('id'))[:8]}: message order or count changed "
-                f"({len(order_before)} -> {len(order_now)})"
-            )
-        found, added = row_differences(item.messages, current.messages)
-        problems += found
-        added_fields |= set(added)
-    checks = [Check("messages unchanged", not problems, "; ".join(problems[:5]))]
-    checks += [
-        Check(f"new field messages.{added} (added by the new engine)", True, "")
-        for added in sorted(added_fields)
-    ]
-    return checks
-
-
-def _policy_checks(before: Manifest, now: Manifest) -> list[Check]:
-    problems: list[str] = []
-    if now.policy.revision != before.policy.revision:
-        problems.append(f"revision {before.policy.revision} -> {now.policy.revision}")
-    for category, choice in before.policy.choices.items():
-        current = now.policy.choices.get(category)
-        if current != choice:
-            problems.append(f"category {category}: {choice} -> {current}")
-    for category, choice in POLICY_CHOICES.items():
-        if now.policy.choices.get(category) != choice:
-            problems.append(f"explicit choice {category} is not {choice}")
-    checks = [Check("explicit Ask/Block choices unchanged", not problems, "; ".join(problems[:5]))]
-    for category in sorted(set(now.policy.choices) - set(before.policy.choices)):
-        choice = now.policy.choices[category]
-        checks.append(
-            Check(
-                f"new category {category} (inherit)",
-                choice == "inherit",
-                f"added with choice {choice}, not inherit",
-            )
-        )
-    return checks
-
-
-def _settings_check(before: Manifest, now: Manifest) -> Check:
-    problems: list[str] = []
-    if now.settings_problem != before.settings_problem:
-        problems.append(
-            f"settings file problem {before.settings_problem!r} -> {now.settings_problem!r}"
-        )
-    for key, value in before.settings_file.items():
-        if now.settings_file.get(key) != value:
-            problems.append(f"{key}: {value!r} -> {now.settings_file.get(key)!r}")
-    return Check("settings.json values unchanged", not problems, "; ".join(problems[:5]))
-
-
-def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:
-    schedules_enabled = sorted(row.get("enabled") is True for row in now.schedules)
-    checks: list[Check] = []
-    checks += _rows_check(
-        "conversations unchanged",
-        [item.row for item in before.conversations],
-        [item.row for item in now.conversations],
+    refreshed = replace(
+        snapshot(client),
+        report_body=before.report_body,
+        report_row=before.report_row,
+        report_screenshot_sha256=before.report_screenshot_sha256,
     )
-    checks += _messages_check(before, now)
-    checks += _rows_check("approvals unchanged", before.approvals, now.approvals)
-    checks += _policy_checks(before, now)
-    checks += _rows_check("goals unchanged", before.goals, now.goals)
-    schedule_checks = _rows_check("schedules unchanged", before.schedules, now.schedules)
-    if schedules_enabled != [False, True]:
-        schedule_checks[0] = Check(
-            "schedules unchanged, one switched off",
-            False,
-            f"enabled flags {schedules_enabled}, expected one off and one on",
-        )
-    checks += schedule_checks
-    checks += _rows_check("devices unchanged", before.devices, now.devices)
-    checks.append(_settings_check(before, now))
-    memory_problems = [
-        f"{name}: {digest[:12]} -> {now.memory_sha256.get(name, '')[:12]}"
-        for name, digest in before.memory_sha256.items()
-        if now.memory_sha256.get(name) != digest
-    ]
-    checks.append(Check("memory files unchanged", not memory_problems, "; ".join(memory_problems)))
-    return checks
+    write_manifest(path, refreshed)
+    print(f"seeded: {len(refreshed.schedules)} schedules, {len(refreshed.ideas)} ideas")
+    return 0
 
 
 def paired_token_authenticates(client: Client, token: str, tailnet_port: int) -> Check:
@@ -287,8 +178,9 @@ def paired_token_authenticates(client: Client, token: str, tailnet_port: int) ->
 
 
 def report_survived(client: Client, before: Manifest) -> Check:
-    """PUT the seeded report again: 200 means the intake already held
-    it, 201 means the upgrade lost it and this PUT recreated it."""
+    """PUT the seeded report again, after the stored row and screenshot
+    were compared: 200 means the intake already held it, 201 means the
+    upgrade lost it and this PUT recreated it."""
     if before.report_body is None:
         return Check("problem report survived", False, "manifest holds no report body")
     try:
@@ -312,21 +204,23 @@ def verify(args: argparse.Namespace) -> int:
     client = connect_args(args)
     now = snapshot(client)
     checks = manifest_checks(before, now)
+    # The stored report row and screenshot are compared before the
+    # re-PUT below can repair them (task 364 re-check N1).
+    try:
+        row, digest = report_state(Path(string_option(args, "data_dir")))
+        stored = report_checks(before, row, digest)
+    except ApiError as error:
+        stored = report_checks(before, None, None)
+        stored.append(Check("problem report state readable", False, str(error)))
+    checks += stored
     checks.append(Check(f"version reports api_version {client.api_version}", True, ""))
-    expect_build: object = args.expect_build
-    if isinstance(expect_build, str):
-        checks.append(
-            Check(
-                "version reports the new build",
-                build_matches(client.version, expect_build),
-                f"expected {expect_build}, got "
-                f"build {optional_text(client.version, 'engine_build')!r} "
-                f"version {optional_text(client.version, 'engine_version')!r}",
-            )
-        )
+    checks.append(build_check(client.version, string_option(args, "expect_build")))
     paired = read_text(string_option(args, "paired_token_file"))
     checks.append(paired_token_authenticates(client, paired, integer_option(args, "tailnet_port")))
-    checks.append(report_survived(client, before))
+    # The re-PUT runs only when the stored state matched: it would
+    # rewrite a lost screenshot and destroy the evidence of the loss.
+    if all(check.ok for check in stored):
+        checks.append(report_survived(client, before))
     failures = report(checks)
     for skip in before.skips:
         print(f"skip - {skip}")
@@ -373,11 +267,12 @@ def parser() -> argparse.ArgumentParser:
         part.add_argument("--token-file", required=True)
         part.add_argument("--expect-api", required=True, type=int)
         if name in ("check", "verify"):
-            part.add_argument("--expect-build")
+            part.add_argument("--expect-build", required=True)
         if name in ("seed", "seed-schedules", "verify", "chat"):
             part.add_argument("--manifest", required=True)
         if name in ("seed", "verify"):
             part.add_argument("--paired-token-file", required=True)
+            part.add_argument("--data-dir", required=True)
         if name == "verify":
             part.add_argument("--tailnet-port", required=True, type=int)
     return root

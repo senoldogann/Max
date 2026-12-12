@@ -142,6 +142,10 @@ with patch.object(Settings, "load", return_value=settings):
 PY
     fi
     pid=$!
+    # No job notice when stop_engine kills it: bash 3.2 prints
+    # "Terminated: 15" with the whole heredoc at the next prompt check
+    # (task 364 re-check N7). wait still reaps the child.
+    disown "$pid" 2>/dev/null || true
 }
 
 # The app's health verdict polls for 30 s (EngineHealthCheck.verify);

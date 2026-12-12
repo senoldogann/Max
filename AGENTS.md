@@ -105,9 +105,13 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   checkout. OLD is built from the newest `stable-YYYYMMDD` tag's own checkout (a build installed on the
   owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only `stable-20261211` and
   later are supported as OLD. OLD is installed by its own installer code compiled from that checkout, seeded
-  with real-shaped data through its public API, upgraded by NEW's installer, and every seeded row is compared
-  field by field afterwards; what the smoke cannot cover (attachments, push tokens, vault entries) prints as
-  a `skip -` line instead of passing silently. It needs Internet access (the first install downloads the
+  with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
+  field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
+  the values in `settings.json`, both memory files, and the problem report's stored row and screenshot file.
+  What the smoke cannot cover prints as a `skip -` line instead of passing silently: attachments, push
+  tokens and `push_environment`, vault entries, runs and run events, policy challenges, and the derived
+  fields it ignores by name (device `last_seen_at`/`current`, schedule `blocked`, env/default settings). It
+  needs Internet access (the first install downloads the
   pinned Python and locked dependencies) and `swiftc` from Xcode. `UPGRADE_SMOKE_KEEP=1` keeps the scratch
   directory for debugging (task 364).
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.

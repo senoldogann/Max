@@ -81,16 +81,17 @@ def build_matches(version: JsonObject, expected_build: str) -> bool:
     return optional_text(version, "engine_version") == expected_build
 
 
-def connect(base_url: str, token: str, expect_api: int | None = None) -> Client:
+def connect(base_url: str, token: str, expect_api: int) -> Client:
     """Ask the engine for its version first; every later request sends that
-    API version. With expect_api, an engine reporting another version is
-    refused here, as the app refuses it (EngineHealthCheck.verify)."""
+    API version. An engine reporting another version than the app
+    expects is refused here, as the app refuses it
+    (EngineHealthCheck.verify)."""
     root = base_url.rstrip("/")
     version = as_object(
         http_json("GET", root + "/v1/version", None, {"Authorization": f"Bearer {token}"})
     )
     api_version = integer(version, "api_version")
-    if expect_api is not None and api_version != expect_api:
+    if api_version != expect_api:
         raise ApiError(
             f"engine reports api_version {api_version}, the app expects {expect_api}; "
             "the app would refuse this engine and roll it back"

@@ -51,8 +51,12 @@ reserve_ports || { echo "error: reserving loopback ports" >&2; exit 1; }
 start_engine ""
 wait_health || { echo "error: the installed engine did not answer its health check" >&2; exit 1; }
 health="$(curl --noproxy '*' -fsS --max-time 1 "$endpoint/v1/health")"
+# The token goes in a 0600 header file, not on curl's command line,
+# where ps would show it (task 364 re-check N9).
+printf 'Authorization: Bearer %s\n' "$(cat "$root/local-device-token")" >"$scratch/auth-header"
+chmod 600 "$scratch/auth-header"
 version="$(curl --noproxy '*' -fsS --max-time 1 \
-    -H "Authorization: Bearer $(cat "$root/local-device-token")" "$endpoint/v1/version")"
+    -H @"$scratch/auth-header" "$endpoint/v1/version")"
 published="$(/usr/bin/awk -F '"' '/^version = "/ { print $2; exit }' "$engine/pyproject.toml")"
 "$python" - "$health" "$version" "$published" "$first" <<'PY'
 import json

@@ -24,7 +24,7 @@ from upgrade_json import (
     text_map,
 )
 
-MANIFEST_VERSION = 2
+MANIFEST_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -48,12 +48,15 @@ class Manifest:
     approvals: list[JsonObject]
     policy: Policy
     goals: list[JsonObject]
+    ideas: list[JsonObject]
     schedules: list[JsonObject]
     devices: list[JsonObject]
     settings_file: dict[str, Json]
     settings_problem: str | None
     memory_sha256: dict[str, str]
     report_body: JsonObject | None
+    report_row: JsonObject | None
+    report_screenshot_sha256: str | None
     skips: list[str]
 
 
@@ -67,12 +70,43 @@ def _short(value: Json) -> str:
     return rendered if len(rendered) <= 80 else rendered[:77] + "..."
 
 
+def _value_differences(
+    path: str, before: Json, now: Json, problems: list[str], added_fields: set[str]
+) -> None:
+    """Compare one value type-strictly, recursing into objects and lists.
+
+    Python ``==`` would pass ``enabled: 1`` for ``true`` and ``2.0`` for
+    ``2``, which the Swift decoder rejects (task 364 re-check N3): bool
+    is not int and int is not float here. A key only the new engine
+    serves, at any depth, is an added field, not a problem.
+    """
+    if isinstance(before, dict) and isinstance(now, dict):
+        for key, value in before.items():
+            child = f"{path}.{key}" if path else key
+            if key not in now:
+                problems.append(f"field {child} is gone (was {_short(value)})")
+            else:
+                _value_differences(child, value, now[key], problems, added_fields)
+        added_fields |= {f"{path}.{key}" if path else key for key in set(now) - set(before)}
+        return
+    if isinstance(before, list) and isinstance(now, list):
+        if len(before) != len(now):
+            problems.append(f"field {path} changed length {len(before)} -> {len(now)}")
+            return
+        for index, (old, new) in enumerate(zip(before, now, strict=True)):
+            _value_differences(f"{path}[{index}]", old, new, problems, added_fields)
+        return
+    if type(before) is not type(now) or before != now:
+        problems.append(f"field {path} changed {_short(before)} -> {_short(now)}")
+
+
 def row_differences(before: list[JsonObject], now: list[JsonObject]) -> tuple[list[str], list[str]]:
     """Compare two row sets by id: (problems, fields only the new rows have).
 
-    Every field of a seeded row must survive with the same value; a row
-    added or lost, a field removed or changed, is a problem naming the
-    id and field. A field only the new engine serves is listed apart.
+    Every field of a seeded row must survive with the same value and
+    type; a row added or lost, a field removed or changed, is a problem
+    naming the id and field. A field only the new engine serves, at any
+    depth, is listed apart.
     """
     problems: list[str] = []
     added_fields: set[str] = set()
@@ -83,15 +117,11 @@ def row_differences(before: list[JsonObject], now: list[JsonObject]) -> tuple[li
         if current is None:
             problems.append(f"id {row_id(row)} is gone")
             continue
-        for key, value in row.items():
-            if key not in current:
-                problems.append(f"id {row_id(row)}: field {key} is gone (was {_short(value)})")
-            elif current[key] != value:
-                problems.append(
-                    f"id {row_id(row)}: field {key} changed {_short(value)} -> "
-                    f"{_short(current[key])}"
-                )
-        added_fields |= set(current) - set(row)
+        row_problems: list[str] = []
+        row_added: set[str] = set()
+        _value_differences("", row, current, row_problems, row_added)
+        problems += [f"id {row_id(row)}: {problem}" for problem in row_problems]
+        added_fields |= row_added
     for row in now:
         if row_id(row) not in before_ids:
             problems.append(f"id {row_id(row)} appeared")
@@ -112,12 +142,15 @@ def manifest_to_json(manifest: Manifest) -> JsonObject:
             "choices": dict[str, Json](manifest.policy.choices),
         },
         "goals": list[Json](manifest.goals),
+        "ideas": list[Json](manifest.ideas),
         "schedules": list[Json](manifest.schedules),
         "devices": list[Json](manifest.devices),
         "settings_file": dict(manifest.settings_file),
         "settings_problem": manifest.settings_problem,
         "memory_sha256": dict[str, Json](manifest.memory_sha256),
         "report_body": manifest.report_body,
+        "report_row": manifest.report_row,
+        "report_screenshot_sha256": manifest.report_screenshot_sha256,
         "skips": list[Json](manifest.skips),
     }
 
@@ -142,12 +175,15 @@ def manifest_from_json(value: Json) -> Manifest:
             revision=integer(policy, "revision"), choices=text_map(field(policy, "choices"))
         ),
         goals=objects(field(item, "goals")),
+        ideas=objects(field(item, "ideas")),
         schedules=objects(field(item, "schedules")),
         devices=objects(field(item, "devices")),
         settings_file=as_object(field(item, "settings_file")),
         settings_problem=optional_text(item, "settings_problem"),
         memory_sha256=text_map(field(item, "memory_sha256")),
         report_body=optional_object(item, "report_body"),
+        report_row=optional_object(item, "report_row"),
+        report_screenshot_sha256=optional_text(item, "report_screenshot_sha256"),
         skips=text_list(field(item, "skips")),
     )
 

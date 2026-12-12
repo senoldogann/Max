@@ -1,0 +1,171 @@
+"""The upgrade test's pure comparisons (task 364).
+
+Split from seed_upgrade_data.py so each file stays under the line
+limit. Every problem is its own check line: a red upgrade run names
+everything that changed, with no cap hiding the important one (task
+364 re-check N4).
+"""
+
+from dataclasses import dataclass
+
+from upgrade_client import build_matches
+from upgrade_data import POLICY_CHOICES
+from upgrade_json import JsonObject, optional_text
+from upgrade_manifest import Manifest, row_differences
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    ok: bool
+    detail: str
+
+
+def report(checks: list[Check]) -> int:
+    """Print one line per check; the number of failures."""
+    for check in checks:
+        detail = f" ({check.detail})" if check.detail and not check.ok else ""
+        print(f"{'ok' if check.ok else 'FAIL'} - {check.name}{detail}")
+    return sum(0 if check.ok else 1 for check in checks)
+
+
+def _problem_checks(name: str, problems: list[str]) -> list[Check]:
+    """One ok line, or one FAIL line per problem, uncapped."""
+    if not problems:
+        return [Check(name, True, "")]
+    return [Check(name, False, problem) for problem in problems]
+
+
+def build_check(version: JsonObject, expect_build: str) -> Check:
+    """The app's build-match rule on the version reply."""
+    return Check(
+        "version reports the expected build",
+        build_matches(version, expect_build),
+        f"expected {expect_build}, got "
+        f"build {optional_text(version, 'engine_build')!r} "
+        f"version {optional_text(version, 'engine_version')!r}",
+    )
+
+
+def _rows_check(name: str, before: list[JsonObject], now: list[JsonObject]) -> list[Check]:
+    problems, added_fields = row_differences(before, now)
+    checks = _problem_checks(name, problems)
+    checks += [
+        Check(f"new field {name.split()[0]}.{added} (added by the new engine)", True, "")
+        for added in added_fields
+    ]
+    return checks
+
+
+def _messages_check(before: Manifest, now: Manifest) -> list[Check]:
+    now_by_id = {str(item.row.get("id")): item for item in now.conversations}
+    problems: list[str] = []
+    added_fields: set[str] = set()
+    for item in before.conversations:
+        current = now_by_id.get(str(item.row.get("id")))
+        if current is None:
+            continue  # the conversations check names the lost id
+        order_before = [str(row.get("id")) for row in item.messages]
+        order_now = [str(row.get("id")) for row in current.messages]
+        if order_before != order_now:
+            problems.append(
+                f"conversation {str(item.row.get('id'))[:8]}: message order or count changed "
+                f"({len(order_before)} -> {len(order_now)})"
+            )
+        found, added = row_differences(item.messages, current.messages)
+        problems += found
+        added_fields |= set(added)
+    checks = _problem_checks("messages unchanged", problems)
+    checks += [
+        Check(f"new field messages.{added} (added by the new engine)", True, "")
+        for added in sorted(added_fields)
+    ]
+    return checks
+
+
+def _policy_checks(before: Manifest, now: Manifest) -> list[Check]:
+    problems: list[str] = []
+    if now.policy.revision != before.policy.revision:
+        problems.append(f"revision {before.policy.revision} -> {now.policy.revision}")
+    for category, choice in before.policy.choices.items():
+        current = now.policy.choices.get(category)
+        if current != choice:
+            problems.append(f"category {category}: {choice} -> {current}")
+    for category, choice in POLICY_CHOICES.items():
+        if now.policy.choices.get(category) != choice:
+            problems.append(f"explicit choice {category} is not {choice}")
+    checks = _problem_checks("explicit Ask/Block choices unchanged", problems)
+    for category in sorted(set(now.policy.choices) - set(before.policy.choices)):
+        choice = now.policy.choices[category]
+        checks.append(
+            Check(
+                f"new category {category} (inherit)",
+                choice == "inherit",
+                f"added with choice {choice}, not inherit",
+            )
+        )
+    return checks
+
+
+def _settings_checks(before: Manifest, now: Manifest) -> list[Check]:
+    problems: list[str] = []
+    if now.settings_problem != before.settings_problem:
+        problems.append(
+            f"settings file problem {before.settings_problem!r} -> {now.settings_problem!r}"
+        )
+    for key, value in before.settings_file.items():
+        if now.settings_file.get(key) != value:
+            problems.append(f"{key}: {value!r} -> {now.settings_file.get(key)!r}")
+    return _problem_checks("settings.json values unchanged", problems)
+
+
+def report_checks(
+    before: Manifest, row: JsonObject | None, screenshot_sha256: str | None
+) -> list[Check]:
+    """The stored report row and screenshot file, compared before any
+    re-PUT can repair them (task 364 re-check N1)."""
+    problems: list[str] = []
+    if before.report_row is None or row is None:
+        problems.append("the manifest or the data directory holds no report row")
+    else:
+        for key, value in before.report_row.items():
+            if type(row.get(key)) is not type(value) or row.get(key) != value:
+                problems.append(f"{key}: {value!r} -> {row.get(key)!r}")
+    if before.report_screenshot_sha256 != screenshot_sha256:
+        problems.append(
+            f"screenshot sha256 {str(before.report_screenshot_sha256)[:12]} -> "
+            f"{str(screenshot_sha256)[:12]}"
+        )
+    return _problem_checks("problem report row and screenshot unchanged", problems)
+
+
+def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:
+    checks: list[Check] = []
+    checks += _rows_check(
+        "conversations unchanged",
+        [item.row for item in before.conversations],
+        [item.row for item in now.conversations],
+    )
+    checks += _messages_check(before, now)
+    checks += _rows_check("approvals unchanged", before.approvals, now.approvals)
+    checks += _policy_checks(before, now)
+    checks += _rows_check("goals unchanged", before.goals, now.goals)
+    checks += _rows_check("ideas unchanged", before.ideas, now.ideas)
+    schedule_problems, schedule_added = row_differences(before.schedules, now.schedules)
+    schedules_enabled = sorted(row.get("enabled") is True for row in now.schedules)
+    if schedules_enabled != [False, True]:
+        schedule_problems.append(f"enabled flags {schedules_enabled}, expected one off and one on")
+    checks += _problem_checks("schedules unchanged, one switched off", schedule_problems)
+    checks += [
+        Check(f"new field schedules.{added} (added by the new engine)", True, "")
+        for added in schedule_added
+    ]
+    checks += _rows_check("devices unchanged", before.devices, now.devices)
+    checks += _settings_checks(before, now)
+    memory_problems = [
+        f"{name}: {digest[:12]} -> {now.memory_sha256.get(name, '')[:12]}"
+        for name, digest in before.memory_sha256.items()
+        if now.memory_sha256.get(name) != digest
+    ]
+    checks += _problem_checks("memory files unchanged", memory_problems)
+    return checks

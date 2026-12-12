@@ -204,11 +204,15 @@ wait_health || fail "OLD did not answer its health check (daemon log above)"
 finish_old_install || fail "finishing OLD's install"
 "$python" "$seed" seed --base-url "$endpoint" \
     --token-file "$root/local-device-token" --manifest "$manifest" \
-    --paired-token-file "$paired_token" --expect-api "$old_api" || fail "seeding OLD"
+    --paired-token-file "$paired_token" --expect-api "$old_api" \
+    --data-dir "$root" || fail "seeding OLD"
 stop_engine || fail "stopping OLD after seeding"
 # A scripted engine refuses to store schedules, so they are seeded in a
-# second start of OLD under its real provider name; nothing fires and
-# no provider is called (placeholder executable).
+# second start of OLD under its real provider name. The schedules do
+# not fire, but that start runs the ideas job, which calls the provider
+# executable (a placeholder, so nothing is reached) and adds its
+# conversation and ideas; seed-schedules waits for that run to settle
+# and the snapshot compares the ideas too.
 start_engine ""
 wait_health || fail "OLD did not answer its health check under its real provider name (daemon log above)"
 "$python" "$seed" seed-schedules --base-url "$endpoint" \
@@ -278,7 +282,7 @@ check "NEW started, health verdict in, marker cleared"
     --token-file "$root/local-device-token" --manifest "$manifest" \
     --paired-token-file "$paired_token" --expect-api "$new_api" \
     --tailnet-port "$tailnet" --expect-build "$new_build" \
-    || fail "verifying the upgraded data"
+    --data-dir "$root" || fail "verifying the upgraded data"
 stop_engine || fail "stopping NEW after verifying"
 
 schema_after="$("$python" -I - "$root/maxd.sqlite3" <<'PY'

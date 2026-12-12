@@ -59,6 +59,7 @@ include = [
     # The upgrade smoke's seed scripts (task 364): standard library only,
     # run under the installed engine's Python against the old build too.
     "scripts/seed_upgrade_data.py",
+    "scripts/upgrade_checks.py",
     "scripts/upgrade_client.py",
     "scripts/upgrade_data.py",
     "scripts/upgrade_json.py",
