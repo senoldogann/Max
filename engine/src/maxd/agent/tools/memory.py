@@ -144,6 +144,9 @@ class MemoryTools:
         self._changed: Callable[[int], None] | None = None
         self._soul_changed: Callable[[str], None] | None = None
         self._written: OrderedDict[tuple[str, MemoryFile], str] = OrderedDict()
+        #: (run, revision) pairs handed MEMORY.md's full text because the
+        #: prompt copy was truncated; their next write may proceed.
+        self._handed_full: OrderedDict[tuple[str, str], None] = OrderedDict()
 
     def on_memory_change(self, callback: Callable[[int], None]) -> None:
         """Call ``callback`` with MEMORY.md's size after every successful tool change."""
@@ -192,6 +195,8 @@ class MemoryTools:
             return ToolResult(_UNREADABLE, True)
         if current.revision != request.revision:
             return changed_result(request.file, current)
+        if request.file == "memory" and self._prompt_copy_truncated(run, current, previous):
+            return self._full_text_result(current)
         # Off the loop: comparing even bounded texts can take a while.
         change = await asyncio.to_thread(line_change, previous, request.content)
         if request.file == "soul" and not change_fits_card(change):
@@ -215,6 +220,38 @@ class MemoryTools:
             )
             return ToolResult(_UNWRITABLE, True)
         return self._written_result(run, request.file, outcome.written)
+
+    def _prompt_copy_truncated(
+        self, run: RunContext, current: MemorySnapshot, previous: str
+    ) -> bool:
+        """Whether this write must first be handed the full MEMORY.md.
+
+        Over the 16 KiB budget the prompt copy is head/tail truncated,
+        so a whole-file write from it would silently drop the middle.
+        The first write naming the current revision gets the full text
+        back and writes nothing; the next write naming that revision
+        proceeds. Under budget nothing changes.
+        """
+        if len(previous.strip().encode("utf-8")) <= MEMORY_BUDGET_BYTES:
+            return False
+        key = (run.run_id, current.revision)
+        if key in self._handed_full:
+            return False
+        self._handed_full[key] = None
+        while len(self._handed_full) > WRITES_REMEMBERED:
+            _ = self._handed_full.popitem(last=False)
+        return True
+
+    def _full_text_result(self, current: MemorySnapshot) -> ToolResult:
+        handed = changed_result("memory", current)
+        return ToolResult(
+            "MEMORY.md is over the 16 KiB prompt budget, so your prompt copy was "
+            "truncated and nothing was written yet. Its full current text is "
+            f"below, revision {current.revision}. Apply your change to this text "
+            f'and call memory_write again with revision="{current.revision}".\n\n'
+            + handed.text.split("\n\n", 1)[1],
+            True,
+        )
 
     def _replace(self, run_id: str, request: _Write) -> _Replaced | _Stale:
         """On a worker thread: replace the file while it still has the revision

@@ -409,7 +409,18 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
   device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
   not merged or overwritten. Owner edits are logged by file and byte count only.
-  A search index is added only when MEMORY.md no longer fits the budget.
+  A search index is added only when MEMORY.md no longer fits the budget. The prompt copy of
+  MEMORY.md is capped at that 16 KiB budget: over it, the first 75% and last 25% stay, cut on line
+  boundaries around a marker naming the omitted bytes, and a whole-file `memory_write` is first
+  handed the full current text and its revision (writing nothing) so the middle is never dropped
+  silently; the next write naming that revision proceeds. Under budget the prompt is unchanged.
+  `memory_recall(query)` searches past chats over the folded message text (migration 15, Turkish
+  folding included): terms must all match in a chat, falling back to any term; at most five chats,
+  newest activity first, each with its live title, last-activity date and up to three short
+  snippets, the whole result fenced as untrusted excerpts and capped at 6,000 characters. The
+  current chat, scheduled-run chats and engine conversations (tidy, ideas) are excluded. It is in
+  the Memory category, so a Memory Block refuses it, but it never asks. No summaries are stored;
+  they become a later version only if recall quality falls short.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
   APNs environment of its build with its push token, so

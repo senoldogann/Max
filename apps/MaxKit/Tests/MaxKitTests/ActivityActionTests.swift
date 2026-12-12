@@ -64,6 +64,7 @@ final class ActivityActionTests: XCTestCase {
             (.usedMac, "Used your Mac", "Mac’ini kullandı"),
             (.readGoals, "Looked at your goals", "Hedeflerine baktı"),
             (.updatedGoals, "Updated your goals", "Hedeflerini güncelledi"),
+            (.readMemory, "Looked at past chats", "Geçmiş sohbetlere baktı"),
             (.updatedMemory, "Updated its memory", "Hafızasını güncelledi"),
             (.replied, "Replied", "Yanıtladı"),
         ]

@@ -2151,6 +2151,7 @@
                 "used_mac",
                 "read_goals",
                 "updated_goals",
+                "read_memory",
                 "updated_memory",
                 "replied"
               ]

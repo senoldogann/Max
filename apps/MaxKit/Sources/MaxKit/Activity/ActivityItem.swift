@@ -40,6 +40,7 @@ public enum ActivityActionKind: String, Codable, CaseIterable, Sendable {
     case usedMac = "used_mac"
     case readGoals = "read_goals"
     case updatedGoals = "updated_goals"
+    case readMemory = "read_memory"
     case updatedMemory = "updated_memory"
     case replied
 }
@@ -304,6 +305,7 @@ public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> 
     case .usedMac: return word("Used your Mac")
     case .readGoals: return word("Looked at your goals")
     case .updatedGoals: return word("Updated your goals")
+    case .readMemory: return word("Looked at past chats")
     case .updatedMemory: return word("Updated its memory")
     case .replied: return word("Replied")
     }

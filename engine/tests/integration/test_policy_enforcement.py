@@ -25,6 +25,7 @@ from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools
+from maxd.agent.tools.recall import RecallTools
 from maxd.api.app import create_app_with_approvals
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -154,6 +155,23 @@ def test_blocked_memory_write_leaves_the_file_unchanged(tmp_path: Path) -> None:
         )
         assert result.is_error and "Blocked by permissions: memory" in result.text
         assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+    asyncio.run(scenario())
+
+
+def test_memory_recall_never_asks_but_a_memory_block_refuses_it(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        tools = RecallTools(fixture.settings.database_path, fixture.gate).registry()
+        run = fixture.run("full_auto")
+        fixture.set_policy("memory", "ask")
+        asked = await tools.call(run, "memory_recall", {"query": "tea"})
+        assert not asked.is_error
+        assert fixture.store.list(["pending"], 10) == []
+        fixture.set_policy("memory", "block")
+        refused = await tools.call(run, "memory_recall", {"query": "tea"})
+        assert refused.is_error and "Blocked by permissions: memory" in refused.text
+        assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())
 
