@@ -25,6 +25,14 @@ final class DrawerCoverageTests: XCTestCase {
         XCTAssertFalse(DrawerCoveredControl.keepsComposerFocus(drawerOpen: true))
     }
 
+    /// Found in the Simulator pass of PR #305: with the drawer open, the composer's text view, the
+    /// menu circle and the tab bar were listed in the accessibility snapshot; the open drawer's
+    /// layer now carries the modal trait so VoiceOver stays inside it.
+    func testTheDrawerLayerIsModalOnlyWhileTheDrawerIsOpen() {
+        XCTAssertEqual(DrawerLayout.drawerLayerTraits(isDrawerOpen: true), .isModal)
+        XCTAssertEqual(DrawerLayout.drawerLayerTraits(isDrawerOpen: false), [])
+    }
+
     /// The scrim's close element covers the strip beside the drawer, never the whole screen.
     func testTheCloseTargetCoversOnlyTheStripBesideTheDrawer() {
         XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: 400), 64, accuracy: 0.01)

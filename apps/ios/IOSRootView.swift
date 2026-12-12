@@ -77,13 +77,7 @@ struct IOSRootView: View {
             }
             ZStack(alignment: .leading) {
                 mainScreen
-                if isDrawerPresented {
-                    drawerScrim
-                }
-                MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
-                if isDrawerPresented {
-                    drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
-                }
+                drawerLayer
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
@@ -148,6 +142,23 @@ struct IOSRootView: View {
             .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
+    }
+
+    /// The scrim, the live screen's corners and the drawer, in that order. While the drawer is
+    /// open the layer is modal for VoiceOver, so the scrim's "Close the menu" element and the
+    /// drawer are all it reaches (task 301).
+    private var drawerLayer: some View {
+        ZStack(alignment: .leading) {
+            if isDrawerPresented {
+                drawerScrim
+            }
+            MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
+            if isDrawerPresented {
+                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(DrawerLayout.drawerLayerTraits(isDrawerOpen: isDrawerPresented))
     }
 
     /// How far the live screen and its corners slide right: the drawer's width while it is open.

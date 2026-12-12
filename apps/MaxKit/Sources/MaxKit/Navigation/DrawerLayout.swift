@@ -33,6 +33,17 @@ public enum DrawerLayout {
         isDrawerOpen ? openCornerRadius : 0
     }
 
+    /// The traits of the layer that holds the scrim, the screen's corners and the drawer: modal
+    /// while the drawer is open, so VoiceOver reaches only the drawer and the scrim's "Close the
+    /// menu" element, and nothing of the live screen behind them (task 301).
+    ///
+    /// The modal trait is the container-level guard beside the live screen's own hidden flag. A
+    /// flag set on UIKit containers inside the tab view does not help: SwiftUI's hosting view
+    /// vends the tab view's elements past them.
+    public static func drawerLayerTraits(isDrawerOpen: Bool) -> AccessibilityTraits {
+        isDrawerOpen ? .isModal : []
+    }
+
     /// The black scrim's opacity over the live screen. Light mode keeps the light dim; dark mode
     /// dims harder, because a light dim over the black chat leaves it at full brightness.
     public static func scrimOpacity(for colorScheme: ColorScheme) -> Double {
