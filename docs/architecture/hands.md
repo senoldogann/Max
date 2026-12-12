@@ -73,16 +73,17 @@ sits, a trailing newline, the choice between synonyms, the order of bullets. A c
 tainted keeps the rule memory had before taint: a SOUL.md change must fit the card with its added lines
 compared whitespace-collapsed (hidden and control characters still refused) and its removed lines by
 length; MEMORY.md, `memory_append`, goal and schedule writes are not checked. So the emoji costs above
-apply to a SOUL.md addition that is not tainted too: ❤️ must be written without U+FE0F, and a ZWJ
-sequence, a keycap, a subdivision flag, a private-use character or an emoji newer than the engine's
-Unicode version cannot be added to SOUL.md by the agent at all. Each `memory_write` refusal names its
-reason; `memory_append`, goal and schedule refusals share one text that lists every rule. The prompt copy
-strips more than it shows, so any rewrite from it, or from the copy a revision conflict returns, drops
-characters from the file on disk without the owner seeing it: a MEMORY.md write that is not tainted (no
-card), a tainted one, a SOUL.md write (whose card shows `I ❤️ tea` removed and `I ❤ tea` added, which
-look alike) and the nightly tidy. ❤️ becomes ❤, and from the prompt copy private-use characters and emoji
-newer than the engine's Unicode version are lost. A replace and a tidy each keep a backup of the file
-they replace. Every prompt read of SOUL.md and MEMORY.md strips the
+apply to a SOUL.md addition that is not tainted too: ❤️ and a keycap (1️⃣) must be written without
+U+FE0F, and a ZWJ sequence, a subdivision flag, a private-use character or an emoji newer than the
+engine's Unicode version cannot be added to SOUL.md by the agent at all. Each `memory_write` refusal
+names its reason; `memory_append`, goal and schedule refusals share one text that lists every rule. The
+prompt copy strips more than it shows, so any rewrite from it, or from the copy a revision conflict
+returns, drops characters from the file on disk without the owner seeing it: a MEMORY.md write that is
+not tainted (no card unless Memory is set to Ask), a tainted one and a SOUL.md write (whose card shows
+`I ❤️ tea` removed and `I ❤ tea` added, which look alike). The nightly tidy drops them too: it
+rewrites from its own copy, which strips the hidden set. ❤️ becomes ❤, and from the prompt copy
+private-use characters and emoji newer than the engine's Unicode version are lost. A replace and a tidy
+each keep a backup of the file they replace. Every prompt read of SOUL.md and MEMORY.md strips the
 hidden set -- the system prompt copy strips Unicode category C as well, except newline and tab -- so text
 stored before this check, or written by hand, cannot carry it into a later chat either. A stored-text
 approval (memory, goal and schedule writes, the SOUL.md write among them) has no Allow action on a
