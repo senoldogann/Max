@@ -22,7 +22,14 @@ struct MaxIOSApp: App {
                 // Every switch gets a green track: the ink tint would put the
                 // white knob on a near-white track in dark mode.
                 .toggleStyle(.maxSwitch)
-                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+                // The window carries the choice, not `preferredColorScheme`:
+                // an open sheet keeps the scheme it was presented with, and
+                // only a window-level override follows every change and hands
+                // the window back to the system on "System" (task 217).
+                .background {
+                    WindowAppearance(choice: appearance.settings.mode)
+                        .allowsHitTesting(false)
+                }
         }
     }
 }
