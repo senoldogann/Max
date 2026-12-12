@@ -288,4 +288,66 @@ MIGRATIONS: tuple[str, ...] = (
     """
     ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);
     """,
+    # Migration 20 (task 308, vault 3): metadata rows for vault entries
+    # (docs/vault.md (a)). Values live only in the Keychain, reached
+    # through the signed helper; this table never holds a value, a length,
+    # or anything that names a Keychain item: `id` is the opaque
+    # model-visible ref, `keychain_account` is a separate random account
+    # mapped only here. Only passwords carry a host, in canonical form
+    # (lowercase ASCII, no port, no scheme); cards bind to the merchant
+    # at fill time and carry no host. A card row always carries its
+    # last4; brand is NULL when the helper could not determine one.
+    # Additive only.
+    """
+    CREATE TABLE vault_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL
+            CHECK (kind IN ('password', 'card', 'address', 'personal_info')),
+        label TEXT NOT NULL,
+        host TEXT,
+        username_hint TEXT,
+        card_brand TEXT,
+        card_last4 TEXT,
+        source TEXT NOT NULL CHECK (source IN ('chrome', 'owner')),
+        keychain_account TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_used_at TEXT,
+        CHECK (id <> keychain_account),
+        CHECK (
+            (kind = 'password' AND host IS NOT NULL)
+            OR (kind <> 'password' AND host IS NULL)
+        ),
+        CHECK (
+            host IS NULL
+            OR (
+                host = lower(host)
+                AND host NOT GLOB '*[^a-z0-9.-]*'
+                AND substr(host, 1, 1) <> '.'
+                AND substr(host, -1) <> '.'
+                AND length(host) BETWEEN 1 AND 253
+            )
+        ),
+        CHECK (username_hint IS NULL OR kind = 'password'),
+        CHECK (
+            card_brand IS NULL
+            OR card_brand IN (
+                'visa', 'mastercard', 'amex', 'discover', 'jcb',
+                'diners', 'unionpay', 'maestro', 'mir', 'troy'
+            )
+        ),
+        CHECK (
+            (kind = 'card' AND card_last4 IS NOT NULL)
+            OR (kind <> 'card' AND card_brand IS NULL AND card_last4 IS NULL)
+        ),
+        CHECK (
+            card_last4 IS NULL
+            OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
+        )
+    );
+    CREATE INDEX vault_entries_host_kind ON vault_entries(host, kind);
+    CREATE UNIQUE INDEX vault_entries_password_login
+        ON vault_entries(host, COALESCE(username_hint, ''))
+        WHERE kind = 'password';
+    """,
 )

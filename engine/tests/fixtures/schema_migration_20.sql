@@ -67,6 +67,20 @@ CREATE INDEX schedules_goal_id ON schedules(goal_id);
 -- index sqlite_autoindex_schedules_1 on schedules
 -- (implicit);
 
+-- index sqlite_autoindex_vault_entries_1 on vault_entries
+-- (implicit);
+
+-- index sqlite_autoindex_vault_entries_2 on vault_entries
+-- (implicit);
+
+-- index vault_entries_host_kind on vault_entries
+CREATE INDEX vault_entries_host_kind ON vault_entries(host, kind);
+
+-- index vault_entries_password_login on vault_entries
+CREATE UNIQUE INDEX vault_entries_password_login
+        ON vault_entries(host, COALESCE(username_hint, ''))
+        WHERE kind = 'password';
+
 -- table approvals on approvals
 CREATE TABLE "approvals" (
         id TEXT PRIMARY KEY NOT NULL,
@@ -224,3 +238,51 @@ CREATE TABLE schedules (
 
 -- table sqlite_sequence on sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq);
+
+-- table vault_entries on vault_entries
+CREATE TABLE vault_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL
+            CHECK (kind IN ('password', 'card', 'address', 'personal_info')),
+        label TEXT NOT NULL,
+        host TEXT,
+        username_hint TEXT,
+        card_brand TEXT,
+        card_last4 TEXT,
+        source TEXT NOT NULL CHECK (source IN ('chrome', 'owner')),
+        keychain_account TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_used_at TEXT,
+        CHECK (id <> keychain_account),
+        CHECK (
+            (kind = 'password' AND host IS NOT NULL)
+            OR (kind <> 'password' AND host IS NULL)
+        ),
+        CHECK (
+            host IS NULL
+            OR (
+                host = lower(host)
+                AND host NOT GLOB '*[^a-z0-9.-]*'
+                AND substr(host, 1, 1) <> '.'
+                AND substr(host, -1) <> '.'
+                AND length(host) BETWEEN 1 AND 253
+            )
+        ),
+        CHECK (username_hint IS NULL OR kind = 'password'),
+        CHECK (
+            card_brand IS NULL
+            OR card_brand IN (
+                'visa', 'mastercard', 'amex', 'discover', 'jcb',
+                'diners', 'unionpay', 'maestro', 'mir', 'troy'
+            )
+        ),
+        CHECK (
+            (kind = 'card' AND card_last4 IS NOT NULL)
+            OR (kind <> 'card' AND card_brand IS NULL AND card_last4 IS NULL)
+        ),
+        CHECK (
+            card_last4 IS NULL
+            OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
+        )
+    );
