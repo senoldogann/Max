@@ -114,19 +114,39 @@ as a one-element set, preserving IDs, status, timestamps and device decisions; o
 stored events adapt on read to `[category]`, without rewriting the event log.
 Unknown categories never allow execution.
 
-At start, bind the stored mode and policy revision to the run. The decision for
-an in-flight run can narrow but not broaden: compare the start rule against the
-current one. The mode is part of that rule: a chat or schedule narrowed from
-Full Auto to Ask Risky mid-run asks for the run's remaining risky steps, and a
-mode loosened mid-run does not broaden the run already in progress. `GateDecision.live` must check the policy revision as well as the
-existing target/authority checks after waits and immediately before each action.
-If a revision changes, reclassify the resolved target and check the new policy
-before dispatch; never replay an action. A new Block expires pending cards in the
-affected category, invalidates the run's scoped grants there, and wakes the waiter
-without dispatch. Show the result as a localized event or Activity row:
-“Blocked by permissions: Mac control” /
-“İzinler tarafından engellendi: Mac kontrolü.” Keep raw tool errors out of that
-user-facing path. Work already dispatched cannot be undone.
+When a run is claimed, its stored mode and its start rule are bound
+together in one transaction and held in memory for the run's life. The
+start rule is not a policy revision: it is every category's effective
+result (Allow, Ask or Block) under the bound mode at that moment. The
+revision only guards `PATCH` concurrency; no gate check compares it.
+Each check re-evaluates the whole decision category by category: the
+result is the stricter of the start rule and the current rule, where
+the current rule is the policy read fresh under the run's current
+mode. For a scheduled run the current mode is the stricter of the
+schedule's mode and its conversation's mode, so narrowing either one
+mid-run narrows the run. A decision for an in-flight run can therefore
+narrow but not broaden: a chat or schedule narrowed from Full Auto to
+Ask Risky mid-run asks for the run's remaining risky steps, and a mode
+or category loosened mid-run does not broaden the run already in
+progress. A run with no start rule refuses categorized tools; there is
+no fallback, and a category missing from the start rule counts as
+Block. An unreadable policy at claim time binds Block for every
+category. The provider's own web search follows the same rule: it is
+offered only when the start rule did not block Web browsing and the
+policy read when the run's tool lease is taken still allows it.
+`GateDecision.live` re-evaluates the whole decision the same way after
+waits and immediately before each step of a multi-step act, against
+the baseline the decision was made under: a step that would now Block
+refuses with the Block reason, and a step that would now Ask refuses
+as permissions changed, so the next call opens the card; an approved
+card's baseline is Ask, so the approval itself never trips it. Never
+replay an action. A new Block expires pending cards in the affected
+category, invalidates the run's scoped grants there, and wakes the
+waiter without dispatch. Show the result as a localized event or
+Activity row: “Blocked by permissions: Mac control” /
+“İzinler tarafından engellendi: Mac kontrolü.” Keep raw tool errors
+out of that user-facing path. Work already dispatched cannot be
+undone.
 
 Keep existing desktop batching when the effective result is Allow. When Mac control is
 Ask, separate the steps at protected points so a changed target cannot inherit an old

@@ -6,7 +6,8 @@ risk category, and Block beats Ask, which beats Allow, across them. An
 explicit Ask or Block applies in Full Auto too. A run in progress takes
 the stricter of its start rule (bound with its mode when it was
 claimed, task 386) and the current rule -- the current policy under
-the conversation's or schedule's current mode -- so a mid-run loosening
+the run's current mode (for a scheduled run, the stricter of the
+schedule's mode and its conversation's) -- so a mid-run loosening
 never widens it and a narrowing applies at once. A run without a start
 rule refuses categorized tools; there is no fallback. A SOUL.md write
 always asks unless blocked, and so does a memory, goal or schedule
@@ -15,6 +16,8 @@ category for that check (task 319). An unreadable policy fails closed
 for categorized tools, and ``live`` re-evaluates the whole decision
 before each step of a multi-step act, refusing with a typed reason.
 """
+
+import logging
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
@@ -47,10 +50,14 @@ _RISK: dict[RiskCategory, CategoryId] = {
 
 _ENDED = "This run has ended. The action was not taken."
 _CHANGED = (
-    "Permissions changed while this was running, so nothing further was done. "
-    "Call the tool again; that call will ask the owner."
+    "Permissions changed while this was running. Steps already done stay done; "
+    "nothing further was done. To go on, call the tool again with only the steps "
+    "not yet taken; that call will ask the owner."
 )
+
 _RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
+
+logger = logging.getLogger(__name__)
 
 
 #: Goal and schedule writes have no category of their own; while the
@@ -111,6 +118,13 @@ def _blocked_reason(category: CategoryId) -> str:
     return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
 
 
+def _no_start_rule_reason(category: CategoryId) -> str:
+    return (
+        "This run started without a permission start rule, so this is "
+        f"blocked ({category}). Do not retry this or an equivalent action."
+    )
+
+
 class ApprovalGate:
     def __init__(self, broker: ApprovalBroker, tokens: RunTokens, policy: PolicyStore) -> None:
         self.broker = broker
@@ -126,8 +140,12 @@ class ApprovalGate:
         narrowed mid-run applies at once and a mode loosened mid-run
         cannot broaden past the start rule. Taint that set mid-run
         raises the start side too. Raises ``PolicyCorruptError``."""
-        policy = self.policy.read()
-        mode = self.policy.current_mode(run.run_id, run.schedule_id) or run.approval_mode
+        policy, current_mode = self.policy.read_with_current_mode(run.run_id, run.schedule_id)
+        if current_mode is None:
+            # The row that carries the current mode is gone; the run
+            # keeps its start mode, and the log says so (task 386).
+            logger.warning("current_mode_missing", extra={"run_id": run.run_id})
+        mode = current_mode or run.approval_mode
         start = dict(run.start_rule) if run.start_rule is not None else {}
         results: dict[CategoryId, EffectiveResult] = {}
         for category in categories:
@@ -155,18 +173,25 @@ class ApprovalGate:
         stricter than the baseline refuses -- Block with its category,
         Ask as permissions changed (no card in the middle of a batch;
         the next call opens it). An approved card's baseline is Ask, so
-        the approval itself never trips it. Only a run that really
-        ended says so."""
+        the approval itself never trips it. A forced ask that set after
+        the decision -- taint landing mid-run -- is an Ask the baseline
+        never carried, so it refuses the same way. Only a run that
+        really ended says so."""
 
         def live() -> GateRefusal | None:
             if not self.tokens.is_live(run) or not self.broker.store.is_running(run.run_id):
                 return GateRefusal("ended", _ENDED)
             tainted = run.taint.is_set()
             categories, primary = _applicable(tool, target, tainted)
-            if primary is None and (_always_asks(tool, target) or asks_when_tainted(tool, tainted)):
-                categories = ("memory",)
-            if not categories:
+            forced = _always_asks(tool, target) or asks_when_tainted(tool, tainted)
+            if primary is None and forced:
+                memory: CategoryId = "memory"
+                categories = (memory,)
+                primary = memory
+            if not categories or primary is None:
                 return None
+            if run.start_rule is None:
+                return GateRefusal("blocked", _no_start_rule_reason(categories[0]), categories[0])
             try:
                 results = self._results(run, categories, tainted)
             except PolicyCorruptError:
@@ -182,6 +207,11 @@ class ApprovalGate:
                 if results[category] == "block":
                     return GateRefusal("blocked", _blocked_reason(category), category)
                 return GateRefusal("permissions_changed", _CHANGED, category)
+            if forced and _RANK[baseline.get(primary, "allow")] < _RANK["ask"]:
+                # The decision was allowed without a card; a forced ask
+                # (taint set mid-run) now stands over it. The next call
+                # opens the card.
+                return GateRefusal("permissions_changed", _CHANGED, primary)
             return None
 
         return live
@@ -225,11 +255,7 @@ class ApprovalGate:
             memory: CategoryId = "memory"
             categories, primary = (memory,), memory
         if run.start_rule is None:
-            return GateDecision(
-                False,
-                "This run started without a permission start rule, so this is "
-                f"blocked ({categories[0]}). Do not retry this or an equivalent action.",
-            )
+            return GateDecision(False, _no_start_rule_reason(categories[0]))
         try:
             results = self._results(run, categories, tainted)
         except PolicyCorruptError:
