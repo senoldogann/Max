@@ -118,6 +118,7 @@ extension ChatSession {
     /// keeps loading until the latest selection's load ends.
     public func open(conversationID id: String) async {
         let ticket = beginSelection()
+        selectingConversationID = id
         isLoading = true
         defer { endLoading(ticket) }
         let fetched: ConversationOpening
@@ -177,10 +178,13 @@ extension ChatSession {
     /// open one, the newest remaining chat opens in its place, or a new
     /// chat when none is left. A list that cannot load also lands on a new
     /// chat: the deleted transcript must not stay on screen. A chat the
-    /// owner selects while the list loads stays open.
+    /// owner selects while the list loads stays open, and so does one whose
+    /// open is already in flight: the deleted chat only leaves the cache,
+    /// and the latest selection stays the latest.
     public func conversationWasDeleted(id: String) async {
         forgetCachedConversation(id: id)
         dropPendingPosts(conversationID: id)
+        if let selecting = selectingConversationID, selecting != id { return }
         guard conversationID == id else { return }
         let ticket = beginSelection()
         let conversations: [ConversationOut]

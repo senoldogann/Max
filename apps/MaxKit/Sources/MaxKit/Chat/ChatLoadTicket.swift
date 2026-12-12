@@ -40,6 +40,7 @@ extension ChatSession {
     /// and the returned ticket is the one whose result may apply.
     func beginSelection() -> ChatLoadTicket {
         selectionGeneration += 1
+        selectingConversationID = nil
         return ChatLoadTicket(generation: selectionGeneration, scope: .selecting)
     }
 
@@ -60,6 +61,7 @@ extension ChatSession {
     func endLoading(_ ticket: ChatLoadTicket) {
         if ticket.generation == selectionGeneration {
             isLoading = false
+            selectingConversationID = nil
         }
     }
 
@@ -68,11 +70,11 @@ extension ChatSession {
     /// the chat open now.
     func dropStaleLoad(_ load: String, failure: (any Error)?) {
         if let failure {
-            chatCacheLogger.info(
+            chatCacheLogger.notice(
                 "Dropped a stale \(load, privacy: .public) that failed: \(ownerFacingErrorText(for: failure), privacy: .public)"
             )
         } else {
-            chatCacheLogger.info("Dropped a stale \(load, privacy: .public)")
+            chatCacheLogger.notice("Dropped a stale \(load, privacy: .public)")
         }
     }
 }

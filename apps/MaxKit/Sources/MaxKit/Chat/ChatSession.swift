@@ -74,6 +74,10 @@ public final class ChatSession {
     /// applies its result only while its generation is still this one; see
     /// `chatLoadApplies(_:currentGeneration:openConversationID:)`.
     var selectionGeneration: UInt64 = 0
+    /// The conversation the latest selection is still loading, set by
+    /// `open(conversationID:)` and cleared when that load ends or another
+    /// selection starts; nil when no open is in flight.
+    var selectingConversationID: String?
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?

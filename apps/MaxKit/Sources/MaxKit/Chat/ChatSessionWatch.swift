@@ -180,7 +180,7 @@ extension ChatSession {
                 return .abandoned
             }
             chatCacheLogger.warning(
-                "Couldn't reload the chat after maxd came back: \(error.localizedDescription, privacy: .public)"
+                "Couldn't reload the chat after maxd came back: \(ownerFacingErrorText(for: error), privacy: .public)"
             )
             return .abandoned
         }

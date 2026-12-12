@@ -88,11 +88,19 @@ extension ChatSession {
                     conversationID: conversationID, mode: mode, proof: nil
                 )
             }
-            guard self.conversationID == conversationID else { return }
+            guard self.conversationID == conversationID else {
+                dropStaleLoad("approval mode change", failure: nil)
+                return
+            }
             approvalMode = conversationApprovalMode(updated) ?? mode
             approvalModeError = nil
         } catch {
-            guard conversationID == target else { return }
+            // Only the chat the switch was for shows its failure: another
+            // chat opened meanwhile keeps its own mode and its own state.
+            guard conversationID == target else {
+                dropStaleLoad("approval mode change", failure: error)
+                return
+            }
             approvalModeError = looseningFailureText(for: error, locale: .current)
         }
     }
