@@ -83,6 +83,7 @@ def test_a_failing_give_back_runs_once_and_the_failed_open_is_still_reported(
     assert len(records) == 1
     assert records[0].__dict__["bundle_id"] == "test.editor"
     assert records[0].__dict__["error_type"] == type(give_back_failure).__name__
+    assert records[0].__dict__["errno"] == getattr(give_back_failure, "errno", None)
 
 
 def test_a_failing_give_back_never_replaces_an_unexpected_failure(tmp_path: Path) -> None:
