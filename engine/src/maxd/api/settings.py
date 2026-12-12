@@ -186,6 +186,10 @@ def register_settings(
                     "reason": problem.reason,
                 },
             )
+        # No await between this check, the write and restart.request():
+        # chat admission runs on this loop thread, so the three are one
+        # step. A suspension point here would let a message in after the
+        # check and have the restart cancel its run.
         if not body.restart_now and runs.list_in_flight():
             raise HTTPException(
                 status_code=409,

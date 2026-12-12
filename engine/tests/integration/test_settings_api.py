@@ -274,3 +274,4 @@ def test_message_after_settings_restart_is_refused(tmp_path: Path) -> None:
 
     asyncio.run(check())
     assert RunStore(settings.database_path).list_runs(conversation.id) == []
+    assert ConversationStore(settings.database_path).list_messages(conversation.id) == []
