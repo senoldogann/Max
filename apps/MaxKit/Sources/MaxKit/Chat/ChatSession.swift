@@ -96,6 +96,15 @@ public final class ChatSession {
     /// whose text the draft holds: acknowledged once the owner sends the
     /// draft or empties the composer, and handed to a replacing session.
     var draftRecoveredIDs: Set<UUID> = []
+    /// Recovered entries the replaced session's draft held at
+    /// `prepare(replacing:)`: never recovered or posted again, but not this
+    /// session's to acknowledge until `finish(replacing:)` shows their text
+    /// and moves them to `draftRecoveredIDs`.
+    var handedOverRecoveredIDs: Set<UUID> = []
+    /// Every recovered entry this session acknowledged, handed to a
+    /// replacing session so text the owner already sent or cleared is not
+    /// put back.
+    var acknowledgedRecoveredIDs: Set<UUID> = []
     /// The owner is on a new chat with no conversation yet, chosen or
     /// landed on; see `handover()`.
     var landedOnNewConversation = false

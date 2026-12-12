@@ -34,7 +34,7 @@ extension ChatSession {
     /// the chat had any.
     func recoverUnsentText(of id: String) -> Bool {
         guard let recovery = chatRecovery(
-            of: id, posts: posts, held: draftRecoveredIDs, underReview: retryPost, draft: draft
+            of: id, posts: posts, held: heldRecoveredIDs, underReview: retryPost, draft: draft
         ) else {
             return false
         }
@@ -52,7 +52,7 @@ extension ChatSession {
     /// as after the app was killed, go into the composer with the notice.
     /// Returns whether there were any, so the start opens a new chat.
     func recoverUnheldText() -> Bool {
-        guard let recovery = unheldRecovery(posts: posts, held: draftRecoveredIDs) else { return false }
+        guard let recovery = unheldRecovery(posts: posts, held: heldRecoveredIDs) else { return false }
         draftRecoveredIDs.formUnion(recovery.posts.map(\.id))
         if let text = recovery.text {
             restoreDraft(draftAppending(text, to: draft), dictated: false)
@@ -67,7 +67,14 @@ extension ChatSession {
         for id in draftRecoveredIDs {
             acknowledgePending(id)
         }
+        acknowledgedRecoveredIDs.formUnion(draftRecoveredIDs)
         draftRecoveredIDs = []
+    }
+
+    /// The recovered entries this session must not recover or post again:
+    /// those its draft holds and those handed over and not shown yet.
+    var heldRecoveredIDs: Set<UUID> {
+        draftRecoveredIDs.union(handedOverRecoveredIDs)
     }
 
     /// Marks entries recovered, in the journal and in the queue, and notes
@@ -105,7 +112,7 @@ func isRecovered(_ post: PendingChatSend, held: Set<UUID>) -> Bool {
 
 /// What leaving a deleted chat recovers: every unsent message of it not
 /// recovered yet. The failed message under review adds its text only when
-/// the draft does not contain it already.
+/// the draft does not hold it already as a whole part between blank lines.
 func chatRecovery(
     of conversationID: String, posts: [PendingChatSend], held: Set<UUID>,
     underReview: PendingChatSend?, draft: String
@@ -115,7 +122,7 @@ func chatRecovery(
         .sorted { $0.date < $1.date }
     guard !entries.isEmpty else { return nil }
     let texts = entries
-        .filter { !($0.id == underReview?.id && draft.contains($0.text)) }
+        .filter { !($0.id == underReview?.id && draftRemoving([$0.text], from: draft) != draft) }
         .map(\.text)
     return ChatRecovery(posts: entries, text: texts.isEmpty ? nil : texts.joined(separator: "\n\n"))
 }

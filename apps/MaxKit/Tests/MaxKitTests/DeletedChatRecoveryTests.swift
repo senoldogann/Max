@@ -218,6 +218,27 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
 
     /// Opens A and sends one message that maxd refuses with a 500: it waits
     /// for review in the composer.
+
+    /// The failed message "ok" is under review and the owner rewrote the
+    /// composer to "book it", which contains "ok" only inside a word, before
+    /// the chat was found gone (review round 4, item 3): "ok" is appended
+    /// once, and its entry stays in the journal until the composer is
+    /// emptied.
+    func testAFailedMessageFoundOnlyInsideAWordOfTheDraftIsAppended() async throws {
+        let (session, _) = try makeSession()
+        try await failOneSend(session, text: "ok")
+        session.setDraft("book it")
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        await loseConnection(session)
+        try await reconnectFindingAGone(session)
+
+        XCTAssertEqual(session.draft, "book it\n\nok")
+        XCTAssertEqual(try journal.load().map(\.isRecovered), [true])
+        session.setDraft("")
+        XCTAssertTrue(try journal.load().isEmpty)
+    }
+
     private func failOneSend(_ session: ChatSession, text: String) async throws {
         try await open(session, "A")
         session.engineHasQueue = true

@@ -60,9 +60,15 @@ class DeletedChatTestCase: StaleLoadTestCase {
 
     /// The order of calls of `performReconnect(trigger:)` in
     /// apps/ios/IOSRootView+Connection.swift: the handover, the old
-    /// session's discard, a new session prepared from the handover, its
-    /// start, whose requests `answer` releases, then the same handover's
-    /// finish.
+    /// session's discard, a new session prepared from the handover and
+    /// made foreground-active, as `connectAndStart()` does from the scene
+    /// phase, its start, whose requests `answer` releases, then the same
+    /// handover's finish.
+    ///
+    /// Not modelled: the root returns before `finish` when the token check
+    /// rejects the new token (`resolveReconnectCandidate`) and when the
+    /// start ends unavailable (an HTTP error, a rejected token or another
+    /// API version in `connectAndStart()`); this helper always finishes.
     func replaceAsIOS(
         _ session: ChatSession, store: ChatCacheStore,
         answering answer: (ChatSession) async throws -> Void
@@ -71,6 +77,7 @@ class DeletedChatTestCase: StaleLoadTestCase {
         session.stopWatching()
         let successor = makeSuccessor(of: session, store: store)
         successor.prepare(replacing: handover)
+        successor.setForegroundActive(true)
         let starting = Task { _ = await successor.start() }
         try await answer(successor)
         await settle(starting, "the replacement started")
@@ -84,11 +91,20 @@ class DeletedChatTestCase: StaleLoadTestCase {
     /// screen and keeps working (`meanwhile` releases the start's requests
     /// and does what happens during the connect); then a second handover,
     /// the old session's discard, and the finish with that second handover.
+    /// The new session is foreground-active from the start, as a Mac
+    /// session always is: the Mac never calls `setForegroundActive`.
+    ///
+    /// Not modelled: `MacConnection.connect` returns no session, so no
+    /// `finish`, when the start fails without a connection error or the
+    /// engine needs an update; and `connect()` discards the new session and
+    /// keeps the old one when its task was cancelled. This helper always
+    /// finishes.
     func replaceAsMac(
         _ session: ChatSession, store: ChatCacheStore,
         meanwhile: (ChatSession) async throws -> Void
     ) async throws -> ChatSession {
         let successor = makeSuccessor(of: session, store: store)
+        successor.setForegroundActive(true)
         successor.prepare(replacing: session.handover())
         let starting = Task { _ = await successor.start() }
         try await meanwhile(successor)

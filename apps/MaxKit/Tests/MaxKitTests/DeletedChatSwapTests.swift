@@ -25,9 +25,10 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
             try await self.held("GET /v1/version").fail(.cannotConnectToHost)
         }
         XCTAssertFalse(offline.isConnected, "the start reached maxd")
-        let second = try await replaceAsIOS(offline, store: store) { _ in
-            try await self.held("GET /v1/version").answer(self.versionJSON)
-        }
+        // The offline session is in the foreground and polls the version too.
+        answerEveryVersionCheck()
+        let second = try await replaceAsIOS(offline, store: store) { _ in }
+        XCTAssertTrue(second.isConnected, "the second start did not reach maxd")
 
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chat list was loaded")
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations/A/messages"), "a chat was loaded")
@@ -121,6 +122,68 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
 
         XCTAssertNil(successor.openConversationID)
         XCTAssertTrue(successor.transcript.messages.isEmpty)
+    }
+
+
+    /// Both sessions of the Mac's swap recover "hi", and the owner sends it
+    /// with more text from the old session before the connect returns
+    /// (review round 4, item 1): it never comes back to the new session's
+    /// composer, no notice offers it, and it is not posted a second time.
+    func testTextSentFromTheOldSessionDuringTheMacConnectDoesNotComeBack() async throws {
+        let (session, store) = try makeSession()
+        let successor = try await swapRecoveringOnBothSessions(session, store: store) {
+            session.setDraft("more\n\nhi")
+            let sending = Task { await session.send(spoken: false, language: "en") }
+            try await self.held("POST /v1/conversations").answer(HeldEngine.conversationJSON("N"))
+            await self.settle(sending, "the old session's send ended")
+        }
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        XCTAssertEqual(successor.draft, "")
+        XCTAssertNil(successor.notice)
+        XCTAssertEqual(try journal.load().map(\.text), ["more\n\nhi"])
+        XCTAssertEqual(try journal.load().map(\.conversationID), ["N"])
+        XCTAssertNil(successor.postTask, "the sent text was posted again")
+    }
+
+    /// The same swap, but the owner empties the old session's composer
+    /// instead (review round 4, item 1): the text stays gone, with no
+    /// notice and nothing left in the journal.
+    func testTextClearedOnTheOldSessionDuringTheMacConnectDoesNotComeBack() async throws {
+        let (session, store) = try makeSession()
+        let successor = try await swapRecoveringOnBothSessions(session, store: store) {
+            session.setDraft("")
+        }
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        XCTAssertEqual(successor.draft, "")
+        XCTAssertNil(successor.notice)
+        XCTAssertTrue(try journal.load().isEmpty)
+        XCTAssertNil(successor.postTask, "the cleared text was posted")
+    }
+
+    /// The Mac's swap where the old session's post of "hi" and then the new
+    /// session's post of it both get the 404; the old session's notice is
+    /// dismissed, then `ownerActs` runs on it before the connect returns.
+    private func swapRecoveringOnBothSessions(
+        _ session: ChatSession, store: ChatCacheStore, ownerActs: @escaping () async throws -> Void
+    ) async throws -> ChatSession {
+        let (post, put) = try await sendHeld("hi", from: session)
+        answerEveryVersionCheck()
+        return try await replaceAsMac(session, store: store) { successor in
+            try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
+            try await self.answerMessages("A")
+            await self.until("the new session opened A") { successor.openConversationID == "A" }
+            put.answer(status: 404, body: self.notFound)
+            await self.until("the old session recovered the text") { session.draft == "hi" }
+            try await self.held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+                .answer(status: 404, body: self.notFound)
+            await self.until("the new session recovered the text") {
+                successor.draft == "hi" && successor.postTask == nil
+            }
+            session.dismissNotice()
+            try await ownerActs()
+        }
     }
 
     // MARK: - Helpers

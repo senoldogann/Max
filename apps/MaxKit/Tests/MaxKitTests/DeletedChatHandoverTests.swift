@@ -171,6 +171,30 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
         try await assertCache(store, holds: "A", texts: ["from A"], after: session)
     }
 
+
+    /// The owner empties the new session's still empty composer while the
+    /// replacement starts on iOS (review round 4, item 4): the handed-over
+    /// text keeps its journal entry, so a kill after the start still finds
+    /// it, until the owner empties the composer that shows it.
+    func testHandedOverTextKeepsItsEntryWhenTheComposerIsEmptiedDuringTheStart() async throws {
+        let (session, store) = try makeSession()
+        try await open(session, "A")
+        let journal = try await addUnsentMessages(["queued"], to: session, in: "A")
+        await loseConnection(session)
+        try await reconnectFindingAGone(session)
+
+        let successor = try await replaceAsIOS(session, store: store) { successor in
+            await self.until("the start read the journal") { successor.pendingStore != nil }
+            successor.setDraft("")
+            try await self.held("GET /v1/version").answer(self.versionJSON)
+        }
+
+        XCTAssertEqual(successor.draft, "queued")
+        XCTAssertEqual(try journal.load().map(\.isRecovered), [true], "the handed-over entry left the journal")
+        successor.setDraft("")
+        XCTAssertTrue(try journal.load().isEmpty)
+    }
+
     // MARK: - Helpers
 
     /// A new session over the same stores with nothing handed over, as
