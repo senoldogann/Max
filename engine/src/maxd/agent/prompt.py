@@ -25,7 +25,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -170,6 +170,10 @@ def context_block(now: datetime, zone: str, locale: str) -> str:
         "A [Current time: HH:MM] line at the start of the owner's latest message is the\n"
         "local time it was sent. Read dates and times the owner gives, such as\n"
         '"tomorrow at 8", in this time zone unless they name another.\n'
+        "Daily rhythm: fit the reply to the [Current time] hour without announcing it:\n"
+        "early morning brief and forward-looking, midday plain and task-focused, evening\n"
+        "wrap up loose ends, late at night short and quiet unless the owner asks for more.\n"
+        "Never assume from the clock alone that the owner is awake, asleep or working.\n"
         "</context>"
     )
 
