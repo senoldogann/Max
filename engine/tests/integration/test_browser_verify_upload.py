@@ -7,13 +7,22 @@ real approval gate, broker and policy store.
 import asyncio
 import re
 import struct
+import threading
+from collections.abc import Awaitable, Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import cast
+
+import pytest
+from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.registry import JsonObject
-from maxd.browser.driver import BrowserConfig
+from maxd.approvals.types import Approval
+from maxd.browser.driver import BrowserConfig, BrowserDriverError
+from maxd.browser.driver.read import open_background_page
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.policy_fixture import PolicyFixture
 
@@ -21,12 +30,19 @@ _FORM = """<!doctype html><title>Form</title>
 <input aria-label="Email">
 <select aria-label="Size"><option>Small</option><option>Large</option></select>
 <button onclick="out.textContent = 'Saved'; document.title = 'Done'">Save</button>
+<button onclick="setTimeout(() => location.href = 'other.html', 600)">Go later</button>
 <p id="out">Unsaved</p>
 <div style="width: 120px; height: 60px; background: teal" role="img" aria-label="Chart"></div>
 <label>Attachment <input type="file" id="attachment" multiple
   onchange="chosen.textContent = [...this.files].map((f) => f.name + ':' + f.size).join(',')">
 </label>
 <div id="chosen">nothing chosen</div>"""
+
+_OTHER = """<!doctype html><title>Other</title>
+<p id="out">The other page</p>"""
+
+_TALL = """<!doctype html><title>Tall</title>
+<div style="width: 120px; height: 5000px; background: teal" role="img" aria-label="Tall"></div>"""
 
 
 def _ref(view: str, role: str, name: str) -> str:
@@ -96,11 +112,19 @@ def test_a_click_type_and_select_report_what_changed(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
-def test_an_upload_by_ref_takes_owner_downloads_and_refuses_hidden_data_and_links(
+async def _wait_pending(fixture: PolicyFixture) -> Approval:
+    async with asyncio.timeout(5):
+        while not (pending := fixture.store.list(["pending"], 10)):
+            await asyncio.sleep(0.01)
+    [approval] = pending
+    return approval
+
+
+def test_an_upload_by_ref_asks_for_owner_downloads_and_refuses_hidden_data_and_links(
     tmp_path: Path,
 ) -> None:
     async def run() -> None:
-        fixture = PolicyFixture(tmp_path, 3)
+        fixture = PolicyFixture(tmp_path, 5)
         service = _service(tmp_path)
         tools = BrowserTools(service, fixture.gate)
         files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
@@ -129,7 +153,21 @@ def test_an_upload_by_ref_takes_owner_downloads_and_refuses_hidden_data_and_link
 
             assert "hidden" in await upload(str(owner_downloads / ".env"))
             assert "data folder" in await upload(str(data / "maxd.sqlite3"))
-            assert "link" in await upload("~/Downloads/alias.pdf")
+            # A link is judged by its target (task 327): the alias names a file in
+            # ~/Documents, so it asks as a send, and the card shows the target.
+            # A denied send sticks for the run, so the rest runs on a second run.
+            asking_alias = asyncio.create_task(
+                files.upload(ask_risky, {"files": ["~/Downloads/alias.pdf"], "ref": attachment})
+            )
+            alias_approval = await _wait_pending(fixture)
+            assert alias_approval.category == "send"
+            alias_rows = {row.label: row.value for row in alias_approval.details}
+            assert alias_rows["Files"] == f"{private} (7 bytes)"
+            assert (
+                fixture.broker.decide(alias_approval.id, False, fixture.device_id, None) is not None
+            )
+            denied = await asking_alias
+            assert denied.is_error and "did not approve" in denied.text
             assert (
                 "Look again"
                 in (
@@ -139,19 +177,41 @@ def test_an_upload_by_ref_takes_owner_downloads_and_refuses_hidden_data_and_link
                 ).text
             )
             assert fixture.store.list(["pending", "allowed"], 10) == []
-            # A file in the owner's Downloads goes without asking, straight into the input.
-            sent = await files.upload(
-                ask_risky, {"files": ["~/Downloads/invoice.pdf"], "ref": attachment}
+            # A file in the owner's Downloads is a send now (task 327): it asks,
+            # and the card names its whole resolved path and its size.
+            second = fixture.run("ask_risky")
+            second_view = await _open(service, second, page)
+            second_attachment = _ref(second_view, "button", "Attachment")
+            asking = asyncio.create_task(
+                files.upload(
+                    second, {"files": ["~/Downloads/invoice.pdf"], "ref": second_attachment}
+                )
             )
+            approval = await _wait_pending(fixture)
+            assert approval.tool == "browser_upload" and approval.category == "send"
+            rows = {row.label: row.value for row in approval.details}
+            assert rows["Files"] == f"{owner_downloads / 'invoice.pdf'} (100 bytes)"
+            assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+            sent = await asking
             assert not sent.is_error, sent.text
-            assert fixture.store.list(["pending", "allowed"], 10) == []
-            assert "invoice.pdf:100" in (await tools.look(ask_risky, {})).text
+            assert fixture.store.list(["pending"], 10) == []
+            assert "invoice.pdf:100" in (await tools.look(second, {})).text
             # A ref that is not a file input is refused, with the way forward.
-            looked = (await tools.look(ask_risky, {})).text
-            wrong = await files.upload(
-                ask_risky,
-                {"files": ["~/Downloads/invoice.pdf"], "ref": _ref(looked, "button", "Save")},
+            looked = (await tools.look(second, {})).text
+            wrong_task = asyncio.create_task(
+                files.upload(
+                    second,
+                    {
+                        "files": ["~/Downloads/invoice.pdf"],
+                        "ref": _ref(looked, "button", "Save"),
+                    },
+                )
             )
+            wrong_approval = await _wait_pending(fixture)
+            assert (
+                fixture.broker.decide(wrong_approval.id, True, fixture.device_id, None) is not None
+            )
+            wrong = await wrong_task
             assert wrong.is_error and "not a file input" in wrong.text
         finally:
             await service.close()
@@ -178,15 +238,46 @@ def test_an_upload_from_elsewhere_still_asks_as_a_send(tmp_path: Path) -> None:
                 "ref": _ref(view, "button", "Attachment"),
             }
             asking = asyncio.create_task(files.upload(ask_risky, arguments))
-            async with asyncio.timeout(5):
-                while not (pending := fixture.store.list(["pending"], 10)):
-                    await asyncio.sleep(0.01)
-            [approval] = pending
+            approval = await _wait_pending(fixture)
             assert approval.tool == "browser_upload" and approval.category == "send"
             assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
             sent = await asking
             assert not sent.is_error, sent.text
             assert "notes.txt:17" in (await tools.look(ask_risky, {})).text
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_an_upload_from_elsewhere_asks_in_full_auto_too(tmp_path: Path) -> None:
+    """A file the run did not download itself always asks, Full Auto included (task 327)."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = _service(tmp_path)
+        tools = BrowserTools(service, fixture.gate)
+        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        notes = tmp_path / "Documents" / "notes.txt"
+        notes.parent.mkdir()
+        notes.write_text("owner's own notes")
+        page = tmp_path / "form.html"
+        page.write_text(_FORM)
+        try:
+            full_auto = fixture.run("full_auto")
+            view = await _open(service, full_auto, page)
+            asking = asyncio.create_task(
+                files.upload(
+                    full_auto,
+                    {"files": [str(notes)], "ref": _ref(view, "button", "Attachment")},
+                )
+            )
+            approval = await _wait_pending(fixture)
+            assert approval.tool == "browser_upload" and approval.category == "send"
+            assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+            sent = await asking
+            assert not sent.is_error, sent.text
+            assert "notes.txt:17" in (await tools.look(full_auto, {})).text
         finally:
             await service.close()
 
@@ -240,5 +331,267 @@ def test_each_run_opens_its_own_tab_behind_the_current_one(tmp_path: Path) -> No
             assert two.is_closed() and not one.is_closed()
         finally:
             await service.close()
+
+    asyncio.run(run())
+
+
+def test_a_delayed_navigation_reads_as_no_change_yet(tmp_path: Path) -> None:
+    """The settle window ends before a setTimeout navigation starts (task 327): the step
+    check says "no change yet" and tells the model to look again before submitting again."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        service = _service(tmp_path)
+        tools = BrowserTools(service, fixture.gate)
+        form = tmp_path / "form.html"
+        form.write_text(_FORM)
+        other = tmp_path / "other.html"
+        other.write_text(_OTHER)
+        try:
+            full_auto = fixture.run("full_auto")
+            view = await _open(service, full_auto, form)
+            clicked = await tools.act(
+                full_auto, {"steps": [{"action": "click", "ref": _ref(view, "button", "Go later")}]}
+            )
+            assert not clicked.is_error, clicked.text
+            assert "visible text: no change yet" in clicked.text
+            assert "look again before submitting again" in clicked.text
+            async with asyncio.timeout(5):
+                while "Other" not in (await tools.look(full_auto, {})).text:
+                    await asyncio.sleep(0.05)
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_a_ref_upload_after_a_self_navigation_is_refused(tmp_path: Path) -> None:
+    """The page navigates itself while the owner decides (task 327): the ref still
+    resolves on the new page, but the upload is refused and nothing is sent."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = _service(tmp_path)
+        tools = BrowserTools(service, fixture.gate)
+        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        notes = tmp_path / "Documents" / "notes.txt"
+        notes.parent.mkdir()
+        notes.write_text("owner's own notes")
+        form = tmp_path / "form.html"
+        form.write_text(_FORM)
+        same = tmp_path / "same.html"
+        same.write_text(_FORM)
+        try:
+            ask_risky = fixture.run("ask_risky")
+            view = await _open(service, ask_risky, form)
+            asking = asyncio.create_task(
+                files.upload(
+                    ask_risky,
+                    {"files": [str(notes)], "ref": _ref(view, "button", "Attachment")},
+                )
+            )
+            approval = await _wait_pending(fixture)
+            assert approval.category == "send"
+            session = await service.session()
+            page = session.page_of(ask_risky.run_id)
+            assert page is not None
+            await page.evaluate(f"location.href = '{same.as_uri()}'")
+            await page.wait_for_url(same.as_uri(), timeout=5000)
+            assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+            refused = await asking
+            assert refused.is_error and "changed while waiting" in refused.text
+            assert "nothing chosen" in (await tools.look(ask_risky, {})).text
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+class _OuterSite(BaseHTTPRequestHandler):
+    inner_port = 0
+
+    def do_GET(self) -> None:
+        body = (
+            "<!doctype html><title>Outer</title>"
+            f'<iframe src="http://localhost:{type(self).inner_port}/inner.html" '
+            'style="width:600px;height:400px"></iframe>'
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+class _InnerSite(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = (
+            b"<!doctype html><title>Inner</title>"
+            b'<label>Attachment <input type="file" id="attachment" multiple '
+            b'onchange="chosen.textContent = [...this.files].map((f) => '
+            b"f.name + ':' + f.size).join(',')\">"
+            b'</label><div id="chosen">nothing chosen</div>'
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def test_a_cross_origin_iframe_input_shows_the_iframe_origin(tmp_path: Path) -> None:
+    """The card names the frame holding the input (task 327): the iframe is on localhost,
+    the top page on 127.0.0.1, and the Site row is the iframe's origin."""
+
+    async def run() -> None:
+        inner_server = ThreadingHTTPServer(("127.0.0.1", 0), _InnerSite)
+        threading.Thread(target=inner_server.serve_forever, daemon=True).start()
+        _OuterSite.inner_port = inner_server.server_address[1]
+        outer_server = ThreadingHTTPServer(("127.0.0.1", 0), _OuterSite)
+        threading.Thread(target=outer_server.serve_forever, daemon=True).start()
+        try:
+            fixture = PolicyFixture(tmp_path, 5)
+            service = _service(tmp_path)
+            files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+            notes = tmp_path / "Documents" / "notes.txt"
+            notes.parent.mkdir()
+            notes.write_text("owner's own notes")
+            outer_url = f"http://127.0.0.1:{outer_server.server_address[1]}/"
+            try:
+                ask_risky = fixture.run("ask_risky")
+                await service.session()
+                await service.view(ask_risky.run_id).navigate(outer_url)
+                # The view, not the gated look: a 127.0.0.1 page is local-network,
+                # so the gated look would ask instead of reading.
+                async with asyncio.timeout(5):
+                    while "Attachment" not in (view := await service.view(ask_risky.run_id).look()):
+                        await asyncio.sleep(0.05)
+                asking = asyncio.create_task(
+                    files.upload(
+                        ask_risky,
+                        {"files": [str(notes)], "ref": _ref(view, "button", "Attachment")},
+                    )
+                )
+                approval = await _wait_pending(fixture)
+                assert approval.category == "send"
+                rows = {row.label: row.value for row in approval.details}
+                assert rows["Site"] == "localhost"
+                assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+                sent = await asking
+                assert not sent.is_error, sent.text
+                assert "notes.txt:17" in await service.view(ask_risky.run_id).look()
+            finally:
+                await service.close()
+        finally:
+            inner_server.shutdown()
+            outer_server.shutdown()
+
+    asyncio.run(run())
+
+
+def test_a_file_over_the_upload_cap_is_refused_naming_the_limit(tmp_path: Path) -> None:
+    """Files are read into memory with one named 50 MB cap (task 327)."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        service = _service(tmp_path)
+        tools = BrowserTools(service, fixture.gate)
+        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        full_auto = fixture.run("full_auto")
+        downloads = tmp_path / "runs" / full_auto.run_id / "downloads"
+        downloads.mkdir(parents=True)
+        (downloads / "big.bin").write_bytes(b"x" * (51 * 1024 * 1024))
+        page = tmp_path / "form.html"
+        page.write_text(_FORM)
+        try:
+            view = await _open(service, full_auto, page)
+            refused = await files.upload(
+                full_auto, {"files": ["big.bin"], "ref": _ref(view, "button", "Attachment")}
+            )
+            assert refused.is_error and "larger than 50.0 MB" in refused.text
+            assert "nothing chosen" in (await tools.look(full_auto, {})).text
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_a_tall_element_screenshot_is_clipped_to_the_viewport(tmp_path: Path) -> None:
+    """A 5000 px tall element is shot as its visible part only (task 327)."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        service = _service(tmp_path)
+        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        page = tmp_path / "tall.html"
+        page.write_text(_TALL)
+        try:
+            full_auto = fixture.run("full_auto")
+            view = await _open(service, full_auto, page)
+            shot = await files.screenshot(full_auto, {"ref": _ref(view, "img", "Tall")})
+            assert not shot.is_error, shot.text
+            assert _png_size(shot.images[0].data) == (120, 800)
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+type _CdpSend = Callable[[str, JsonObject], Awaitable[JsonObject]]
+
+
+async def _chrome_targets(browser: Browser) -> set[str]:
+    session = await browser.new_browser_cdp_session()
+    try:
+        result = await cast(_CdpSend, session.send)("Target.getTargets", {})
+        infos = result.get("targetInfos")
+        if not isinstance(infos, list):
+            return set()
+        targets: set[str] = set()
+        for info in infos:
+            if isinstance(info, dict):
+                target_id = info.get("targetId")
+                if isinstance(target_id, str):
+                    targets.add(target_id)
+        return targets
+    finally:
+        await session.detach()
+
+
+def test_a_timed_out_background_open_closes_the_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A background open that times out leaves no tab behind (task 327)."""
+    import maxd.browser.driver.read as read_mod
+
+    original = read_mod._target_id  # pyright: ignore[reportPrivateUsage]
+
+    async def slow_target_id(context: BrowserContext, page: Page) -> str:
+        await asyncio.sleep(1)
+        return await original(context, page)
+
+    monkeypatch.setattr(read_mod, "_target_id", slow_target_id)
+
+    async def run() -> None:
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            context = await browser.new_context()
+            try:
+                before = await _chrome_targets(browser)
+                with pytest.raises(BrowserDriverError):
+                    await open_background_page(context, 50)
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + 5
+                while await _chrome_targets(browser) != before and loop.time() < deadline:
+                    await asyncio.sleep(0.02)
+                assert await _chrome_targets(browser) == before
+            finally:
+                await browser.close()
 
     asyncio.run(run())

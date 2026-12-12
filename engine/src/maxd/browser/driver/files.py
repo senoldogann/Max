@@ -17,12 +17,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
-from playwright.async_api import Download, FileChooser, Page
+from playwright.async_api import Download, FileChooser, FilePayload, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.files_logic import (
     chooser_notice,
+    clip_to_viewport,
     failed_notice,
     is_safe_run_id,
     over_cap,
@@ -156,9 +157,13 @@ class RunFiles:
         return self._choosers.get(run_id)
 
     async def answer(
-        self, run_id: str, chooser: FileChooser, files: list[Path], page: Page
+        self, run_id: str, chooser: FileChooser, files: list[FilePayload], page: Page
     ) -> None:
-        """Give ``files`` to the chooser, if it is still the run's and on its current tab."""
+        """Give ``files`` to the chooser, if it is still the run's and on its current tab.
+
+        The files arrive as buffers, never as paths: the tool read them after
+        the gate, so what the page gets is what was checked.
+        """
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
         del self._choosers[run_id]
@@ -169,14 +174,55 @@ class RunFiles:
         return await page.screenshot(type="png", timeout=self._timeout_ms)
 
     async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
-        """A PNG cropped to one element of the page's latest view (task 327)."""
+        """A PNG of one element of the page's latest view, clipped to the viewport (task 327).
+
+        A tall element is shot as its visible part only: an unbounded PNG
+        would hand the model a picture taller than the tab it came from.
+        """
         locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
-        return await locator.screenshot(type="png", timeout=self._timeout_ms)
+        await locator.scroll_into_view_if_needed(timeout=self._timeout_ms)
+        box = await locator.bounding_box(timeout=self._timeout_ms)
+        if box is None:
+            raise BrowserDriverError(f"ref {ref} has no box on the page; look again")
+        viewport = page.viewport_size
+        if viewport is None:
+            width, height = cast(
+                "tuple[int, int]",
+                await page.evaluate("() => [window.innerWidth, window.innerHeight]"),
+            )
+        else:
+            width, height = viewport["width"], viewport["height"]
+        clipped = clip_to_viewport(
+            (box["x"], box["y"], box["width"], box["height"]), float(width), float(height)
+        )
+        if clipped is None:
+            raise BrowserDriverError(f"ref {ref} is outside the viewport; look again")
+        x, y, clip_width, clip_height = clipped
+        return await page.screenshot(
+            type="png",
+            timeout=self._timeout_ms,
+            clip={"x": x, "y": y, "width": clip_width, "height": clip_height},
+        )
+
+    async def input_frame_url(self, page: Page, ref: str, issued: ElementRef) -> str:
+        """The URL of the frame holding the element ``ref`` names (task 327).
+
+        The locator evaluates in its own frame, so a file input inside a
+        cross-origin iframe reports the iframe's URL, not the top page's.
+        """
+        locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
+        url = await locator.evaluate("() => window.location.href", timeout=self._timeout_ms)
+        if not isinstance(url, str):
+            raise BrowserDriverError(f"ref {ref} has no page URL; look again")
+        return url
 
     async def fill_file_input(
-        self, page: Page, ref: str, issued: ElementRef, files: list[Path]
+        self, page: Page, ref: str, issued: ElementRef, files: list[FilePayload]
     ) -> None:
-        """Give ``files`` straight to a file input of the latest view; no chooser opens."""
+        """Give ``files`` straight to a file input of the latest view; no chooser opens.
+
+        The files arrive as buffers, never as paths (see ``answer``).
+        """
         locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
         if not await locator.evaluate(_IS_FILE_INPUT, timeout=self._timeout_ms):
             raise TargetNotActionableError(

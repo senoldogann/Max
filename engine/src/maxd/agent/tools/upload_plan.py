@@ -6,13 +6,18 @@ judged by their text, ``..`` collapsed, so a name cannot climb out of a
 folder and still count as inside it. The adapter then resolves each name on
 disk and hands both back here (task 327):
 
-- a file in the run's downloads folder or the owner's ``~/Downloads`` goes
-  as web browsing;
+- only a file in the run's downloads folder goes as web browsing;
+- any other file is a send the owner approves, one file per call, so the
+  approval card can show its whole path and size;
 - a hidden file, a file in a hidden folder, and anything in Max's data
   folder other than the run's own downloads are refused;
-- a symlink that resolves outside those two folders is refused;
-- any other file is a send the owner approves, one file per call, so the
-  approval card can show its whole path.
+- a symlink is judged by its target, never by where it is named from.
+
+Containment and hidden checks compare case-folded paths: the owner's disk
+is case-insensitive, so a name spelled in another case is still the same
+file (task 327). The adapter also resolves each name to the path as the
+disk spells it; the folded comparison is the second layer, so a path the
+adapter could not re-spell is still judged right.
 """
 
 import os
@@ -30,26 +35,27 @@ class UploadRoots:
 
     #: The run's own downloads folder.
     run_downloads: Path
-    #: The owner's ``~/Downloads``.
-    owner_downloads: Path
     #: Max's data folder: never uploaded from, except the run's own downloads.
     data_dir: Path
 
 
 @dataclass(frozen=True, slots=True)
 class NamedFile:
-    """One file as the model named it, and where it resolves on disk."""
+    """One file as the model named it, where it resolves on disk, and its size then."""
 
     named: Path
     real: Path
+    #: Bytes at resolve time; the card shows it, and the re-plan after the gate
+    #: refuses a file whose size moved. The read after the gate enforces the cap.
+    size: int
 
 
 @dataclass(frozen=True, slots=True)
 class UploadPlan:
-    #: Files in the run's downloads or ``~/Downloads``: web browsing.
-    browsing_files: tuple[Path, ...]
+    #: Files in the run's downloads: web browsing.
+    browsing_files: tuple[NamedFile, ...]
     #: Files from anywhere else: the owner approves them as a send.
-    other_files: tuple[Path, ...]
+    other_files: tuple[NamedFile, ...]
 
 
 def _candidate(entry: str, downloads: Path, home: Path) -> Path | str:
@@ -75,12 +81,17 @@ def name_files(entries: Sequence[str], downloads: Path, home: Path) -> tuple[Pat
     return tuple(named)
 
 
+def _folded(path: Path) -> Path:
+    """``path`` for comparison only: the disk may spell its case differently."""
+    return Path(str(path).casefold())
+
+
 def _inside(path: Path, folder: Path) -> bool:
-    return path != folder and path.is_relative_to(folder)
+    return _folded(path) != _folded(folder) and _folded(path).is_relative_to(_folded(folder))
 
 
 def _hidden(path: Path) -> bool:
-    return any(part.startswith(".") for part in path.parts)
+    return any(part.startswith(".") for part in _folded(path).parts)
 
 
 def upload_refusal(file: NamedFile, roots: UploadRoots) -> str | None:
@@ -90,31 +101,25 @@ def upload_refusal(file: NamedFile, roots: UploadRoots) -> str | None:
     for path in (file.named, file.real):
         if _inside(path, roots.data_dir) and not _inside(path, roots.run_downloads):
             return f"Max does not upload files from its own data folder: {file.named}"
-    allowed = (roots.run_downloads, roots.owner_downloads)
-    if file.named != file.real and not any(_inside(file.real, root) for root in allowed):
-        return (
-            f"{file.named} is a link to a file outside this run's downloads and ~/Downloads; "
-            "Max does not follow it. Name the file itself."
-        )
     return None
 
 
 def sort_upload(files: Sequence[NamedFile], roots: UploadRoots) -> UploadPlan | str:
     """Sort resolved files into the ones that go as web browsing and the sends, or refuse."""
-    browsing: list[Path] = []
-    other: list[Path] = []
+    browsing: list[NamedFile] = []
+    other: list[NamedFile] = []
     for file in files:
         if refused := upload_refusal(file, roots):
             return refused
-        if _inside(file.real, roots.run_downloads) or _inside(file.real, roots.owner_downloads):
-            browsing.append(file.real)
+        if _inside(file.real, roots.run_downloads):
+            browsing.append(file)
         else:
-            other.append(file.real)
+            other.append(file)
     if other and len(files) > 1:
         return (
-            "A file from outside this run's downloads and ~/Downloads needs the owner's "
+            "A file from outside this run's downloads needs the owner's "
             "approval: upload it on its own, one file per call."
         )
-    if any(len(str(path)) > MAX_OTHER_PATH_CHARS for path in other):
+    if any(len(str(file.real)) > MAX_OTHER_PATH_CHARS for file in other):
         return f"That path is longer than {MAX_OTHER_PATH_CHARS} characters; Max cannot ask for it."
     return UploadPlan(tuple(browsing), tuple(other))

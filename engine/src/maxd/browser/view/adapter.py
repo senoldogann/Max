@@ -15,7 +15,7 @@ import secrets
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from playwright.async_api import FileChooser
+from playwright.async_api import FileChooser, FilePayload
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
@@ -196,15 +196,28 @@ class BrowserView:
         """The file chooser a page of this run opened and nobody answered yet."""
         return self._session.files.chooser(self._run_id)
 
-    async def upload(self, chooser: FileChooser, files: list[Path]) -> None:
-        """Answer ``chooser`` with ``files``, if it is still on the run's current tab."""
+    async def input_frame_url(self, ref: str, issued: ElementRef) -> str:
+        """The URL of the frame holding the input ``ref`` names (task 327)."""
+        files = self._session.files
+        return await self._session.on_page(
+            self._run_id, lambda page: files.input_frame_url(page, ref, issued)
+        )
+
+    async def upload(self, chooser: FileChooser, files: list[FilePayload]) -> None:
+        """Answer ``chooser`` with ``files``, if it is still on the run's current tab.
+
+        The files are buffers the tool read after the gate, never paths.
+        """
         run_files = self._session.files
         await self._session.on_page(
             self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page)
         )
 
-    async def fill_file_input(self, ref: str, issued: ElementRef, files: list[Path]) -> None:
-        """Give ``files`` to the file input ``ref`` of the latest view; no chooser opens."""
+    async def fill_file_input(self, ref: str, issued: ElementRef, files: list[FilePayload]) -> None:
+        """Give ``files`` to the file input ``ref`` of the latest view; no chooser opens.
+
+        The files are buffers the tool read after the gate, never paths.
+        """
         run_files = self._session.files
         await self._session.on_page(
             self._run_id, lambda page: run_files.fill_file_input(page, ref, issued, files)

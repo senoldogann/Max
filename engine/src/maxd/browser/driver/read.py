@@ -4,20 +4,27 @@ A run's tab opens in the background (task 327): Chrome creates it behind the
 tab the owner is on, so a run starting never brings Chrome to the front or
 takes the owner's tab away. Playwright has no background open, so the tab is
 created over CDP and picked up when Playwright attaches to it, by target id.
+When no Chrome window exists at all, creating the target opens one; there
+are no tab groups, and tabs are tracked per run (see ``RunPages``). If the
+attach times out, or any step fails, the created target is closed again, so
+no tab is left behind unrecorded.
 """
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import Awaitable, Callable
 from typing import TypedDict, cast
 
-from playwright.async_api import BrowserContext, Page
+from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.types import BrowserDriverError, RawSnapshot
 from maxd.json_types import JsonObject
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
+
+_LOG = logging.getLogger(__name__)
 
 _VIEWPORT_SCRIPT = """() => ({
   width: window.innerWidth,
@@ -48,14 +55,32 @@ async def _target_id(context: BrowserContext, page: Page) -> str:
     return cast(str, target["targetId"])
 
 
+async def _close_target(browser: Browser, target_id: str) -> None:
+    """Close a target created for a run whose attach failed; it is not the run's tab."""
+    session = await browser.new_browser_cdp_session()
+    try:
+        await cast(_Send, session.send)("Target.closeTarget", {"targetId": target_id})
+    except PlaywrightError as error:
+        # The browser may already have dropped it; nothing is left to close.
+        _LOG.warning("browser_background_target_close_failed", extra={"error": str(error)})
+    finally:
+        await session.detach()
+
+
 async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page:
-    """A new tab behind the current one, once Playwright has attached to it."""
+    """A new tab behind the current one, once Playwright has attached to it.
+
+    Every error path closes the target created above, so a timed-out open
+    leaves no tab behind.
+    """
     browser = context.browser
     if browser is None:
         raise BrowserDriverError("the browser is not connected")
     opened: asyncio.Queue[Page] = asyncio.Queue()
     listener = opened.put_nowait
     context.on("page", listener)
+    target_id: str | None = None
+    opened_page: Page | None = None
     try:
         session = await browser.new_browser_cdp_session()
         try:
@@ -64,16 +89,24 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
             )
         finally:
             await session.detach()
-        target = created["targetId"]
+        target = created.get("targetId")
+        if not isinstance(target, str):
+            raise BrowserDriverError("the browser did not describe the run's tab")
+        target_id = target
         async with asyncio.timeout(timeout_ms / 1000):
-            while True:
+            while opened_page is None:
                 page = await opened.get()
-                if await _target_id(context, page) == target:
-                    return page
+                if await _target_id(context, page) == target_id:
+                    opened_page = page
     except TimeoutError as error:
         raise BrowserDriverError("the browser did not open the run's tab") from error
     finally:
         context.remove_listener("page", listener)
+        if opened_page is None and target_id is not None:
+            await _close_target(browser, target_id)
+    if opened_page is None:
+        raise BrowserDriverError("the browser did not open the run's tab")
+    return opened_page
 
 
 async def read_snapshot(page: Page, timeout_ms: int, served_from: str | None) -> RawSnapshot:

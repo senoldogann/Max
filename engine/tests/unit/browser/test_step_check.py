@@ -2,6 +2,7 @@
 
 from maxd.browser.view.verify import (
     MAX_CHANGED_LINES,
+    MAX_CHECK_CHARS,
     page_state,
     render_verification,
     text_delta,
@@ -45,11 +46,26 @@ def test_the_check_reports_title_focus_and_text_changes() -> None:
     assert "- paragraph: Unsaved" in check
 
 
-def test_a_step_that_changed_nothing_says_so() -> None:
+def test_a_step_that_changed_nothing_says_so_yet() -> None:
+    """The settle window may have ended before the page reacted (task 327): the check says
+    "yet" and tells the model to look again before submitting again, so a delayed
+    navigation does not read as a finished submit."""
     state = page_state("https://a.test/", _BEFORE)
     check = render_verification(state, state)
-    assert "visible text: no change" in check
+    assert "visible text: no change yet" in check
+    assert "look again before submitting again" in check
     assert "focus: none" in check
+
+
+def test_the_check_stays_within_its_named_size_bound() -> None:
+    """The step check sits in front of the view, so it never grows past its bound (task 327)."""
+    before = page_state("u", "- list [ref=e1]")
+    after = page_state(
+        "u",
+        "\n".join(f'- listitem "row {i} {"x" * 300}" [ref=e{i}]' for i in range(30)),
+    )
+    check = render_verification(before, after)
+    assert len(check) <= MAX_CHECK_CHARS
 
 
 def test_a_new_page_does_not_repeat_its_lines() -> None:

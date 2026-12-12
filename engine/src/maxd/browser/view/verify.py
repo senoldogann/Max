@@ -21,6 +21,9 @@ VERIFIED_ACTIONS = frozenset({"click", "type", "select"})
 MAX_CHANGED_LINES = 8
 #: The longest line, title or URL the check quotes.
 MAX_QUOTED_CHARS = 160
+#: The longest step check, whole: the check sits in front of the view, so it
+#: never grows past this even on a page that changed everywhere.
+MAX_CHECK_CHARS = 4096
 
 _TITLE = "# document title: "
 _ACTIVE = " [active]"
@@ -122,10 +125,13 @@ def render_verification(before: PageState | None, after: PageState) -> str:
         # A new page: listing every line would repeat the view below it.
         text = "visible text: a new page; see the view below"
     elif not added and not removed:
-        text = "visible text: no change"
+        # The settle window may have ended before the page reacted: a
+        # delayed navigation or a late submit starts after it, so the
+        # check says "yet" and the model looks again before submitting again.
+        text = "visible text: no change yet; look again before submitting again"
     else:
         text = f"visible text: +{len(added)} -{len(removed)} lines"
-    return "\n".join(
+    rendered = "\n".join(
         (
             "# step check since the last view:",
             _changed("url", before.url, after.url),
@@ -135,3 +141,6 @@ def render_verification(before: PageState | None, after: PageState) -> str:
             *(() if before.url != after.url else (*_listed("+", added), *_listed("-", removed))),
         )
     )
+    if len(rendered) <= MAX_CHECK_CHARS:
+        return rendered
+    return rendered[: MAX_CHECK_CHARS - 1] + "…"

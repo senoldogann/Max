@@ -103,7 +103,12 @@ def _browser(
 
 
 def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """Giving a page's file chooser files: the card names every file in full."""
+    """Giving a page's file chooser files: the card names every file in full.
+
+    The name carries each file's resolved path and its size; paths are
+    capped at 280 characters before they reach the gate, so 300 keeps the
+    whole row, size included, where the stored rows are cut.
+    """
     host = punycode_host(target.url)
     return ApprovalPresentation(
         "browser_use_control",
@@ -112,7 +117,7 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         _rows(
             _row("Site", host),
             _row("Action", "upload"),
-            _row("Files", _excerpt(target.name or "")),
+            _row("Files", clean_label(target.name, 300)),
             _category(category),
         ),
     )

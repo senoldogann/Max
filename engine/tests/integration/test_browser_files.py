@@ -164,7 +164,9 @@ async def _decide_upload(fixture: PolicyFixture, other: Path) -> None:
     [approval] = pending
     assert approval.tool == "browser_upload"
     assert approval.category == "send"
-    assert any(row.label == "Files" and row.value == str(other) for row in approval.details)
+    assert any(
+        row.label == "Files" and row.value == f"{other} (17 bytes)" for row in approval.details
+    )
     assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
 
 
