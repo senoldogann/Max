@@ -161,6 +161,22 @@
         }
       }
     },
+    "Chat deleted" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat deleted"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet silindi"
+          }
+        }
+      }
+    },
     "Checked" : {
       "localizations" : {
         "en" : {
@@ -667,6 +683,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu sohbet başka bir cihazda silindi."
+          }
+        }
+      }
+    },
+    "This chat was deleted on another device. Your unsent text is in the message field." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chat was deleted on another device. Your unsent text is in the message field."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet başka bir cihazda silindi. Gönderilmemiş metnin mesaj alanında."
           }
         }
       }

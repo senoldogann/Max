@@ -49,9 +49,10 @@ extension ChatSession {
         ChatLoadTicket(generation: selectionGeneration, scope: .continuing(conversationID))
     }
 
-    /// Whether this load's result may still be applied.
+    /// Whether this load's result may still be applied: never on a
+    /// discarded session.
     func applies(_ ticket: ChatLoadTicket) -> Bool {
-        chatLoadApplies(
+        !isDiscarded && chatLoadApplies(
             ticket, currentGeneration: selectionGeneration, openConversationID: conversationID
         )
     }

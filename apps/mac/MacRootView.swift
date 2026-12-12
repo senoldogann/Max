@@ -179,12 +179,17 @@ struct MacRootView: View {
 
     /// Deletes one chat; when it was the open one, the session opens the
     /// newest remaining chat or a new one, and the list reloads so the
-    /// open chat's row is marked again.
+    /// open chat's row is marked again. The session knows the delete is
+    /// this device's own before it starts, so a 404 for the chat meanwhile
+    /// never says another device deleted it.
     private func deleteSideChat(id: String) {
+        connection.session?.deletionStarted(id: id)
         Task {
             if await sideChatList?.delete(id: id) == true {
                 await connection.session?.conversationWasDeleted(id: id)
                 await reloadSideChats()
+            } else {
+                connection.session?.deletionFailed(id: id)
             }
         }
     }

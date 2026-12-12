@@ -50,10 +50,6 @@ public final class ChatSession {
     /// A notice the chat shows once, such as the open chat having been
     /// deleted on another device; nil after the owner dismisses it.
     public internal(set) var notice: ChatSessionNotice?
-    /// Why the open chat could not be loaded after maxd came back, once
-    /// the reload stopped retrying: the chat stays read-only with this
-    /// sentence and "Try again". Nil otherwise.
-    public internal(set) var unloadableChatError: String?
     /// A conversation is loading: the first start, or a chat opened from
     /// the drawer or the feed. The screen shows a spinner instead of an
     /// empty transcript.
@@ -88,6 +84,14 @@ public final class ChatSession {
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?
+    /// The root replaced this session: `stopWatching()` was called. It
+    /// never watches, follows a reply or posts again, and every load still
+    /// in flight is stale; see `applies(_:)`.
+    var isDiscarded = false
+    /// Chats this device's drawer is deleting or deleted. A 404 for one of
+    /// them is this device's own delete, so it shows no notice and keeps
+    /// nothing of the chat.
+    var conversationsDeletedHere: Set<String> = []
     var replyTask: Task<Void, Never>?
     var replyGeneration = UUID()
     var postTask: Task<Void, Never>?
@@ -102,7 +106,8 @@ public final class ChatSession {
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
     /// Persistent failures in a row of the reload after a reconnect, for
-    /// the chat they belong to; nil after a successful load.
+    /// the chat they belong to; nil after a successful load, and whenever
+    /// the chat goes lost.
     var reloadFailures: ChatReloadFailures?
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
@@ -115,7 +120,8 @@ public final class ChatSession {
     static let watchPollInterval: Duration = .seconds(2)
     static let lostAfterFailures = 2
     /// How many reloads in a row may fail with an answer from maxd before
-    /// the reconnect stops retrying and leaves the chat read-only.
+    /// the reconnect stops retrying and goes live, which hands the chat to
+    /// the roots' normal start.
     static let reloadAttemptLimit = 3
     /// The typed text dictation started from, so partials join onto it.
     var draftBeforeDictation = ""
@@ -180,7 +186,6 @@ public final class ChatSession {
         approvalMode = nil
         approvalModeError = nil
         transcript = .idle(messages: [])
-        forgetLoadFailures()
         if connectionState == .live {
             isConnected = true
             isReadOnly = false

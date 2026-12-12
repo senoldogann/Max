@@ -2,24 +2,27 @@ import Foundation
 import XCTest
 @testable import MaxKit
 
-/// The open chat was deleted on another device: every load or write of it
-/// answers 404. Before task 363 the reload after a reconnect logged the
+/// The open chat was deleted on another device: every load of it answers
+/// maxd's 404. Before task 363 the reload after a reconnect logged the
 /// failure and kept the chat lost and read-only, and the next poll asked
-/// again, for ever; an open or a send left the deleted chat on screen.
+/// again, for ever; an open left the deleted chat's error on screen. The
+/// tests marked "review of PR 325" come from that review.
 @MainActor
-final class DeletedChatReconnectTests: StaleLoadTestCase {
+final class DeletedChatReconnectTests: DeletedChatTestCase {
 
     /// The reload finds A gone: one request for A, then B opens with the
-    /// notice, A's cache and unsent message are gone, and the chat is live.
+    /// notice, A's cache is gone, and the chat is live. The chat turns live
+    /// only once it has left A (review of PR 325, finding 1).
     func testAReconnectWhileTheOpenChatIsGoneOpensTheNewestRemainingChat() async throws {
         let (session, store) = try makeSession()
         try await open(session, "A")
-        let journal = try addUnsentMessage(to: session, in: "A")
         await loseConnection(session)
 
         let reload = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
-        try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("B"))]")
+        let list = try await held("GET /v1/conversations")
+        XCTAssertFalse(session.isConnected, "live before the deleted chat was left")
+        list.answer("[\(HeldEngine.conversationJSON("B"))]")
         try await answerMode("B")
         try await answerMessages("B")
         await reload.value
@@ -28,8 +31,6 @@ final class DeletedChatReconnectTests: StaleLoadTestCase {
         XCTAssertEqual(session.transcript.messages.map(\.text), ["from B"])
         XCTAssertEqual(session.notice, .chatDeletedElsewhere)
         assertLive(session)
-        XCTAssertTrue(session.posts.isEmpty)
-        XCTAssertTrue(try journal.load().isEmpty)
         try await assertCache(store, holds: "B", texts: ["from B"], after: session)
 
         await session.applyConnectionSignal(.reachable, error: nil, saveCache: true)
@@ -55,11 +56,34 @@ final class DeletedChatReconnectTests: StaleLoadTestCase {
         XCTAssertNil(try store.load())
     }
 
-    /// The drawer's list was stale: opening A answers 404, so B, the
-    /// newest remaining chat, opens with the notice and no failure line.
-    func testOpeningAChatThatIsGoneOpensTheNewestRemainingChat() async throws {
+    /// The root replaces the session while it is still leaving the gone
+    /// chat: the discarded session never polls or posts again (review of
+    /// PR 325, finding 1, the reviewer's probe).
+    func testADiscardedSessionNeverRestartsItsWatch() async throws {
+        let (session, _) = try makeSession()
+        try await open(session, "A")
+        await loseConnection(session)
+        let watchLike = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
+        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        _ = try await held("GET /v1/conversations")
+        XCTAssertEqual(session.notice, .chatDeletedElsewhere)
+
+        // What the roots do when the chat reaches maxd again.
+        watchLike.cancel()
+        session.stopWatching()
+        await watchLike.value
+
+        XCTAssertNil(session.watchTask, "the discarded session started a new watch")
+        XCTAssertFalse(session.acceptsPosts, "the discarded session accepts posts again")
+        session.startNewConversation()
+        XCTAssertNil(session.watchTask, "a new chat restarted the discarded session's watch")
+        XCTAssertFalse(session.acceptsPosts)
+    }
+
+    /// The drawer's list was stale and no chat is open: opening A answers
+    /// 404, so B, the newest remaining chat, opens with the notice.
+    func testOpeningAChatThatIsGoneWithNoChatOpenOpensTheNewestRemainingChat() async throws {
         let (session, store) = try makeSession()
-        try await open(session, "B")
 
         let opening = Task { await session.open(conversationID: "A") }
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
@@ -78,36 +102,26 @@ final class DeletedChatReconnectTests: StaleLoadTestCase {
         try await assertCache(store, holds: "B", texts: ["from B"], after: session)
     }
 
-    /// A send into A answers 404: B opens with the notice, and no "check
-    /// this message" bubble or unsent message of A is left behind. The
-    /// owner's words go back to the composer instead of being lost.
-    func testASendIntoAChatThatIsGoneOpensTheNewestRemainingChat() async throws {
+    /// C is open and loaded when the owner opens A from a stale list: A
+    /// answers 404, and C stays with the notice; nothing else loads
+    /// (review of PR 325, finding 7).
+    func testOpeningAChatThatIsGoneKeepsTheOpenChat() async throws {
         let (session, store) = try makeSession()
-        try await open(session, "A")
-        session.engineHasQueue = true
-        session.setDraft("hi")
-        await session.send(spoken: false, language: "en")
-        let post = try XCTUnwrap(session.posts.first)
+        try await open(session, "C")
 
-        session.setForegroundActive(true)
-        try await held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
-            .answer(status: 404, body: notFound)
-        try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("B"))]")
-        try await answerMode("B")
-        try await answerMessages("B")
-        await until("B opened and the send ended") {
-            session.openConversationID == "B" && session.postTask == nil && !session.isLoading
-        }
+        let opening = Task { await session.open(conversationID: "A") }
+        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        try await held("GET /v1/conversations/A").answer(status: 404, body: notFound)
+        await opening.value
 
-        XCTAssertEqual(session.transcript.messages.map(\.text), ["from B"])
-        XCTAssertFalse(session.transcript.messages.contains { $0.needsSendReview })
+        XCTAssertEqual(session.openConversationID, "C")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from C"])
         XCTAssertNil(session.transcript.failure)
-        XCTAssertTrue(session.posts.isEmpty)
-        XCTAssertNil(session.retryPost)
-        XCTAssertEqual(session.draft, "hi")
         XCTAssertEqual(session.notice, .chatDeletedElsewhere)
+        XCTAssertFalse(session.isLoading)
+        XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
         assertLive(session)
-        try await assertCache(store, holds: "B", texts: ["from B"], after: session)
+        try await assertCache(store, holds: "C", texts: ["from C"], after: session)
     }
 
     /// A dropped connection during the reload still retries on the next
@@ -131,16 +145,22 @@ final class DeletedChatReconnectTests: StaleLoadTestCase {
         XCTAssertNil(session.notice)
     }
 
-    /// maxd answers 500 three times: the reconnect stops asking, goes live
-    /// for everything else and keeps A read-only with the error; "Try
-    /// again" loads A again.
+    /// A 404 that is not maxd's answer for a missing chat, such as a route
+    /// an older engine does not have, never leaves the chat: it counts as
+    /// any other failing answer (review of PR 325, finding 3).
+    func testANotFoundWithoutMaxdsDetailDoesNotLeaveTheChat() async throws {
+        try await assertGivesUpAfterThreeAttempts(status: 404, body: #"{"detail":"Not Found"}"#)
+    }
+
+    /// maxd answers 500 three times: the reconnect stops asking and goes
+    /// live, which hands the chat to the roots' normal start.
     func testAPersistentServerErrorStopsAfterThreeAttempts() async throws {
-        try await assertStopsAfterThreeAttempts(status: 500, body: #"{"detail":"boom"}"#)
+        try await assertGivesUpAfterThreeAttempts(status: 500, body: #"{"detail":"boom"}"#)
     }
 
     /// The same for an answer that does not decode.
     func testAnUndecodableAnswerStopsAfterThreeAttempts() async throws {
-        try await assertStopsAfterThreeAttempts(status: 200, body: "{}")
+        try await assertGivesUpAfterThreeAttempts(status: 200, body: "{}")
     }
 
     /// A success between failures clears the count: two failures, a
@@ -160,7 +180,29 @@ final class DeletedChatReconnectTests: StaleLoadTestCase {
         await loseConnection(session)
         try await reconnect(session, answering: 500, body: #"{"detail":"boom"}"#)
         XCTAssertEqual(session.connectionState, .lost)
-        XCTAssertNil(session.unloadableChatError)
+    }
+
+    /// Two failures, then a return that reloads nothing because a reply
+    /// runs; the next loss starts a fresh count, so one more failure keeps
+    /// retrying (review of PR 325, finding 5).
+    func testGoingLostClearsTheFailureCount() async throws {
+        let (session, _) = try makeSession()
+        try await open(session, "A")
+        await loseConnection(session)
+        for _ in 0..<2 {
+            try await reconnect(session, answering: 500, body: #"{"detail":"boom"}"#)
+        }
+        var running = session.transcript
+        running.isRunning = true
+        session.transcript = running
+        await session.applyConnectionSignal(.reachable, error: nil, saveCache: true)
+        XCTAssertEqual(session.connectionState, .live)
+        running.isRunning = false
+        session.transcript = running
+
+        await loseConnection(session)
+        try await reconnect(session, answering: 500, body: #"{"detail":"boom"}"#)
+        XCTAssertEqual(session.connectionState, .lost)
     }
 
     /// The reload for A is in flight when the owner opens B; A's 404 then
@@ -185,10 +227,10 @@ final class DeletedChatReconnectTests: StaleLoadTestCase {
 
     // MARK: - Helpers
 
-    private let notFound = #"{"detail":"conversation not found"}"#
-
-    private func assertStopsAfterThreeAttempts(status: Int, body: String) async throws {
-        let (session, store) = try makeSession()
+    /// Three reloads that fail with this answer, then live with the chat
+    /// still on screen and writable, and no fourth reload.
+    private func assertGivesUpAfterThreeAttempts(status: Int, body: String) async throws {
+        let (session, _) = try makeSession()
         try await open(session, "A")
         await loseConnection(session)
 
@@ -198,53 +240,13 @@ final class DeletedChatReconnectTests: StaleLoadTestCase {
             XCTAssertTrue(session.isReadOnly)
         }
         try await reconnect(session, answering: status, body: body)
-        XCTAssertEqual(session.connectionState, .live)
-        XCTAssertTrue(session.isConnected)
-        XCTAssertTrue(session.isReadOnly)
-        XCTAssertNotNil(session.unloadableChatError)
+        assertLive(session)
+        XCTAssertEqual(session.openConversationID, "A")
         XCTAssertEqual(session.transcript.messages.map(\.text), ["from A"])
+        XCTAssertNil(session.notice)
 
         await session.applyConnectionSignal(.reachable, error: nil, saveCache: true)
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations/A/messages"), "A was loaded a fourth time")
-
-        let retry = Task { await session.retryUnloadableChat() }
-        try await answerMode("A")
-        try await held("GET /v1/conversations/A/messages").answer(messagesJSON("A", text: "A at last"))
-        await retry.value
-        XCTAssertEqual(session.transcript.messages.map(\.text), ["A at last"])
-        XCTAssertNil(session.unloadableChatError)
-        assertLive(session)
-        try await assertCache(store, holds: "A", texts: ["A at last"], after: session)
-    }
-
-    /// One reconnect whose reload of A gets this answer.
-    private func reconnect(_ session: ChatSession, answering status: Int, body: String) async throws {
-        let reload = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
-        try await held("GET /v1/conversations/A/messages").answer(status: status, body: body)
-        await reload.value
-    }
-
-    /// An unsent message of this chat, in the session and in its journal.
-    private func addUnsentMessage(to session: ChatSession, in id: String) throws -> PendingChatStore {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let journal = PendingChatStore(directory: directory)
-        let pending = PendingChatSend(
-            id: UUID(), conversationID: id, text: "unsent", date: .now,
-            spokenLanguage: nil, dictated: false, phase: .review
-        )
-        try journal.save(pending)
-        session.pendingStore = journal
-        session.posts = [pending]
-        session.restorePendingBubbles()
-        return journal
-    }
-
-    private func assertLive(_ session: ChatSession, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(session.connectionState, .live, file: file, line: line)
-        XCTAssertTrue(session.isConnected, file: file, line: line)
-        XCTAssertFalse(session.isReadOnly, file: file, line: line)
-        XCTAssertNil(session.lastConnectionError, file: file, line: line)
+        XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
     }
 }

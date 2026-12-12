@@ -39,11 +39,16 @@ public struct ChatScreen: View {
     public var body: some View {
         transcript
             .background(MaxTheme.ColorToken.background.color)
+            // The notice travels with the alert, so its sentence stays on
+            // screen while the alert closes.
             .alert(
-                Text(verbatim: session.notice?.text ?? ""),
-                isPresented: noticeBinding
-            ) {
+                Text(localized("Chat deleted")),
+                isPresented: noticeBinding,
+                presenting: session.notice
+            ) { _ in
                 Button(String(localized: "OK", bundle: .module)) { session.dismissNotice() }
+            } message: { notice in
+                Text(verbatim: notice.text)
             }
     }
 
@@ -102,22 +107,12 @@ public struct ChatScreen: View {
         )
     }
 
-    /// The read-only line under the composer, with a way back to the live
-    /// chat: the chat that could not be loaded, or the saved history.
+    /// The saved-history line under the composer, with a way back to the live chat.
     @ViewBuilder
     private var readOnlyStatus: some View {
-        if session.isReadOnly, let error = session.unloadableChatError {
+        if session.isReadOnly, let savedAt = session.cacheSavedAt {
             ChatOfflineRow(
-                sentence: error,
-                isRetrying: session.isLoading,
-                onRetry: { Task { await session.retryUnloadableChat() } }
-            )
-        } else if session.isReadOnly, let savedAt = session.cacheSavedAt {
-            ChatOfflineRow(
-                sentence: chatOfflineNotice(
-                    savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
-                    locale: locale
-                ),
+                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
                 isRetrying: session.isLoading,
                 onRetry: { Task { await session.start() } }
             )

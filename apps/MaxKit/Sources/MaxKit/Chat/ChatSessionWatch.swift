@@ -18,9 +18,10 @@ extension ChatSession {
     /// stream takes too long to notice on its own, because it retries for
     /// about eight seconds first, and the public health route answers
     /// unpaired devices too, so it is never polled. Later calls are no-ops,
-    /// so opening another chat never starts a second watch.
+    /// so opening another chat never starts a second watch, and so is any
+    /// call on a discarded session.
     public func startWatching() {
-        guard watchTask == nil else { return }
+        guard watchTask == nil, !isDiscarded else { return }
         acceptsPosts = true
         watchTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -33,9 +34,13 @@ extension ChatSession {
         }
     }
 
-    /// Stops the connection watch. The roots call this before replacing the
-    /// session, so a discarded session polls no more.
+    /// Stops the connection watch and discards the session. Every caller,
+    /// the roots and `MacConnection`, calls this on a session it is
+    /// replacing or dropping: it never polls, follows a reply or posts
+    /// again, and a load still in flight applies nothing, even one that
+    /// would otherwise start a new chat or its watch.
     public func stopWatching() {
+        isDiscarded = true
         watchTask?.cancel()
         watchTask = nil
         acceptsPosts = false
@@ -113,6 +118,7 @@ extension ChatSession {
         case .live:
             guard await returnLive() else { return }
         case .lost:
+            reloadFailures = nil
             connectionState = .lost
             isConnected = false
             isReadOnly = true
@@ -151,10 +157,11 @@ extension ChatSession {
     }
 
     /// The return from a lost engine: the reload, then the flags. A chat
-    /// that is gone leaves through the delete path with the notice, live,
-    /// and is never loaded again. A chat whose reload keeps failing with
-    /// an answer from maxd stays on screen read-only with the error once
-    /// the reload stopped retrying, while everything else goes live.
+    /// that is gone is left with the notice, then the session goes live;
+    /// it is never loaded again. A chat whose reload keeps failing with an
+    /// answer from maxd stops the retries after `reloadAttemptLimit`
+    /// attempts and goes live as it is: the roots then replace the session
+    /// and its start shows the failure the normal way.
     /// Returns false when the return is abandoned and nothing changed.
     private func returnLive() async -> Bool {
         let reload = await reloadAfterReconnect()
@@ -162,18 +169,23 @@ extension ChatSession {
         case .abandoned:
             return false
         case .gone(let id):
-            becomeLive()
+            // Leave first: the roots replace the session once it turns
+            // connected, so it turns connected only with the chat left.
             await leaveDeletedChat(id: id)
-        case .stoppedRetrying(let error):
             becomeLive()
-            isReadOnly = true
-            unloadableChatError = error
-        case .reloaded, .kept:
-            forgetLoadFailures()
+        case .gaveUp:
+            reloadFailures = nil
             becomeLive()
-            if reload == .reloaded {
-                writeCache()
-            }
+            followQueuedReplies()
+            flushPendingPosts()
+        case .reloaded:
+            reloadFailures = nil
+            becomeLive()
+            writeCache()
+            followQueuedReplies()
+            flushPendingPosts()
+        case .kept:
+            becomeLive()
             followQueuedReplies()
             flushPendingPosts()
         }
@@ -243,7 +255,7 @@ extension ChatSession {
             let failures = countingReloadFailure(reloadFailures, conversationID: id)
             reloadFailures = failures
             guard failures.count >= Self.reloadAttemptLimit else { return .abandoned }
-            return .stoppedRetrying(ownerFacingErrorText(for: error))
+            return .gaveUp
         }
     }
 
@@ -269,6 +281,6 @@ private enum ReconnectReload: Equatable {
     /// maxd no longer has the open chat.
     case gone(String)
     /// The reload failed `reloadAttemptLimit` times in a row with an
-    /// answer from maxd; the owner-facing error is kept for the chat.
-    case stoppedRetrying(String)
+    /// answer from maxd: the return goes ahead without it.
+    case gaveUp
 }

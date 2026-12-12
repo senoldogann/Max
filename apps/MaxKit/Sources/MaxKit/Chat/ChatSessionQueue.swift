@@ -180,15 +180,13 @@ extension ChatSession {
         writeCache()
     }
 
-    /// A post maxd did not accept. Into a chat maxd no longer has, the
-    /// owner's words go back to the composer and the chat is left as a
-    /// deleted one, so no message waits for review in a chat that is gone.
-    /// Otherwise the message waits for review and the draft offers it again.
+    /// A post maxd did not accept. Into a chat maxd no longer has, the chat
+    /// is left as a deleted one, and this message, still in the queue,
+    /// comes back to the composer with the rest of that chat's unsent
+    /// text. Otherwise the message waits for review and the draft offers
+    /// it again.
     private func postFailed(_ post: PendingChatSend, attempt: PendingChatSend, error: any Error) async {
         if chatLoadFailure(for: error) == .gone {
-            if conversationID == post.conversationID, draft.isEmpty {
-                restoreDraft(post.text, dictated: post.dictated)
-            }
             await leaveDeletedChat(id: post.conversationID)
             return
         }
@@ -251,7 +249,7 @@ extension ChatSession {
     }
 
     func followQueuedReplies() {
-        guard replyTask == nil, !isReadOnly, let id = conversationID,
+        guard replyTask == nil, !isReadOnly, !isDiscarded, let id = conversationID,
             let owner = transcript.messages.first(where: {
                 $0.role == .owner && $0.runID != nil
                     && ($0.runState == .running || $0.runState == .queued)

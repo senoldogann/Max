@@ -1,8 +1,8 @@
 import Foundation
 
-/// Leaving a chat maxd no longer has, and the notice and retry state that
-/// go with a chat that cannot be loaded. The leaving itself is
-/// `conversationWasDeleted(id:)`, the path the drawers' delete takes.
+/// Leaving a chat maxd no longer has, and the notice that says why. The
+/// leaving itself is `conversationWasDeleted(id:)`, the path the drawers'
+/// delete takes, except where the owner's unsent text must survive it.
 extension ChatSession {
 
     /// The owner dismissed the notice.
@@ -16,25 +16,56 @@ extension ChatSession {
         self.notice = notice
     }
 
-    /// "Try again" for a chat whose reload stopped retrying: opens it again.
-    public func retryUnloadableChat() async {
-        guard let id = conversationID else { return }
-        await open(conversationID: id)
+    /// The drawer is about to delete this chat on maxd. A 404 for it from
+    /// now on is this device's own delete: no notice blames another device,
+    /// and its unsent messages are dropped as a drawer delete drops them.
+    public func deletionStarted(id: String) {
+        conversationsDeletedHere.insert(id)
     }
 
-    /// Forgets the failures counted for the open chat's reload, after a
-    /// load that succeeded or once another chat is open.
-    func forgetLoadFailures() {
-        reloadFailures = nil
-        unloadableChatError = nil
+    /// maxd refused the drawer's delete of this chat: a later 404 for it is
+    /// again a deletion on another device.
+    public func deletionFailed(id: String) {
+        conversationsDeletedHere.remove(id)
     }
 
-    /// A chat is gone on maxd. It leaves through the drawers' delete path,
-    /// which forgets its cache and its unsent messages and, when it is the
-    /// open chat or the one opening, opens the newest remaining chat or a
-    /// new one; the notice then says why, once. A chat the owner already
-    /// left only leaves the cache and the queue, and shows no notice.
+    /// Drops a deleted chat from the cache and the queue, journal included.
+    func forgetDeletedConversation(id: String) {
+        forgetCachedConversation(id: id)
+        dropPendingPosts(conversationID: id)
+    }
+
+    /// A chat is gone on maxd.
+    ///
+    /// - The drawer of this device is deleting it: the drawer's own path.
+    /// - It had unsent text: that text, oldest first, goes into the message
+    ///   field after the draft already there, and a new chat opens, so text
+    ///   written for the deleted chat is never sent into another one by
+    ///   reflex. The notice says where the text is.
+    /// - It is the chat being opened while another one is open: that one
+    ///   stays, with the notice.
+    /// - It is the open chat, or the one opening with none open: the
+    ///   drawers' path opens the newest remaining chat, or a new one, with
+    ///   the notice.
+    /// - A chat the owner already left only leaves the cache and the queue.
     func leaveDeletedChat(id: String) async {
+        if conversationsDeletedHere.contains(id) {
+            await conversationWasDeleted(id: id)
+            return
+        }
+        if let unsent = unsentText(of: id, posts: posts, underReview: retryPost) {
+            restoreDraft(draftAppending(unsent, to: draft), dictated: false)
+            forgetDeletedConversation(id: id)
+            notice = .chatDeletedElsewhereWithUnsentText
+            startNewConversation()
+            return
+        }
+        let isOpening = selectingConversationID == id
+        if isOpening, let open = conversationID, open != id {
+            forgetDeletedConversation(id: id)
+            notice = .chatDeletedElsewhere
+            return
+        }
         if (selectingConversationID ?? conversationID) == id {
             notice = .chatDeletedElsewhere
         }
@@ -57,4 +88,22 @@ extension ChatSession {
             return true
         }
     }
+}
+
+/// The text of one chat's unsent messages, oldest first, separated by a
+/// blank line; nil when there is none. The message under review is left
+/// out: its text is in the draft already.
+func unsentText(
+    of conversationID: String, posts: [PendingChatSend], underReview: PendingChatSend?
+) -> String? {
+    let texts = posts
+        .filter { $0.conversationID == conversationID && $0.id != underReview?.id }
+        .sorted { $0.date < $1.date }
+        .map(\.text)
+    return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
+}
+
+/// The draft with recovered text after it, a blank line between them.
+func draftAppending(_ text: String, to draft: String) -> String {
+    draft.isEmpty ? text : draft + "\n\n" + text
 }

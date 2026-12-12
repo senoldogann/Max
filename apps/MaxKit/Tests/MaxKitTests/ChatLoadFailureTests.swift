@@ -6,9 +6,22 @@ import XCTest
 /// persistent reload failures are counted.
 final class ChatLoadFailureTests: XCTestCase {
 
-    func testNotFoundAndGoneMeanTheChatIsGone() {
-        XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 404, body: "")), .gone)
-        XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 410, body: "")), .gone)
+    func testMaxdsNotFoundForAConversationMeansTheChatIsGone() {
+        let body = #"{"detail":"conversation not found"}"#
+        XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 404, body: body)), .gone)
+    }
+
+    /// Review of PR 325, finding 3: a 404 that is not maxd's answer for a
+    /// missing conversation, such as FastAPI's answer for a route an older
+    /// engine does not have, or a proxy's, is not a deletion.
+    func testAnyOtherNotFoundIsPersistent() {
+        for body in [#"{"detail":"Not Found"}"#, "", "<html>404</html>", #"{"detail":"Goal not found"}"#] {
+            XCTAssertEqual(
+                chatLoadFailure(for: MaxClientError.http(statusCode: 404, body: body)), .persistent, body
+            )
+        }
+        let gone = #"{"detail":"conversation not found"}"#
+        XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 410, body: gone)), .persistent)
     }
 
     func testConnectionErrorsTimeOutsAndAStoppingEngineAreTransient() {
@@ -57,5 +70,12 @@ final class ChatLoadFailureTests: XCTestCase {
             "This chat was deleted on another device.", locale: Locale(identifier: "tr"), bundle: .module
         )
         XCTAssertEqual(String(localized: resource), "Bu sohbet başka bir cihazda silindi.")
+        let withText = LocalizedStringResource(
+            "This chat was deleted on another device. Your unsent text is in the message field.",
+            locale: Locale(identifier: "tr"), bundle: .module
+        )
+        XCTAssertEqual(
+            String(localized: withText), "Bu sohbet başka bir cihazda silindi. Gönderilmemiş metnin mesaj alanında."
+        )
     }
 }

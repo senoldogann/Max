@@ -85,7 +85,7 @@ extension ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = nil
-            forgetLoadFailures()
+            reloadFailures = nil
             writeCache()
         case .readOnly(let messages, let savedAt, let error):
             if let cachedID = cache.conversationID { conversationID = cachedID }
@@ -169,7 +169,7 @@ extension ChatSession {
         isReadOnly = false
         cacheSavedAt = nil
         lastConnectionError = nil
-        forgetLoadFailures()
+        reloadFailures = nil
         writeCache()
         resumeOpenChat()
     }
@@ -190,8 +190,7 @@ extension ChatSession {
     /// flight: the deleted chat only leaves the cache, and the latest
     /// selection stays the latest.
     public func conversationWasDeleted(id: String) async {
-        forgetCachedConversation(id: id)
-        dropPendingPosts(conversationID: id)
+        forgetDeletedConversation(id: id)
         if let selecting = selectingConversationID, selecting != id { return }
         guard (selectingConversationID ?? conversationID) == id else { return }
         let ticket = beginSelection()
