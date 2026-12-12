@@ -1,10 +1,10 @@
 """Approval seam shared by Max tool handlers."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.approvals.types import LiveCheck
 from maxd.memory.diff import LineChange, LineCounts
 
 
@@ -33,13 +33,13 @@ class ToolTarget:
 class GateDecision:
     allowed: bool
     reason: str = ""
-    live: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
+    live: LiveCheck | None = field(default=None, repr=False, compare=False)
 
     def refusal(self, fallback: str) -> str | None:
         if not self.allowed:
             return self.reason or fallback
-        if self.live is not None and not self.live():
-            return "This run has ended. The action was not taken."
+        if self.live is not None and (refused := self.live()) is not None:
+            return refused.reason
         return None
 
 

@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -14,6 +14,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.goals import schedule_from_row
+from maxd.store.policy import start_rule_in
 from maxd.store.runs import Run
 
 
@@ -49,7 +50,10 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             mode = _conversation_mode(db, conversation_id)
         if conversation_id is None or mode is None:
             return None
+        # Bind the start rule with the mode, in this transaction (task 386).
+        rule = start_rule_in(db, mode)
         run = _insert_message_and_run(db, message, conversation_id, mode, schedule_id, stamp)
+        run = replace(run, start_rule=rule)
     return run
 
 

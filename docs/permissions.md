@@ -116,7 +116,9 @@ Unknown categories never allow execution.
 
 At start, bind the stored mode and policy revision to the run. The decision for
 an in-flight run can narrow but not broaden: compare the start rule against the
-current one. `GateDecision.live` must check the policy revision as well as the
+current one. The mode is part of that rule: a chat or schedule narrowed from
+Full Auto to Ask Risky mid-run asks for the run's remaining risky steps, and a
+mode loosened mid-run does not broaden the run already in progress. `GateDecision.live` must check the policy revision as well as the
 existing target/authority checks after waits and immediately before each action.
 If a revision changes, reclassify the resolved target and check the new policy
 before dispatch; never replay an action. A new Block expires pending cards in the

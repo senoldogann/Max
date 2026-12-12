@@ -12,12 +12,13 @@ saw is withheld (task 203).
 """
 
 import secrets
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from playwright.async_api import FileChooser
 
 from maxd.action_identity import ActionIdentity
+from maxd.approvals.types import LiveCheck
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckOutcome,
@@ -138,7 +139,7 @@ class BrowserView:
         self,
         timeout_s: float,
         authorized: tuple[str, str] | None,
-        live: Callable[[], bool] | None,
+        live: LiveCheck | None,
     ) -> CheckOutcome:
         """Press the human check in front of this run's page (see ChromeSession.check)."""
         return await self._session.check(self._run_id, timeout_s, authorized, live)
@@ -244,7 +245,7 @@ class BrowserView:
         self,
         steps: Sequence[Step],
         approved: Sequence[ActionIdentity] | None,
-        live: Sequence[Callable[[], bool] | None] | None,
+        live: Sequence[LiveCheck | None] | None,
         commits: Sequence[bool] | None,
     ) -> str:
         """Run gated steps, then return their outcomes and the settled diff.

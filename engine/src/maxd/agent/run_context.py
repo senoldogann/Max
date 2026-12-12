@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from threading import Lock
 
+from maxd.approvals.types import StartRule
 from maxd.rich_items import CardsItem
 from maxd.schedules.models import ApprovalMode
 
@@ -89,3 +90,7 @@ class RunContext:
     #: The run's ledger (cards presented, calls in flight). It is state, not
     #: identity, so two contexts for the same run compare equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
+    #: The start rule bound when the run's mode was bound (task 386):
+    #: every category's effective result then. ``None`` is no fallback:
+    #: the gate refuses categorized tools for such a run.
+    start_rule: StartRule | None = field(default=None, compare=False, kw_only=True)

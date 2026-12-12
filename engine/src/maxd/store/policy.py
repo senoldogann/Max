@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.approvals.types import ApprovalCategory, EffectiveResult, StartRule
 from maxd.schedules.models import ApprovalMode
 from maxd.store.db import connect, initialize_database
 from maxd.store.device_proof import (
@@ -24,20 +25,10 @@ from maxd.store.device_proof import (
     verify_and_consume_proof,
 )
 
-type CategoryId = Literal[
-    "web_browsing",
-    "desktop_control",
-    "memory",
-    "payment",
-    "send",
-    "delete",
-    "system_settings",
-    "run_commands",
-]
+type CategoryId = ApprovalCategory
 type Choice = Literal["inherit", "allow", "ask", "block"]
 #: What a corrupt or unknown stored value is reported as; never writable.
 type StoredChoice = Choice | Literal["invalid"]
-type EffectiveResult = Literal["allow", "ask", "block"]
 
 #: The wire catalog, in the order clients show the rows.
 CATEGORIES: tuple[CategoryId, ...] = (
@@ -161,6 +152,31 @@ def gate_result(
     return result
 
 
+def stricter(first: EffectiveResult, second: EffectiveResult) -> EffectiveResult:
+    """The stricter of two effective results: Block beats Ask beats Allow."""
+    return first if _RANK[first] >= _RANK[second] else second
+
+
+def start_rule(policy: Policy, mode: ApprovalMode) -> StartRule:
+    """Every category's effective result under ``mode`` right now: the
+    rule a run starting at this moment is bound to (task 386)."""
+    return tuple(
+        (category, effective_result(category, policy.choice_for(category), mode))
+        for category in CATEGORIES
+    )
+
+
+def start_rule_in(connection: sqlite3.Connection, mode: ApprovalMode) -> StartRule:
+    """The start rule read inside the transaction that binds a run's
+    mode, so the two are bound at the same instant. An unreadable
+    policy binds Block for every category: fail closed, and a later
+    repair does not broaden the run."""
+    try:
+        return start_rule(_read(connection), mode)
+    except PolicyCorruptError:
+        return tuple((category, "block") for category in CATEGORIES)
+
+
 def allows_web_search(policy: Policy, mode: ApprovalMode) -> bool:
     """Whether a run may use the provider's own web search under this policy.
 
@@ -252,6 +268,26 @@ class PolicyStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             return _read(connection)
+
+    def current_mode(self, run_id: str, schedule_id: str | None) -> ApprovalMode | None:
+        """The approval mode that holds now for a run's schedule, or its
+        conversation when it has no schedule. ``None`` when that row is
+        gone; the caller then keeps the run's start mode."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            if schedule_id is not None:
+                row = connection.execute(
+                    "SELECT approval_mode FROM schedules WHERE id = ?", (schedule_id,)
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT c.approval_mode FROM runs r"
+                    " JOIN conversations c ON c.id = r.conversation_id WHERE r.id = ?",
+                    (run_id,),
+                ).fetchone()
+        if row is None or row[0] not in ("full_auto", "ask_risky"):
+            return None
+        return cast(ApprovalMode, row[0])
 
     def patch(self, category: CategoryId, choice: Choice, expected_revision: int) -> Policy:
         """Tighten one category and bump the revision in the same transaction.

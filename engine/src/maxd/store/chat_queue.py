@@ -3,6 +3,7 @@
 import json
 import logging
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -11,6 +12,7 @@ from uuid import uuid4
 from maxd.providers.base import Done, Error, event_to_dict
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
+from maxd.store.policy import start_rule_in
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
 
@@ -79,7 +81,10 @@ def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
                 (conversation_id,),
             ).fetchone(),
         )
-    run = run_from_row(row) if row is not None else None
+        # The mode was just rebound from the conversation; bind the
+        # start rule in the same transaction (task 386).
+        rule = start_rule_in(db, row[5]) if row is not None else None
+    run = replace(run_from_row(row), start_rule=rule) if row is not None else None
     if run is not None:
         # chat_started flipped: a watching SSE reader can send "started".
         notify_run_changed(path, run.id)

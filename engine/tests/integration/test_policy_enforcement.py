@@ -242,7 +242,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         allowed = await fixture.gate.check(
             run, "browser_navigate", ToolTarget("https://example.test/", "navigate")
         )
-        assert allowed.allowed and allowed.live is not None and allowed.live()
+        assert allowed.allowed and allowed.live is not None and allowed.live() is None
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
         await asyncio.sleep(0.05)
         [pending] = fixture.store.list(["pending"], 10)
@@ -265,11 +265,14 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         assert "Blocked by permissions: send" in decision.reason
         [expired] = fixture.store.list(["expired"], 10)
         assert expired.id == pending.id
-        assert allowed.live is not None and allowed.live()
+        assert allowed.live is not None and allowed.live() is None
         refused = await fixture.gate.check(run, "browser_act", _SEND)
         assert not refused.allowed and "send" in refused.reason
         fixture.set_policy("web_browsing", "block")
-        assert allowed.live is not None and not allowed.live()
+        assert allowed.live is not None
+        refusal = allowed.live()
+        assert refusal is not None and refusal.kind == "blocked"
+        assert refusal.category == "web_browsing"
 
     asyncio.run(scenario())
 

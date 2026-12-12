@@ -16,6 +16,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from maxd.action_identity import ActionIdentity
+from maxd.approvals.types import LiveCheck
 from maxd.browser.driver.act import parse_snapshot_refs, run_steps, validate_steps
 from maxd.browser.driver.check import pass_human_check
 from maxd.browser.driver.check_logic import CheckOutcome, Reading
@@ -318,7 +319,7 @@ class ChromeSession:
         run_id: str,
         steps: Sequence[Step],
         approved: Sequence[ActionIdentity] | None,
-        live: Sequence[Callable[[], bool] | None] | None,
+        live: Sequence[LiveCheck | None] | None,
         commits: Sequence[bool] | None,
     ) -> ActResult:
         """Run gated steps; a tab one of them opens becomes the run's tab.
@@ -356,7 +357,7 @@ class ChromeSession:
         run_id: str,
         timeout_s: float,
         authorized: tuple[str, str] | None,
-        live: Callable[[], bool] | None,
+        live: LiveCheck | None,
     ) -> CheckOutcome:
         """Find the human check in front of the run's page and press it like a person.
 

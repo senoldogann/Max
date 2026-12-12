@@ -3,16 +3,18 @@
 The gate reads the policy fresh on every check (docs/permissions.md):
 the applicable categories are the tool's own category plus the resolved
 risk category, and Block beats Ask, which beats Allow, across them. An
-explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
-saved mode deciding. A SOUL.md write always asks unless blocked, and so
-does a memory, goal or schedule write in a tainted conversation, which
-then carries the Memory category for that check (task 319). An
-unreadable policy fails closed for categorized tools, and ``live``
-re-reads the policy so a mid-run Block refuses the next step of a
-multi-step act.
+explicit Ask or Block applies in Full Auto too. A run in progress takes
+the stricter of its start rule (bound with its mode when it was
+claimed, task 386) and the current rule -- the current policy under
+the conversation's or schedule's current mode -- so a mid-run loosening
+never widens it and a narrowing applies at once. A run without a start
+rule refuses categorized tools; there is no fallback. A SOUL.md write
+always asks unless blocked, and so does a memory, goal or schedule
+write in a tainted conversation, which then carries the Memory
+category for that check (task 319). An unreadable policy fails closed
+for categorized tools, and ``live`` re-evaluates the whole decision
+before each step of a multi-step act, refusing with a typed reason.
 """
-
-from collections.abc import Callable
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
@@ -23,18 +25,17 @@ from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalRequest
+from maxd.approvals.types import ApprovalRequest, GateRefusal, LiveCheck
 from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
-from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
     CATEGORIES,
     CategoryId,
     EffectiveResult,
     PolicyCorruptError,
     PolicyStore,
-    effective_result,
     gate_result,
+    stricter,
 )
 
 _RISK: dict[RiskCategory, CategoryId] = {
@@ -45,6 +46,11 @@ _RISK: dict[RiskCategory, CategoryId] = {
 }
 
 _ENDED = "This run has ended. The action was not taken."
+_CHANGED = (
+    "Permissions changed while this was running, so nothing further was done. "
+    "Call the tool again; that call will ask the owner."
+)
+_RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
 
 
 #: Goal and schedule writes have no category of their own; while the
@@ -111,46 +117,89 @@ class ApprovalGate:
         self.tokens = tokens
         self.policy = policy
 
-    def _blocking(
-        self, categories: tuple[CategoryId, ...], mode: ApprovalMode
-    ) -> CategoryId | None:
-        """The first applicable Block in catalog order, reading fresh.
-
-        An unreadable policy blocks categorized tools, reported against
-        their first applicable category.
-        """
-        if not categories:
-            return None
-        try:
-            policy = self.policy.read()
-        except PolicyCorruptError:
-            return categories[0]
+    def _results(
+        self, run: RunContext, categories: tuple[CategoryId, ...], tainted: bool
+    ) -> dict[CategoryId, EffectiveResult]:
+        """Each category's result: the stricter of the run's start rule
+        and the current rule. The current rule reads the policy fresh
+        under the conversation's or schedule's current mode, so a mode
+        narrowed mid-run applies at once and a mode loosened mid-run
+        cannot broaden past the start rule. Taint that set mid-run
+        raises the start side too. Raises ``PolicyCorruptError``."""
+        policy = self.policy.read()
+        mode = self.policy.current_mode(run.run_id, run.schedule_id) or run.approval_mode
+        start = dict(run.start_rule) if run.start_rule is not None else {}
+        results: dict[CategoryId, EffectiveResult] = {}
         for category in categories:
-            if effective_result(category, policy.choice_for(category), mode) == "block":
-                return category
-        return None
+            current = gate_result(category, policy.choice_for(category), mode, tainted)
+            # No start rule (or a category missing from it) blocks: no fallback.
+            began: EffectiveResult = start.get(category, "block")
+            if tainted and category == "run_commands" and began == "allow":
+                began = "ask"
+            results[category] = stricter(began, current)
+        return results
+
+    def _live(
+        self,
+        run: RunContext,
+        tool: str,
+        target: ToolTarget,
+        baseline: dict[CategoryId, EffectiveResult],
+    ) -> LiveCheck:
+        """The dispatch-time re-check for one allowed decision.
+
+        Every allowed decision carries it, so each step of a multi-step
+        act re-checks after a Stop and after a permission change, not
+        only approved risky steps. It re-evaluates the whole decision
+        against the baseline the decision was made under: a result
+        stricter than the baseline refuses -- Block with its category,
+        Ask as permissions changed (no card in the middle of a batch;
+        the next call opens it). An approved card's baseline is Ask, so
+        the approval itself never trips it. Only a run that really
+        ended says so."""
+
+        def live() -> GateRefusal | None:
+            if not self.tokens.is_live(run) or not self.broker.store.is_running(run.run_id):
+                return GateRefusal("ended", _ENDED)
+            tainted = run.taint.is_set()
+            categories, primary = _applicable(tool, target, tainted)
+            if primary is None and (_always_asks(tool, target) or asks_when_tainted(tool, tainted)):
+                categories = ("memory",)
+            if not categories:
+                return None
+            try:
+                results = self._results(run, categories, tainted)
+            except PolicyCorruptError:
+                return GateRefusal(
+                    "policy_unreadable",
+                    "The permission policy is unreadable, so this is blocked "
+                    f"({categories[0]}). Do not retry this or an equivalent action.",
+                    categories[0],
+                )
+            for category in categories:
+                if _RANK[results[category]] <= _RANK[baseline.get(category, "allow")]:
+                    continue
+                if results[category] == "block":
+                    return GateRefusal("blocked", _blocked_reason(category), category)
+                return GateRefusal("permissions_changed", _CHANGED, category)
+            return None
+
+        return live
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         """Whether ``check`` would ask because of the target's risk category.
 
-        Reads the policy fresh under the run's mode. Full Auto with
-        Inherit never asks, so its batches run whole. A Block or an
-        unreadable policy is not an ask: ``check`` refuses that step.
-        """
+        Under the stricter of the start rule and the current rule, so a
+        batch splits whenever the next call would open a card. A Block
+        or an unreadable policy is not an ask: ``check`` refuses."""
         risk = _RISK.get(classify(classifier_target(tool, target)).category)
         if risk is None:
             return False
         categories, _ = _applicable(tool, target, run.taint.is_set())
         try:
-            policy = self.policy.read()
+            results = self._results(run, categories, run.taint.is_set())
         except PolicyCorruptError:
             return False
-        results = {
-            category: gate_result(
-                category, policy.choice_for(category), run.approval_mode, run.taint.is_set()
-            )
-            for category in categories
-        }
         return results.get(risk) == "ask" and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
@@ -158,16 +207,6 @@ class ApprovalGate:
         categories: tuple[CategoryId, ...]
         primary: CategoryId | None
         categories, primary = _applicable(tool, target, tainted)
-        mode = run.approval_mode
-
-        def live() -> bool:
-            # Every allowed decision carries ``live`` so each step of a
-            # multi-step act re-checks after a Stop and after a policy
-            # change to Block, not only approved risky steps.
-            if not self.tokens.is_live(run) or not self.broker.store.is_running(run.run_id):
-                return False
-            return self._blocking(categories, mode) is None
-
         if not self.tokens.is_live(run):
             return GateDecision(False, _ENDED)
         if tool == "desktop_act" and target.app_bundle_id in MAX_BUNDLE_IDS:
@@ -178,33 +217,40 @@ class ApprovalGate:
             return GateDecision(False, PROTECTED_INPUT_DENIED)
         forced = _always_asks(tool, target) or asks_when_tainted(tool, tainted)
         if primary is None and not forced:
-            return GateDecision(True, live=live)
+            return GateDecision(True, live=self._live(run, tool, target, {}))
         if primary is None:
             # A tainted-ask tool with no category of its own still asks
             # (task 319 round 2): it carries Memory for that check, like
             # the goal and schedule writes, so it can never skip the card.
             memory: CategoryId = "memory"
             categories, primary = (memory,), memory
+        if run.start_rule is None:
+            return GateDecision(
+                False,
+                "This run started without a permission start rule, so this is "
+                f"blocked ({categories[0]}). Do not retry this or an equivalent action.",
+            )
         try:
-            policy = self.policy.read()
+            results = self._results(run, categories, tainted)
         except PolicyCorruptError:
             return GateDecision(
                 False,
                 "The permission policy is unreadable, so this is blocked "
                 f"({categories[0]}). Do not retry this or an equivalent action.",
             )
-        results: dict[CategoryId, EffectiveResult] = {
-            category: gate_result(category, policy.choice_for(category), mode, tainted)
-            for category in categories
-        }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
         if not forced and ("ask" not in results.values() or _never_asks(tool)):
-            if not live():
-                return GateDecision(False, _ENDED)
+            live = self._live(run, tool, target, results)
+            if refused := live():
+                return GateDecision(False, refused.reason)
             return GateDecision(True, live=live)
-        return await self._ask(run, tool, target, categories, primary, live)
+        # The card approves an Ask, so the baseline carries Ask for the
+        # primary category even when a forced ask sits over an Allow.
+        baseline = dict(results)
+        baseline[primary] = stricter(baseline[primary], "ask")
+        return await self._ask(run, tool, target, categories, primary, baseline)
 
     async def _ask(
         self,
@@ -213,7 +259,7 @@ class ApprovalGate:
         target: ToolTarget,
         categories: tuple[CategoryId, ...],
         primary: CategoryId,
-        live: Callable[[], bool],
+        baseline: dict[CategoryId, EffectiveResult],
     ) -> GateDecision:
         details = target_details(target)
         summary = approval_summary(primary, details)
@@ -233,17 +279,18 @@ class ApprovalGate:
                 details=presentation.details,
             )
         )
+        live = self._live(run, tool, target, baseline)
         # A Block that landed while waiting (expiring this card) refuses
         # as a Block, not as an owner decision, and never dispatches.
-        blocking = self._blocking(categories, run.approval_mode)
-        if blocking is not None:
-            return GateDecision(False, _blocked_reason(blocking))
+        refused = live()
+        if refused is not None and refused.kind in ("blocked", "policy_unreadable"):
+            return GateDecision(False, refused.reason)
         if status != "allowed":
             return GateDecision(
                 False,
                 f"The owner did not approve this: {summary}. "
                 "Do not retry this or an equivalent action.",
             )
-        if not live():
-            return GateDecision(False, _ENDED)
+        if refused is not None:
+            return GateDecision(False, refused.reason)
         return GateDecision(True, live=live)

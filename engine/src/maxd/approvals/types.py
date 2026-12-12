@@ -1,5 +1,6 @@
 """Durable approval and event types shared by the store and the wire."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal, cast
 
@@ -27,6 +28,34 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "run_commands",
 )
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
+#: What one category resolves to under a mode and a policy choice.
+type EffectiveResult = Literal["allow", "ask", "block"]
+#: A run's start rule: every category's effective result when the run
+#: started, in catalog order (docs/permissions.md, task 386). The run
+#: takes the stricter of this and the current rule, so a loosening
+#: never widens a run already in progress.
+type StartRule = tuple[tuple[ApprovalCategory, EffectiveResult], ...]
+#: Why a step that was allowed is refused at dispatch time.
+type RefusalKind = Literal[
+    "ended", "blocked", "permissions_changed", "policy_unreadable", "owner_control"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class GateRefusal:
+    """A typed dispatch-time refusal: the text for the model, and what
+    kind of refusal it is, so callers never guess from the text."""
+
+    kind: RefusalKind
+    reason: str
+    category: ApprovalCategory | None = None
+
+
+#: Re-checked after waits and immediately before each step of a
+#: multi-step act: ``None`` while the decision still holds, else the
+#: typed refusal for that step (task 386).
+type LiveCheck = Callable[[], GateRefusal | None]
+
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
 #: How a decision was made (task 215): signed with the deciding
 #: device's proof key, or by its bearer alone on a device with no

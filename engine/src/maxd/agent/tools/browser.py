@@ -17,6 +17,7 @@ from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, classifier_target, risky_batch
+from maxd.approvals.types import LiveCheck
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckRefusedError,
@@ -328,7 +329,7 @@ class BrowserTools:
         # nothing is pressed; with one, ``live`` is re-checked before each press.
         front = front_check(reading.checks)
         authorized: tuple[str, str] | None = None
-        live: Callable[[], bool] | None = None
+        live: LiveCheck | None = None
         if front is not None and front.role in ("checkbox", "hold", "widget") and not front.passed:
             decision = await self._gate.check(
                 run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)

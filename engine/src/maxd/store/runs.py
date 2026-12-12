@@ -8,11 +8,12 @@ no gaps and no repeats. ``run_events.id`` is a monotonic per-store event id.
 import json
 import uuid
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from maxd.approvals.types import StartRule
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
@@ -39,6 +40,11 @@ class Run:
     approval_mode: ApprovalMode = "full_auto"
     provider: str | None = None
     schedule_id: str | None = None
+    #: The start rule bound with the mode when the run was claimed
+    #: (task 386). In memory only: startup recovery interrupts every
+    #: in-flight run, so no run outlives the process that bound it.
+    #: A row read back later has none, and its categorized tools refuse.
+    start_rule: StartRule | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

@@ -9,6 +9,7 @@ from secrets import token_hex
 from typing import Protocol
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.approvals.types import LiveCheck
 from maxd.desktop.input import Step
 from maxd.desktop.view import (
     AxNode,
@@ -137,12 +138,10 @@ class DesktopService:
     async def apply(self, target: Target, step: Step) -> None:
         await self.apply_checked(target, step, None)
 
-    async def apply_checked(
-        self, target: Target, step: Step, live: Callable[[], bool] | None
-    ) -> None:
+    async def apply_checked(self, target: Target, step: Step, live: LiveCheck | None) -> None:
         def require_live() -> None:
-            if live is not None and not live():
-                raise DesktopError("This run has ended. The action was not taken.")
+            if live is not None and (refused := live()) is not None:
+                raise DesktopError(refused.reason)
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
