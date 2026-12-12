@@ -4,7 +4,12 @@ import sys
 
 import pytest
 
-from maxd.desktop.permissions import missing_desktop_grant, permission_report, read_permissions
+from maxd.desktop.permissions import (
+    event_grant,
+    missing_desktop_grant,
+    permission_report,
+    read_permissions,
+)
 from maxd.desktop.screen import require_ready
 from maxd.desktop.service import DesktopError
 
@@ -13,10 +18,12 @@ from maxd.desktop.service import DesktopError
     ("access", "record"), [(True, True), (False, True), (True, False), (False, False)]
 )
 def test_mapping_for_both_grants(access: bool, record: bool) -> None:
-    status = permission_report(access, record)
+    status = permission_report(access, record, "not_asked", "denied")
     assert status.accessibility == ("granted" if access else "denied")
     assert status.screen_recording == ("granted" if record else "denied")
     assert status.automation == ()
+    assert status.calendar == "not_asked"
+    assert status.reminders == "denied"
     message = missing_desktop_grant(access, record)
     if access and record:
         assert message is None
@@ -66,3 +73,13 @@ def test_real_permissions_adapter_only_reads() -> None:
     assert status.accessibility in {"granted", "denied"}
     assert status.screen_recording in {"granted", "denied"}
     assert status.automation == ()
+    assert status.calendar in {"granted", "denied", "not_asked"}
+    assert status.reminders in {"granted", "denied", "not_asked"}
+
+
+def test_event_grant_maps_every_authorization_state() -> None:
+    assert event_grant("granted") == "granted"
+    assert event_grant("not_asked") == "not_asked"
+    assert event_grant("denied") == "denied"
+    assert event_grant("restricted") == "denied"
+    assert event_grant("write_only") == "denied"

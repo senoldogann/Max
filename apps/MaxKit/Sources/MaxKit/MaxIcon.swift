@@ -94,7 +94,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case squarePen = "square-pen"
     case fileText = "file-text"
     case maximize = "maximize-2"
-    /// Collapses a sheet, as in the document viewer.
+    /// Collapses a sheet, as in the document viewer, and jumps the chat
+    /// down to its latest message.
     case collapse = "chevron-down"
     case circlePlay = "circle-play"
     case zap = "zap"
