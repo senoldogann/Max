@@ -98,7 +98,7 @@ the fields the entry carries, and the helper writes exactly the blob
 it was given.
 """
 
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, get_args
 
 #: The one environment variable carrying the helper path, set by
 #: MaxAgent. Missing or empty means the vault is unavailable.
@@ -111,18 +111,8 @@ VAULT_BLOB_MAX_BYTES = 64 * 1024
 #: a timeout means the vault is unavailable.
 VAULT_HELPER_TIMEOUT_SECONDS = 10
 
-#: Error codes a helper error object may carry (see the module docstring).
-VAULT_ERROR_CODES: tuple[str, ...] = (
-    "not_found",
-    "invalid_request",
-    "unsupported_version",
-    "locked",
-    "denied",
-    "entitlement_missing",
-    "internal",
-)
-
 #: Error codes a helper error object may carry, as a literal type.
+#: The tuple below derives from this literal, so the two cannot drift.
 VaultErrorCode = Literal[
     "not_found",
     "invalid_request",
@@ -132,6 +122,9 @@ VaultErrorCode = Literal[
     "entitlement_missing",
     "internal",
 ]
+
+#: Error codes a helper error object may carry (see the module docstring).
+VAULT_ERROR_CODES: tuple[str, ...] = get_args(VaultErrorCode)
 
 
 class VaultGetRequest(TypedDict):
