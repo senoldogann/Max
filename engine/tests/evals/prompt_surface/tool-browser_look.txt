@@ -1,0 +1,10 @@
+{
+  "name": "browser_look",
+  "description": "Read the current page in the run's tab (9,000 characters; '# truncated' means scroll with browser_act, then look again). Use browser_find to search the whole page for text, a control, or a link.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "title": "_NoArguments",
+    "type": "object"
+  }
+}

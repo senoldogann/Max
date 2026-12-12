@@ -1,0 +1,20 @@
+{
+  "name": "browser_find",
+  "description": "Search the whole current page for text: matching lines with their refs and matching links with absolute URLs, up to 30 each. Use it when the view is truncated or the control you need is not in it.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "maxLength": 500,
+        "minLength": 1,
+        "title": "Text",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "title": "_Find",
+    "type": "object"
+  }
+}
