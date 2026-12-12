@@ -7,19 +7,24 @@ import sqlite3
 import sys
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
+from maxd.diagnostics.export import BundleRequest, build_bundle
 from maxd.settings import Settings
 from maxd.store.reports import ReportCapacity, ReportStatus, ReportStore
 
 
 @dataclass(frozen=True, slots=True)
 class Command:
-    action: Literal["list", "show", "close", "reopen", "delete"]
+    action: Literal["list", "show", "close", "reopen", "delete", "export"]
     key: UUID | None
     status: ReportStatus | None
     by: str | None
+    out: Path | None
+    with_note: bool
+    with_screenshot: bool
 
 
 def _report_id(raw: str) -> UUID:
@@ -32,20 +37,31 @@ def _report_id(raw: str) -> UUID:
     return key
 
 
-def _parse(argv: list[str]) -> Command:
+def parse_arguments(argv: list[str]) -> Command:
     parser = argparse.ArgumentParser(prog="maxd-reports", description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("list").add_argument("--status", choices=("open", "closed"))
-    for action in ("show", "close", "reopen", "delete"):
+    for action in ("show", "close", "reopen", "delete", "export"):
         command = sub.add_parser(action)
         command.add_argument("key", type=_report_id)
         if action == "close":
             command.add_argument("--by", required=True)
-    args = parser.parse_args(argv, namespace=argparse.Namespace(key=None, status=None, by=None))
-    return Command(args.action, args.key, args.status, args.by)
+        if action == "export":
+            command.add_argument("--out", required=True, type=Path)
+            command.add_argument("--with-note", action="store_true")
+            command.add_argument("--with-screenshot", action="store_true")
+    args = parser.parse_args(
+        argv,
+        namespace=argparse.Namespace(
+            key=None, status=None, by=None, out=None, with_note=False, with_screenshot=False
+        ),
+    )
+    return Command(
+        args.action, args.key, args.status, args.by, args.out, args.with_note, args.with_screenshot
+    )
 
 
-def _execute(store: ReportStore, command: Command) -> bool:
+def _execute(store: ReportStore, settings: Settings, command: Command) -> bool:
     if command.action == "list":
         print(json.dumps([asdict(row) for row in store.list(command.status)], indent=2))
         return True
@@ -53,6 +69,12 @@ def _execute(store: ReportStore, command: Command) -> bool:
     if key is None:
         raise RuntimeError("Report ID required by the command")
     match command.action:
+        case "export":
+            if command.out is None:
+                raise RuntimeError("Export destination required by the command")
+            request = BundleRequest(command.out, key, command.with_note, command.with_screenshot)
+            print(build_bundle(settings, request, store.show(key)))
+            return True
         case "show":
             row = store.show(key)
             if row is None:
@@ -70,13 +92,13 @@ def _execute(store: ReportStore, command: Command) -> bool:
 
 
 def run(argv: list[str], settings: Settings) -> int:
-    command = _parse(argv)
+    command = parse_arguments(argv)
     store = ReportStore(settings.database_path, settings.data_dir / "reports")
     try:
         if not settings.database_path.is_file():
             print(f"No Max database at {settings.database_path}.", file=sys.stderr)
             return 1
-        if _execute(store, command):
+        if _execute(store, settings, command):
             return 0
     except ValueError as error:
         print(str(error), file=sys.stderr)
