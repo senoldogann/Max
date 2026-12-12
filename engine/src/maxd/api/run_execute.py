@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
@@ -201,7 +201,6 @@ async def _stream_run(
     mcp: McpConnection | None,
 ) -> _Outcome:
     store = RunStore(settings.database_path)
-    text: list[str] = []
     prompt = plan.prompt()
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
@@ -212,16 +211,30 @@ async def _stream_run(
     watched = watched_events(
         events, run.activity, lambda: broker.waiting(run.run_id), SILENCE_LIMIT_SECONDS
     )
+    return await _consume_watched(watched, store, run, plan)
+
+
+def _stopped_outcome(run: RunContext) -> _Outcome | None:
+    """The watchdog's stop as the run's outcome, else None: whatever the
+    model says next, the run ends with that reason, as Activity shows."""
+    stopped = run.activity.stop_reason()
+    if stopped is None:
+        return None
+    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id})
+    return _Outcome(Error("no_progress", stopped), "")
+
+
+async def _consume_watched(
+    watched: AsyncGenerator[StreamEvent], store: RunStore, run: RunContext, plan: RunPlan
+) -> _Outcome:
+    """Consume the silence-watched stream to the run's outcome."""
+    text: list[str] = []
     try:
         async with aclosing(watched) as stream:
             async for event in stream:
-                stopped = run.activity.stop_reason()
+                stopped = _stopped_outcome(run)
                 if stopped is not None:
-                    # The progress watchdog stopped this run during a tool
-                    # call; whatever the model says next, the run ends with
-                    # that reason, which is what Activity shows.
-                    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id})
-                    return _Outcome(Error("no_progress", stopped), "")
+                    return stopped
                 if isinstance(event, Done):
                     # A private reply's commit writes (the ideas store fsyncs);
                     # keep it off the event loop, under that store's lock.
@@ -244,9 +257,9 @@ async def _stream_run(
     except SilenceTimeout:
         logger.warning("run_silent", extra={"run_id": run.run_id})
         return _Outcome(Error("timed_out", SILENCE_MESSAGE), "")
-    stopped = run.activity.stop_reason()
+    stopped = _stopped_outcome(run)
     if stopped is not None:
-        return _Outcome(Error("no_progress", stopped), "")
+        return stopped
     return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
 
 

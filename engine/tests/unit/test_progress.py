@@ -78,6 +78,66 @@ def test_an_a_b_a_b_cycle_nudges_then_asks_then_stops() -> None:
     assert _kinds(steps) == ["ok", "ok", "ok", "nudge", "ask", "stop"]
 
 
+def test_scrolling_and_looking_at_new_screens_is_progress() -> None:
+    """Found in the task 339 round-2 review: the cycle pattern compared
+    only call signatures, so scrolling a long page and looking at each
+    new screen escalated to a stop even though every look differed."""
+    scroll = _call("browser_act", {"steps": [{"action": "scroll", "scroll_y": 800}]})
+    steps: list[tuple[ObservedCall, ObservedResult]] = []
+    for screen in range(8):
+        steps.append((scroll, _ok("scrolled")))
+        steps.append((_B, _ok(f"screen {screen}")))
+    assert _kinds(steps) == ["ok"] * 16
+
+
+def test_paging_with_the_same_next_ref_is_progress() -> None:
+    """Found in the task 339 round-2 review: clicking the same Next ref
+    and reading each new page is a cycle of signatures, not of results."""
+    next_page = _call("browser_act", {"steps": [{"action": "click", "ref": "e9"}]})
+    steps: list[tuple[ObservedCall, ObservedResult]] = []
+    for page in range(2, 8):
+        steps.append((next_page, _ok(f"page {page} opened")))
+        steps.append((_B, _ok(f"page {page} contents")))
+    assert _kinds(steps) == ["ok"] * 12
+
+
+def test_desktop_key_down_and_looking_at_new_screens_is_progress() -> None:
+    """Found in the task 339 round-2 review: the desktop form of the
+    scroll-and-look cycle, a Down key and a look at each new screen."""
+    down = _call("desktop_act", {"steps": [{"action": "press", "key": "Down"}]})
+    look = _call("desktop_look", {})
+    steps: list[tuple[ObservedCall, ObservedResult]] = []
+    for screen in range(8):
+        steps.append((down, _ok("pressed Down")))
+        steps.append((look, _ok(f"screen {screen}")))
+    assert _kinds(steps) == ["ok"] * 16
+
+
+def test_a_cycle_at_the_end_of_the_page_still_escalates() -> None:
+    """Task 339 round-2 review: once scrolling stops changing the screen,
+    the same scroll and the same look are a cycle again."""
+    scroll = _call("browser_act", {"steps": [{"action": "scroll", "scroll_y": 800}]})
+    steps = [(scroll, _ok("scrolled")), (_B, _ok("last screen"))] * 3
+    assert _kinds(steps) == ["ok", "ok", "ok", "nudge", "ask", "stop"]
+
+
+def test_a_changed_result_clears_the_cycle_until_it_settles() -> None:
+    """Task 339 round-2 review: a look that changes clears the pattern;
+    counting resumes only once both results repeat unchanged."""
+    scroll = _call("browser_act", {"steps": [{"action": "scroll", "scroll_y": 800}]})
+    steps = [
+        (scroll, _ok("scrolled")),
+        (_B, _ok("screen 1")),
+        (scroll, _ok("scrolled")),
+        (_B, _ok("screen 2")),
+        (scroll, _ok("scrolled")),
+        (_B, _ok("screen 2")),
+        (scroll, _ok("scrolled")),
+        (_B, _ok("screen 2")),
+    ]
+    assert _kinds(steps) == ["ok"] * 5 + ["nudge", "ask", "stop"]
+
+
 def test_a_cycle_needs_two_distinct_calls() -> None:
     # AAAA is the repeat pattern, not a cycle: the third call already nudges.
     steps = [(_B, _ok("same page"))] * 3

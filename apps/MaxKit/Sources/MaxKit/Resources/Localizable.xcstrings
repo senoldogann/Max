@@ -529,6 +529,22 @@
         }
       }
     },
+    "Stopped: Max kept repeating the same step without getting further." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: Max kept repeating the same step without getting further."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."
+          }
+        }
+      }
+    },
     "Table" : {
       "localizations" : {
         "en" : {
@@ -699,6 +715,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaman aşımı: bu iş çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Stopped: no output and no tool activity for 10 minutes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: no output and no tool activity for 10 minutes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durduruldu: 10 dakikadır çıktı ya da araç etkinliği yok."
           }
         }
       }

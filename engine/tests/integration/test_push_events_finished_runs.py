@@ -100,6 +100,38 @@ def test_no_device_token_means_no_sends_and_no_errors(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_a_no_progress_or_silent_failure_pushes_no_engine_reason(tmp_path: Path) -> None:
+    """Task 339 round-2 review: a failed scheduled run's push body is a
+    localization key the phone resolves, whatever the error code, so the
+    watchdog's English reason (tool names and all) is never push text.
+    ``no_progress`` and the silence ``timed_out`` follow the same rule
+    every other failure already did."""
+
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        errors = [
+            Error("no_progress", "Stopped: browser_act and browser_look alternate."),
+            Error("timed_out", "Stopped: no output and no tool activity for 10 minutes."),
+        ]
+        for index, error in enumerate(errors):
+            record = Run(
+                f"run-{index}", "conv-1", "error", NOW.isoformat(), None, schedule_id="gone"
+            )
+            await fixture.notifier.run_ended(record, error, "", True, schedule_failures=1)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 2)
+        assert len(fixture.sender.sent) == 2
+        for (_, _, _, payload), error in zip(fixture.sender.sent, errors, strict=True):
+            assert payload["kind"] == "run_failed"
+            assert alert(payload) == {
+                "title-loc-key": "Scheduled work",
+                "body-loc-key": "This scheduled run failed.",
+            }
+            assert error.message not in str(payload)
+
+    asyncio.run(scenario())
+
+
 def test_an_interactive_run_does_not_push_its_finish(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)

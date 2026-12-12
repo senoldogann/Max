@@ -7,13 +7,16 @@ escalation state of its own:
 
 - the same call failing three times in a row, or succeeding three times
   with the identical result, nudges; a fourth asks, a fifth stops;
-- two distinct calls alternating A-B-A-B nudge; the fifth call asks, the
-  sixth stops;
+- two distinct calls alternating A-B-A-B, each returning the identical
+  result every time, nudge; the fifth call asks, the sixth stops;
 - five tool failures in a row nudge, seven ask, nine stop.
 
 A call that breaks the pattern (a different approach, a success, a changed
-result while polling) clears it: every pattern reads only the suffix of
-the history.
+result while polling or scrolling) clears it: every pattern reads only
+the suffix of the history. Scrolling a long page and looking at each new
+screen alternates two calls, but the look's result changes every round,
+so it is progress, not a cycle; at the end of the page, where the same
+scroll keeps returning the same screen, it is a cycle again.
 """
 
 import json
@@ -138,16 +141,23 @@ def _repeat(entries: tuple[HistoryEntry, ...]) -> Verdict:
 
 
 def _cycle(entries: tuple[HistoryEntry, ...]) -> Verdict:
-    """Two distinct calls alternating A-B-A-B at the end of the history."""
+    """Two distinct calls alternating A-B-A-B at the end of the history.
+
+    A round counts only while each call keeps returning the identical
+    result: the pair compared is (signature, result digest), so a look
+    that shows a new screen breaks the pattern even though the calls
+    still alternate.
+    """
     if len(entries) < 4:
         return Verdict("ok", "")
-    first, second = entries[-2].signature, entries[-1].signature
-    if first == second:
+    if entries[-2].signature == entries[-1].signature:
         return Verdict("ok", "")
+    first = (entries[-2].signature, entries[-2].result_digest)
+    second = (entries[-1].signature, entries[-1].result_digest)
     length = 0
     for index in range(len(entries) - 1, -1, -1):
         expected = second if (len(entries) - 1 - index) % 2 == 0 else first
-        if entries[index].signature != expected:
+        if (entries[index].signature, entries[index].result_digest) != expected:
             break
         length += 1
     if length < 4:

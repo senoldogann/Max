@@ -9,11 +9,13 @@ provider event resets it outright.
 """
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from contextlib import suppress
 
 from maxd.agent.run_context import RunActivity
 from maxd.providers.base import StreamEvent
+
+logger = logging.getLogger(__name__)
 
 
 class SilenceTimeout(Exception):
@@ -57,9 +59,24 @@ async def watched_events(
             silent_for = 0.0
             yield event
     finally:
-        if pending is not None and not pending.done():
-            pending.cancel()
-            with suppress(asyncio.CancelledError):
-                await pending
+        if pending is not None:
+            if not pending.done():
+                pending.cancel()
+                # Wait without awaiting the task itself: an outer
+                # cancellation landing here must propagate, not be
+                # swallowed as the pending task's own cancellation.
+                await asyncio.wait({pending})
+            if not pending.cancelled():
+                # Read whatever the pending event ended with so it is
+                # never left unretrieved. The watch has already decided
+                # this run's outcome, so a provider cleanup failure is
+                # logged, not raised over it.
+                failure = pending.exception()
+                if failure is not None and not isinstance(failure, StopAsyncIteration):
+                    logger.warning(
+                        "silence_watch_pending_failed",
+                        extra={"error": type(failure).__name__},
+                        exc_info=failure,
+                    )
         if isinstance(stream, AsyncGenerator):
             await stream.aclose()

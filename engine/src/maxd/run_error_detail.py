@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from maxd.agent.progress import SILENCE_MESSAGE
+
 STOPPED_MESSAGE = "Stopped by the owner."
 INTERRUPTED_MESSAGE = "maxd stopped before this run finished"
 _PROVIDER = r"(claude-subscription|opencode-go|scripted)"
@@ -29,6 +31,7 @@ RunErrorDetailKind = Literal[
     "timed_out_scheduled",
     "timed_out_tidy",
     "timed_out_text_job",
+    "timed_out_silent",
 ]
 _ACCESSIBILITY_MESSAGE = (
     "Allow Accessibility for Max in System Settings → Privacy & Security → Accessibility."
@@ -39,12 +42,15 @@ _SCREEN_RECORDING_MESSAGE = (
 )
 #: The watchdog's fixed ``timed_out`` text per run kind
 #: (``maxd.api.run_limits.timed_out_message``), so the apps can word the
-#: timeout by kind instead of calling every run a scheduled one.
+#: timeout by kind instead of calling every run a scheduled one. The
+#: silence watch's text (``maxd.agent.progress.SILENCE_MESSAGE``) is a
+#: timeout of its own kind: no output at all, not a wall clock expiring.
 _TIMED_OUT: dict[str, RunErrorDetailKind] = {
     "Timed out: the reply did not finish within 30 minutes.": "timed_out_chat",
     "Timed out: the scheduled run did not finish within 30 minutes.": "timed_out_scheduled",
     "Timed out: the memory tidy run did not finish within 5 minutes.": "timed_out_tidy",
     "Timed out: the job did not finish within 5 minutes.": "timed_out_text_job",
+    SILENCE_MESSAGE: "timed_out_silent",
 }
 _DESKTOP: dict[str, RunErrorDetailKind] = {
     "Unlock the Mac before using desktop controls.": "desktop_locked",
