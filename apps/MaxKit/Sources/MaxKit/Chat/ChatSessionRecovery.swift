@@ -10,19 +10,24 @@ extension ChatSession {
     /// A post maxd did not accept. Into a chat maxd no longer has, the chat
     /// is left as a deleted one, and this message, still in the queue,
     /// comes back to the composer with the rest of that chat's unsent
-    /// text. Otherwise the message waits for review and the draft offers
-    /// it again.
-    func postFailed(_ post: PendingChatSend, attempt: PendingChatSend, error: any Error) async {
+    /// text. Otherwise the message, as the live queue holds it now, waits
+    /// for review and the draft offers it again; one that left the queue
+    /// while its post was unanswered (sent or cleared on a replaced
+    /// session) or that is recovered text this session holds is neither
+    /// saved nor offered.
+    func postFailed(_ post: PendingChatSend, error: any Error) async {
         // The live session that replaced this one handles the journal entry.
         guard !isDiscarded else { return }
         if chatLoadFailure(for: error) == .gone {
             await leaveDeletedChat(id: post.conversationID)
             return
         }
-        deferPendingForReview(attempt)
-        if conversationID == post.conversationID, draft.isEmpty {
-            restoreDraft(post.text, dictated: post.dictated)
-            retryPost = post
+        if let live = posts.first(where: { $0.id == post.id }), !isRecovered(live, held: heldRecoveredIDs) {
+            deferPendingForReview(live)
+            if conversationID == live.conversationID, draft.isEmpty {
+                restoreDraft(live.text, dictated: live.dictated)
+                retryPost = live
+            }
         }
         if isConnectionError(error) || isEngineStopping(error) {
             await applyConnectionSignal(.unreachable, error: error, saveCache: false)

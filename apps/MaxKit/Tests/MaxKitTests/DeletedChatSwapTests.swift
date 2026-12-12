@@ -7,7 +7,11 @@ import XCTest
 /// start that failed handed over no new chat (item 1), both sessions of
 /// the Mac's swap recovered the same entry, and so did the next session
 /// after a mark that could not be saved (item 3), and the Mac's second
-/// handover lost a drawer delete and a new chat (item 4).
+/// handover lost a drawer delete and a new chat (item 4). The Mac tests
+/// here pause before `finish`, as the Mac does not
+/// (`replaceWithAPauseBeforeFinish`): they check that the states this
+/// reaches are still handled. The Mac's own order is in
+/// `DeletedChatMacOrderTests`.
 @MainActor
 final class DeletedChatSwapTests: DeletedChatTestCase {
 
@@ -44,7 +48,7 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         let (post, put) = try await sendHeld("hi", from: session)
         answerEveryVersionCheck()
 
-        let successor = try await replaceAsMac(session, store: store) { successor in
+        let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
             try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
             try await self.answerMessages("A")
             await self.until("the new session opened A") { successor.openConversationID == "A" }
@@ -94,7 +98,7 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         let (session, store) = try makeSession()
         try await open(session, "A")
 
-        let successor = try await replaceAsMac(session, store: store) { _ in
+        let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { _ in
             try await self.answerStartOpeningA()
             session.deletionStarted(id: "A")
         }
@@ -115,7 +119,7 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         let (session, store) = try makeSession()
         try await open(session, "A")
 
-        let successor = try await replaceAsMac(session, store: store) { _ in
+        let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { _ in
             try await self.answerStartOpeningA()
             session.startNewConversation()
         }
@@ -185,6 +189,36 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         XCTAssertTrue(successor.posts.isEmpty, "the new session holds the cleared entry")
     }
 
+    /// The same, but the new session's post fails with a 500 instead of
+    /// the 404 (review round 6, finding 1): the entry that left the queue
+    /// is neither saved for review nor offered in the composer again.
+    func testTextClearedOnTheOldSessionStaysGoneWhenTheNewPostGetsA500() async throws {
+        try await clearWithTheNewPostInFlight { $0.answer(status: 500, body: #"{"detail":"engine error"}"#) }
+    }
+
+    /// The same, with the connection lost instead of the 500.
+    func testTextClearedOnTheOldSessionStaysGoneWhenTheNewPostLosesTheConnection() async throws {
+        try await clearWithTheNewPostInFlight { $0.fail(.cannotConnectToHost) }
+    }
+
+    /// The same, but maxd accepts the new session's post: the success only
+    /// removes a journal file already gone.
+    func testTextClearedOnTheOldSessionStaysGoneWhenTheNewPostSucceeds() async throws {
+        let (session, store) = try makeSession()
+        let (successor, newPut) = try await swapWithTheNewPostInFlight(session, store: store) {
+            session.setDraft("")
+        }
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        newPut.answer(status: 201, body: #"{"run_id":"run-1","run_state":"running"}"#)
+        await until("the new session's post ended") { successor.postTask == nil }
+
+        XCTAssertTrue(try journal.load().isEmpty)
+        XCTAssertTrue(successor.posts.isEmpty)
+        XCTAssertEqual(successor.draft, "")
+        XCTAssertNil(successor.notice)
+    }
+
     /// The same, but the owner sends "hi" from the old session instead
     /// (review round 5, item 1): after the new post's late 404 the text is
     /// not offered again, the journal holds only the sent message, and
@@ -228,7 +262,7 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         XCTAssertEqual(try journal.load().map(\.isRecovered), [false])
         answerEveryVersionCheck()
 
-        let successor = try await replaceAsMac(session, store: store) { successor in
+        let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
             await self.until("the start read the journal") { successor.posts.contains { $0.id == post.id } }
             session.dismissNotice()
             session.setDraft("")
@@ -250,7 +284,7 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
     ) async throws -> ChatSession {
         let (post, put) = try await sendHeld("hi", from: session)
         answerEveryVersionCheck()
-        return try await replaceAsMac(session, store: store) { successor in
+        return try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
             try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
             try await self.answerMessages("A")
             await self.until("the new session opened A") { successor.openConversationID == "A" }
@@ -276,7 +310,7 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         let (post, put) = try await sendHeld("hi", from: session)
         answerEveryVersionCheck()
         var newPut: HeldRequest?
-        let successor = try await replaceAsMac(session, store: store) { successor in
+        let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
             try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
             try await self.answerMessages("A")
             await self.until("the new session opened A") { successor.openConversationID == "A" }
@@ -290,6 +324,24 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         XCTAssertEqual(successor.draft, "", "before the new session's 404")
         XCTAssertEqual(try journal.load().map(\.id).contains(post.id), false, "before the new session's 404")
         return (successor, try XCTUnwrap(newPut))
+    }
+
+    /// The owner empties the old composer while the new session's post of
+    /// "hi" is unanswered, and `fail` ends that post another way than a 404.
+    private func clearWithTheNewPostInFlight(fail: (HeldRequest) -> Void) async throws {
+        let (session, store) = try makeSession()
+        let (successor, newPut) = try await swapWithTheNewPostInFlight(session, store: store) {
+            session.setDraft("")
+        }
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        fail(newPut)
+        await until("the new session handled the failure") { successor.postTask == nil }
+
+        XCTAssertTrue(try journal.load().isEmpty, "the cleared entry was saved for review")
+        XCTAssertEqual(successor.draft, "", "the cleared text came back")
+        XCTAssertNil(successor.retryPost, "the cleared entry waits for review")
+        XCTAssertTrue(successor.posts.isEmpty, "the new session holds the cleared entry")
     }
 
     /// maxd received this entry's post once, from the old session that

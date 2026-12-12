@@ -115,7 +115,7 @@ extension ChatSession {
         guard postTask == nil, !isReadOnly, acceptsPosts, isForegroundActive,
               let engineHasQueue,
               let post = posts.first(where: {
-                  $0.phase.mayPost(queueSupported: engineHasQueue) && !isRecovered($0, held: heldRecoveredIDs)
+                  mayPostNow($0, held: heldRecoveredIDs, queueSupported: engineHasQueue)
               })
         else { return }
         if !engineHasQueue, replyTask != nil { return }
@@ -136,8 +136,16 @@ extension ChatSession {
         return !unfinished.contains { $0.conversationID == post.conversationID }
     }
 
-    private func postMessage(_ post: PendingChatSend, queueSupported: Bool) async {
-        guard acceptsPosts, isForegroundActive, !isReadOnly else { return }
+    /// Posts the entry the flush picked, as the live queue holds it when
+    /// this runs: the flush's copy decides nothing. An entry the owner sent
+    /// or cleared on a replaced session, or one recovered or handed over
+    /// since the flush, is neither saved nor posted; the flush after this
+    /// picks the next one.
+    private func postMessage(_ picked: PendingChatSend, queueSupported: Bool) async {
+        guard acceptsPosts, isForegroundActive, !isReadOnly,
+              let post = posts.first(where: { $0.id == picked.id }),
+              mayPostNow(post, held: heldRecoveredIDs, queueSupported: queueSupported)
+        else { return }
         var attempt = post
         // Mark before sending. Only servers that honor the stable ID are
         // safe to replay after the POST's outcome became ambiguous.
@@ -159,7 +167,7 @@ extension ChatSession {
                 accepted = try await client.sendMessage(conversationID: post.conversationID, text: post.text)
             }
         } catch {
-            await postFailed(post, attempt: attempt, error: error)
+            await postFailed(post, error: error)
             return
         }
         acknowledgePending(post.id)
@@ -351,6 +359,11 @@ extension ChatSession {
     }
 }
 
+/// Whether the queue may post this entry now: its phase posts on this
+/// engine, and it is not recovered text the session holds.
+func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) -> Bool {
+    post.phase.mayPost(queueSupported: queueSupported) && !isRecovered(post, held: held)
+}
 
 private func pendingSaveError() -> String {
     String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)

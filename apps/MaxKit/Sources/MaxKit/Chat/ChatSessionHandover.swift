@@ -54,8 +54,10 @@ extension ChatSession {
     ///   still holds are in it.
     /// - Every entry the owner sent or cleared there meanwhile leaves this
     ///   session's queue and journal, even one this session has not
-    ///   recovered: a post of it still unanswered then finds nothing to
-    ///   recover or post when it fails.
+    ///   recovered. A post task that picked it and has not run yet sends
+    ///   nothing. A post of it already sent finds nothing to recover when
+    ///   it gets a 404, saves and offers nothing when it fails another way,
+    ///   and only removes a file already gone when maxd accepts it.
     /// - The notice the old session had not shown, unless the start set
     ///   its own for text the old session did not recover.
     public func finish(replacing handover: ChatSessionHandover) {

@@ -90,21 +90,16 @@ class DeletedChatTestCase: StaleLoadTestCase {
         return successor
     }
 
-    /// The order of calls of `connect()` in apps/mac/MacRootView.swift,
-    /// with `MacConnection.connect(handover:)`: a first handover prepares
-    /// the new session, whose start runs while the old session stays on
-    /// screen and keeps working (`meanwhile` releases the start's requests
-    /// and does what happens during the connect); then a second handover,
-    /// the old session's discard, and the finish with that second handover.
-    /// The new session is foreground-active from the start, as a Mac
-    /// session always is: the Mac never calls `setForegroundActive`.
-    ///
-    /// Not modelled: `MacConnection.connect` returns no session, so no
-    /// `finish`, when the start fails without a connection error or the
-    /// engine needs an update; and `connect()` discards the new session and
-    /// keeps the old one when its task was cancelled. This helper always
-    /// finishes.
-    func replaceAsMac(
+    /// The Mac's calls with a pause the Mac never makes: a first handover
+    /// prepares the new session, its start runs while the old session keeps
+    /// working (`meanwhile` releases the start's requests and does what
+    /// happens during the connect), then, after the test awaited the end of
+    /// the start, a second handover, the old session's discard and the
+    /// finish. The pause lets the start's post task run before `finish`, a
+    /// state the Mac cannot reach (review round 6, finding 2); the tests on
+    /// it check that such a state is still handled. The Mac's own order is
+    /// `connectAsMac(_:store:)`.
+    func replaceWithAPauseBeforeFinish(
         _ session: ChatSession, store: ChatCacheStore,
         meanwhile: (ChatSession) async throws -> Void
     ) async throws -> ChatSession {
@@ -118,6 +113,36 @@ class DeletedChatTestCase: StaleLoadTestCase {
         session.stopWatching()
         successor.finish(replacing: handover)
         return successor
+    }
+
+    /// The order of calls of `connect()` in apps/mac/MacRootView.swift,
+    /// lines 218-247, with `MacConnection.connect(handover:)`, lines 56-64 of
+    /// apps/mac/MacConnection.swift: a first handover prepares the new
+    /// session and its start runs while the old session stays on screen and
+    /// keeps working; then, with no suspension after the start returns, a
+    /// second handover, the old session's discard and the finish with that
+    /// second handover. The new session is foreground-active from the
+    /// start, as a Mac session always is. Returns the new session at once
+    /// and the task that runs the connect: the test releases the start's
+    /// requests and acts on the old session while the start is held, then
+    /// waits for the task.
+    ///
+    /// Not modelled: `MacConnection.connect` returns no session, so no
+    /// `finish`, when the start fails without a connection error or the
+    /// engine needs an update; `connect()` discards the new session and
+    /// keeps the old one when its task was cancelled; and the side chats'
+    /// reload after the finish.
+    func connectAsMac(_ session: ChatSession, store: ChatCacheStore) -> (ChatSession, Task<Void, Never>) {
+        let successor = makeSuccessor(of: session, store: store)
+        successor.setForegroundActive(true)
+        let connecting = Task {
+            successor.prepare(replacing: session.handover())
+            _ = await successor.start()
+            let handover = session.handover()
+            session.stopWatching()
+            successor.finish(replacing: handover)
+        }
+        return (successor, connecting)
     }
 
     /// Answers a start that opens A, the newest and only chat: the
