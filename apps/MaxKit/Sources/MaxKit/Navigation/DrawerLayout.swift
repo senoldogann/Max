@@ -37,9 +37,10 @@ public enum DrawerLayout {
     /// while the drawer is open, so VoiceOver reaches only the drawer and the scrim's "Close the
     /// menu" element, and nothing of the live screen behind them (task 301).
     ///
-    /// The modal trait is the container-level guard beside the live screen's own hidden flag. A
-    /// flag set on UIKit containers inside the tab view does not help: SwiftUI's hosting view
-    /// vends the tab view's elements past them.
+    /// The live screen is also hidden on its own. The modal trait is a second guard at the
+    /// container: the in-app element walk showed only the drawer and the close element with or
+    /// without it. XCTest's snapshot lists the hidden controls either way, so it cannot show the
+    /// difference.
     public static func drawerLayerTraits(isDrawerOpen: Bool) -> AccessibilityTraits {
         isDrawerOpen ? .isModal : []
     }

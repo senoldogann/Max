@@ -25,9 +25,8 @@ final class DrawerCoverageTests: XCTestCase {
         XCTAssertFalse(DrawerCoveredControl.keepsComposerFocus(drawerOpen: true))
     }
 
-    /// Found in the Simulator pass of PR #305: with the drawer open, the composer's text view, the
-    /// menu circle and the tab bar were listed in the accessibility snapshot; the open drawer's
-    /// layer now carries the modal trait so VoiceOver stays inside it.
+    /// The open drawer's layer carries the modal trait as a container-level guard beside the live
+    /// screen's own hidden flag; only that layer's children are reachable while the drawer is open.
     func testTheDrawerLayerIsModalOnlyWhileTheDrawerIsOpen() {
         XCTAssertEqual(DrawerLayout.drawerLayerTraits(isDrawerOpen: true), .isModal)
         XCTAssertEqual(DrawerLayout.drawerLayerTraits(isDrawerOpen: false), [])
