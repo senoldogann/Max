@@ -13,3 +13,13 @@ as the record of what was accepted and why.
 ## Accepted
 
 None yet.
+
+## The stable-tag gate (task 365)
+
+This file accepts removals against the previous committed schema only.
+It cannot accept anything against the baseline snapshot (the build
+installed on the owner's devices, named by the newest `stable-*` tag,
+in `tests/support/openapi_baselines/`): breaking differences there
+need the API version bumped past the snapshot's, and an unclassified
+difference fails until the classifier learns it, with a rule and a
+test. Only tagged builds are a supported pair.

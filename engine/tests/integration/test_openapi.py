@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.json_types import JsonObject, JsonValue
 from maxd.settings import Settings
 
@@ -66,7 +67,11 @@ def _child(value: JsonValue, key: str) -> JsonValue:
 
 def _openapi(tmp_path: Path) -> JsonObject:
     app = create_app(Settings(data_dir=tmp_path), None)
-    return cast(JsonObject, app.openapi())
+    schema = cast(JsonObject, app.openapi())
+    # scripts/generate_openapi.py stamps the API version into info;
+    # mirror it so the committed file compares equal (task 365).
+    cast(JsonObject, schema["info"])["x-max-api-version"] = API_VERSION
+    return schema
 
 
 def _response_schema(schema: JsonObject, path: str, method: str, status: str) -> JsonObject:

@@ -16,6 +16,9 @@ API_VERSION = 3
 API_VERSION_HEADER = "x-max-api"
 API_VERSION_MISMATCH = "api_version_mismatch"
 API_VERSION_ERROR = "This app is too old for your Mac. Update Max and try again."
+API_VERSION_ERROR_MAC = (
+    "Max on your Mac is older than this app. Update Max on the Mac and try again."
+)
 
 
 def device_sessions(request: Request) -> DeviceSessions:
@@ -51,16 +54,35 @@ def require_device_token(device: Annotated[Device, Depends(require_device)]) -> 
 
 
 def api_version_matches(headers: Mapping[str, str]) -> bool:
-    """Whether a header mapping carries exactly ``X-Max-API: 3``."""
+    """Whether a header mapping carries this engine's API version."""
     return headers.get(API_VERSION_HEADER) == str(API_VERSION)
 
 
+def api_version_error(headers: Mapping[str, str]) -> str:
+    """The 426 sentence naming the side to update (task 365).
+
+    A header higher than this engine means the app is newer and the
+    Mac's Max is the old side; a lower, missing or unparseable value
+    keeps the app-too-old sentence. The apps show their own localized
+    text; this sentence is for logs and other clients.
+    """
+    try:
+        sent = int(headers.get(API_VERSION_HEADER) or "")
+    except ValueError:
+        return API_VERSION_ERROR
+    return API_VERSION_ERROR_MAC if sent > API_VERSION else API_VERSION_ERROR
+
+
 def require_api_version(request: Request) -> None:
-    """Refuse protected device routes without ``X-Max-API: 3`` (426)."""
+    """Refuse protected device routes on another API version (426)."""
     if not api_version_matches(request.headers):
         raise HTTPException(
             status_code=426,
-            detail={"code": API_VERSION_MISMATCH, "error": API_VERSION_ERROR},
+            detail={
+                "code": API_VERSION_MISMATCH,
+                "error": api_version_error(request.headers),
+                "api_version": API_VERSION,
+            },
         )
 
 
