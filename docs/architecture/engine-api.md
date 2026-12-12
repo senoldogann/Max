@@ -185,7 +185,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a
-  crashed run left in the data dir.
+  crashed run left in the data dir. maxd holds an exclusive lock on `<data dir>/maxd.lock` from start until
+  the process ends, so a second maxd on the same data directory writes one `data_dir_in_use` log line and
+  exits with status 1 before it opens the store.
   Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version, currently API 3.
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
