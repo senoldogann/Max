@@ -2,8 +2,10 @@
 
 Ported from Dot's ``src/dotagent/web/text.py`` (f220a1e) and cut down to what
 ``web_fetch`` needs. The reader drops what the markup itself hides (the
-``hidden`` attribute, ``aria-hidden``, inline ``display:none``, furniture
-tags), as ``html.parser`` reads it; parser and CSS tricks are not covered.
+``hidden`` attribute, ``aria-hidden``, inline ``display:none`` and
+``visibility:hidden``/``collapse``, furniture tags), as ``html.parser``
+reads it; parser and CSS tricks and tag-soup corners of the tree builder
+(adoption agency, frameset, nested foreign content) are not covered.
 Hiding by a stylesheet class or by script is not seen either, so this is a
 cleaner of page furniture and not the defence against injected instructions
 (conversation taint is). The page is data: nothing here follows a link, runs
@@ -28,7 +30,7 @@ _INVISIBLE: re.Pattern[str] = re.compile(
     "[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]"
 )
 _HIDDEN_STYLE: re.Pattern[str] = re.compile(
-    r"display\s*:\s*none|visibility\s*:\s*hidden", re.IGNORECASE
+    r"display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)", re.IGNORECASE
 )
 _RAW_TAGS = {"script", "style", "xmp", "iframe", "noembed", "noframes", "title", "textarea"}
 _SELECT_ALLOWED = {"option", "optgroup", "script", "template", "hr", "select"}
@@ -79,20 +81,26 @@ class _Reader(StackMixin, HTMLParser):
         if not self._prepare_start(tag, attributes):
             return
         self._break_out_of_foreign(tag, attributes)
-        self._apply_implied_end(tag)
+        if self._foreign_root() is None:  # a foreign start tag implies no end tags
+            self._apply_implied_end(tag)
         furniture = self._is_furniture(tag, attributes)
-        integration = tag == "annotation-xml" and attributes.get("encoding", "").lower() in {
+        annotation_html = tag == "annotation-xml" and attributes.get("encoding", "").lower() in {
             "text/html",
             "application/xhtml+xml",
         }
         hidden_formatting = furniture and tag in _rules.FORMATTING_TAGS
         if self._skipping():
-            self._push(tag, skip=True, hidden_formatting=hidden_formatting, integration=integration)
+            self._push(
+                tag, skip=True, hidden_formatting=hidden_formatting, annotation_html=annotation_html
+            )
             return
         if tag in _rules.FLUSH_START_TAGS:
             self._flush(tight=tag in {"br", "li", "tr"})
         index = self._push(
-            tag, skip=furniture, hidden_formatting=hidden_formatting, integration=integration
+            tag,
+            skip=furniture,
+            hidden_formatting=hidden_formatting,
+            annotation_html=annotation_html,
         )
         if furniture:
             if index is not None:
@@ -210,12 +218,14 @@ class _Reader(StackMixin, HTMLParser):
         if tag in {"option", "optgroup"}:
             self._close_option(tag)
             return None
-        if tag in {"template", "form"} and self._stack[-1:] != [tag]:
-            return None  # unclosed elements inside keep these open
+        if tag == "form" and self._stack[-1:] != [tag]:
+            return None  # unclosed elements inside keep a form open
         index = self._innermost(tag)
         if tag in _rules.HEADING_TAGS:  # a heading end tag closes any heading
-            headings = [at for at, name in enumerate(self._stack) if name in _rules.HEADING_TAGS]
-            index = headings[-1] if headings else None
+            headings = [
+                at for name in _rules.HEADING_TAGS if (at := self._innermost(name)) is not None
+            ]
+            index = max(headings) if headings else None
         if index is None or not self._end_in_scope(tag, index):
             return None
         return index
@@ -227,19 +237,25 @@ class _Reader(StackMixin, HTMLParser):
         foreign = self._foreign_root()
         if foreign is not None and index > foreign and index != len(self._stack) - 1:
             return False  # a foreign element's end tag closes only itself
-        if self._in_table_context() and tag not in _rules.TABLE_PART_TAGS | {"table", "template"}:
-            return False  # most end tags inside a table are ignored
-        if tag in _rules.TABLE_PART_TAGS:
-            boundaries = _rules.TABLE_SCOPE_BOUNDARIES
+        if tag == "template" and self._namespace[index] == "html":
+            return True  # </template> pops through whatever is open inside it
+        if tag in _rules.TABLE_PART_TAGS or tag == "table":
+            stopped = self._boundary_above(index, "table")
         elif tag == "p":
-            boundaries = _rules.SCOPE_BOUNDARIES | {"button"}
+            stopped = self._boundary_above(index, "scope") or self._plain_above(
+                index, frozenset({"button"})
+            )
         elif tag == "li":
-            boundaries = _rules.SCOPE_BOUNDARIES | {"ol", "ul"}
+            stopped = self._boundary_above(index, "scope") or self._plain_above(
+                index, frozenset({"ol", "ul"})
+            )
         else:
-            boundaries = _rules.SCOPE_BOUNDARIES
-        if self._any_boundary_above(index, boundaries):
+            stopped = self._boundary_above(index, "scope")
+        if stopped:
             return False  # out of scope: ``</div>`` in a cell closes no outer div
-        if tag in _rules.SPECIFIC_END_TAGS or not self._any_above(index, _rules.SPECIAL_TAGS):
+        if tag in _rules.SPECIFIC_END_TAGS or not (
+            self._special_at and self._special_at[-1] > index
+        ):
             return True
         # A generic end tag cannot pop through a special element, except a
         # formatting end tag inside foreign content (``</a>`` in an ``svg``).
@@ -247,23 +263,13 @@ class _Reader(StackMixin, HTMLParser):
             tag in _rules.FORMATTING_TAGS
             and foreign is not None
             and index < foreign
-            and not any(
-                self._stack[above] in _rules.SPECIAL_TAGS for above in range(index + 1, foreign)
-            )
+            and not self._special_between(index, foreign)
         )
 
     def _integration_above(self, tag: str, index: int) -> bool:
-        integration = (
-            {"foreignobject", "desc", "title"}
-            if tag == "svg"
-            else {"mi", "mo", "mn", "ms", "mtext"}
-        )
-        if self._any_above(index, frozenset(integration)):
-            return True
-        return tag == "math" and any(
-            self._stack[above] == "annotation-xml" and above in self._integration_at
-            for above in range(index + 1, len(self._stack))
-        )
+        """Whether an integration point of ``tag``'s namespace is open above ``index``."""
+        points = self._integration_at[tag]
+        return bool(points) and points[-1] > index
 
     def handle_data(self, data: str) -> None:
         if self._title_at is not None:
@@ -301,7 +307,7 @@ class _Reader(StackMixin, HTMLParser):
             self._suppress_cdata = False
             self.set_cdata_mode("title", escapable=True)
         own = self._title_at is None and self._head_or_visible() and not self._is_hidden(attributes)
-        index = self._push("title", skip=True, hidden_formatting=False)
+        index = self._push("title", skip=True, hidden_formatting=False, annotation_html=False)
         if index is None:
             pass  # a title past the cap is never the page's, and its text stays hidden
         elif own:

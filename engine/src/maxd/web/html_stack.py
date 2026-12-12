@@ -7,22 +7,26 @@ derived from those indices, so a region ends exactly when its element is
 popped, however that happens: its own or an ancestor's end tag, or an
 implied end tag. Past the cap, elements are counted instead of stacked, so
 a hostile page costs linear time.
+
+Each entry also stores its namespace (html, svg or math) and whether it is
+an integration point, decided when it is pushed, and index lists hold the
+open boundary and special elements. Every per-tag question (the foreign
+root, a scope boundary above an element, the innermost element of a name)
+is then a comparison with the last entry of a list, never a stack walk, so
+a page that holds the stack at the cap still costs O(1) per tag.
 """
 
+from bisect import bisect_left
 from collections import Counter
 
 from maxd.web import html_rules as _rules
 
-
-def _is_integration(name: str, state: str | None, annotation_integration: bool) -> bool:
-    """Whether ``name`` is an integration point inside ``state`` foreign content."""
-    if state == "svg":
-        return name in {"foreignobject", "desc", "title"}
-    if state == "math":
-        return name in {"mi", "mo", "mn", "ms", "mtext"} or (
-            name == "annotation-xml" and annotation_integration
-        )
-    return False
+_SVG_INTEGRATION = frozenset({"foreignobject", "desc", "title"})
+_MATH_INTEGRATION = frozenset({"mi", "mo", "mn", "ms", "mtext"})
+# The boundary lists kept per scope kind: the general scope, table scope,
+# and the stop sets of the li and dt/dd implied-end searches.
+_BOUNDARY_KINDS = ("scope", "table", "li", "dt")
+_TABLE_PARTS = frozenset({"td", "th", "tr", "thead", "tbody", "tfoot", "caption", "colgroup"})
 
 
 class StackMixin:
@@ -30,6 +34,14 @@ class StackMixin:
 
     def _init_stack(self) -> None:
         self._stack: list[str] = []
+        self._namespace: list[str] = []
+        self._integration: list[bool] = []
+        self._positions: dict[str, list[int]] = {}
+        self._boundaries: dict[str, list[int]] = {kind: [] for kind in _BOUNDARY_KINDS}
+        self._special_at: list[int] = []
+        self._integration_at: dict[str, list[int]] = {"svg": [], "math": []}
+        self._foreign_roots: list[int] = []
+        self._hidden_formatting_at: list[int] = []
         self._open: Counter[str] = Counter()
         self._overflow: Counter[str] = Counter()
         self._overflow_depth = 0
@@ -39,8 +51,6 @@ class StackMixin:
         self._title_at: int | None = None
         self._anchor_at: int | None = None
         self._pre_at: int | None = None
-        self._hidden_formatting: set[int] = set()
-        self._integration_at: set[int] = set()
         self._hide_rest = False
         self._plaintext = False
         self._suppress_cdata = False
@@ -51,11 +61,33 @@ class StackMixin:
     def _skipping(self) -> bool:
         return self._hide_rest or self._skip_at is not None or self._overflow_skip > 0
 
+    def _context(self) -> str:
+        """The namespace a child of the current node is inserted in."""
+        if not self._stack or self._integration[-1]:
+            return "html"
+        return self._namespace[-1]
+
+    def _foreign_root(self) -> int | None:
+        """The outermost ``svg``/``math`` of the foreign content we are in.
+
+        ``None`` in HTML content, including inside an integration point
+        (``foreignObject``/``desc``/an SVG ``title``, a MathML text element
+        or an HTML ``annotation-xml``) nested in foreign content.
+        """
+        if self._context() == "html":
+            return None
+        return self._foreign_roots[-1]
+
     def _push(
-        self, tag: str, *, skip: bool, hidden_formatting: bool, integration: bool = False
+        self, tag: str, *, skip: bool, hidden_formatting: bool, annotation_html: bool
     ) -> int | None:
-        """Push ``tag``, or count it past the depth cap; ``None`` when counted or void."""
-        if tag in _rules.VOID_TAGS and self._foreign_root() is None:
+        """Push ``tag``, or count it past the depth cap; ``None`` when counted or void.
+
+        ``annotation_html`` is the ``annotation-xml`` encoding flag: only
+        then is it an integration point whose children are HTML.
+        """
+        context = self._context()
+        if tag in _rules.VOID_TAGS and context == "html":
             return None
         if len(self._stack) >= _rules.MAX_DEPTH:
             self._overflow[tag] += 1
@@ -63,14 +95,54 @@ class StackMixin:
             if skip:
                 self._overflow_skip += 1
             return None
+        # A foreign element keeps the namespace it was inserted in: a
+        # ``math`` inside an ``svg`` stays an SVG element, and only an
+        # ``svg``/``math`` in HTML content starts foreign content.
+        namespace = context if context != "html" else tag if tag in {"svg", "math"} else "html"
+        integration = (namespace == "svg" and tag in _SVG_INTEGRATION) or (
+            namespace == "math"
+            and (tag in _MATH_INTEGRATION or (tag == "annotation-xml" and annotation_html))
+        )
+        index = len(self._stack)
         self._stack.append(tag)
+        self._namespace.append(namespace)
+        self._integration.append(integration)
+        self._positions.setdefault(tag, []).append(index)
         self._open[tag] += 1
-        index = len(self._stack) - 1
-        if hidden_formatting:
-            self._hidden_formatting.add(index)
+        if context == "html" and namespace != "html":
+            self._foreign_roots.append(index)
         if integration:
-            self._integration_at.add(index)
+            self._integration_at[namespace].append(index)
+        if hidden_formatting:
+            self._hidden_formatting_at.append(index)
+        if tag in _rules.SPECIAL_TAGS:
+            self._special_at.append(index)
+        self._record_boundaries(tag, namespace, integration, index)
         return index
+
+    def _record_boundaries(self, tag: str, namespace: str, integration: bool, index: int) -> None:
+        """File ``index`` under each scope kind this element is a boundary for.
+
+        A scope boundary is an HTML element of the scope list, a foreign
+        integration point, or a MathML ``annotation-xml`` (a boundary with
+        or without an HTML encoding; only its integration status depends
+        on the encoding). An HTML boundary name inside foreign content
+        (a ``td`` in an ``svg``) ends no scope.
+        """
+        foreign_boundary = integration or (tag == "annotation-xml" and namespace == "math")
+        html_boundary = (
+            namespace == "html"
+            and tag in _rules.SCOPE_BOUNDARIES
+            and tag not in _rules.INTEGRATION_TAGS
+        )
+        if html_boundary or foreign_boundary:
+            self._boundaries["scope"].append(index)
+        if tag in _rules.TABLE_SCOPE_BOUNDARIES:
+            self._boundaries["table"].append(index)
+        for kind in ("li", "dt"):
+            stop = _rules.IMPLIED_STOP[kind]
+            if tag in stop and (tag not in _rules.INTEGRATION_TAGS or foreign_boundary):
+                self._boundaries[kind].append(index)
 
     def _close_overflow(self, tag: str) -> None:
         """An end tag past the depth cap closes a counted element, never a stacked one."""
@@ -82,51 +154,48 @@ class StackMixin:
             self._overflow_skip = 0
 
     def _innermost(self, tag: str) -> int | None:
-        if not self._open[tag]:
-            return None
-        for index in range(len(self._stack) - 1, -1, -1):
-            if self._stack[index] == tag:
-                return index
-        return None
+        positions = self._positions.get(tag)
+        return positions[-1] if positions else None
 
-    def _any_above(self, index: int, tags: frozenset[str]) -> bool:
-        return any(self._stack[above] in tags for above in range(index + 1, len(self._stack)))
+    def _boundary_above(self, index: int, kind: str) -> bool:
+        """Whether a boundary element of scope ``kind`` is open above ``index``."""
+        boundaries = self._boundaries[kind]
+        return bool(boundaries) and boundaries[-1] > index
 
-    def _is_scope_boundary(self, index: int, tags: frozenset[str]) -> bool:
-        """Whether the element at ``index`` ends a scope for ``tags``.
+    def _special_between(self, index: int, end: int) -> bool:
+        """Whether a special element is open strictly between two indices."""
+        at = bisect_left(self._special_at, index + 1)
+        return at < len(self._special_at) and self._special_at[at] < end
 
-        Foreign integration elements are boundaries only in their own
-        namespace: a ``foreignObject`` outside ``svg`` is an unknown HTML
-        element and stops nothing.
-        """
-        name = self._stack[index]
-        if name not in tags:
-            return False
-        if name not in _rules.INTEGRATION_TAGS:
-            return True
-        state: str | None = None
-        for at, open_name in enumerate(self._stack[:index]):
-            if open_name in {"svg", "math"}:
-                state = open_name
-            elif _is_integration(open_name, state, at in self._integration_at):
-                state = None
-        return _is_integration(name, state, index in self._integration_at)
-
-    def _any_boundary_above(self, index: int, tags: frozenset[str]) -> bool:
-        return any(
-            self._is_scope_boundary(above, tags) for above in range(index + 1, len(self._stack))
-        )
+    def _plain_above(self, index: int, tags: frozenset[str]) -> bool:
+        """Whether an element named in ``tags`` is open above ``index``."""
+        return any((at := self._innermost(tag)) is not None and at > index for tag in tags)
 
     def _pop_through(self, index: int, *, cause: str) -> None:
-        for above in range(index, len(self._stack)):
-            self._open[self._stack[above]] -= 1
-            if above in self._hidden_formatting and self._stack[above] != cause:
+        # A template is an active-formatting marker: a hidden formatting
+        # element inside a popped template is not reconstructed outside it.
+        templates = self._positions.get("template", [])
+        at_template = bisect_left(templates, index)
+        marker = templates[at_template] if at_template < len(templates) else None
+        while self._hidden_formatting_at and self._hidden_formatting_at[-1] >= index:
+            at = self._hidden_formatting_at.pop()
+            if self._stack[at] != cause and not (marker is not None and at > marker):
                 # A hidden formatting element popped by a block end tag is
                 # reconstructed around later text; hide the rest instead.
                 self._hide_rest = True
+        for at in range(len(self._stack) - 1, index - 1, -1):
+            name = self._stack[at]
+            self._open[name] -= 1
+            self._positions[name].pop()
         del self._stack[index:]
-        self._hidden_formatting = {at for at in self._hidden_formatting if at < index}
-        self._integration_at = {at for at in self._integration_at if at < index}
+        del self._namespace[index:]
+        del self._integration[index:]
+        for boundaries in self._boundaries.values():
+            while boundaries and boundaries[-1] >= index:
+                boundaries.pop()
+        for indices in (self._special_at, self._foreign_roots, *self._integration_at.values()):
+            while indices and indices[-1] >= index:
+                indices.pop()
         if self._skip_at is not None and index <= self._skip_at:
             self._skip_at = None
         if self._main_at is not None and index <= self._main_at:
@@ -149,33 +218,9 @@ class StackMixin:
         ):
             return
         candidate = self._foreign_root()
-        if candidate is not None and "template" not in self._stack[candidate:]:
+        template = self._innermost("template")
+        if candidate is not None and not (template is not None and template > candidate):
             self._pop_through(candidate, cause=tag)
-
-    def _foreign_root(self) -> int | None:
-        """The outermost ``svg``/``math`` open outside an integration point, if any.
-
-        ``foreignObject``/``desc``/``title`` are integration points only in
-        SVG, and the MathML text elements only in MathML.
-        """
-        candidate: int | None = None
-        state: str | None = None
-        for index, name in enumerate(self._stack):
-            if name in {"svg", "math"}:
-                if state not in {"svg", "math"}:
-                    candidate = index
-                state = name
-            elif _is_integration(name, state, index in self._integration_at):
-                state = None
-                candidate = None
-        return candidate if state in {"svg", "math"} else None
-
-    def _in_table_context(self) -> bool:
-        """Whether a table is open with no cell or caption open inside it."""
-        table = self._innermost("table")
-        if table is None:
-            return False
-        return not any(name in {"td", "th", "caption"} for name in self._stack[table + 1 :])
 
     def _close_head(self, tag: str) -> None:
         """Body content ends an unclosed head, as a browser does."""
@@ -195,27 +240,33 @@ class StackMixin:
             return
         if tag in {"option", "optgroup"}:
             # An option closes only a current option; an optgroup a current
-            # option and then a current optgroup.
+            # option and then, inside a select, a current optgroup.
             if self._stack[-1:] == ["option"]:
                 self._pop_through(len(self._stack) - 1, cause=tag)
-            if tag == "optgroup" and self._stack[-1:] == ["optgroup"]:
+            if tag == "optgroup" and self._open["select"] and self._stack[-1:] == ["optgroup"]:
                 self._pop_through(len(self._stack) - 1, cause=tag)
             return
         closable = _rules.IMPLIED_END.get(tag)
         if closable is None:
             return
-        stop = _rules.IMPLIED_STOP.get(tag, _rules.SCOPE_BOUNDARIES | {"button"}) - closable
-        while any(self._open[name] for name in closable):
-            for index in range(len(self._stack) - 1, -1, -1):
-                name = self._stack[index]
-                if name in closable:
-                    self._close_anchor(index)
-                    self._pop_through(index, cause=tag)
-                    break
-                if self._is_scope_boundary(index, stop):
-                    return
+        kind = {"li": "li", "dt": "dt", "dd": "dt"}.get(tag, "table" if tag in _TABLE_PARTS else "")
+        while True:
+            found = [at for name in closable if (at := self._innermost(name)) is not None]
+            if not found:
+                break
+            index = max(found)
+            # The search stops at the first boundary above the closable
+            # element: a boundary between them keeps the element open.
+            if kind:
+                stopped = self._boundary_above(index, kind)
             else:
+                stopped = self._boundary_above(index, "scope") or self._plain_above(
+                    index, frozenset({"button"})
+                )
+            if stopped:
                 return
+            self._close_anchor(index)
+            self._pop_through(index, cause=tag)
         if (
             tag in _rules.HEADING_TAGS
             and self._stack[-1:]

@@ -295,3 +295,105 @@ def test_a_pre_inside_a_hidden_region_does_not_end_the_outer_pre() -> None:
     """Task 414 round 3 finding 8: in-pre is derived from the stack."""
     html = "<pre>A  <span hidden><pre>x</pre></span>B   C\n D</pre>"
     assert readable_text(html, "https://e.com/").text == "A  B   C\n D"
+
+
+def _read(html: str) -> str:
+    return readable_text(html, "https://e.com/").text
+
+
+def test_a_script_or_style_directly_in_a_table_does_not_drop_the_page() -> None:
+    """Task 414 round 4 finding 1: end tags inside a table still close."""
+    cases = (
+        "<table><script>var x=1</script><tr><td>Cell</td></tr></table><p>After</p>",
+        "<table><style>td{}</style><tr><td>Cell</td></tr></table><p>After</p>",
+        "<table><tr><td>Cell</td></tr><script>x()</script></table><p>After</p><p>More</p>",
+        "<table><tr><td>Cell</td></tr><noscript><tr><td>ns</td></tr></noscript></table><p>After</p>",
+        "<table><tr><td>a</td></tr><div>x</div></table><p>After</p>"
+        "<div hidden>cookie</div><p>Article continues</p>",
+    )
+    for html in cases:
+        assert "After" in _read(html), html
+    assert "Article continues" in _read(cases[-1]) and "More" in _read(cases[2])
+
+
+def test_a_generic_end_tag_cannot_pop_through_a_special_element() -> None:
+    """Task 414 round 4 finding 2: main, summary and friends are special."""
+    for html in (
+        "<span hidden><main></span>SECRET1</main><p>After</p>",
+        "<span hidden><summary></span>SECRET2",
+        "<x-note hidden><figcaption></x-note>SECRET3",
+        "<span hidden><hgroup></span>SECRET4",
+        "<span hidden><center></span>SECRET5",
+        "<span hidden><dir></span>SECRET6",
+        "<ul><li><center hidden><li>SECRET7</ul>",
+    ):
+        assert "SECRET" not in _read(html), html
+
+
+def test_a_block_name_inside_foreign_content_closes_nothing_outside_it() -> None:
+    """Task 414 round 4 finding 3: foreign start tags imply no end tags."""
+    cases = (
+        "<p>Intro<svg><section>SECRET-F1</section></svg> visible tail</p>",
+        '<p style="display:none">x<svg><article>SECRET-F4</article></svg></p><p>After</p>',
+        '<p>Intro<math style="display:none"><section>SECRET-F2</section></math> tail</p>',
+        "<table><tr><td>A<svg><td>SECRET-F3</td></svg></td><td>B</td></tr></table><p>After</p>",
+    )
+    for html in cases:
+        assert "SECRET" not in _read(html), html
+    assert "visible tail" in _read(cases[0])
+
+
+def test_foreign_scope_boundaries_keep_a_region_hidden() -> None:
+    """Task 414 round 4 finding 4: an svg title, and annotation-xml in math."""
+    assert "SECRET" not in _read("<div><svg><title></div>SECRET5</title></svg><p>After</p>")
+    assert "After" in _read("<div><svg><title></div>SECRET5</title></svg><p>After</p>")
+    html = "<div hidden><math><annotation-xml></div>SECRET-AX2</annotation-xml></math></div>"
+    assert "SECRET" not in _read(html)
+    assert "SECRET" in _read("<div hidden><desc></div>SECRET</desc></div>")  # html desc: no scope
+
+
+def test_a_template_end_tag_pops_through_unclosed_children() -> None:
+    """Task 414 round 4 finding 6: </template> closes whatever is inside it."""
+    for html in (
+        "<template><p>Hello</template><p>Visible after template</p>",
+        "<template><div class=row><span>x</template><p>Visible after template</p>",
+        "<template><b hidden>x</template><p>Visible after template</p>",
+    ):
+        assert _read(html) == "Visible after template", html
+
+
+def test_image_optgroup_and_collapse_follow_the_browser() -> None:
+    """Task 414 round 4 finding 8 one-liners: image is void, an optgroup
+    closes an optgroup only inside a select, visibility:collapse hides."""
+    assert "SECRET" not in _read("<image src=x><span hidden></image>SECRET9")
+    assert "SECRET" not in _read("<optgroup hidden><optgroup>SECRET8")
+    assert _read('<p style="visibility:collapse">SECRET</p><p>After</p>') == "After"
+
+
+def test_the_deliberate_over_hide_rules_hold() -> None:
+    """Task 414 round 4 finding 11: a hidden body, a popped hidden formatting
+    element, a table in a hidden p (quirks) and the depth cap over-hide."""
+    assert _read("<p>Before</p><body hidden><p>After</p>") == ""
+    text = _read("<ul><li><a hidden>icon<li>Item two</ul><p>After list</p>")
+    assert "Item two" not in text and "After list" not in text
+    text = _read("<p hidden>x<table><tr><td>SECRET</td></tr></table><p>After</p>")
+    assert "SECRET" not in text and "After" in text
+    deep = "<div>" * 520 + "<span hidden>s</span><p>Deep visible</p>" + "</div>" * 520
+    text = _read(deep + "<p>After</p>")
+    assert "Deep visible" not in text and "After" in text
+
+
+def test_a_hostile_shape_costs_no_more_than_ten_ordinary_pages() -> None:
+    """Task 414 round 4 finding 5: at depth ~511 every tag is O(1), so a
+    hostile shape's CPU time stays within 10x an ordinary page of the same
+    size. A ratio of CPU time, never a bound on elapsed time."""
+    shapes = (
+        "<div>" * 511 + "<div>x</div>" * 15_000,
+        "<svg>" + "<div>" * 511 + "<x/>" * 47_000,
+        "<div>" + "<desc>" * 510 + "<object>" + "</div>" * 32_000,
+    )
+    _ = _cpu_seconds("<p>word</p>" * 100)  # Warm the code paths before measuring.
+    baseline = _cpu_seconds("<p>word word</p>" * 12_500)
+    for shape in shapes:
+        ratio = _cpu_seconds(shape) / baseline
+        assert ratio <= 10, ratio

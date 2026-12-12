@@ -26,7 +26,7 @@ MAIN_TAGS: frozenset[str] = frozenset({"main", "article"})
 # Void elements never open, so they can neither start nor end a skipped region.
 VOID_TAGS: frozenset[str] = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input"}
-) | frozenset({"link", "meta", "param", "source", "track", "wbr", "frame", "keygen"})
+) | frozenset({"link", "meta", "param", "source", "track", "wbr", "frame", "keygen", "image"})
 # The elements that end an HTML scope (the tree builder's "has an element in
 # scope" list), plus the foreign-content and select boundaries: ``</div>``
 # inside a table cell, an ``svg`` foreignObject, a MathML text integration
@@ -51,6 +51,7 @@ SCOPE_BOUNDARIES: frozenset[str] = frozenset(
         "ms",
         "mtext",
         "annotation-xml",
+        "title",
     }
 )
 # Table-part end tags use table scope, so ``</td>`` cannot pop through an
@@ -83,7 +84,7 @@ SPECIAL_TAGS: frozenset[str] = (
     | frozenset({"noembed", "noframes", "noscript", "object", "ol", "p", "plaintext", "pre"})
     | frozenset({"script", "section", "select", "style", "table", "tbody"})
     | frozenset({"td", "textarea", "tfoot", "th", "thead", "title", "tr", "ul"})
-    | frozenset({"xmp"})
+    | frozenset({"xmp", "center", "dir", "figcaption", "hgroup", "main", "summary", "template"})
     | HEADING_TAGS
 )
 # Implied end tags (HTML spec, optional tags): a start tag closes the open
@@ -135,7 +136,9 @@ SPECIFIC_END_TAGS: frozenset[str] = (
     | frozenset({"main", "menu", "nav", "ol", "pre", "section", "summary", "ul", "center", "dir"})
     | frozenset({"p", "li", "dt", "dd", "applet", "marquee", "object", "select", "option"})
     | frozenset({"optgroup", "head", "body", "html", "template", "svg", "math", "title"})
-    | frozenset({"textarea", "script", "style", "noscript", "iframe", "frameset", "listing"})
+    | frozenset(
+        {"textarea", "script", "style", "noscript", "iframe", "frameset", "listing", "table"}
+    )
     | TABLE_PART_TAGS
     | HEADING_TAGS
 )
@@ -167,7 +170,7 @@ HEAD_TAGS: frozenset[str] = frozenset(
 ) | frozenset({"noframes", "basefont", "bgsound"})
 FLUSH_START_TAGS: frozenset[str] = BLOCK_TAGS | HEADING_TAGS | frozenset({"br", "li", "tr"})
 FLUSH_END_TAGS: frozenset[str] = (
-    BLOCK_TAGS | HEADING_TAGS | frozenset({"body", "dialog", "html", "li", "pre", "tr"})
+    BLOCK_TAGS | HEADING_TAGS | frozenset({"dialog", "li", "pre", "tr"})
 )
 # The stack depth cap, as Blink's: past it, elements are counted, not
 # stacked, so a hostile page of nested tags costs linear time. Text past
