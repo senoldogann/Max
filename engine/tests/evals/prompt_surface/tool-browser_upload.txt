@@ -1,0 +1,25 @@
+{
+  "name": "browser_upload",
+  "description": "Answer the file chooser the page opened (click its upload control with browser_act first). Name files the run downloaded by their bare names in this run's downloads folder; they go without asking. Any other file needs its absolute path, goes on its own, and the owner approves it as a send.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "files": {
+        "items": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxItems": 10,
+        "minItems": 1,
+        "title": "Files",
+        "type": "array"
+      }
+    },
+    "required": [
+      "files"
+    ],
+    "title": "_Upload",
+    "type": "object"
+  }
+}
