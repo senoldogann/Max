@@ -67,11 +67,12 @@
   bubble, the Activity row and the push. A changed approach, a success, or a
   changed result while polling clears the pattern, so scrolling and looking
   at each new screen is progress. Results are compared as returned, and a
-  browser or desktop view carries a fresh nonce on every call: for those
-  tools the watchdog catches a call that keeps failing and a streak of
-  failures, while a loop of looks that succeed ends only at the run's time
-  limit. Separately, a silence watch
-  fails a run after 600 seconds with no provider output and no tool working
+  result fenced with a per-call nonce is never identical twice: every browser
+  and desktop view (after a look, a find, a navigate or an act) and every
+  calendar, recall and goals read. For those tools the watchdog catches a
+  call that keeps failing and a streak of failures, while calls that succeed
+  and change nothing end only at the run's time limit. Separately, a silence
+  watch fails a run after 600 seconds with no provider output and no tool working
   (`timed_out`, with a `timed_out_silent` error detail so the apps word it
   apart from a wall-clock timeout); approval waits never count toward it.
 - **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read

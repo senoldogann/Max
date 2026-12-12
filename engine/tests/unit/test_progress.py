@@ -113,27 +113,31 @@ def test_desktop_key_down_and_looking_at_new_screens_is_progress() -> None:
     assert _kinds(steps) == ["ok"] * 16
 
 
-def test_a_cycle_at_the_end_of_the_page_still_escalates() -> None:
-    """Task 339 round-2 review: once scrolling stops changing the screen,
-    the same scroll and the same look are a cycle again."""
-    scroll = _call("browser_act", {"steps": [{"action": "scroll", "scroll_y": 800}]})
-    steps = [(scroll, _ok("scrolled")), (_B, _ok("last screen"))] * 3
+#: Two tools whose results carry no nonce. A browser or desktop view always
+#: carries one, so a cycle of identical results never forms for those tools.
+_NOTE = _call("memory_append", {"text": "Checked the schedules."})
+_LIST = _call("schedule_list", {})
+
+
+def test_two_calls_that_keep_returning_the_same_results_are_a_cycle() -> None:
+    """Task 339 round-2 review: once neither result changes any more, the
+    same two calls alternating are a cycle."""
+    steps = [(_NOTE, _ok("appended")), (_LIST, _ok("two schedules"))] * 3
     assert _kinds(steps) == ["ok", "ok", "ok", "nudge", "ask", "stop"]
 
 
 def test_a_changed_result_clears_the_cycle_until_it_settles() -> None:
-    """Task 339 round-2 review: a look that changes clears the pattern;
+    """Task 339 round-2 review: a result that changes clears the pattern;
     counting resumes only once both results repeat unchanged."""
-    scroll = _call("browser_act", {"steps": [{"action": "scroll", "scroll_y": 800}]})
     steps = [
-        (scroll, _ok("scrolled")),
-        (_B, _ok("screen 1")),
-        (scroll, _ok("scrolled")),
-        (_B, _ok("screen 2")),
-        (scroll, _ok("scrolled")),
-        (_B, _ok("screen 2")),
-        (scroll, _ok("scrolled")),
-        (_B, _ok("screen 2")),
+        (_NOTE, _ok("appended")),
+        (_LIST, _ok("one schedule")),
+        (_NOTE, _ok("appended")),
+        (_LIST, _ok("two schedules")),
+        (_NOTE, _ok("appended")),
+        (_LIST, _ok("two schedules")),
+        (_NOTE, _ok("appended")),
+        (_LIST, _ok("two schedules")),
     ]
     assert _kinds(steps) == ["ok"] * 5 + ["nudge", "ask", "stop"]
 

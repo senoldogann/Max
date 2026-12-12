@@ -17,11 +17,12 @@ the suffix of the history. Scrolling a long page and looking at each new
 screen alternates two calls, but the look's result changes every round,
 so it is progress, not a cycle.
 
-Results are compared as the tool returned them. A browser or desktop view
-carries a fresh nonce on every call, so two views are never the identical
-result: for those tools the rules catch a call that keeps failing and a
-streak of failures, and a loop of looks that succeed is left to the run's
-time limit.
+Results are compared as the tool returned them. A result fenced with a
+per-call nonce is never the identical result twice: every browser and
+desktop view (after a look, a find, a navigate or an act) and every
+calendar, recall and goals read. For those tools the rules catch a call
+that keeps failing and a streak of failures; calls that succeed and change
+nothing are left to the run's time limit.
 """
 
 import json
