@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
-from maxd.schedules.models import ScheduleOut
+from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.schedules.slots import latest_slot
 
 #: How late a missed slot may start. A cron slot older than this is
@@ -29,6 +29,24 @@ def slot_too_late(kind: Literal["cron", "once"], slot: datetime, now: datetime) 
     """
     limit = CRON_LATE_LIMIT if kind == "cron" else ONCE_LATE_LIMIT
     return now - slot > limit
+
+
+def slot_after_patch(prior: ScheduleOut, spec: ScheduleSpec, now: datetime) -> datetime | None:
+    """The ``last_slot`` a cron schedule keeps after a patch at ``now``.
+
+    Switching a cron on, or changing its cron, zone or kind, marks every
+    slot up to ``now`` as spent: a slot that passed while the schedule was
+    off, or before its new timing existed, never runs; the first slot after
+    ``now`` does. Any other patch, and every one-off, keeps
+    ``prior.last_slot`` (a paused one-off still runs late).
+    """
+    retimed = (spec.kind, spec.cron, spec.timezone) != (prior.kind, prior.cron, prior.timezone)
+    if spec.kind != "cron" or not (retimed or (spec.enabled and not prior.enabled)):
+        return prior.last_slot
+    latest = latest_slot(spec, now)
+    if latest is None or (prior.last_slot is not None and prior.last_slot >= latest):
+        return prior.last_slot
+    return latest
 
 
 @dataclass(frozen=True, slots=True)

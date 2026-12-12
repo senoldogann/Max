@@ -1,0 +1,283 @@
+"""The app/engine contract gate against the installed build (task 365).
+
+The baseline is the build installed on the owner's devices, named by
+the newest ``stable-*`` tag, and read from the tag itself:
+``git show <tag>:engine/openapi.json``. Every tag carries its own
+CI-verified copy, so there is no committed snapshot to regenerate
+and no window where a tag push reds every engine PR (review item
+11). A tag older than the ``x-max-api-version`` stamp records its
+version in ``_UNSTAMPED_TAGS`` in support.api_compat_baseline, the
+one small map the gate keeps; that module also builds the pytest
+header line naming the chosen tag on every run. No tag, or the
+tag's file unreadable, fails naming the fix; the gate never skips
+and never falls back to another baseline.
+
+Breaking differences between the baseline and HEAD's
+``engine/openapi.json`` need the API version bumped past the
+baseline's, for both pairs (old app/new engine, new app/old
+engine). Unclassified differences always fail: they cannot be
+accepted in accepted-breaking-changes.md. What the gate cannot see
+is listed once, in support.api_compat's docstring.
+"""
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from maxd.json_types import JsonObject, JsonValue
+from support import api_compat_baseline as _b
+from support.api_compat import api_version_of, classify
+
+
+def _obj(value: JsonValue) -> JsonObject:
+    assert isinstance(value, dict), f"expected a JSON object, got {value!r}"
+    return value
+
+
+def _gate_failures(
+    baseline: JsonObject,
+    baseline_api: int,
+    head: JsonObject,
+    open_fields: frozenset[str],
+) -> list[str]:
+    differences = classify(baseline, head, open_fields)
+    failures = [
+        "unclassified difference, which cannot be accepted in "
+        "accepted-breaking-changes.md; extend the classifier with a rule "
+        f"and a test: {item.line()}"
+        for item in differences
+        if item.verdict == "unclassified"
+    ]
+    breaking = [item for item in differences if item.verdict == "breaking"]
+    head_api = api_version_of(head)
+    if breaking and (head_api is None or head_api <= baseline_api):
+        failures += [
+            "breaking difference without an API version bump past "
+            f"{baseline_api} (HEAD reports {head_api}): {item.line()}"
+            for item in breaking
+        ]
+    return failures
+
+
+def test_the_newest_stable_tag_has_a_baseline() -> None:
+    _b.baseline(_b.newest_stable_tag())
+
+
+def test_every_run_names_the_baseline_this_gate_uses(pytestconfig: pytest.Config) -> None:
+    """Round-5 finding 2: the header hook is wired to the gate's own
+    selection and baseline, so the first lines of every run name the
+    tag this file compares against."""
+    tag = _b.newest_stable_tag()
+    expected = _b.chosen_baseline_line(tag, _b.baseline(tag)[1])
+    assert _b.header_line() == expected
+    reported: list[str | list[str]] = pytestconfig.hook.pytest_report_header(
+        config=pytestconfig, start_path=pytestconfig.rootpath
+    )
+    lines = [line for item in reported for line in ([item] if isinstance(item, str) else item)]
+    assert expected in lines
+
+
+def test_the_header_survives_a_run_without_git(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Round-5 finding 1: with no git on PATH the header says so and
+    the run goes on; the gate is what fails, naming the command."""
+    monkeypatch.setenv("PATH", str(tmp_path))
+    line = _b.header_line()
+    assert line.startswith("contract gate baseline: git tag --list stable-* could not be run")
+    with pytest.raises(AssertionError, match="could not be run"):
+        _ = _b.newest_stable_tag()
+
+
+def test_head_against_the_stable_baseline() -> None:
+    tag = _b.newest_stable_tag()
+    baseline, baseline_api = _b.baseline(tag)
+    parsed_head: JsonValue = json.loads(
+        (_b.REPO / "engine" / "openapi.json").read_text(encoding="utf-8")
+    )
+    head = _obj(parsed_head)
+    failures = _gate_failures(baseline, baseline_api, head, _b.open_fields(tag))
+    # The chosen tag is named in the pytest header on every run
+    # (tests/conftest.py), not only in the failure message below.
+    assert not failures, (
+        f"contract gate against {tag} (API {baseline_api}):\n"
+        + "\n".join(f"  - {failure}" for failure in failures)
+        + "\nWhat this gate cannot see: support.api_compat's docstring."
+    )
+
+
+# Planted differences on top of the baseline schema: each class the
+# gate must catch, pinned against the real baseline rather than a toy
+# one, so a classifier change that stops seeing a class in the real
+# shape fails here by name.
+
+
+def _planted() -> tuple[JsonObject, int, JsonObject]:
+    """The baseline, its API version, and a mutable copy as HEAD."""
+    baseline, baseline_api = _b.baseline(_b.newest_stable_tag())
+    head = copy.deepcopy(baseline)
+    _obj(head.setdefault("info", {}))["x-max-api-version"] = baseline_api
+    return baseline, baseline_api, head
+
+
+def _component(head: JsonObject, name: str) -> JsonObject:
+    return _obj(_obj(_obj(head["components"])["schemas"])[name])
+
+
+def _properties(component: JsonObject) -> JsonObject:
+    return _obj(component["properties"])
+
+
+def test_a_planted_removed_response_field_fails_without_a_bump_and_passes_with_one() -> None:
+    baseline, baseline_api, head = _planted()
+    version_out = _component(head, "VersionOut")
+    del _properties(version_out)["chat_queue"]
+    required = version_out["required"]
+    assert isinstance(required, list)
+    required.remove("chat_queue")
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any("chat_queue: field removed" in failure for failure in red), red
+    _obj(head["info"])["x-max-api-version"] = baseline_api + 1
+    assert _gate_failures(baseline, baseline_api, head, frozenset()) == []
+
+
+def test_a_planted_removed_title_field_fails() -> None:
+    """Review item 1, in the real shape: ConversationOut.title was
+    invisible to the classifier on 569d2c5f."""
+    baseline, baseline_api, head = _planted()
+    conversation = _component(head, "ConversationOut")
+    del _properties(conversation)["title"]
+    required = conversation["required"]
+    assert isinstance(required, list)
+    if "title" in required:
+        required.remove("title")
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any(".title: field removed" in failure for failure in red), red
+
+
+def test_a_planted_new_required_request_field_fails() -> None:
+    baseline, baseline_api, head = _planted()
+    body = _component(head, "CreateConversationBody")
+    _properties(body)["planted_required"] = {"type": "string"}
+    required = body.setdefault("required", [])
+    assert isinstance(required, list)
+    required.append("planted_required")
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any("planted_required: field added (required)" in failure for failure in red), red
+
+
+def test_a_planted_removed_route_method_fails() -> None:
+    baseline, baseline_api, head = _planted()
+    del _obj(_obj(head["paths"])["/v1/activity"])["get"]
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any("GET /v1/activity: route removed" in failure for failure in red), red
+
+
+def test_a_planted_new_value_on_an_unlisted_response_field_fails() -> None:
+    """ConversationOut.origin is not in the open-fields list, so a new
+    value breaks the baseline app, which decodes it as a closed enum."""
+    baseline, baseline_api, head = _planted()
+    origin = _obj(_properties(_component(head, "ConversationOut"))["origin"])
+    enum = origin["enum"]
+    assert isinstance(enum, list)
+    enum.append("planted_origin")
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any(
+        ".origin: value 'planted_origin' added" in failure and "breaking" in failure
+        for failure in red
+    ), red
+
+
+def test_a_planted_new_value_on_a_listed_response_field_passes() -> None:
+    """The same plant on a field the open-fields list names: the
+    baseline build proved it decodes unknown values there (the
+    MaxKit behavioural test), so the gate excuses it. The list is
+    read from HEAD here only to plant against a real entry; the gate
+    itself reads it from the baseline tag."""
+    baseline, baseline_api, head = _planted()
+    listed: JsonValue = json.loads((_b.REPO / _b.OPEN_FIELDS_PATH).read_text(encoding="utf-8"))
+    assert isinstance(listed, list)
+    open_fields = frozenset(str(_obj(entry)["field"]) for entry in listed)
+    assert "GET /v1/activity response 200[].state" in open_fields
+    state = _obj(_properties(_component(head, "ActivityItemOut"))["state"])
+    enum = state["enum"]
+    assert isinstance(enum, list)
+    enum.append("planted_state")
+    assert _gate_failures(baseline, baseline_api, head, open_fields) == []
+    # Without the list the identical plant is breaking: the excuse
+    # comes from the list, not from the classifier ignoring enums.
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any(".state: value 'planted_state' added" in failure for failure in red), red
+
+
+def test_a_planted_unclassifiable_difference_fails_even_with_a_bump() -> None:
+    baseline, baseline_api, head = _planted()
+    version = _obj(_properties(_component(head, "VersionOut"))["engine_version"])
+    version["pattern"] = "^planted"
+    _obj(head["info"])["x-max-api-version"] = baseline_api + 1
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any("unclassified" in failure and "cannot be accepted" in failure for failure in red), (
+        red
+    )
+
+
+def test_stable_tag_selection_ignores_no_stray_name() -> None:
+    """Round-2 finding 2: a version sort over any stable-* name put
+    stable-test above stable-20261212, so a stray tag silently
+    became the baseline."""
+    tags = ["stable-20261211", "stable-20261212", "stable-20261212-2", "stable-20261212-10"]
+    assert _b.select_stable_tag(tags) == "stable-20261212-10"
+    assert _b.select_stable_tag(["stable-20261212"]) == "stable-20261212"
+    # Round-3 finding 2: an impossible date won the baseline choice
+    # on patch 397, and a leading-zero or zero counter tied or beat
+    # the plain tag. A year typo is a real date, so the pure
+    # selection cannot refuse it without reading the clock; it wins,
+    # and the gate output naming the chosen tag is what makes that
+    # visible in the pytest header (tests/unit/test_api_compat_baseline.py).
+    assert _b.select_stable_tag([*tags, "stable-20621212"]) == "stable-20621212"
+    for stray in (
+        "stable-test",
+        "stable-rc1",
+        "stable-2026121",
+        "stable-20261212-x",
+        "stable-20261399",
+        "stable-20269999-1",
+        "stable-20261212-007",
+        "stable-20261212-0",
+        # Round-4 nit: \d also matches non-ASCII digits, and int()
+        # reads them, so this counter won the choice on patch 401.
+        "stable-20261212-2٢",
+    ):
+        try:
+            _b.select_stable_tag([*tags, stray])
+        except AssertionError as error:
+            assert stray in str(error)
+        else:
+            raise AssertionError(f"{stray} was accepted as a stable tag")
+    try:
+        _b.select_stable_tag([])
+    except AssertionError as error:
+        assert "git fetch --tags" in str(error)
+    else:
+        raise AssertionError("an empty tag list was accepted")
+
+
+def test_a_planted_nullable_card_title_is_only_optional_and_nullable() -> None:
+    """Round-3 finding 1, in the real shape: Card.title (maxLength
+    and minLength) made optional and nullable, the way Pydantic
+    emits ``str | None = None``, also reported both limits
+    unclassified on patch 397."""
+    baseline, _baseline_api, head = _planted()
+    card = _component(head, "Card")
+    title = _properties(card)["title"]
+    _properties(card)["title"] = {"anyOf": [title, {"type": "null"}]}
+    required = card["required"]
+    assert isinstance(required, list)
+    required.remove("title")
+    differences = classify(baseline, head, frozenset())
+    assert {item.detail.rsplit(": ", 1)[-1] for item in differences} == {
+        "became optional",
+        "became nullable",
+    }, [item.line() for item in differences]

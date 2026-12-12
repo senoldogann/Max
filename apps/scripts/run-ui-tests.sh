@@ -49,9 +49,10 @@ MAX_TAILNET_PORT=${MAX_TAILNET_PORT:-8771}
 MAX_E2E_START_SECONDS=${MAX_E2E_START_SECONDS:-90}
 # Validated once here, so a value that is not a whole number of seconds is a
 # clear message instead of a shell error inside a phase (round 2, finding 7).
+# A leading zero is refused too: the shell reads 08 as octal and stops.
 case "$MAX_E2E_START_SECONDS" in
-  '' | *[!0-9]*)
-    echo "MAX_E2E_START_SECONDS must be a whole number of seconds, not '$MAX_E2E_START_SECONDS'" >&2
+  '' | *[!0-9]* | 0?*)
+    echo "MAX_E2E_START_SECONDS must be a whole number of seconds with no leading zero, not '$MAX_E2E_START_SECONDS'" >&2
     exit 2
     ;;
 esac

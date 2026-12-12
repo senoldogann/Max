@@ -1,6 +1,6 @@
 {
   "name": "browser_upload",
-  "description": "Answer the file chooser the page opened (click its upload control with browser_act first). Name files the run downloaded by their bare names in this run's downloads folder; they go without asking. Any other file needs its absolute path, goes on its own, and the owner approves it as a send.",
+  "description": "Give files to the page. With a ref, fill that file input directly; without one, answer the file chooser the page opened (click its upload control with browser_act first). Name files the run downloaded by their bare names; only those go without asking. Any other file needs its absolute path, goes on its own, and the owner approves it as a send. Hidden files and Max's own data are refused.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -14,6 +14,21 @@
         "minItems": 1,
         "title": "Files",
         "type": "array"
+      },
+      "ref": {
+        "anyOf": [
+          {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "A ref from the latest browser view or browser_find.",
+        "title": "Ref"
       }
     },
     "required": [

@@ -14,7 +14,9 @@
   localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
   the task, do not set up a schedule.") that is never stored in its conversation. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
-  stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
+  stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its
+  cron, time zone or kind, spends every slot up to that moment, so the first slot after the change is the first
+  to run; a paused one-off whose time has passed still runs late when it is switched on. Each slot and its fresh chat, prompt and run
   are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
   that run then fails the slot does not fire again: a scheduled run starts at most once. While a schedule is
   blocked on a provider mismatch, missed cron occurrences collapse to the latest one; the earlier ones do
