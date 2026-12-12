@@ -71,8 +71,15 @@ func cardLists(from message: MessageOut) -> [CardList] {
 /// that cannot draw cards. The lines are still there for an old app, search
 /// and Voice; this app has the cards, so it does not repeat them.
 func textWithoutCardFallback(_ text: String, cardLists: [CardList]) -> String {
-    guard !cardLists.isEmpty else { return text }
-    let lines = cardLists.map(\.fallback).filter { !$0.isEmpty }.joined(separator: "\n")
+    textWithoutItemFallback(text, fallbacks: cardLists.map(\.fallback))
+}
+
+/// The reply text without the plain lines the engine adds for readers that
+/// cannot draw the items: one line per card and one for a question, after a
+/// blank line. The lines stay for an old app, search and Voice; this app has
+/// the items, so it does not repeat them.
+func textWithoutItemFallback(_ text: String, fallbacks: [String]) -> String {
+    let lines = fallbacks.filter { !$0.isEmpty }.joined(separator: "\n")
     guard !lines.isEmpty else { return text }
     if text == lines { return "" }
     if text.hasSuffix("\n\n" + lines) {

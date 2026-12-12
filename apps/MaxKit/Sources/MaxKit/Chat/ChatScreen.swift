@@ -30,6 +30,10 @@ public struct ChatScreen: View {
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
     @State private var showingBrowserSheet = false
+    /// Whether the composer's field holds the keyboard focus. The Mac number
+    /// keys answer a question only while it does not, so typing is never
+    /// swallowed by a tap target.
+    @FocusState private var composerFocused: Bool
     public init(session: ChatSession) {
         self.session = session
     }
@@ -60,7 +64,8 @@ public struct ChatScreen: View {
                 onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
                 isRecording: session.dictation.state == .recording,
                 focusRequested: session.isComposerFocusRequested,
-                onFocused: { session.composerFocusHandled() }
+                onFocused: { session.composerFocusHandled() },
+                isFocused: $composerFocused
             )
             .disabled(session.isReadOnly)
             dictationStatus
@@ -168,6 +173,9 @@ public struct ChatScreen: View {
             }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
+            // The Mac's 1 to 4 answer the newest waiting question, but only
+            // while the composer does not hold the keyboard focus.
+            .onKeyPress { press in answerWithDigit(press) }
             // The transcript scrolls under the top chrome and under the composer; the
             // platform soft edge fades rows at both ends instead of cutting them off.
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
@@ -230,13 +238,19 @@ public struct ChatScreen: View {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
-            MessageBubble(message, popsIn: popsIn(message)) {
-                // Mark it after the pop, so the mark cannot cut it short.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(450))
-                    poppedReplyIDs.insert(message.id)
+            MessageBubble(
+                message,
+                popsIn: popsIn(message),
+                numberedQuestionID: numberedQuestionID(for: message),
+                onChooseQuestion: { question, option in answer(question, option) },
+                onPopped: {
+                    // Mark it after the pop, so the mark cannot cut it short.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(450))
+                        poppedReplyIDs.insert(message.id)
+                    }
                 }
-            }
+            )
             .equatable()
             if message.runState == .queued {
                 MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
@@ -257,6 +271,47 @@ public struct ChatScreen: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
+    }
+
+    /// The question the Mac number keys answer: the newest one still waiting.
+    /// An older card in the history never takes a keystroke.
+    private var newestQuestion: (message: ChatMessage, question: AskQuestion)? {
+        for message in session.transcript.messages.reversed() {
+            if let question = message.questions.last(where: { !$0.isAnswered }) {
+                return (message, question)
+            }
+        }
+        return nil
+    }
+
+    /// The one question in `message` that draws its numbers, if any.
+    private func numberedQuestionID(for message: ChatMessage) -> String? {
+        guard let newest = newestQuestion, newest.message.id == message.id else { return nil }
+        return newest.question.id
+    }
+
+    /// A tap on an option, or a number key: the label becomes the owner's next
+    /// message. No `reply_to` in v1, so the label alone carries the answer.
+    private func answer(_ question: AskQuestion, _ option: QuestionOption) {
+        guard !session.isReadOnly, !question.isAnswered else { return }
+        session.setDraft(option.label)
+        Task {
+            await session.send(
+                spoken: false,
+                language: storedDictationLocaleIdentifier(defaults: .standard)
+            )
+        }
+    }
+
+    /// A digit answers the newest waiting question; anything else is ignored,
+    /// and a focused composer keeps its keys.
+    private func answerWithDigit(_ press: KeyPress) -> KeyPress.Result {
+        guard !composerFocused, !session.isReadOnly, let newest = newestQuestion,
+            let digit = press.characters.first, "1234".contains(digit),
+            let option = newest.question.options.first(where: { $0.id == String(digit) })
+        else { return .ignored }
+        answer(newest.question, option)
+        return .handled
     }
 
     /// Only the reply that just completed pops in, and only once.

@@ -34,6 +34,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The card lists this reply carries, in display order. Empty for a plain
     /// text message and for an unknown items envelope.
     public internal(set) var cardLists: [CardList] = []
+    /// The questions this reply asks, with the owner's answer once the
+    /// transcript holds one. Empty for a plain text message and for an
+    /// unknown items envelope.
+    public internal(set) var questions: [AskQuestion] = []
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

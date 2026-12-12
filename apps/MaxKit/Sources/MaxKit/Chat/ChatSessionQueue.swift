@@ -219,7 +219,7 @@ extension ChatSession {
     private func reloadAcceptedQueue(in id: String) async throws {
         let stored = try await client.messages(conversationID: id)
         guard conversationID == id, replyTask == nil else { return }
-        transcript.messages = try stored.map(chatMessage(from:))
+        transcript.messages = try chatMessages(from: stored)
         restorePendingBubbles()
     }
 
@@ -296,7 +296,7 @@ extension ChatSession {
     private func reloadFinishedReply(in id: String, generation: UUID) async {
         guard let stored = try? await client.messages(conversationID: id) else { return }
         guard conversationID == id, replyGeneration == generation else { return }
-        guard let messages = try? stored.map(chatMessage(from:)), !messages.isEmpty else { return }
+        guard let messages = try? chatMessages(from: stored), !messages.isEmpty else { return }
         transcript.messages = messages
         restorePendingBubbles()
         writeCache()

@@ -58,7 +58,7 @@ public func resolveChatStart(
             return .failed(error: cacheError)
         case .cache(let cached):
             do {
-                let messages = try cached.messages.map(chatMessage(from:))
+                let messages = try chatMessages(from: cached.messages)
                 return .readOnly(messages: messages, savedAt: cached.savedAt, error: error)
             } catch {
                 return .failed(error: ownerFacingErrorText(for: error))

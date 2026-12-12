@@ -29,6 +29,12 @@ MAX_SUBTITLE = 160
 MAX_PRICE = 24
 MAX_URL = 2048
 
+MAX_QUESTION = 200
+MAX_OPTION_LABEL = 60
+MAX_OPTION_DESCRIPTION = 120
+#: A question carries 2 to 4 answers; four matches the Mac's 1 to 4 keys.
+MAX_OPTIONS = 4
+
 
 class CardImage(BaseModel):
     """The engine's copy of a card image, fetched under the network guard."""
@@ -62,9 +68,31 @@ class CardsItem(BaseModel):
     cards: list[Card] = Field(min_length=1, max_length=MAX_CARDS)
 
 
+class QuestionOption(BaseModel):
+    """One answer of a question. ``id`` is the number the owner taps."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=1, pattern=r"^[1-4]$")
+    label: str = Field(min_length=1, max_length=MAX_OPTION_LABEL)
+    description: str = Field(default="", max_length=MAX_OPTION_DESCRIPTION)
+
+
+class QuestionItem(BaseModel):
+    """One entry of the stored array: a question with 2 to 4 answers."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=128)
+    type: Literal["question"]
+    fallback: str = Field(default="", max_length=8192)
+    question: str = Field(min_length=1, max_length=MAX_QUESTION)
+    options: list[QuestionOption] = Field(min_length=2, max_length=MAX_OPTIONS)
+
+
 #: Every item type a message may carry. A new type joins this union, and its
 #: ``type`` literal is what the app and the OpenAPI schema discriminate on.
-MessageItem = Annotated[CardsItem, Field(discriminator="type")]
+MessageItem = Annotated[CardsItem | QuestionItem, Field(discriminator="type")]
 
 _ITEMS: TypeAdapter[list[MessageItem]] = TypeAdapter(list[MessageItem])
 
@@ -120,7 +148,7 @@ def clamp_items_size(items_json: str, text: str) -> str | None:
     return None
 
 
-def stored_reply(reply: str, items: Sequence[CardsItem]) -> tuple[str, str | None, int | None]:
+def stored_reply(reply: str, items: Sequence[MessageItem]) -> tuple[str, str | None, int | None]:
     """The reply text plus the items as JSON, as the message row keeps them.
 
     An old app, search and Voice read ``text`` only, so every card adds one
@@ -129,12 +157,29 @@ def stored_reply(reply: str, items: Sequence[CardsItem]) -> tuple[str, str | Non
     """
     if not items:
         return reply, None, None
-    lines = "\n".join(card_fallback_lines(list(item.cards)) for item in items)
+    lines = "\n".join(item.fallback for item in items if item.fallback)
     text = f"{reply}\n\n{lines}" if reply else lines
     encoded = clamp_items_size(encode_items(list(items)) or "", text)
     if not encoded:
         return text, None, None
     return text, encoded, ITEMS_SCHEMA
+
+
+def question_fallback(question: str, options: list[QuestionOption]) -> str:
+    """The question and its numbered answers, for ``text`` and a reader with no card."""
+    choices = " ".join(f"{option.id}) {option.label}" for option in options)
+    return f"{question} {choices}" if choices else question
+
+
+def question_item(tool_call_id: str, question: str, options: list[QuestionOption]) -> QuestionItem:
+    """Build the stored entry for one question."""
+    return QuestionItem(
+        id=tool_call_id,
+        type="question",
+        fallback=question_fallback(question, options),
+        question=question,
+        options=options,
+    )
 
 
 def cards_item(tool_call_id: str, cards: list[Card]) -> CardsItem:

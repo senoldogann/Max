@@ -110,20 +110,46 @@ public struct CardOut: Codable, Equatable, Sendable {
     }
 }
 
-/// One typed item on a message. v1 carries card lists; a later type joins
-/// this model with its own optional payload, and an unknown type decodes to
-/// an item with no payload and is dropped by the mapper.
+/// One choice of a question item.
+public struct QuestionOptionOut: Codable, Equatable, Sendable {
+    /// The option's stable id, "1" to "4"; the Mac number keys use it.
+    public var id: String
+    public var label: String
+    /// One line on what choosing this option leads to; empty when unnamed.
+    public var description: String
+
+    public init(id: String, label: String, description: String) {
+        self.id = id
+        self.label = label
+        self.description = description
+    }
+}
+
+/// One typed item on a message. v1 carries card lists and a question; a later
+/// type joins this model with its own optional payload, and an unknown type
+/// decodes to an item with no payload and is dropped by the mapper.
 public struct MessageItemOut: Codable, Equatable, Sendable {
     public var id: String
     public var type: String
     public var fallback: String
     public var cards: [CardOut]?
+    public var question: String?
+    public var options: [QuestionOptionOut]?
 
-    public init(id: String, type: String, fallback: String, cards: [CardOut]? = nil) {
+    public init(
+        id: String,
+        type: String,
+        fallback: String,
+        cards: [CardOut]? = nil,
+        question: String? = nil,
+        options: [QuestionOptionOut]? = nil
+    ) {
         self.id = id
         self.type = type
         self.fallback = fallback
         self.cards = cards
+        self.question = question
+        self.options = options
     }
 }
 
