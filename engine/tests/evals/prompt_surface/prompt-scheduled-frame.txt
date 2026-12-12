@@ -1,0 +1,2 @@
+[This is a scheduled run firing now; do the task, do not set up a schedule.]
+Check the inbox
