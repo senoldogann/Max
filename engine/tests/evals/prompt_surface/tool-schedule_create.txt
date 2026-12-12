@@ -1,0 +1,94 @@
+{
+  "name": "schedule_create",
+  "description": "Create a schedule for the owner. It starts switched off for the owner to review and switch on. Cron schedules need a five-field cron expression (at least 15 minutes between runs); one-off schedules need run_at with a UTC offset. Timezone defaults to the owner's.",
+  "input_schema": {
+    "$defs": {
+      "ScheduleKind": {
+        "enum": [
+          "cron",
+          "once"
+        ],
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "prompt": {
+        "maxLength": 8192,
+        "minLength": 1,
+        "title": "Prompt",
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/$defs/ScheduleKind"
+      },
+      "cron": {
+        "anyOf": [
+          {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Cron"
+      },
+      "run_at": {
+        "anyOf": [
+          {
+            "format": "date-time",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Run At"
+      },
+      "timezone": {
+        "anyOf": [
+          {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Timezone"
+      },
+      "goal_id": {
+        "anyOf": [
+          {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]+$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Goal Id"
+      },
+      "needs_desktop": {
+        "default": false,
+        "title": "Needs Desktop",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "prompt",
+      "kind"
+    ],
+    "title": "_ScheduleCreate",
+    "type": "object"
+  }
+}
