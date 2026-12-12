@@ -131,11 +131,12 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
     if not look and icon == "settings":
         key = "settings_change"
     # An open or focus step names an app, not a control: the card shows
-    # the app's name beside its bundle ID (task 323 round 2).
+    # the app's name beside its bundle ID, and the title names no control
+    # (task 323 rounds 2 and 3).
     app_step = action in ("open", "focus") and bool(name)
     return ApprovalPresentation(
         key,
-        ApprovalTitleArgs(app=bundle, control=name),
+        ApprovalTitleArgs(app=bundle, control="" if app_step else name),
         icon,
         _rows(
             _row("App", f"{name} ({bundle})" if app_step else bundle),

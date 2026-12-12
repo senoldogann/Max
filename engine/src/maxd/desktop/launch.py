@@ -15,6 +15,7 @@ import logging
 import plistlib
 import subprocess
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Protocol, cast
@@ -127,16 +128,14 @@ def installed_at(path: str) -> InstalledApp | None:
 
 
 def _log_unreadable(paths: Sequence[str], home: Path) -> None:
-    """One line per scan for bundles whose Info.plist could not be read.
+    """One line per allowed root for bundles whose Info.plist could not be read.
 
     The root and the count, never a path: a bundle under ``~/Applications``
     carries the owner's user name in its full path (task 323 round 2).
     """
-    if paths:
-        _LOG.warning(
-            "desktop_app_plist_unreadable",
-            extra={"root": allowed_root_name(paths[0], home), "count": len(paths)},
-        )
+    counts = Counter(allowed_root_name(path, home) for path in paths)
+    for root, count in counts.items():
+        _LOG.warning("desktop_app_plist_unreadable", extra={"root": root, "count": count})
 
 
 class LaunchServices:

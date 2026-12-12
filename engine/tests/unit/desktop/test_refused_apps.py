@@ -17,12 +17,14 @@ import pytest
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.presentation import approval_presentation
+from maxd.approvals.types import ApprovalTitleArgs
 from maxd.desktop import launch
 from maxd.desktop.apps import FINDER_PATH, InstalledApp, choose_installed, parse_lsappinfo
 from maxd.desktop.launch import LaunchServices, WorkspaceClass, installed_at
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.protected import REFUSED_APP_BUNDLE_IDS
 from maxd.desktop.service import DesktopError
+from maxd.schedules.models import ApprovalMode
 from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 from support.policy_fixture import PolicyFixture
 
@@ -106,10 +108,13 @@ def test_coreservices_apps_other_than_finder_are_outside_the_folders(
     assert mac.launches == []
 
 
+@pytest.mark.parametrize("mode", ["ask_risky", "full_auto"])
 @pytest.mark.parametrize("bundle", sorted(REFUSED_APP_BUNDLE_IDS))
-def test_the_gate_hard_denies_every_refused_app_without_a_card(tmp_path: Path, bundle: str) -> None:
+def test_the_gate_hard_denies_every_refused_app_without_a_card(
+    tmp_path: Path, bundle: str, mode: ApprovalMode
+) -> None:
     fixture = PolicyFixture(tmp_path, timeout=0.05)
-    run = fixture.run("ask_risky")
+    run = fixture.run(mode)
 
     decision = asyncio.run(
         fixture.gate.check(
@@ -131,6 +136,17 @@ def test_the_open_card_shows_the_app_name_and_bundle_id() -> None:
     rows = {row.label: row.value for row in card.details}
     assert rows["App"] == "TextEdit (com.apple.TextEdit)"
     assert "Control" not in rows
+    # The title names the app only: the app's name is not a control in it.
+    assert card.title_args == ApprovalTitleArgs(app="com.apple.TextEdit")
+
+
+def test_a_click_card_still_names_its_control_in_the_title() -> None:
+    card = approval_presentation(
+        "desktop_act",
+        "desktop_control",
+        ToolTarget("", "click", name="Save", app_bundle_id="com.apple.TextEdit"),
+    )
+    assert card.title_args == ApprovalTitleArgs(app="com.apple.TextEdit", control="Save")
 
 
 def test_a_non_desktop_error_still_gives_focus_back_and_propagates(
@@ -174,22 +190,41 @@ def _bundle(folder: Path, name: str, bundle_id: str, **flags: object) -> Path:
     return bundle
 
 
-class _NoWorkspace:
-    def sharedWorkspace(self) -> "_NoWorkspace":
+class _Url:
+    def __init__(self, path: str) -> None:
+        self._path = path
+
+    def path(self) -> str:
+        return self._path
+
+
+class _Workspace:
+    """Launch Services answering every bundle ID with the given bundle paths."""
+
+    def __init__(self, paths: list[str]) -> None:
+        self._paths = paths
+
+    def sharedWorkspace(self) -> "_Workspace":
         return self
 
-    def URLsForApplicationsWithBundleIdentifier_(self, bundle_id: str) -> list[object]:
-        return []
+    def URLsForApplicationsWithBundleIdentifier_(self, bundle_id: str) -> list[_Url]:
+        return [_Url(path) for path in self._paths]
 
     def fullPathForApplication_(self, name: str) -> None:
         return None
 
 
+def _services_with_copies(home: Path, paths: list[str]) -> LaunchServices:
+    return LaunchServices(
+        cast(launch.AX, NoWindowAX()), cast(WorkspaceClass, _Workspace(paths)), home
+    )
+
+
 def _services(home: Path) -> LaunchServices:
-    return LaunchServices(cast(launch.AX, NoWindowAX()), cast(WorkspaceClass, _NoWorkspace()), home)
+    return _services_with_copies(home, [])
 
 
-def testinstalled_at_reads_a_real_bundle_and_refuses_an_unreadable_one(
+def test_installed_at_reads_a_real_bundle_and_refuses_an_unreadable_one(
     tmp_path: Path,
 ) -> None:
     good = _bundle(tmp_path, "Editor", "test.editor")
@@ -229,6 +264,26 @@ def test_named_scan_finds_a_bundle_in_the_home_applications_folder(
     assert records[0].__dict__["root"] == "~/Applications"
     assert records[0].__dict__["count"] == 2
     assert "path" not in records[0].__dict__
+    assert str(tmp_path) not in caplog.text
+
+
+def test_unreadable_bundles_are_counted_under_their_own_root(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    in_home = tmp_path / "Applications" / "Broken.app"
+    (in_home / "Contents").mkdir(parents=True)
+    outside = tmp_path / "elsewhere" / "Broken.app"
+    (outside / "Contents").mkdir(parents=True)
+    services = _services_with_copies(tmp_path, [str(in_home), str(outside)])
+
+    with caplog.at_level(logging.WARNING):
+        assert services.installed("test.broken") == ()
+
+    records = [r for r in caplog.records if r.msg == "desktop_app_plist_unreadable"]
+    assert {(r.__dict__["root"], r.__dict__["count"]) for r in records} == {
+        ("~/Applications", 1),
+        (None, 1),
+    }
     assert str(tmp_path) not in caplog.text
 
 
