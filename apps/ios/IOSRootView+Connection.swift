@@ -47,10 +47,11 @@ extension IOSRootView {
                 return
             }
         }
-        // The connection is usable: flush the problem-report outbox.
-        // This runs on launch and on every reconnect that reaches a
-        // usable connection, which is when queued reports can leave.
-        Task { await reportCenter.flush(client: client) }
+        // The connection is usable: reports leave with this client from
+        // now on, and the queued ones flush. This runs on launch and on
+        // every reconnect that reaches a usable connection; going
+        // offline or unavailable takes the client back.
+        Task { await reportCenter.connectionUsable(client: client) }
     }
 
     /// Retries once when the app comes back to the foreground in the
@@ -148,6 +149,7 @@ extension IOSRootView {
         goalsSession = nil
         feedSession = nil
         ideasSession = nil
+        reportCenter.connectionLost()
         connection = .offline(session, reason)
     }
 
@@ -164,6 +166,7 @@ extension IOSRootView {
         goalsSession = nil
         feedSession = nil
         ideasSession = nil
+        reportCenter.connectionLost()
         connection = .unavailable(reason, transition)
     }
 }

@@ -2,40 +2,33 @@ import MaxKit
 import SwiftUI
 
 /// The report context for one root state: the connection in the
-/// report's terms and the visible screen. A ready root is usable and
-/// carries its client; offline, starting and unavailable queue, and a
-/// version mismatch holds flushing until the versions match.
+/// report's terms and the visible screen. A ready root is usable;
+/// offline, needs-update, starting and unavailable keep their names.
 @MainActor
 func macReportContext(connection: MacConnection, selection: Destination?) -> MacReportContext {
     let screen = selection?.rawValue ?? Destination.chat.rawValue
     let conversationID = selection == .chat ? connection.session?.openConversationID : nil
     let chat = connection.session?.connectionState
     let root: ReportRootConnection
-    let client: MaxClient?
     switch connection {
-    case .ready(_, _, _, _, let readyClient):
+    case .ready:
         root = .usable
-        client = readyClient
     case .offline:
         root = .offline
-        client = nil
     case .needsUpdate:
         root = .needsUpdate
-        client = nil
     case .starting, .unavailable:
         root = .unavailable
-        client = nil
     }
     return MacReportContext(
-        root: root, chat: chat, client: client,
-        versionsMatch: client != nil, screen: screen,
-        conversationID: conversationID
+        root: root, chat: chat, screen: screen, conversationID: conversationID
     )
 }
 
 /// The root's problem-report hooks: keeps the center's context current
-/// as the connection and the visible screen move, and flushes the
-/// outbox on launch and whenever the connection becomes usable again.
+/// as the connection and the visible screen move, hands the center the
+/// usable client (flushing the outbox) on launch and whenever the
+/// connection becomes usable again, and takes it back when it is not.
 struct MacReportHooks: ViewModifier {
     let center: MacReportCenter
     let connection: MacConnection
@@ -50,7 +43,9 @@ struct MacReportHooks: ViewModifier {
             .task(id: readyIdentity) {
                 updateContext()
                 if case .ready(_, _, _, _, let client) = connection {
-                    await center.flush(client: client)
+                    await center.connectionUsable(client: client)
+                } else {
+                    center.connectionLost()
                 }
             }
     }

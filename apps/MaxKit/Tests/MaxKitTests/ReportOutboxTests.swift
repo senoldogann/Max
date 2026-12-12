@@ -212,6 +212,40 @@ final class ReportOutboxTests: XCTestCase {
         XCTAssertEqual(ReportEngine.requests.count, 2)
     }
 
+    /// The sheet opened while Max was unreachable, the connection came
+    /// back while the owner typed, and only then was Send tapped: the
+    /// report leaves with the client usable at Send, not the missing
+    /// one of the moment the sheet opened.
+    @MainActor
+    func testReportOpenedOfflineIsDeliveredWhenSentAfterTheConnectionReturns() async throws {
+        let directory = try makeDirectory()
+        let delivery = ReportDelivery(outbox: ReportOutbox(directory: directory))
+        let report = try makeReport(screenshot: false)
+        ReportEngine.statuses = [201]
+
+        delivery.connectionLost()
+        _ = await delivery.connectionUsable(client: makeClient(), now: now)
+        let result = try await delivery.send(report, now: now)
+
+        XCTAssertEqual(result, .delivered)
+        XCTAssertEqual(ReportEngine.requests.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
+    }
+
+    /// Once the connection is lost, a send queues instead of trying the
+    /// client of the connection that is gone.
+    @MainActor
+    func testSendAfterTheConnectionIsLostQueues() async throws {
+        let delivery = ReportDelivery(outbox: ReportOutbox(directory: try makeDirectory()))
+        _ = await delivery.connectionUsable(client: makeClient(), now: now)
+        delivery.connectionLost()
+
+        let result = try await delivery.send(try makeReport(screenshot: false), now: now)
+
+        XCTAssertEqual(result, .queued(.waiting))
+        XCTAssertEqual(ReportEngine.requests.count, 0)
+    }
+
     // MARK: - Helpers
 
     private func makeDirectory() throws -> URL {

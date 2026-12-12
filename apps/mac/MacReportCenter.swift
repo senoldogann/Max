@@ -9,19 +9,14 @@ import os
 private let reportLogger = Logger(subsystem: "dev.senoldogan.max", category: "Reports")
 
 /// What the root knows at the moment a problem report opens: the
-/// connection in the report's terms, the client a send may use right
-/// now, and where the owner was. The root keeps the center's copy
-/// current; opening a report snapshots it, so the report describes
-/// the moment that made the owner reach for the Help menu.
+/// connection in the report's terms and where the owner was. The root
+/// keeps the center's copy current; opening a report snapshots it, so
+/// the report describes the moment that made the owner reach for the
+/// Help menu. The client it leaves with is not part of it: that is
+/// read at Send from the center's `ReportDelivery`.
 struct MacReportContext {
     let root: ReportRootConnection
     let chat: ChatConnectionState?
-    /// The client to deliver with, or nil while there is no usable
-    /// connection; the report then waits in the outbox.
-    let client: MaxClient?
-    /// Whether this build's API version matches the engine's, as far
-    /// as the root knows; flushing holds while they differ.
-    let versionsMatch: Bool
     let screen: String
     let conversationID: String?
 }
@@ -62,6 +57,7 @@ final class MacReportCenter {
     static let windowID = "report"
 
     private static let sharedOutbox = ReportOutbox.inApplicationSupport()
+    private static let sharedDelivery = sharedOutbox.map { ReportDelivery(outbox: $0) }
 
     /// The report window's current opening, keyed by its
     /// presentation so reopening the window never replaces the
@@ -74,16 +70,18 @@ final class MacReportCenter {
     private(set) var entries: [ReportOutboxEntrySummary] = []
 
     private let outbox: ReportOutbox?
+    private let delivery: ReportDelivery?
     /// The root's latest context, snapshotted when a report opens.
     /// Before the root first connects, a report is `unavailable` and
     /// simply queues.
     private var latestContext = MacReportContext(
-        root: .unavailable, chat: nil, client: nil,
-        versionsMatch: false, screen: Destination.chat.rawValue, conversationID: nil
+        root: .unavailable, chat: nil,
+        screen: Destination.chat.rawValue, conversationID: nil
     )
 
     init() {
         outbox = Self.sharedOutbox
+        delivery = Self.sharedDelivery
     }
 
     /// The root's connection or visible screen moved: keep the
@@ -117,14 +115,20 @@ final class MacReportCenter {
         presentation = nil
     }
 
-    /// Flushes the outbox with a client the root just found usable:
-    /// on launch once the version check passes, and again whenever
-    /// the connection becomes usable after being offline or
-    /// unavailable.
-    func flush(client: MaxClient) async {
-        guard let outbox else { return }
-        _ = await outbox.flush(client: client, versionsMatch: true, now: .now)
+    /// The root found the connection usable: on launch once the
+    /// version check passes, and again whenever it becomes usable after
+    /// being offline or unavailable. Reports sent from now on leave with
+    /// this client, and the queued ones are flushed with it.
+    func connectionUsable(client: MaxClient) async {
+        guard let delivery else { return }
+        _ = await delivery.connectionUsable(client: client, now: .now)
         await refresh()
+    }
+
+    /// The root is no longer ready: reports sent from now on queue
+    /// until the connection is usable again.
+    func connectionLost() {
+        delivery?.connectionLost()
     }
 
     /// Rereads the counts and entries from disk for Settings.
@@ -135,14 +139,15 @@ final class MacReportCenter {
     }
 
     /// Builds the report from the window's note and screenshot and
-    /// queues it in the outbox, delivering at once when the context
-    /// holds a usable client. A queued report is a success: the
+    /// queues it in the outbox, delivering at once when the connection
+    /// is usable at this moment, wherever it stood when the window
+    /// opened. A queued report is a success: the
     /// window closes and the outbox retries on its own.
     func send(
         note: String, screenshotJPEG: Data?,
         presentation: MacReportPresentation
     ) async throws {
-        guard let outbox else { throw MacReportError.noOutbox }
+        guard let delivery else { throw MacReportError.noOutbox }
         let context = presentation.context
         let report = try ProblemReport(
             id: UUID(),
@@ -163,10 +168,7 @@ final class MacReportCenter {
             previousSessionEvents: await DiagnosticsLog.shared.previousSessionEvents,
             screenshotJPEG: screenshotJPEG
         )
-        _ = try await outbox.send(
-            report, client: context.client,
-            versionsMatch: context.versionsMatch, now: .now
-        )
+        _ = try await delivery.send(report, now: .now)
         await refresh()
     }
 
