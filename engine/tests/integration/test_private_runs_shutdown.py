@@ -8,6 +8,7 @@ outcome together. Real SQLite, gates on events, no sleeps.
 
 import asyncio
 import errno
+import json
 import logging
 import threading
 from datetime import UTC, datetime, timedelta
@@ -17,7 +18,7 @@ import pytest
 
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.idea_generation import IdeaGeneration
-from maxd.api.run_launch import EngineClosing, RunToolAccess
+from maxd.api.run_launch import EngineClosing, RunLauncher, RunToolAccess
 from maxd.api.text_job import TextJob
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -207,3 +208,56 @@ def test_a_text_job_whose_commit_cannot_write_ends_with_that_reason(
     messages = [record.getMessage() for record in caplog.records]
     assert messages.count("text_job_commit_failed") == 1
     assert "run_task_failed" not in messages
+
+
+def _reserved_day(settings: Settings) -> str | None:
+    """The day the ideas file records as attempted, read from the file itself."""
+    path = settings.data_dir / "ideas.json"
+    if not path.exists():
+        return None
+    stored: dict[str, str | None] = json.loads(path.read_text(encoding="utf-8"))
+    return stored["last_attempt"]
+
+
+def test_a_daily_ideas_check_refused_by_a_closing_engine_keeps_its_day(tmp_path: Path) -> None:
+    """Task 436: a settings restart closes admission while the scheduler still
+    ticks. A daily check refused in that window gives its day back, so the
+    engine that starts next still makes today's ideas."""
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
+        _ = (tmp_path / "MEMORY.md").write_text("The owner likes tea.\n", encoding="utf-8")
+        now = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+
+        def ideas_on(launcher: RunLauncher) -> IdeaGeneration:
+            return IdeaGeneration(
+                IdeaStore(settings.data_dir / "ideas.json"),
+                files,
+                GoalStore(settings.database_path),
+                launcher,
+                SystemClock(),
+                lambda: "Europe/Istanbul",
+                lambda: "en-US",
+            )
+
+        restarting = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        try:
+            restarting.begin_closing()
+            await ideas_on(restarting).daily(now)
+            assert _reserved_day(settings) is None
+            assert _row_count(settings, "runs") == 0
+        finally:
+            await restarting.close()
+
+        restarted = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        try:
+            after = ideas_on(restarted)
+            await after.daily(now)
+            assert after.current_run is not None
+            assert _reserved_day(settings) == "2026-12-12"
+        finally:
+            await restarted.close()
+
+    asyncio.run(scenario())

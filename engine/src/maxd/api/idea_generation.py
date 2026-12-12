@@ -152,6 +152,7 @@ class IdeaGeneration:
             self.checked_day = previous_day
             return None
         # The slot write fsyncs; keep it off the event loop, under the store lock.
+        before = await asyncio.to_thread(self.store.last_attempt)
         reserved = await asyncio.to_thread(self.store.reserve, day, manual)
         if not reserved:
             return None
@@ -159,8 +160,18 @@ class IdeaGeneration:
         active = self._active_run()
         if active is not None:
             return active
-        self.current_run = self.launcher.text_job(job)
+        try:
+            self.current_run = self.launcher.text_job(job)
+        except EngineClosing:
+            self.checked_day = previous_day
+            await self._give_back(day, before)
+            raise
         return self.current_run
+
+    async def _give_back(self, day: date, before: date | None) -> None:
+        """The engine is restarting and the job never started: give the day's
+        attempt back, so the daily check takes it again after the restart."""
+        await asyncio.to_thread(self.store.release, day, before)
 
     async def refresh(self, now: datetime) -> str | None:
         """The owner's manual refresh: like ``start(now, True)``, with the slot write
@@ -173,12 +184,17 @@ class IdeaGeneration:
         if job is None:
             return None
         day = now.astimezone(ZoneInfo(zone)).date()
+        before = await asyncio.to_thread(self.store.last_attempt)
         _ = await asyncio.to_thread(self.store.reserve, day, True)
         # Another refresh or the daily check may have started a job meanwhile.
         active = self._active_run()
         if active is not None:
             return active
-        self.current_run = self.launcher.text_job(job)
+        try:
+            self.current_run = self.launcher.text_job(job)
+        except EngineClosing:
+            await self._give_back(day, before)
+            raise
         return self.current_run
 
     async def daily(self, now: datetime) -> None:

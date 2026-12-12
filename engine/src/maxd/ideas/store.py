@@ -121,6 +121,24 @@ class IdeaStore:
             self._write(_State(last_attempt=last, ideas=current.ideas, dismissed=current.dismissed))
             return True
 
+    def last_attempt(self) -> date | None:
+        """The latest local day an attempt was reserved for, if any."""
+        return self._read().last_attempt
+
+    def release(self, day: date, before: date | None) -> None:
+        """Give back the attempt reserved for ``day`` when its job never started.
+
+        ``before`` is the attempt recorded before that reserve. A later
+        attempt recorded since is left alone.
+        """
+        with self._lock:
+            current = self._read()
+            if current.last_attempt != day:
+                return
+            self._write(
+                _State(last_attempt=before, ideas=current.ideas, dismissed=current.dismissed)
+            )
+
     def add(self, batch: list[IdeaSpec], now: datetime, zone: str) -> None:
         """Publish the new ideas of ``batch``; their crons are in ``zone``."""
         with self._lock:
