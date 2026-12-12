@@ -139,6 +139,8 @@ class IdeaGeneration:
             return active
         if self.launcher.provider is None:
             return None
+        # A restarting engine starts no job: refuse before the day is taken.
+        self.launcher.refuse_when_closing()
         # Take today's one attempt before building the job. A failure inside
         # _job then costs one try per day, not one per scheduler tick; a
         # manual refresh is never gated.
@@ -152,15 +154,25 @@ class IdeaGeneration:
             self.checked_day = previous_day
             return None
         # The slot write fsyncs; keep it off the event loop, under the store lock.
-        reserved = await asyncio.to_thread(self.store.reserve, day, manual)
-        if not reserved:
+        reservation = await asyncio.to_thread(self.store.reserve, day, manual)
+        if not reservation.taken:
             return None
         # A manual refresh may have started a job while the slot was written.
         active = self._active_run()
         if active is not None:
             return active
-        self.current_run = self.launcher.text_job(job)
+        try:
+            self.current_run = self.launcher.text_job(job)
+        except EngineClosing:
+            await self._give_back(day, reservation.before)
+            raise
         return self.current_run
+
+    async def _give_back(self, day: date, before: date | None) -> None:
+        """The restart began while the slot was being written, so the job never
+        started: give the day's attempt back, so the daily check takes it again
+        after the restart."""
+        await asyncio.to_thread(self.store.release, day, before)
 
     async def refresh(self, now: datetime) -> str | None:
         """The owner's manual refresh: like ``start(now, True)``, with the slot write
@@ -168,17 +180,22 @@ class IdeaGeneration:
         active = self._active_run()
         if active is not None or self.launcher.provider is None:
             return active
+        self.launcher.refuse_when_closing()
         zone = self.zone()
         job = self._job(True, now, zone)
         if job is None:
             return None
         day = now.astimezone(ZoneInfo(zone)).date()
-        _ = await asyncio.to_thread(self.store.reserve, day, True)
+        reservation = await asyncio.to_thread(self.store.reserve, day, True)
         # Another refresh or the daily check may have started a job meanwhile.
         active = self._active_run()
         if active is not None:
             return active
-        self.current_run = self.launcher.text_job(job)
+        try:
+            self.current_run = self.launcher.text_job(job)
+        except EngineClosing:
+            await self._give_back(day, reservation.before)
+            raise
         return self.current_run
 
     async def daily(self, now: datetime) -> None:
