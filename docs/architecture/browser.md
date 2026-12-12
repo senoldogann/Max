@@ -43,9 +43,14 @@
   No page script decides the Site row: a page can overwrite `window.origin` in its own JavaScript world,
   so the origin is never read there. A frame whose URL is not http, https or file (`about:blank`,
   `about:srcdoc`, `data:`, `blob:`, `javascript:`) has no site to show, so the upload is refused before
-  the gate; uploads into about:blank iframes are dropped by this limit. After the decision and the read,
-  immediately before the upload, the upload checks under the same lock that the top page and that frame
-  (by URL) are still the ones the decision saw. Hidden files and files in
+  the gate; uploads into about:blank iframes are dropped by this limit. A sandboxed http(s) iframe keeps
+  its true site on the card, because the document came from that server. On the ref path one element
+  handle is held from capture to upload: after the decision and the read, immediately before the upload,
+  the upload checks under the same lock that the top page and that handle's frame (by URL) are still the
+  ones the decision saw, reads the owner-control/Stop refusal last, and fills the same handle, so no ref
+  is resolved after the gate and an iframe that navigated to another origin cannot receive the file under
+  the same ref. A file rewritten in place (same inode, same size) after the plan is sent with its new
+  bytes, by design. Hidden files and files in
   hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
   cannot show exactly as spelled (a double space, a tab, a control character, or run-download names
   that together overflow the card's Files row) are refused before the gate,

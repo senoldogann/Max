@@ -15,7 +15,7 @@ import secrets
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from playwright.async_api import FileChooser, FilePayload
+from playwright.async_api import ElementHandle, FileChooser, FilePayload
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
@@ -29,8 +29,8 @@ from maxd.browser.driver import (
     StepResult,
     parse_snapshot_refs,
 )
-from maxd.browser.driver.files import InputFrame, Screenshot
-from maxd.browser.driver.types import RawSnapshot
+from maxd.browser.driver.files import InputFrame
+from maxd.browser.driver.types import RawSnapshot, Screenshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
@@ -217,15 +217,25 @@ class BrowserView:
             self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page)
         )
 
-    async def fill_file_input(self, ref: str, issued: ElementRef, files: list[FilePayload]) -> None:
-        """Give ``files`` to the file input ``ref`` of the latest view; no chooser opens.
+    async def handle_frame_url(self, handle: ElementHandle) -> str:
+        """The URL of the frame holding the captured input handle now (task 327)."""
+        return await self._session.files.handle_frame_url(handle)
 
-        The files are buffers the tool read after the gate, never paths.
+    async def dispose_handle(self, handle: ElementHandle) -> None:
+        """Release the captured input handle when the upload call ends."""
+        await self._session.files.dispose_handle(handle)
+
+    async def fill_file_input(
+        self, handle: ElementHandle, ref: str, files: list[FilePayload]
+    ) -> None:
+        """Give ``files`` to the captured file input handle; no chooser opens.
+
+        The handle is the one capture took before the gate (task 327
+        round 5); no ref is resolved again after it, and no session lock
+        is taken between the recheck and the fill. The files are buffers
+        the tool read after the gate, never paths.
         """
-        run_files = self._session.files
-        await self._session.on_page(
-            self._run_id, lambda page: run_files.fill_file_input(page, ref, issued, files)
-        )
+        await self._session.files.fill_file_input(handle, ref, files)
 
     async def look(self) -> str:
         """The full budgeted view of the current page; resets the diff base."""

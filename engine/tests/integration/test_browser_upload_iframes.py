@@ -177,10 +177,11 @@ def test_a_chooser_from_a_cross_origin_iframe_names_the_iframe(tmp_path: Path) -
     asyncio.run(run())
 
 
-def test_an_opaque_origin_frame_is_refused_before_the_gate(tmp_path: Path) -> None:
-    """A sandboxed frame has no site of its own (task 327 review): its
-    origin is opaque, so there is nothing truthful to put on the card and
-    the upload is refused before the owner is asked."""
+def test_a_srcdoc_frame_is_refused_before_the_gate(tmp_path: Path) -> None:
+    """A srcdoc frame has no site of its own (task 327 review): its URL
+    is about:srcdoc, so there is nothing truthful to put on the card and
+    the upload is refused before the owner is asked. A sandboxed http(s)
+    frame is different: it keeps its true site (round 5 test)."""
 
     async def run() -> None:
         fixture = PolicyFixture(tmp_path, 5)

@@ -14,6 +14,7 @@ from maxd.browser.driver.secret_fields import FieldFacts, is_secret_field
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import (
     ActResult,
+    ApprovalTargetChangedError,
     BrowserConfig,
     BrowserDriverError,
     DownloadStartedError,
@@ -29,6 +30,7 @@ from maxd.browser.driver.types import (
 
 __all__ = [
     "ActResult",
+    "ApprovalTargetChangedError",
     "BrowserConfig",
     "BrowserDriverError",
     "Check",

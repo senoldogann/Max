@@ -1,6 +1,6 @@
 """Types and typed errors for the Chrome driver."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal, Self
 
@@ -157,3 +157,11 @@ class ActResult:
 
     results: tuple[StepResult, ...]
     settled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Screenshot:
+    """A PNG of a run's tab and the file it was saved to."""
+
+    png: bytes = field(repr=False)
+    path: Path

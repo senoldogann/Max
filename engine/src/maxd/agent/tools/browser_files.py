@@ -11,8 +11,12 @@ target. The card names the origin of the frame holding the input,
 computed in Python from Playwright's frame URL (through the chooser's
 element or the ref), never from page script a page can overwrite; a
 frame whose URL is not http, https or file has no site to show and is
-refused before the gate. That frame is checked again after the decision
-and the read, immediately before the upload, under the same lock. A
+refused before the gate. On the ref path one element handle is held
+from capture to upload: that frame is checked again after the decision
+and the read, immediately before the upload, under the same lock, and
+the upload fills the same handle, so no ref is resolved after the gate
+and an iframe that navigated to another origin cannot receive the file
+under the same ref (task 327 round 5). A
 screenshot is a look: the whole tab, or one element of the latest view
 cropped by its ref.
 Refusing a screenshot while the page holds a password the vault filled is
@@ -36,7 +40,12 @@ from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolR
 from maxd.agent.tools.upload_plan import UploadPlan
 from maxd.agent.tools.upload_read import UploadFiles
 from maxd.approvals.summary import clean_label, site_origin
-from maxd.browser.driver import BrowserDriverError, ElementRef, StaleRefError
+from maxd.browser.driver import (
+    ApprovalTargetChangedError,
+    BrowserDriverError,
+    ElementRef,
+    StaleRefError,
+)
 from maxd.browser.driver.files import InputFrame
 from maxd.browser.driver.files_logic import format_size
 from maxd.browser.service import BrowserService
@@ -52,15 +61,19 @@ _NO_CHOOSER = (
 _NOT_ISSUED = "Look again and use an element from the latest browser view."
 _NO_SITE = (
     "The frame holding the file input has no site of its own (it is an "
-    "about:blank, sandboxed or data: frame), so Max cannot show where "
-    "the file would go and will not upload to it."
+    "about:blank, about:srcdoc, data: or blob: frame), so Max cannot "
+    "show where the file would go and will not upload to it."
 )
-_UNSHOWABLE = (
+_UNSHOWABLE_NAME = (
     "Max cannot show that file name on the approval card exactly as it "
-    "is (it has characters the card would change, or the names together "
-    "are longer than the card shows), so Max will not upload it. Ask "
-    "the owner to rename or copy the file to a name Max can show "
-    "exactly, then call browser_upload again."
+    "is (it has characters the card would change), so Max will not "
+    "upload it. Ask the owner to rename or copy the file to a name Max "
+    "can show exactly, then call browser_upload again."
+)
+_UNSHOWABLE_ROW = (
+    "Those file names together are longer than the approval card's "
+    "Files row shows, so Max will not upload them in one call. Upload "
+    "the files in smaller groups, then call browser_upload again."
 )
 #: The frame URL schemes an upload may go to; anything else (about:blank,
 #: about:srcdoc, data:, blob:, javascript:) has no site for the card.
@@ -113,6 +126,14 @@ def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
     return ToolSpec(name, description, cast(JsonObject, model.model_json_schema()))
 
 
+def _files_row(plan: UploadPlan) -> str:
+    """The card's Files row for a plan, exactly as the card shows it."""
+    if plan.other_files:
+        only = plan.other_files[0]
+        return f"{only.real} ({format_size(only.size)})"
+    return ", ".join(file.real.name for file in plan.browsing_files)
+
+
 def _target(origin: str, plan: UploadPlan, element: ElementRef | None) -> ToolTarget:
     """The gate's view of an upload: a send for any file outside the run's downloads.
 
@@ -120,11 +141,8 @@ def _target(origin: str, plan: UploadPlan, element: ElementRef | None) -> ToolTa
     of the frame holding the input is the site the file goes to.
     """
     role = "file chooser" if element is None else element.role
-    if plan.other_files:
-        only = plan.other_files[0]
-        return ToolTarget(origin, "upload", role, f"{only.real} ({format_size(only.size)})")
-    names = ", ".join(file.real.name for file in plan.browsing_files)
-    return ToolTarget(origin, "upload_run_file", role, names)
+    action = "upload" if plan.other_files else "upload_run_file"
+    return ToolTarget(origin, action, role, _files_row(plan))
 
 
 def _unshowable(plan: UploadPlan) -> str | None:
@@ -136,15 +154,15 @@ def _unshowable(plan: UploadPlan) -> str | None:
     joined into one row, task 327 round 4) is checked against what the
     card shows and refused before the gate when either would change it:
     the owner must approve the file that is sent, spelled as it is sent
-    (task 327).
+    (task 327). The two refusals differ (task 327 round 5): a name the
+    card would change is the owner's to rename or copy; a joined row
+    that is only too long is the model's to split into smaller groups.
     """
-    if plan.other_files:
-        only = plan.other_files[0]
-        row = f"{only.real} ({format_size(only.size)})"
-    else:
-        row = ", ".join(file.real.name for file in plan.browsing_files)
-    if clean_label(row, 300) != row:
-        return _UNSHOWABLE
+    row = _files_row(plan)
+    if clean_label(row, max(len(row), 300)) != row:
+        return _UNSHOWABLE_NAME
+    if len(row) > 300:
+        return _UNSHOWABLE_ROW
     return None
 
 
@@ -262,7 +280,11 @@ class BrowserFileTools:
             # frame is Playwright's and the origin is computed here from
             # its URL. A frame that is not http, https or file
             # (about:blank, about:srcdoc, data:, blob:, javascript:) has
-            # no site to put on the card, so no upload.
+            # no site to put on the card, so no upload. A sandboxed
+            # http(s) frame keeps its true site: the document came from
+            # that server (task 327 round 5).
+            if frame.handle is not None:
+                await view.dispose_handle(frame.handle)
             return ToolResult(_NO_SITE, True)
         return _Start(epoch, chooser, downloads, top_url, element, parsed.ref, frame, origin)
 
@@ -273,16 +295,18 @@ class BrowserFileTools:
 
         The page may have navigated while the gate waited or the files
         were read: the top page must still be the one the decision saw,
-        and the frame holding the input (by ref or through the chooser's
-        element) must still be the frame on the card, by URL. Anything
-        else is the target-changed result, and nothing is uploaded.
+        and the frame holding the input (the captured handle, or the
+        chooser's element) must still be the frame on the card, by URL.
+        Anything else is the target-changed result, and nothing is
+        uploaded. The decision's live refusal (the owner took control,
+        the run was stopped) is read last, after every await, so nothing
+        is awaited between it and the upload except the upload itself
+        (task 327 round 5).
         """
         if view.epoch != start.epoch or (
             start.element is None and view.chooser() is not start.chooser
         ):
             return changed()
-        if denied := decision.refusal("Max did not allow this upload."):
-            return ToolResult(denied, True)
         try:
             current = await view.current_url()
         except BrowserDriverError:
@@ -290,16 +314,18 @@ class BrowserFileTools:
         if current != start.top_url:
             return changed()
         try:
-            if start.element is not None and start.ref is not None:
-                frame = await view.input_frame(start.ref, start.element)
+            if start.frame.handle is not None:
+                frame_url = await view.handle_frame_url(start.frame.handle)
             elif start.chooser is not None:
-                frame = await view.chooser_frame(start.chooser)
+                frame_url = (await view.chooser_frame(start.chooser)).url
             else:
                 return changed()
         except BrowserDriverError:
             return changed()
-        if frame != start.frame:
+        if frame_url != start.frame.url:
             return changed()
+        if denied := decision.refusal("Max did not allow this upload."):
+            return ToolResult(denied, True)
         return None
 
     async def upload(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -311,6 +337,17 @@ class BrowserFileTools:
         start = await self._capture(view, run, parsed)
         if isinstance(start, ToolResult):
             return start
+        try:
+            return await self._upload_captured(run, parsed, view, start)
+        finally:
+            # The one handle from capture to upload is released when
+            # the call ends, on every path (task 327 round 5).
+            if start.frame.handle is not None:
+                await view.dispose_handle(start.frame.handle)
+
+    async def _upload_captured(
+        self, run: RunContext, parsed: _Upload, view: BrowserView, start: _Start
+    ) -> ToolResult:
         plan = await self._files.plan(parsed.files, start.downloads)
         if isinstance(plan, str):
             return ToolResult(plan, True)
@@ -335,10 +372,12 @@ class BrowserFileTools:
             if refused := await self._recheck(view, start, decision):
                 return refused
             try:
-                if parsed.ref is not None and start.element is not None:
-                    await view.fill_file_input(parsed.ref, start.element, payloads)
+                if parsed.ref is not None and start.frame.handle is not None:
+                    await view.fill_file_input(start.frame.handle, parsed.ref, payloads)
                 elif start.chooser is not None:
                     await view.upload(start.chooser, payloads)
+            except ApprovalTargetChangedError:
+                return changed()
             except BrowserDriverError as error:
                 return ToolResult(f"The browser could not give the page the files: {error}.", True)
             except PlaywrightError as error:

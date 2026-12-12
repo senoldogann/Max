@@ -117,7 +117,9 @@ def read_upload(file: NamedFile, allowance: int, cap: int) -> bytes | str:
     file swapped in after the re-plan is refused instead of sent (task
     327 round 4); the size is checked on the open file, and the read
     never takes more than ``allowance`` bytes of the call's ``cap``
-    total.
+    total. A file rewritten in place (same inode, same size) after the
+    plan is sent with its new bytes, by design: the plan checks the
+    file's identity and size, not a hash of its contents.
     """
     path = file.real
     try:

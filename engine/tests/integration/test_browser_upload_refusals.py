@@ -208,7 +208,8 @@ def test_run_download_names_that_together_overflow_the_card_are_refused(
     """The bug (task 327 round 4): several run-download names are joined
     into one Files row that the card cuts at 300 characters, and each
     name was only checked alone, so the owner could approve a row that
-    hides the last names. The joined row is checked as shown."""
+    hides the last names. The joined row is checked as shown, and the
+    refusal asks for smaller groups, not a rename (round 5)."""
 
     async def run() -> None:
         fixture = PolicyFixture(tmp_path, 5)
@@ -229,8 +230,8 @@ def test_run_download_names_that_together_overflow_the_card_are_refused(
                 "ref": ref(view, "button", "Attachment"),
             }
             refused = await files.upload(full_auto, arguments)
-            assert refused.is_error and "cannot show" in refused.text, refused.text
-            assert "rename or copy" in refused.text
+            assert refused.is_error and "smaller groups" in refused.text, refused.text
+            assert "rename" not in refused.text
             assert fixture.store.list(["pending"], 10) == []
             assert "nothing chosen" in await service.view(full_auto.run_id).look()
         finally:
