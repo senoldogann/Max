@@ -71,6 +71,25 @@ final class EngineInstallMarkerTests: XCTestCase {
     }
 
     #if os(macOS)
+    /// Re-check of PR 318: `EngineRollbackResumeTests.testEachStepRepeatedChangesNothing` failed on
+    /// the lead's merge run because two writes of the same marker gave different bytes.
+    func testTheSameMarkerIsAlwaysTheSameBytes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let layout = EngineInstallLayout(root: root)
+        let full = EngineInstallMarker(
+            build: "2", databaseVersion: 15, databaseBackup: "maxd-1.sqlite3", rollingBack: true,
+            databaseReplaced: "database-replaced-x", databaseRestored: true
+        )
+        let expected = #"{"build":"2","databaseBackup":"maxd-1.sqlite3","databaseReplaced":"database-replaced-x","#
+            + #""databaseRestored":true,"databaseVersion":15,"rollingBack":true}"#
+        for _ in 0..<50 {
+            try layout.writeInstallMarker(full)
+            XCTAssertEqual(String(decoding: try Data(contentsOf: layout.installMarkerURL), as: UTF8.self), expected)
+        }
+    }
+
     func testTheMarkerAndRefusalReceiptLiveInTheDataDirectory() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

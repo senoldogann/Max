@@ -15,7 +15,7 @@ final class EngineRollbackResumeTests: XCTestCase {
     func testTheStateTheOldOrderAllowedKeepsTheNewerStoreAside() throws {
         let fixture = try failedUpdate(previousTree: true)
         let earlier = fixture.root.appendingPathComponent("database-replaced-earlier")
-        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: earlier)
+        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: earlier, log: { _ in })
         try EngineRollbackFixture.writeStore(fixture.live, version: 16, note: "a newer note from the owner")
 
         let outcome = try fixture.rollBack(at: second)
@@ -33,7 +33,7 @@ final class EngineRollbackResumeTests: XCTestCase {
     func testARestoredStoreWithTheFailedTreeStillInPlaceIsNotRestoredTwice() throws {
         let fixture = try failedUpdate(previousTree: true)
         let earlier = fixture.root.appendingPathComponent("database-replaced-earlier")
-        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: earlier)
+        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: earlier, log: { _ in })
 
         let outcome = try fixture.rollBack(at: second)
 
@@ -152,7 +152,7 @@ final class EngineRollbackResumeTests: XCTestCase {
         try replacedLog.write(to: URL(fileURLWithPath: EngineDatabaseSchema.store(in: folder).path + "-wal"))
         try backupLog.write(to: URL(fileURLWithPath: fixture.live.path + "-wal"))
 
-        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: folder)
+        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: folder, log: { _ in })
 
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: EngineDatabaseSchema.store(in: folder).path + "-wal")), replacedLog)
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: fixture.live.path + "-wal")), backupLog)
@@ -230,7 +230,7 @@ final class EngineRollbackResumeTests: XCTestCase {
         let marker = try XCTUnwrap(fixture.marker()).restoringDatabase(into: "database-replaced-cut")
         try fixture.layout.writeInstallMarker(marker)
         let folder = fixture.root.appendingPathComponent("database-replaced-cut")
-        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: folder)
+        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: folder, log: { _ in })
         return fixture
     }
 }

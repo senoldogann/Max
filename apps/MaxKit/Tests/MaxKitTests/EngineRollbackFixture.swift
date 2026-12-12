@@ -16,6 +16,40 @@ struct EngineRollbackFixture {
     /// A previous tree at build 1 (or none), a store at schema 15 backed up before the switch,
     /// the failed build 2 in place having migrated it to 16, and the rollback recorded.
     static func failedUpdate(previousTree: Bool, in test: XCTestCase, at now: Date) throws -> EngineRollbackFixture {
+        let layout = try dataDirectory(previousTree: previousTree, in: test)
+        try writeStore(EngineDatabaseSchema.store(in: layout.root), version: 15, note: "before the update")
+        let backup = try XCTUnwrap(EngineDatabaseBackup(root: layout.root).save(oldVersion: layout.build, now: now))
+        return try switchAndFail(layout, backup: backup)
+    }
+
+    /// As `failedUpdate` with a previous tree, but the store before the update is in WAL mode and
+    /// the backup is taken while a writer still holds it open (a backup taken after maxd was
+    /// killed): its row lives only in the committed, not checkpointed frames of the backup's
+    /// `-wal`. The failed engine closes cleanly, so the live set it leaves has no `-wal`.
+    static func failedUpdateFromALiveLog(in test: XCTestCase, at now: Date) throws -> EngineRollbackFixture {
+        let layout = try dataDirectory(previousTree: true, in: test)
+        let store = EngineDatabaseSchema.store(in: layout.root)
+        var writer: OpaquePointer?
+        guard sqlite3_open(store.path, &writer) == SQLITE_OK else { throw SQLiteFailure(message: "open \(store.path)") }
+        let sql = "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE notes(text TEXT); "
+            + "INSERT INTO notes VALUES('before the update'); PRAGMA user_version = 15;"
+        let backup: URL
+        do {
+            guard sqlite3_exec(writer, sql, nil, nil, nil) == SQLITE_OK else {
+                throw SQLiteFailure(message: String(cString: sqlite3_errmsg(writer)))
+            }
+            backup = try XCTUnwrap(EngineDatabaseBackup(root: layout.root).save(oldVersion: layout.build, now: now))
+        } catch {
+            sqlite3_close(writer)
+            throw error
+        }
+        sqlite3_close(writer)
+        XCTAssertGreaterThan(try Data(contentsOf: URL(fileURLWithPath: backup.path + "-wal")).count, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path + "-shm"))
+        return try switchAndFail(layout, backup: backup)
+    }
+
+    private static func dataDirectory(previousTree: Bool, in test: XCTestCase) throws -> EngineInstallLayout {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         test.addTeardownBlock { try FileManager.default.removeItem(at: root) }
@@ -24,8 +58,11 @@ struct EngineRollbackFixture {
             try layout.activate(stage(layout, build: "1"))
             try layout.finish()
         }
-        try writeStore(EngineDatabaseSchema.store(in: root), version: 15, note: "before the update")
-        let backup = try XCTUnwrap(EngineDatabaseBackup(root: root).save(oldVersion: layout.build, now: now))
+        return layout
+    }
+
+    /// Build 2 switched in with its marker, migrates the store to 16, and its verdict fails.
+    private static func switchAndFail(_ layout: EngineInstallLayout, backup: URL) throws -> EngineRollbackFixture {
         let candidate = try stage(layout, build: "2")
         try layout.recordDatabaseBackup(backup, in: candidate)
         let marker = EngineInstallMarker(
@@ -33,7 +70,7 @@ struct EngineRollbackFixture {
         )
         try layout.writeInstallMarker(marker)
         try layout.activate(candidate)
-        try writeStore(EngineDatabaseSchema.store(in: root), version: 16, note: "written by the failed engine")
+        try writeStore(EngineDatabaseSchema.store(in: layout.root), version: 16, note: "written by the failed engine")
         try layout.writeInstallMarker(engineRollbackMarker(
             recorded: marker, failedBuild: "2", receiptBackup: layout.databaseBackupName
         ))
@@ -63,7 +100,8 @@ struct EngineRollbackFixture {
         try EngineRollback(layout: layout).run(now: now) { _ in }
     }
 
-    /// The `notes` rows of the live store, in insertion order.
+    /// The `notes` rows of the live store, in insertion order. Opened read-write after every byte
+    /// check, because a read-only connection cannot open a WAL store without its `-shm`.
     func rows() throws -> [String] {
         try Self.rows(in: live)
     }
@@ -71,7 +109,7 @@ struct EngineRollbackFixture {
     static func rows(in store: URL) throws -> [String] {
         var connection: OpaquePointer?
         defer { sqlite3_close(connection) }
-        guard sqlite3_open_v2(store.path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+        guard sqlite3_open_v2(store.path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else {
             throw SQLiteFailure(message: "open \(store.path)")
         }
         var statement: OpaquePointer?

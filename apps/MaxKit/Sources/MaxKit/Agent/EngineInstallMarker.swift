@@ -143,8 +143,11 @@ extension EngineInstallLayout {
 
     public var hasInstallMarker: Bool { FileManager.default.fileExists(atPath: installMarkerURL.path) }
 
+    /// Keys are sorted, so the same marker is always the same bytes on disk.
     public func writeInstallMarker(_ marker: EngineInstallMarker) throws {
-        try JSONEncoder().encode(marker).write(to: installMarkerURL, options: .atomic)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        try encoder.encode(marker).write(to: installMarkerURL, options: .atomic)
     }
 
     public func clearInstallMarker() throws {

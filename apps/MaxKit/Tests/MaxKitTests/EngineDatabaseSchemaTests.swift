@@ -65,7 +65,7 @@ final class EngineDatabaseSchemaTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_797_000_000)
         XCTAssertEqual(EngineDatabaseRestore.stamp(now), "20261211T144000Z")
         let replaced = root.appendingPathComponent("database-replaced-" + EngineDatabaseRestore.stamp(now))
-        try EngineDatabaseRestore(root: root).restore(backup: backup, into: replaced)
+        try EngineDatabaseRestore(root: root).restore(backup: backup, into: replaced, log: { _ in })
 
         XCTAssertEqual(try read(root.appendingPathComponent("maxd.sqlite3")), "old db")
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("maxd.sqlite3-wal").path))
@@ -81,7 +81,7 @@ final class EngineDatabaseSchemaTests: XCTestCase {
         let root = try makeRoot()
         try write("live", to: root.appendingPathComponent("maxd.sqlite3").path)
         let missing = root.appendingPathComponent("backups/maxd-old.sqlite3")
-        XCTAssertThrowsError(try EngineDatabaseRestore(root: root).restore(backup: missing, into: root.appendingPathComponent("database-replaced-x")))
+        XCTAssertThrowsError(try EngineDatabaseRestore(root: root).restore(backup: missing, into: root.appendingPathComponent("database-replaced-x"), log: { _ in }))
         XCTAssertEqual(try read(root.appendingPathComponent("maxd.sqlite3")), "live")
     }
 

@@ -129,7 +129,7 @@ final class EngineRollbackOrderTests: XCTestCase {
         try FileManager.default.moveItem(at: fixture.layout.engine, to: discard)
         let marker = try XCTUnwrap(fixture.marker()).restoringDatabase(into: "database-replaced-cut")
         let folder = fixture.root.appendingPathComponent("database-replaced-cut")
-        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: folder)
+        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: folder, log: { _ in })
         try fixture.layout.writeInstallMarker(marker.databaseRestoreVerified())
         return fixture
     }

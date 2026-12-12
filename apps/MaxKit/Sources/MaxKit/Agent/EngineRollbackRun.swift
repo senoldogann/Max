@@ -45,7 +45,7 @@ public struct EngineRollback: Sendable {
                 guard let backup else { throw EngineRollbackError.backupMissing }
                 marker = try beginRestore(marker, now: now)
                 let replaced = try replacedFolder(marker)
-                try EngineDatabaseRestore(root: layout.root).restore(backup: backup, into: replaced)
+                try EngineDatabaseRestore(root: layout.root).restore(backup: backup, into: replaced, log: log)
                 log("Restored the database backup \(backup.lastPathComponent); the replaced database is in \(replaced.lastPathComponent).")
                 pass.restoredDatabase = true
             case .recordRestoreVerified:

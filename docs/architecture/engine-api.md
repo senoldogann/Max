@@ -224,9 +224,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   restored engine would refuse at every start: with MaxAgent stopped and no engine tree in the start path,
   the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and a
   backup at the recorded version is copied back, also when there is no previous tree. A restore cut off midway
-  resumes into the same folder. The restored store must report the recorded version; until it does, the
-  marker and the backup stay and the owner sees the failure. Without a marker (a switch begun by an older app) the database is left alone and
-  restoring it remains the owner's choice.
+  resumes into the same folder. The restored store is verified as `docs/architecture/apps.md` (Mac packaging
+  and permissions) describes; until it is, the marker and the backup stay and the owner sees the failure.
+  Without a marker (a switch begun by an older app) the database is left alone and restoring it remains the
+  owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

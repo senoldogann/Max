@@ -17,14 +17,21 @@ public struct EngineDatabaseRestore: Sendable {
     /// renames on one volume. The live store moves into `replaced`, main file first; the
     /// backup's files move in with the main file last. `replaced` may hold the files of an
     /// earlier pass of the same restore: a cut-off restore is resumed into the same folder, and
-    /// a file is never moved over one already there.
-    public func restore(backup: URL, into replaced: URL) throws {
+    /// a file is never moved over one already there. `log` receives a stage it could not remove
+    /// (it holds only copies; the cleanup of abandoned stages removes it later).
+    public func restore(backup: URL, into replaced: URL, log: (String) -> Void) throws {
         let files = FileManager.default
         let present = Self.suffixes.filter { files.fileExists(atPath: backup.path + $0) }
         guard present.contains("") else { throw EngineLayoutError.invalidBackup }
         let stage = root.appendingPathComponent(".max-db-restore-" + UUID().uuidString)
         try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? files.removeItem(at: stage) }
+        defer {
+            do {
+                try files.removeItem(at: stage)
+            } catch {
+                log("Could not remove the restore stage \(stage.path): \(error).")
+            }
+        }
         let live = EngineDatabaseSchema.store(in: root)
         for suffix in present {
             let target = stage.appendingPathComponent(live.lastPathComponent + suffix)
@@ -34,7 +41,7 @@ public struct EngineDatabaseRestore: Sendable {
         if !files.fileExists(atPath: replaced.path) {
             try files.createDirectory(at: replaced, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         }
-        try removeStagedSidecars(live: live, replaced: replaced)
+        try removeStagedSidecars(live: live, replaced: replaced, backup: backup)
         for suffix in Self.suffixes where files.fileExists(atPath: live.path + suffix) {
             try files.moveItem(
                 atPath: live.path + suffix, toPath: replaced.appendingPathComponent(live.lastPathComponent + suffix).path
@@ -49,18 +56,25 @@ public struct EngineDatabaseRestore: Sendable {
         }
     }
 
-    /// A pass cut off after the backup's sidecars moved in, before its main file did: the replaced
-    /// folder already holds the live set (its main file moved first), so a live sidecar it also
-    /// holds is a copy of the backup's, which stays in `backups/`. It is removed so the copy from
-    /// this pass can take its place.
-    private func removeStagedSidecars(live: URL, replaced: URL) throws {
+    /// A pass cut off after the backup's sidecars moved in, before its main file did: the live main
+    /// file is missing and the replaced folder holds it (it moved first).
+    /// - A live `-wal` byte for byte the backup's is a copy of a file that stays in `backups/`. It
+    ///   is removed so the copy from this pass takes its place, and is never filed beside the
+    ///   replaced store, where SQLite would replay its frames onto a database they do not belong
+    ///   to. Any other live `-wal` is the failed engine's and moves into the replaced folder.
+    /// - A live `-shm` cannot be told apart by its bytes: the read-only read of the backup's
+    ///   version may rewrite the backup's own index. It holds no data (SQLite rebuilds it from the
+    ///   `-wal` at the next read-write open), so it is removed in either case.
+    private func removeStagedSidecars(live: URL, replaced: URL, backup: URL) throws {
         let files = FileManager.default
         let replacedMain = replaced.appendingPathComponent(live.lastPathComponent)
         guard !files.fileExists(atPath: live.path), files.fileExists(atPath: replacedMain.path) else { return }
-        for suffix in ["-wal", "-shm"]
-        where files.fileExists(atPath: live.path + suffix) && files.fileExists(atPath: replacedMain.path + suffix) {
-            try files.removeItem(atPath: live.path + suffix)
+        let wal = live.path + "-wal"
+        if files.fileExists(atPath: wal), files.fileExists(atPath: backup.path + "-wal"),
+           files.contentsEqual(atPath: wal, andPath: backup.path + "-wal") {
+            try files.removeItem(atPath: wal)
         }
+        if files.fileExists(atPath: live.path + "-shm") { try files.removeItem(atPath: live.path + "-shm") }
     }
 
     static func stamp(_ date: Date) -> String {

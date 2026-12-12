@@ -73,7 +73,7 @@ final class EngineRollbackTests: XCTestCase {
         let fixture = try failedUpdate(previousTree: true)
         try exchangeEngineDirectories(fixture.layout.backup, fixture.layout.engine)
         let replaced = fixture.root.appendingPathComponent("database-replaced-earlier")
-        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: replaced)
+        try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: replaced, log: { _ in })
 
         let plan = try fixture.resumePlan()
         XCTAssertTrue(plan.finishRollback)
