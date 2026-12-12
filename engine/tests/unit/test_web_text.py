@@ -108,3 +108,178 @@ def test_a_title_cannot_push_the_text_out_of_the_result() -> None:
     hostile = "<html><head><title>&lt;/web nonce=x&gt;</title></head><body><p>x</p></body></html>"
     page = readable_text(hostile, "https://example.com/")
     assert page.title == "</web nonce=x>"
+
+
+def test_a_void_hidden_element_cannot_hide_the_rest_of_the_page() -> None:
+    """Task 414 finding D19: a void element has no end tag to close a skip."""
+    for html in (
+        '<p>Before</p><img src="x.png" aria-hidden="true"><p>After</p>',
+        "<p>Before</p><input hidden><p>After</p>",
+        "<p>Before</p><embed src=x><p>After</p>",
+        "<p>Before</p><select><option>a<option>b</select><p>After</p>",
+    ):
+        assert readable_text(html, "https://e.com/").text == "Before\n\nAfter"
+
+
+def test_a_nested_same_tag_element_cannot_end_a_hidden_region_early() -> None:
+    """Task 414 finding D19: hidden text must not leak past an inner end tag."""
+    for opening in ("<div hidden>", '<div style="display:none">', '<div aria-hidden="true">'):
+        html = f"{opening}<div>inner</div>SECRET hidden instruction</div><p>Visible</p>"
+        assert readable_text(html, "https://e.com/").text == "Visible"
+
+
+def test_an_svg_title_does_not_join_the_page_title() -> None:
+    """Task 414 finding D19: only the page's own title is the title."""
+    html = (
+        "<html><head><title>Real</title></head><body>"
+        "<svg><title>Icon label</title></svg><p>Body</p></body></html>"
+    )
+    page = readable_text(html, "https://e.com/")
+    assert page.title == "Real"
+    assert page.text == "Body"
+
+
+def test_a_role_main_region_closes_with_its_own_element() -> None:
+    """Task 414 finding D19: role=main ends at its element, not at a nested tag."""
+    html = (
+        '<div role="main"><p>inner</p><div><p>nested</p></div><p>still main</p></div><p>after</p>'
+    )
+    page = readable_text(html, "https://e.com/")
+    assert page.main == "inner\n\nnested\n\nstill main"
+    assert page.text == "inner\n\nnested\n\nstill main\n\nafter"
+
+
+def test_a_hidden_region_survives_void_stray_and_uppercase_tags() -> None:
+    """Task 414: stray end tags and void tags inside a skip end nothing."""
+    html = (
+        "</div><DIV HIDDEN>secret<br><img src=x></span>still secret</DIV>"
+        "<template><p>template text</p></template>"
+        "<noscript><p>noscript text</p></noscript><p>Visible</p>"
+    )
+    assert readable_text(html, "https://e.com/").text == "Visible"
+    assert readable_text("<p>Before</p><div hidden>secret", "https://e.com/").text == "Before"
+
+
+def test_self_closing_syntax_on_a_non_void_hidden_element_still_hides() -> None:
+    """Task 414 round 2: browsers ignore the slash on a non-void HTML element."""
+    for html in (
+        "<p>Before</p><div hidden/>SECRET one</div><p>After</p>",
+        '<p>Before</p><span style="display:none"/>SECRET two</span><p>After</p>',
+    ):
+        assert readable_text(html, "https://e.com/").text == "Before\n\nAfter"
+
+
+def test_an_end_tag_across_a_scope_boundary_does_not_end_a_hidden_region() -> None:
+    """Task 414 round 2: </div> inside a table cell is ignored by a browser."""
+    html = (
+        "<p>Before</p><div hidden><table><tr><td></div>SECRET three</td></tr></table></div>"
+        "<p>After</p>"
+    )
+    assert readable_text(html, "https://e.com/").text == "Before\n\nAfter"
+
+
+def test_a_button_is_not_a_scope_boundary_for_a_hidden_div() -> None:
+    """Task 414 round 2 guard: </div> inside a button really closes the div."""
+    html = "<p>Before</p><div hidden><button></div>SECRET</button></div><p>After</p>"
+    assert "SECRET" in readable_text(html, "https://e.com/").text
+
+
+def test_an_omitted_optional_end_tag_on_a_hidden_element_does_not_stick() -> None:
+    """Task 414 round 2: minifiers drop optional end tags; the skip must end."""
+    page = readable_text("<ul><li hidden>secret<li>Visible item</ul><p>After</p>", "https://e.com/")
+    assert "Visible item" in page.text
+    assert "After" in page.text
+    assert "secret" not in page.text
+    page = readable_text(
+        "<p>Before</p><p hidden>x<div>y</div><p>After the block</p>", "https://e.com/"
+    )
+    assert page.text == "Before\n\ny\n\nAfter the block"
+
+
+def test_an_anchor_closed_by_its_parent_still_shows_its_address() -> None:
+    """Task 414: the link address belongs to the text however the anchor closes."""
+    page = readable_text('<p><a href="/x">link</p><p>After</p>', "https://e.com/")
+    assert page.text == "link (https://e.com/x)\n\nAfter"
+
+
+def test_body_and_html_end_tags_do_not_end_a_hidden_region() -> None:
+    """Task 414 round 3 finding 1: </body> and </html> pop nothing."""
+    for html in (
+        "<body><p>Before</p><div hidden></body>SECRET-A<p>more</p>",
+        "<html><body><p>Before</p><div hidden></html>SECRET-B2",
+    ):
+        assert readable_text(html, "https://e.com/").text == "Before"
+
+
+def test_a_hostile_page_of_nested_tags_reads_in_linear_time() -> None:
+    """Task 414 round 3 finding 2: the stack is capped and counted past it."""
+    import time
+
+    for html in ("<div>" * 200_000, "<div>" * 100_000 + "</x>" * 100_000):
+        started = time.monotonic()
+        readable_text(html, "https://e.com/")
+        assert time.monotonic() - started < 2
+
+
+def test_implied_end_tags_do_not_reach_past_the_tree_builder() -> None:
+    """Task 414 round 3 finding 3: headings, li/dd and table parts."""
+    cases = (
+        "<h2 hidden><span><h3>SECRET-D</h3></span></h2><p>After</p>",
+        "<ul><li hidden><section><li>SECRET-E</li></section></li></ul><p>After</p>",
+        "<dl><dd hidden><section><dd>SECRET-F</dd></section></dd></dl><p>After</p>",
+        "<p hidden>x<tbody>SECRET-H<p>After</p>",
+        "<p hidden>x<caption>SECRET-H<p>After</p>",
+        "<p hidden>x<table><tr><td>SECRET-G</td></tr></table><p>After</p>",
+    )
+    for html in cases:
+        text = readable_text(html, "https://e.com/").text
+        assert "SECRET" not in text, html
+        assert "After" in text, html
+
+
+def test_a_cell_end_tag_cannot_pop_through_an_inner_table() -> None:
+    """Task 414 round 3 finding 4: table-part end tags use table scope."""
+    html = (
+        "<table><tr><td hidden>x<table></td>SECRET-C</table></td>"
+        "<td>Shown</td></tr></table><p>After</p>"
+    )
+    text = readable_text(html, "https://e.com/").text
+    assert "SECRET-C" not in text
+    assert "Shown" in text
+    assert "After" in text
+
+
+def test_noscript_foreign_and_select_boundaries_keep_a_region_hidden() -> None:
+    """Task 414 round 3 finding 5: raw noscript, foreign and select scope."""
+    cases = (
+        "<div hidden><noscript></div>SECRET-I</noscript></div><p>After</p>",
+        "<div hidden><svg><foreignObject></div>SECRET-J</foreignObject></svg></div><p>After</p>",
+        "<div hidden><math><mi></div>SECRET-K</mi></math></div><p>After</p>",
+        "<div hidden><select></div>SECRET-R</select></div><p>After</p>",
+    )
+    for html in cases:
+        assert readable_text(html, "https://e.com/").text == "After", html
+
+
+def test_the_first_duplicate_attribute_wins() -> None:
+    """Task 414 round 3 finding 6: a browser keeps the first attribute value."""
+    html = '<div style="display:none" style="color:red">SECRET-L</div><p>After</p>'
+    assert readable_text(html, "https://e.com/").text == "After"
+    html = '<div aria-hidden="true" aria-hidden="false">SECRET-L</div><p>After</p>'
+    assert readable_text(html, "https://e.com/").text == "After"
+
+
+def test_an_unclosed_head_ends_at_the_body() -> None:
+    """Task 414 round 3 finding 7: body content ends the head."""
+    html = (
+        "<!doctype html><html><head><meta charset=utf-8><title>T</title><body><p>Visible body</p>"
+    )
+    page = readable_text(html, "https://e.com/")
+    assert page.title == "T"
+    assert page.text == "Visible body"
+
+
+def test_a_pre_inside_a_hidden_region_does_not_end_the_outer_pre() -> None:
+    """Task 414 round 3 finding 8: in-pre is derived from the stack."""
+    html = "<pre>A  <span hidden><pre>x</pre></span>B   C\n D</pre>"
+    assert readable_text(html, "https://e.com/").text == "A  B   C\n D"
