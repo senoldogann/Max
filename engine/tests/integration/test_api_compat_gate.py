@@ -22,6 +22,9 @@ is listed once, in support.api_compat's docstring.
 
 import copy
 import json
+from pathlib import Path
+
+import pytest
 
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
@@ -60,6 +63,32 @@ def _gate_failures(
 
 def test_the_newest_stable_tag_has_a_baseline() -> None:
     _b.baseline(_b.newest_stable_tag())
+
+
+def test_every_run_names_the_baseline_this_gate_uses(pytestconfig: pytest.Config) -> None:
+    """Round-5 finding 2: the header hook is wired to the gate's own
+    selection and baseline, so the first lines of every run name the
+    tag this file compares against."""
+    tag = _b.newest_stable_tag()
+    expected = _b.chosen_baseline_line(tag, _b.baseline(tag)[1])
+    assert _b.header_line() == expected
+    reported: list[str | list[str]] = pytestconfig.hook.pytest_report_header(
+        config=pytestconfig, start_path=pytestconfig.rootpath
+    )
+    lines = [line for item in reported for line in ([item] if isinstance(item, str) else item)]
+    assert expected in lines
+
+
+def test_the_header_survives_a_run_without_git(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Round-5 finding 1: with no git on PATH the header says so and
+    the run goes on; the gate is what fails, naming the command."""
+    monkeypatch.setenv("PATH", str(tmp_path))
+    line = _b.header_line()
+    assert line.startswith("contract gate baseline: git tag --list stable-* could not be run")
+    with pytest.raises(AssertionError, match="could not be run"):
+        _ = _b.newest_stable_tag()
 
 
 def test_head_against_the_stable_baseline() -> None:

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -28,9 +29,18 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
     # LC_ALL=C: open_fields matches git's English stderr, which a
     # gettext-built git would localise (round-2 finding 9).
     env = {**os.environ, "LC_ALL": "C"}
-    return subprocess.run(
-        ["git", *args], cwd=REPO, capture_output=True, text=True, check=False, env=env
-    )
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=REPO, capture_output=True, text=True, check=False, env=env
+        )
+    except (OSError, UnicodeDecodeError) as error:
+        # No git on PATH, or output that is not text: the gate fails
+        # naming the command, and the header hook, which runs before
+        # every test, reports it and does not stop the run (round-5
+        # finding 1).
+        raise AssertionError(
+            f"git {' '.join(args)} could not be run and read ({type(error).__name__}: {error})"
+        ) from error
 
 
 def _obj(value: JsonValue) -> JsonObject:
@@ -107,7 +117,8 @@ def baseline(tag: str) -> tuple[JsonObject, int]:
             f"engine/openapi.json at {tag} is not JSON ({error}); "
             "fetch the tags (git fetch --tags) and check the tag"
         ) from error
-    schema = _obj(parsed)
+    assert isinstance(parsed, dict), f"engine/openapi.json at {tag} is not a JSON object"
+    schema: JsonObject = parsed
     version = api_version_of(schema)
     if version is None:
         version = _UNSTAMPED_TAGS.get(tag)
@@ -143,34 +154,48 @@ def open_fields(tag: str) -> frozenset[str]:
     return frozenset(str(_obj(entry)["field"]) for entry in entries)
 
 
-def baseline_header_line(tag: str | None, api: int | None, reason: str | None = None) -> str:
-    """The one header line naming the baseline (round-4 finding 1).
+NO_BASELINE_LINE = "contract gate baseline: none"
 
-    Pure: the chosen tag and its API, or the reason there is none,
-    in; text out. A mistyped-but-real tag date can win the baseline
-    choice, so the chosen tag must show in every CI log, green or
-    red; a passing test's print output never reaches it.
+
+def chosen_baseline_line(tag: str, api: int) -> str:
+    """The header line naming the baseline (round-4 finding 1).
+
+    A mistyped-but-real tag date can win the baseline choice, so the
+    chosen tag must show in every CI log, green or red; a passing
+    test's print output never reaches it.
     """
-    if reason is not None:
-        return f"contract gate baseline: {reason}"
-    if tag is None:
-        return "contract gate baseline: none"
     return f"contract gate baseline: {tag} (API {api})"
 
 
-def header_line() -> str:
-    """The header line for this checkout; never raises.
+def unreadable_baseline_line(reason: str) -> str:
+    """The header line when the baseline cannot be chosen or read."""
+    return f"contract gate baseline: {reason}"
 
-    No stable tag reads ``none``; a tag the selection refuses (or a
-    baseline that cannot be read) carries the error text naming it.
-    The gate test is what fails in those cases, not every run.
+
+def header_line_for(tags: list[str], read: Callable[[str], tuple[JsonObject, int]]) -> str:
+    """The header line for these stable tags; never raises.
+
+    The tag is chosen by ``select_stable_tag``, the gate's own
+    selection, and its API comes from ``read`` (the gate's
+    ``baseline``). No tag reads ``none``; a tag the selection
+    refuses, or a baseline ``read`` cannot give, carries the error
+    text naming it. The gate test is what fails in those cases, not
+    every run.
     """
+    if not tags:
+        return NO_BASELINE_LINE
+    try:
+        tag = select_stable_tag(tags)
+        _schema, api = read(tag)
+    except AssertionError as error:
+        return unreadable_baseline_line(str(error))
+    return chosen_baseline_line(tag, api)
+
+
+def header_line() -> str:
+    """The header line for this checkout; never raises."""
     try:
         tags = list_stable_tags()
-        if not tags:
-            return baseline_header_line(None, None)
-        tag = select_stable_tag(tags)
-        _schema, api = baseline(tag)
     except AssertionError as error:
-        return baseline_header_line(None, None, str(error))
-    return baseline_header_line(tag, api)
+        return unreadable_baseline_line(str(error))
+    return header_line_for(tags, baseline)

@@ -1,9 +1,23 @@
 """Unit tests: the contract gate baseline header line (task 365,
-PR #333 re-check round 4). The pure line builder is what the
-pytest_report_header hook prints; the hook itself only feeds it
-the selection outcome and never raises."""
+PR #333 re-check rounds 4 and 5). ``header_line_for`` is what the
+pytest_report_header hook prints for a list of stable tags; it
+chooses with the gate's own selection and never raises."""
 
-from support.api_compat_baseline import baseline_header_line
+from maxd.json_types import JsonObject
+from support.api_compat_baseline import (
+    NO_BASELINE_LINE,
+    chosen_baseline_line,
+    header_line_for,
+    unreadable_baseline_line,
+)
+
+
+def _api_seven(tag: str) -> tuple[JsonObject, int]:
+    return {"read_from": tag}, 7
+
+
+def _unreadable(tag: str) -> tuple[JsonObject, int]:
+    raise AssertionError(f"cannot read engine/openapi.json at {tag}")
 
 
 def test_the_header_line_names_the_chosen_tag_and_api() -> None:
@@ -11,18 +25,31 @@ def test_the_header_line_names_the_chosen_tag_and_api() -> None:
     in the CI log, because pytest hides a passing test's print
     output; the header line is printed on every run."""
     assert (
-        baseline_header_line("stable-20261212", 3)
+        chosen_baseline_line("stable-20261212", 3)
         == "contract gate baseline: stable-20261212 (API 3)"
     )
 
 
+def test_the_header_names_the_tag_the_gate_would_choose() -> None:
+    """Round-5 finding 2: the newest tag by date then counter, not
+    the first listed, with the API its baseline reports."""
+    tags = ["stable-20261212", "stable-20261213-2", "stable-20261213"]
+    assert header_line_for(tags, _api_seven) == "contract gate baseline: stable-20261213-2 (API 7)"
+
+
 def test_the_header_line_says_none_without_a_stable_tag() -> None:
-    assert baseline_header_line(None, None) == "contract gate baseline: none"
+    assert header_line_for([], _api_seven) == NO_BASELINE_LINE == "contract gate baseline: none"
 
 
 def test_the_header_line_carries_the_selection_error() -> None:
     """A tag the selection refuses: the line carries the error
     text naming it, and the hook does not raise; the gate test is
     what fails."""
-    reason = "stable-test is not a stable-YYYYMMDD[-N] tag; rename or delete it"
-    assert baseline_header_line(None, None, reason) == f"contract gate baseline: {reason}"
+    line = header_line_for(["stable-20261212", "stable-test"], _api_seven)
+    assert line.startswith("contract gate baseline: stable-test is not a stable-YYYYMMDD[-N] tag")
+
+
+def test_the_header_line_carries_an_unreadable_baseline() -> None:
+    assert header_line_for(["stable-20261212"], _unreadable) == unreadable_baseline_line(
+        "cannot read engine/openapi.json at stable-20261212"
+    )
