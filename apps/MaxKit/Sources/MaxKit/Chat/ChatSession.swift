@@ -83,8 +83,10 @@ public final class ChatSession {
     var selectingConversationID: String?
     /// The open conversation, deleted while another chat's open was in
     /// flight: that open, if it fails, leaves the deleted chat through the
-    /// reopen after a delete instead of showing its failure there. Cleared
-    /// with `selectingConversationID`.
+    /// reopen after a delete instead of showing its failure there. A newer
+    /// selection keeps it; it is cleared when the latest selection's load
+    /// ends and when the reopen after a delete starts. It only acts while
+    /// it names the open conversation.
     var deletedWhileSelecting: String?
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
