@@ -1,6 +1,6 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 319–323).
+Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323), which has landed.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -102,10 +102,14 @@ The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file
 
 ## `app_open` and a reliable focus (task 323)
 
-**Arguments.** `app_open(app)` takes an app identifier only, never a document or a URL, because
+Landed as a `desktop_act` step, `{"action": "open", "app": …}`, not a separate tool. Like focus, it runs on its own,
+never in a batch, and the owner's front app comes back after it.
+
+**Arguments.** The `open` step takes an app identifier only, never a document or a URL, because
 `open -a Mail file.eml` would be a path to sending.
 
-**Launch.** `/usr/bin/open -b <bundle>`, with a retry on -600.
+**Launch.** `/usr/bin/open -b <bundle>` or `-a <name>`, with a retry on -600. The running list comes from
+`lsappinfo`, because NSWorkspace goes stale without a run loop.
 
 **Activate.** `AXFrontmost` plus `AXRaise` on the main window, verified by the frontmost pid. If that fails, Max opens
 the app again through Launch Services.

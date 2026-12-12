@@ -11,7 +11,7 @@ Activation is asynchronous on macOS and the system may decline it, so a
 focus step only counts once the target is really the front app.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 
@@ -77,26 +77,3 @@ def bring_forward_needed(front: str | None, target: str, max_bundles: Sequence[s
     because pid-targeted input reaches a background app (task 138).
     """
     return front != target and front in max_bundles
-
-
-def wait_for_front(
-    target: str,
-    read_front: Callable[[], str | None],
-    clock: Callable[[], float],
-    sleep: Callable[[float], None],
-    timeout_s: float,
-    interval_s: float,
-) -> bool:
-    """Whether ``target`` became the front app within ``timeout_s``.
-
-    ``read_front`` gives the bundle in front right now. It is read at least
-    once and again every ``interval_s`` until the deadline, so an activation
-    the system has not shown yet is never taken for one that happened.
-    """
-    deadline = clock() + timeout_s
-    while True:
-        if read_front() == target:
-            return True
-        if clock() >= deadline:
-            return False
-        sleep(interval_s)

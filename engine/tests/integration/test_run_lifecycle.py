@@ -93,8 +93,13 @@ class _Driver:
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
 
-    def focus(self, app: str) -> None:
+    def focus(self, app: str) -> str:
         self.applied.append("focus")
+        return app
+
+    def open(self, app: str) -> str:
+        self.applied.append("open")
+        return app
 
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")

@@ -11,7 +11,7 @@ from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopError, DesktopService, Target
+from maxd.desktop.service import APP_STEPS, DesktopError, DesktopService, Target
 
 _LOG = logging.getLogger(__name__)
 
@@ -50,7 +50,8 @@ class DesktopTools:
                     _spec(
                         "desktop_act",
                         "Act on Mac refs from desktop_look. Batch up to 25 steps. "
-                        "Send a risky step or app focus on its own.",
+                        "open starts an app by bundle ID or name; focus brings a running one "
+                        "forward. Send a risky step, open or focus on its own.",
                         _Act,
                     ),
                     self.act,
@@ -141,15 +142,16 @@ class DesktopTools:
             try:
                 for target, step, decision in zip(targets, steps, decisions, strict=True):
                     applied += 1
-                    await self._desktop.apply_checked(target, step, decision.live)
+                    moved = await self._desktop.apply_checked(target, step, decision.live)
                     completed += 1
-                    if step.action == "focus":
-                        focused = target.app
+                    if moved is not None:
+                        focused = moved
             except Exception as error:
                 return _failed(error, completed, await self._restore_focus(applied, focused))
             note = await self._restore_focus(applied, focused)
             try:
-                view = await self._desktop.look(targets[-1].app)
+                # An open step may name the app; its bundle is what was opened.
+                view = await self._desktop.look(focused or targets[-1].app)
             except Exception as error:
                 return _failed(error, completed, note)
         return ToolResult(f"{note}\n{view}" if note else view, False)
@@ -159,8 +161,8 @@ class DesktopTools:
             steps = _Act.model_validate(arguments).steps
             async with self._desktop.actions:
                 targets = [self._desktop.resolve(step) for step in steps]
-            if len(steps) > 1 and any(step.action == "focus" for step in steps):
-                raise DesktopError("Focus an app on its own before using its references.")
+            if len(steps) > 1 and any(step.action in APP_STEPS for step in steps):
+                raise DesktopError("Open or focus an app on its own before using its references.")
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
             ]

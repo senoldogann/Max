@@ -8,8 +8,12 @@
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view, by accessibility actions and
   pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
-  typing or a scroll. A separate focus step brings a running app forward, and so does input while Max itself is
-  frontmost; either way the app the owner had in front is put back after the batch unless the owner moved on.
+  typing or a scroll. A separate focus step brings a running app forward, an `open` step (a bundle ID or app name,
+  never a document or URL) starts an app that is not running and brings it forward, and so does input while Max
+  itself is frontmost; either way the app the owner had in front is put back after the batch unless the owner moved
+  on. Focus and open are each a step of their own, never part of a batch. The running-app list comes from
+  `lsappinfo`; an app starts through `/usr/bin/open`, and comes forward by `AXFrontmost` and `AXRaise`, then
+  Launch Services, verified by the window server's front pid (task 323). `activateWithOptions_` is never used.
   Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
   There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
   gate.

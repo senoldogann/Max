@@ -1,0 +1,76 @@
+"""The live front app, read from the window server (task 164).
+
+NSWorkspace.frontmostApplication() stays frozen at its first answer in a
+long-running process whose main thread never runs a Cocoa run loop, which
+is exactly maxd. CGWindowListCopyWindowInfo is live on the desktop worker
+thread, so the first on-screen layer-0 window's owner is the front app.
+"""
+
+from collections.abc import Mapping, Sequence
+from typing import Protocol
+
+from maxd.desktop.apps import AppInfo
+
+
+class RunningApp(Protocol):
+    def bundleIdentifier(self) -> str | None: ...
+    def localizedName(self) -> str | None: ...
+    def processIdentifier(self) -> int: ...
+
+
+class RunningAppClass(Protocol):
+    def runningApplicationWithProcessIdentifier_(self, pid: int) -> RunningApp | None: ...
+
+
+class WindowList(Protocol):
+    """The Quartz window-list calls the frontmost adapter needs."""
+
+    kCGWindowListOptionOnScreenOnly: int
+    kCGWindowListExcludeDesktopElements: int
+    kCGWindowLayer: str
+    kCGWindowOwnerPID: str
+
+    def CGWindowListCopyWindowInfo(
+        self, option: int, relative_to_window: int
+    ) -> Sequence[Mapping[str, object]] | None: ...
+
+
+def frontmost_pid(
+    windows: Sequence[Mapping[str, object]], layer_key: str, pid_key: str
+) -> int | None:
+    """Owner pid of the first on-screen layer-0 window, front to back."""
+    for window in windows:
+        if window.get(layer_key) == 0:
+            pid = window.get(pid_key)
+            # PyObjC hands numbers back as int subclasses (OC_PythonLong).
+            if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+                return None
+            return int(pid)
+    return None
+
+
+class FrontmostApp:
+    """Read the front app live: its pid, and what that pid runs."""
+
+    def __init__(self, windows: WindowList, apps: RunningAppClass) -> None:
+        self._windows = windows
+        self._apps = apps
+
+    def front_pid(self) -> int | None:
+        windows = self._windows.CGWindowListCopyWindowInfo(
+            self._windows.kCGWindowListOptionOnScreenOnly
+            | self._windows.kCGWindowListExcludeDesktopElements,
+            0,
+        )
+        if not windows:
+            return None
+        return frontmost_pid(windows, self._windows.kCGWindowLayer, self._windows.kCGWindowOwnerPID)
+
+    def frontmost_app(self) -> AppInfo | None:
+        pid = self.front_pid()
+        if pid is None:
+            return None
+        running = self._apps.runningApplicationWithProcessIdentifier_(pid)
+        if running is None:
+            return None
+        return AppInfo(pid, running.localizedName() or "", running.bundleIdentifier(), "")

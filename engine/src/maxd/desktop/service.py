@@ -34,6 +34,9 @@ class DesktopError(RuntimeError):
 MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
 #: Only for a target that is Max itself, so "do not retry" stays true.
 SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
+#: Steps that name an app instead of a ref, and bring it to the front. Each
+#: runs on its own, never in a batch.
+APP_STEPS = frozenset({"focus", "open"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +66,8 @@ class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
     def read(self, app: str | None) -> Snapshot: ...
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
-    def focus(self, app: str) -> None: ...
+    def focus(self, app: str) -> str: ...
+    def open(self, app: str) -> str: ...
     def restore_focus(self) -> str | None: ...
 
 
@@ -116,7 +120,7 @@ class DesktopService:
         )
 
     def resolve(self, step: Step) -> Target:
-        if step.action == "focus" and step.app is not None:
+        if step.action in APP_STEPS and step.app is not None:
             return Target(step.app, step.action, None, None, self._epoch)
         snapshot, view = self._snapshot, self._view
         if snapshot is None or view is None:
@@ -134,12 +138,14 @@ class DesktopService:
         """Put the owner's app back in front after a focus step; its bundle or None."""
         return await self._call(self._driver.restore_focus)
 
-    async def apply(self, target: Target, step: Step) -> None:
-        await self.apply_checked(target, step, None)
+    async def apply(self, target: Target, step: Step) -> str | None:
+        return await self.apply_checked(target, step, None)
 
     async def apply_checked(
         self, target: Target, step: Step, live: Callable[[], bool] | None
-    ) -> None:
+    ) -> str | None:
+        """Run one approved step; a focus or open step returns the bundle it brought forward."""
+
         def require_live() -> None:
             if live is not None and not live():
                 raise DesktopError("This run has ended. The action was not taken.")
@@ -149,12 +155,13 @@ class DesktopService:
         if target.snapshot is None or target.node is None:
             self.invalidate()
 
-            def focus() -> None:
+            def bring_in() -> str:
                 require_live()
-                self._driver.focus(target.app)
+                if step.action == "open":
+                    return self._driver.open(target.app)
+                return self._driver.focus(target.app)
 
-            await self._call(focus)
-            return
+            return await self._call(bring_in)
         snapshot, node = target.snapshot, target.node
         approved = ActionIdentity(target.app, node.role, node.label, ())
 
@@ -170,3 +177,4 @@ class DesktopService:
         except (Exception, asyncio.CancelledError):
             self.invalidate()
             raise
+        return None

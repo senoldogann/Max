@@ -38,7 +38,10 @@ class _NoDesktop:
     def read(self, app: str | None) -> Snapshot:
         raise AssertionError("desktop not used")
 
-    def focus(self, app: str) -> None:
+    def focus(self, app: str) -> str:
+        raise AssertionError("desktop not used")
+
+    def open(self, app: str) -> str:
         raise AssertionError("desktop not used")
 
     def restore_focus(self) -> str | None:
