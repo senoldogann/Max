@@ -13,10 +13,16 @@ from starlette.routing import Match, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from maxd.api.settings import RestartSignal
+from maxd.diagnostics.current import request_id_of, write_line
+from maxd.diagnostics.lines import RequestAnswered
 from maxd.settings import DEFAULT_HOST, Settings
 
 logger = logging.getLogger(__name__)
 _MUTATIONS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+#: The methods a sink line may name; TRACE and CONNECT answer no request of ours.
+_SINK_METHODS: frozenset[str] = frozenset(
+    {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+)
 _KNOWN_METHODS = _MUTATIONS | {"GET", "HEAD", "OPTIONS", "TRACE", "CONNECT"}
 
 
@@ -36,7 +42,38 @@ def _route_template(route: object, status: int) -> str:
     return "<unmatched>" if status == 404 else "<unrouted>"
 
 
+def _sink_route(route: object) -> str:
+    """The sink's route value: the matched route's template, or ``<other>``."""
+    if isinstance(route, Route):
+        return route.path
+    return "<other>"
+
+
+def _sink_answer(scope: Scope, status: int, started: float) -> None:
+    """One ``request_answered`` line per request, whatever its method or status.
+
+    The raw path is never written: a path can carry an id, and the report is a
+    closed set of fields. A request with no id, or with a method the sink does
+    not know, leaves no line.
+    """
+    method = scope["method"]
+    request_id = request_id_of(Headers(scope=scope).get("x-max-request-id"))
+    if request_id is None or method not in _SINK_METHODS:
+        return
+    write_line(
+        RequestAnswered(
+            request_id,
+            method,
+            _sink_route(scope.get("route")),
+            status,
+            round((perf_counter() - started) * 1000, 3),
+            None,
+        )
+    )
+
+
 def _log_response(scope: Scope, status: int, started: float) -> None:
+    _sink_answer(scope, status, started)
     method = scope["method"]
     route = scope.get("route")
     if status < 500 and (method not in _MUTATIONS or isinstance(route, McpTransportRoute)):

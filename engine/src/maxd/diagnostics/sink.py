@@ -1,0 +1,120 @@
+"""The sink itself: one JSON line per event, in a file of its own (task 366).
+
+The file is not ``maxd.log``: that log carries exception text and interpolated
+messages, and a support bundle must never carry either. The sink writes typed
+lines only (see :mod:`maxd.diagnostics.lines`), so what leaves the Mac is a
+closed set of fields.
+
+A failed sink write never fails a run. It is counted, and logged once per
+state change as ``diagnostics_sink_failed`` with its ``errno``; the manifest of
+a later change reports the count.
+"""
+
+import json
+import logging
+import os
+from collections.abc import Callable
+from dataclasses import asdict, is_dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from maxd.diagnostics.lines import LINES, DiagnosticsLine
+
+SINK_FILE_NAME = "diagnostics.jsonl"
+"""The sink's file, inside the engine's log folder."""
+MAX_BYTES = 8 * 1024 * 1024
+"""The size one file may reach before the sink rotates it."""
+BACKUP_COUNT = 3
+"""How many older files the sink keeps."""
+DIR_MODE = 0o700
+"""The folder holds this engine's own lines and nothing else."""
+FILE_MODE = 0o600
+"""The mode the sink sets on every file it opens, a rotation included."""
+
+_LOG = logging.getLogger(__name__)
+
+
+def line_kind(line: DiagnosticsLine) -> str:
+    """The line's kind, from its class name: ``RunAdmitted`` is ``run_admitted``."""
+    name = type(line).__name__
+    return "".join(
+        f"_{character.lower()}" if character.isupper() else character for character in name
+    ).lstrip("_")
+
+
+def is_sink_line(line: object) -> bool:
+    """Whether ``line`` is one of the sink's own kinds."""
+    return isinstance(line, LINES)
+
+
+class DiagnosticsSink:
+    """Writes the sink's typed lines, and never raises at its caller."""
+
+    def __init__(self, directory: Path, clock: Callable[[], datetime]) -> None:
+        self._directory = directory
+        self._path = directory / SINK_FILE_NAME
+        self._clock = clock
+        self._failures = 0
+        self._failing = False
+
+    @property
+    def failures(self) -> int:
+        """How many writes the sink could not make."""
+        return self._failures
+
+    def write(self, line: DiagnosticsLine) -> None:
+        """Append ``line`` with its ``at`` and ``kind``; a failure is counted, never raised."""
+        if not is_dataclass(line):
+            raise TypeError("The sink writes its own line kinds only.")
+        try:
+            self._append(self._render(line))
+        except OSError as error:
+            self._count(error)
+            return
+        self._recover()
+
+    def _render(self, line: DiagnosticsLine) -> bytes:
+        """One line: ``at``, ``kind``, then the line's own fields."""
+        payload: dict[str, object] = {
+            "at": self._clock().astimezone(UTC).isoformat(),
+            "kind": line_kind(line),
+            **asdict(line),
+        }
+        return (json.dumps(payload, separators=(",", ":")) + "\n").encode()
+
+    def _append(self, data: bytes) -> None:
+        """Append ``data``, rotating first when the current file is full."""
+        self._directory.mkdir(parents=True, exist_ok=True, mode=DIR_MODE)
+        if self._path.exists() and self._path.stat().st_size + len(data) > MAX_BYTES:
+            self._rotate()
+        # O_NOFOLLOW: the sink writes a regular file, never through a link.
+        descriptor = os.open(
+            self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, FILE_MODE
+        )
+        try:
+            os.fchmod(descriptor, FILE_MODE)
+            os.write(descriptor, data)
+        finally:
+            os.close(descriptor)
+
+    def _rotate(self) -> None:
+        """Shift the files one place back and drop the oldest."""
+        (self._path.with_name(f"{SINK_FILE_NAME}.{BACKUP_COUNT}")).unlink(missing_ok=True)
+        for number in range(BACKUP_COUNT - 1, 0, -1):
+            source = self._path.with_name(f"{SINK_FILE_NAME}.{number}")
+            if source.exists():
+                source.replace(self._path.with_name(f"{SINK_FILE_NAME}.{number + 1}"))
+        self._path.replace(self._path.with_name(f"{SINK_FILE_NAME}.1"))
+
+    def _count(self, error: OSError) -> None:
+        """Count one failed write, and log the state change once."""
+        self._failures += 1
+        if not self._failing:
+            self._failing = True
+            _LOG.warning("diagnostics_sink_failed", extra={"errno": error.errno})
+
+    def _recover(self) -> None:
+        """Log the state change once, when a write succeeds again."""
+        if self._failing:
+            self._failing = False
+            _LOG.info("diagnostics_sink_recovered", extra={"failures": self._failures})

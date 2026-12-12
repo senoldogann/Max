@@ -2,7 +2,7 @@
 
 from typing import cast
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from pydantic import UUID4, BaseModel, Field
 
 from maxd import __version__
@@ -35,10 +35,12 @@ from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
+from maxd.diagnostics.current import request_id_of, write_line
+from maxd.diagnostics.lines import AdmitOutcome, RunAdmitted
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
-from maxd.store.chat_queue import MessageIDConflict
+from maxd.store.chat_queue import MessageIDConflict, existing_message_run
 from maxd.store.policy import PolicyStore
 
 # One message is at most this many characters; over it the route answers 422.
@@ -55,11 +57,40 @@ class CreateMessageBody(MessageText):
     message_id: UUID4 | None = None
 
 
+def _admitted_line(
+    request_id: str | None, run_id: str, state: ChatRunState | None, replayed: bool
+) -> None:
+    """One line per admission: the request id and the run it resolved to.
+
+    The join is made here, where both are in scope, so a send that was queued
+    or replayed still leads to its run from the app's own id.
+    """
+    if request_id is None:
+        return
+    outcome: AdmitOutcome = "created"
+    if replayed:
+        outcome = "replayed"
+    elif state == "queued":
+        outcome = "queued"
+    write_line(RunAdmitted(request_id, run_id, outcome))
+
+
 def _admit_message(
-    launcher: RunLauncher, conversation_id: str, text: str, message_id: UUID4 | None
+    launcher: RunLauncher,
+    conversation_id: str,
+    text: str,
+    message_id: UUID4 | None,
+    request_id: str | None,
 ) -> CreatedRun:
     try:
-        run_id = launcher.interactive(conversation_id, text, message_id.hex if message_id else None)
+        message_hex = message_id.hex if message_id else None
+        replayed = (
+            existing_message_run(
+                launcher.settings.database_path, conversation_id, text, message_hex
+            )
+            is not None
+        )
+        run_id = launcher.interactive(conversation_id, text, message_hex)
     except EngineClosing:
         raise HTTPException(status_code=503, detail="engine is stopping") from None
     except MessageIDConflict:
@@ -68,19 +99,36 @@ def _admit_message(
         raise HTTPException(status_code=404, detail="conversation not found")
     run = RunStore(launcher.settings.database_path).get_run(run_id)
     state = cast(ChatRunState, run.status) if run else None
+    _admitted_line(request_id, run_id, state, replayed)
     return CreatedRun(run_id=run_id, run_state=state)
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
     @protected.post("/v1/conversations/{conversation_id}/messages", status_code=201)
-    async def create_message(conversation_id: str, body: CreateMessageBody) -> CreatedRun:
-        return _admit_message(launcher, conversation_id, body.text, body.message_id)
+    async def create_message(
+        conversation_id: str, body: CreateMessageBody, request: Request
+    ) -> CreatedRun:
+        return _admit_message(
+            launcher,
+            conversation_id,
+            body.text,
+            body.message_id,
+            request_id_of(request.headers.get("x-max-request-id")),
+        )
 
     @protected.put("/v1/conversations/{conversation_id}/messages/{message_id}", status_code=201)
-    async def put_message(conversation_id: str, message_id: UUID4, body: MessageText) -> CreatedRun:
+    async def put_message(
+        conversation_id: str, message_id: UUID4, body: MessageText, request: Request
+    ) -> CreatedRun:
         # Distinct route so rollback between discovery and retry cannot submit
         # a duplicate to the older POST handler that ignores message_id.
-        return _admit_message(launcher, conversation_id, body.text, message_id)
+        return _admit_message(
+            launcher,
+            conversation_id,
+            body.text,
+            message_id,
+            request_id_of(request.headers.get("x-max-request-id")),
+        )
 
 
 def _register_run_stop_routes(
