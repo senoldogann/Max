@@ -9,8 +9,10 @@ runs them.
 
 from maxd.store.migrations_hands import HANDS_MIGRATIONS
 
-#: Migrations 1 to 20, as they shipped.
-_FIRST_MIGRATIONS: tuple[str, ...] = (
+#: Migrations 1 to 20, as they shipped. This tuple never grows: new
+#: migrations go in migrations_hands.py, or shipped ones renumber.
+#: Public so a test can pin its length (task 319).
+FIRST_MIGRATIONS: tuple[str, ...] = (
     """
     CREATE TABLE devices (
         id INTEGER PRIMARY KEY,
@@ -357,4 +359,4 @@ _FIRST_MIGRATIONS: tuple[str, ...] = (
     """,
 )
 
-MIGRATIONS: tuple[str, ...] = _FIRST_MIGRATIONS + HANDS_MIGRATIONS
+MIGRATIONS: tuple[str, ...] = FIRST_MIGRATIONS + HANDS_MIGRATIONS

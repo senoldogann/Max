@@ -18,7 +18,8 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         SELECT r.conversation_id FROM runs r JOIN run_events e ON e.run_id = r.id
         WHERE e.type = 'tool_call' AND (
             CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
-                IN ('web_search', 'desktop_look', 'desktop_act')
+                IN ('web_search', 'desktop_look', 'desktop_act',
+                    'calendar_events', 'reminders_list')
             OR substr(
                 CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END, 1, 8
             ) = 'browser_'

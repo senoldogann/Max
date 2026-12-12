@@ -3,7 +3,7 @@
 import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
-from maxd.agent.taint import asks_when_tainted, taints_conversation
+from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, taints_conversation
 
 
 @pytest.mark.parametrize(
@@ -17,6 +17,11 @@ from maxd.agent.taint import asks_when_tainted, taints_conversation
         "desktop_look",
         # It returns the app's view after its steps, the same text as a look.
         "desktop_act",
+        "browser_find",
+        "browser_check",
+        "browser_upload",
+        "calendar_events",
+        "reminders_list",
     ],
 )
 def test_untrusted_sources_taint(tool: str) -> None:
@@ -28,26 +33,48 @@ def test_untrusted_sources_taint(tool: str) -> None:
     [
         "memory_append",
         "memory_write",
-        "memory_read",
-        "memory_recall",
         "goal_list",
+        "goal_create",
+        "goal_update_progress",
+        "schedule_list",
+        "schedule_create",
         "present_items",
-        "ask_owner",
-        "browser",
-        "web_fetch",
     ],
 )
 def test_owner_and_action_tools_do_not_taint(tool: str) -> None:
+    assert TOOL_TRUST[tool] == "trusted"
     assert not taints_conversation(tool)
 
 
-@pytest.mark.parametrize("tool", ["memory_append", "memory_write"])
-def test_memory_writes_ask_only_while_tainted(tool: str) -> None:
+def test_memory_recall_is_conditional_not_trusted() -> None:
+    # It taints only from a tainted hit, by its handler's own rule.
+    assert TOOL_TRUST["memory_recall"] == "conditional"
+    assert not taints_conversation("memory_recall")
+    assert "memory_recall" in CONDITIONAL_TAINT
+
+
+@pytest.mark.parametrize(
+    "tool", ["memory_read", "ask_owner", "browser", "web_fetch", "browser_open", "shell_run"]
+)
+def test_an_unknown_tool_counts_as_untrusted(tool: str) -> None:
+    # Review of task 319: no denylist to fall through; a tool nobody
+    # classified taints until someone classifies it.
+    assert tool not in TOOL_TRUST
+    assert taints_conversation(tool)
+
+
+@pytest.mark.parametrize(
+    "tool",
+    ["memory_append", "memory_write", "goal_create", "goal_update_progress", "schedule_create"],
+)
+def test_persistent_writes_ask_only_while_tainted(tool: str) -> None:
     assert asks_when_tainted(tool, True)
     assert not asks_when_tainted(tool, False)
 
 
-@pytest.mark.parametrize("tool", ["memory_recall", "browser_open", "desktop_act", "goal_update"])
+@pytest.mark.parametrize(
+    "tool", ["memory_recall", "browser_open", "desktop_act", "goal_list", "schedule_list"]
+)
 def test_other_tools_never_ask_for_taint(tool: str) -> None:
     assert not asks_when_tainted(tool, True)
 
@@ -60,3 +87,15 @@ def test_the_latch_only_sets_and_is_not_identity() -> None:
     assert taint.is_set()
     clean = RunContext("run", "full_auto", None, ConversationTaint(False))
     assert RunContext("run", "full_auto", None, taint) == clean
+
+
+def test_the_latch_knows_whether_the_flag_is_stored() -> None:
+    # A run that starts tainted read the stored flag: marking it writes
+    # nothing again (task 319 review).
+    assert ConversationTaint(True).is_stored()
+    fresh = ConversationTaint(False)
+    assert not fresh.is_stored()
+    fresh.mark()
+    assert fresh.is_set() and not fresh.is_stored()
+    fresh.mark_stored()
+    assert fresh.is_stored()

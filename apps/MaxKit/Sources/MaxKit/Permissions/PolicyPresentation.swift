@@ -108,7 +108,7 @@ public func policyLooseningPromptReason(
 /// of action (`PolicyCategoryID.isRisky`) or allows everything.
 public func policyDefaultFootnote(locale: Locale) -> String {
     policySentence(
-        "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting, changing system settings and running commands, and allows the rest. In “Full Auto”, it allows everything set to Default.",
+        "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting, changing system settings and running commands, and allows the rest. In “Full Auto”, it allows everything set to Default, except in a chat that has read outside content, where Max asks before saving to memory, goals or schedules and before running commands.",
         locale: locale
     )
 }

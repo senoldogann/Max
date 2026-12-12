@@ -21,22 +21,33 @@ A conversation is **tainted** once untrusted text has entered it.
 - **Sources:**
   - every `browser_*` tool and `web_search`;
   - `desktop_look` text, and the same view `desktop_act` returns after its steps;
+  - `calendar_events` and `reminders_list`, whose results may carry other people's words;
+  - a `memory_recall` excerpt from a conversation that is itself tainted;
   - `file_read` outside the Max workspace (**planned**, with the file tools);
   - memory written while the conversation is tainted (**planned**).
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
   - every shell command outside the allowlist asks, even in full_auto (**planned**, with the shell);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration (**planned**);
-  - memory writes ask.
+  - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
 
 **Built.** `conversations.tainted` (migration 21, 0 or 1) is the stored flag; it never clears. The migration
-taints existing conversations whose stored tool calls name a source. The pure rule is
-`maxd.agent.taint.taints_conversation`. Max's own tools mark through a registry wrapper before their result
-returns; every result marks, errors included, and a result whose mark could not be stored is withheld. The CLI's
-`web_search` never reaches Max's tools, so the run marks when the call appears in the stream, before its results
-reach the model's next step. A run starts from the stored flag, and `RunContext.taint` is a latch the gate and
-the tools read. While it is set, `memory_append` and `memory_write` ask in every mode: an Allow or Full Auto
-cannot relax them below Ask, and a Block still refuses. The conversation routes carry `tainted: bool`.
+taints existing conversations whose stored tool calls name a source. Every registered tool is classified
+trusted, untrusted or conditional in `maxd.agent.taint.TOOL_TRUST`; an unknown tool counts as untrusted, and a test walks
+the registry `main.py` builds so a new tool cannot land unclassified. Max's own tools mark through a registry
+wrapper before their handler runs, so an exception or an error result cannot skip the mark; when the mark
+cannot be stored the handler does not run and the result is withheld. `memory_recall` marks conditionally,
+when a hit comes from a tainted conversation. The CLI's `web_search` never reaches Max's tools, so the run
+marks when the call appears in the stream. That marking is a timing property, not a guarantee: the CLI runs
+the search itself, so Max cannot promise the mark lands before the results reach the model's next step, only
+that it marks as soon as the call appears in the stream it reads. A run starts from the stored flag, and
+`RunContext.taint` is a latch the gate and the tools read; when the flag cannot be read at run start the run
+fails closed through the same path as any other failed run, so a scheduled run still counts toward its
+failure streak and pushes. While the latch is set, `memory_append`, `memory_write`, `goal_create`,
+`goal_update_progress` and `schedule_create` ask in every mode: an Allow or Full Auto cannot relax them
+below Ask, and a Block still refuses; a tainted goal or schedule write carries the Memory category for that
+check, and a tainted write whose stored text does not fit the card whole (280 characters per field, no
+hidden or control characters) is refused before the gate. The conversation routes carry `tainted: bool`.
 
 ## The `run_commands` permission category (task 320)
 

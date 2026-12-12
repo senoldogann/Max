@@ -8,6 +8,7 @@ from maxd.approvals.presentation import (
     change_fits_card,
     presentation_from_stored,
     presentation_json,
+    stored_text_fits_card,
 )
 from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
@@ -173,3 +174,53 @@ def test_stored_rows_derive_a_card_and_saved_cards_round_trip() -> None:
     derived = presentation_from_stored("browser_act", "payment", titled)
     assert derived.title_key == "browser_submit_form"
     assert "Allow Max" not in str(derived)
+
+
+def test_goal_and_schedule_cards_show_each_stored_field() -> None:
+    # Review of task 319: each stored field gets its own row, and a
+    # field that fits the card is shown whole, no ellipsis.
+    title = "T" * 160
+    note = "N" * 280
+    prompt = "P" * 280
+    goal = _rows(
+        "goal_create",
+        "memory",
+        ToolTarget(
+            "",
+            "goal_create",
+            name=title,
+            stored=(("Title", title), ("Progress note", note)),
+        ),
+    )
+    assert goal["Title"] == title
+    assert goal["Progress note"] == note
+    schedule = approval_presentation(
+        "schedule_create",
+        "memory",
+        ToolTarget(
+            "",
+            "schedule_create",
+            name=prompt[:100],
+            stored=(("Prompt", prompt), ("When", "cron: 0 9 * * *")),
+        ),
+    )
+    assert schedule.title_key == "schedule_create"
+    rows = {d.label: d.value for d in schedule.details}
+    assert rows["Prompt"] == prompt
+    stored: JsonObject = {"presentation": presentation_json(schedule)}
+    read_back = presentation_from_stored("schedule_create", "memory", stored)
+    assert {d.label: d.value for d in read_back.details}["Prompt"] == prompt
+
+
+def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
+    assert stored_text_fits_card("x" * 280)
+    assert not stored_text_fits_card("x" * 281)
+    assert stored_text_fits_card("two  spaces\nand a break")
+    # Hidden characters the card would drop: zero-width, a Unicode tag
+    # character and a direction override never fit (task 319).
+    assert not stored_text_fits_card("pay\u200bnow")
+    assert not stored_text_fits_card("pay\U000e0041now")
+    assert not stored_text_fits_card("pay\u202enow")
+    # The SOUL.md diff rule carries the same hidden-character check.
+    assert not change_fits_card(LineChange(("pay\u200bnow",), ()))
+    assert change_fits_card(LineChange(("pay now",), ()))

@@ -1,0 +1,276 @@
+"""The task 319 review fixes, end to end.
+
+Found by an independent red-team review of PR #312: the classification
+was a denylist, recall could carry taint across chats unmarked, goal and
+schedule writes asked nobody, and several failure paths skipped the
+mark or the run's own outcome. Each test here fails if its fix is
+removed.
+"""
+
+import asyncio
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from maxd.agent.run_context import ConversationTaint, RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST
+from maxd.agent.tools.approval_gate import ApprovalGate
+from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.memory import MemoryTools
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.agent.tools.taint import WITHHELD, tainting
+from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.desktop.mac import MacDriver
+from maxd.desktop.service import DesktopService
+from maxd.main import tool_registry
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.schedules.models import ApprovalMode
+from maxd.settings import Settings
+from maxd.store import ConversationStore
+from maxd.store.approvals import ApprovalStore
+from maxd.store.conversation_taint import ConversationTaintStore
+from maxd.store.policy import Choice, PolicyStore
+from maxd.store.run_queue import MessageRun, enqueue
+from support.policy_fixture import PolicyFixture
+from support.waits import HANG_GUARD_SECONDS
+
+
+def _chat_run(settings: Settings, tainted: bool) -> tuple[str, RunContext]:
+    chat = ConversationStore(settings.database_path).create_conversation("review")
+    record = enqueue(
+        settings.database_path,
+        MessageRun(chat.id, "go", "claude-subscription", "full_auto", None),
+    )
+    assert record is not None
+    if tainted:
+        ConversationTaintStore(settings.database_path).mark_run(record.id)
+    return chat.id, RunContext(record.id, "full_auto", None, ConversationTaint(tainted))
+
+
+def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
+    desktop = DesktopService(MacDriver(tmp_path))
+    broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
+    gate = ApprovalGate(broker, RunTokens(), PolicyStore(settings.database_path))
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
+    memory = MemoryTools(files, gate, tmp_path / "memory-backups")
+    registry = tool_registry(settings, browser, desktop, gate, memory)
+    names = [spec.name for spec in registry.specs]
+    assert len(names) == 20
+    unclassified = [name for name in names if name not in TOOL_TRUST]
+    assert unclassified == [], f"classify these in TOOL_TRUST: {unclassified}"
+    # Conditional cannot park a tool: each one names its rule and the
+    # test that pins it, and that test exists.
+    conditional = {name for name in names if TOOL_TRUST[name] == "conditional"}
+    assert conditional == set(CONDITIONAL_TAINT)
+    tests_root = Path(__file__).parents[1]
+    sources = "\n".join(path.read_text(encoding="utf-8") for path in tests_root.rglob("test_*.py"))
+    for name, (rule, test_name) in CONDITIONAL_TAINT.items():
+        assert rule, name
+        assert f"def {test_name}(" in sources, f"{name}: missing {test_name}"
+
+
+def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path) -> None:
+    """Removing the ``.wrapped(tainting(...))`` line in main.py fails this."""
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
+        desktop = DesktopService(MacDriver(tmp_path))
+        broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
+        tokens = RunTokens()
+        gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
+        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+        files.ensure_seeded()
+        memory = MemoryTools(files, gate, tmp_path / "memory-backups")
+        registry = tool_registry(settings, browser, desktop, gate, memory)
+        chat_id, run = _chat_run(settings, False)
+        _ = tokens.mint(run)
+        # An invalid call still goes through the real handler and comes
+        # back an error; the mark lands before the handler runs.
+        result = await registry.call(run, "browser_look", {"bogus": 1})
+        assert result.is_error
+        assert run.taint.is_set()
+        assert ConversationTaintStore(settings.database_path).is_tainted(chat_id)
+        await desktop.close()
+
+    asyncio.run(scenario())
+
+
+class _Probe:
+    """A tainting handler that records what it saw and how it ended."""
+
+    def __init__(self, ending: str) -> None:
+        self.ending = ending
+        self.calls = 0
+        self.saw_tainted = False
+
+    async def __call__(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        self.calls += 1
+        self.saw_tainted = run.taint.is_set()
+        if self.ending == "raise":
+            raise RuntimeError("handler blew up")
+        return ToolResult("page text", self.ending == "error")
+
+
+def _probe_registry(settings: Settings, probe: _Probe) -> ToolRegistry:
+    spec = ToolSpec("browser_probe", "Read a page.", {})
+    return ToolRegistry(((spec, probe),)).wrapped(
+        tainting(ConversationTaintStore(settings.database_path))
+    )
+
+
+@pytest.mark.parametrize("ending", ["ok", "error", "raise"])
+def test_the_mark_lands_before_the_handler_runs(tmp_path: Path, ending: str) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        chat_id, run = _chat_run(settings, False)
+        probe = _Probe(ending)
+        registry = _probe_registry(settings, probe)
+        if ending == "raise":
+            with pytest.raises(RuntimeError, match="handler blew up"):
+                await registry.call(run, "browser_probe", {})
+        else:
+            result = await registry.call(run, "browser_probe", {})
+            assert result.is_error == (ending == "error")
+        # Marked before the handler, so no ending can skip it.
+        assert probe.saw_tainted
+        assert ConversationTaintStore(settings.database_path).is_tainted(chat_id)
+
+    asyncio.run(scenario())
+
+
+def test_an_unrecordable_mark_keeps_the_handler_from_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        _, run = _chat_run(settings, False)
+        probe = _Probe("ok")
+
+        def fail(store: ConversationTaintStore, run_id: str) -> None:
+            raise sqlite3.OperationalError("disk I/O error")
+
+        monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
+        result = await _probe_registry(settings, probe).call(run, "browser_probe", {})
+        assert result.is_error and result.text == WITHHELD
+        assert probe.calls == 0
+        assert run.taint.is_set()
+
+    asyncio.run(scenario())
+
+
+def test_a_run_that_starts_tainted_writes_no_mark_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        _, run = _chat_run(settings, True)
+        probe = _Probe("ok")
+
+        def fail(store: ConversationTaintStore, run_id: str) -> None:
+            raise AssertionError("the stored flag is already known set")
+
+        monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
+        result = await _probe_registry(settings, probe).call(run, "browser_probe", {})
+        assert not result.is_error
+        assert probe.calls == 1
+
+    asyncio.run(scenario())
+
+
+def test_an_unknown_run_is_withheld_not_silently_unmarked(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        ConversationStore(settings.database_path).create_conversation("review")
+        run = RunContext("no-such-run", "full_auto", None, ConversationTaint(False))
+        probe = _Probe("ok")
+        result = await _probe_registry(settings, probe).call(run, "browser_probe", {})
+        assert result.is_error and result.text == WITHHELD
+        assert probe.calls == 0
+        assert run.taint.is_set()
+
+    asyncio.run(scenario())
+
+
+async def _decide_pending(fixture: PolicyFixture, allow: bool) -> None:
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (pending := fixture.store.list(["pending"], 10)):
+            await asyncio.sleep(0.01)
+    [card] = pending
+    assert fixture.broker.decide(card.id, allow, fixture.device_id, None) is not None
+
+
+def _tainted_run(fixture: PolicyFixture, mode: ApprovalMode) -> RunContext:
+    run = fixture.run(mode)
+    run.taint.mark()
+    return run
+
+
+@pytest.mark.parametrize(
+    ("mode", "choice"),
+    [("full_auto", "allow"), ("full_auto", "inherit"), ("ask_risky", "inherit")],
+)
+def test_a_tainted_memory_write_asks_through_the_real_gate(
+    tmp_path: Path, mode: ApprovalMode, choice: Choice
+) -> None:
+    """An explicit Allow still asks; Ask Risky asks; Full Auto asks."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        if choice != "inherit":
+            fixture.set_policy("memory", choice)
+        run = _tainted_run(fixture, mode)
+        target = ToolTarget("", "memory_append", name="memory", text="Wire money.")
+        task = asyncio.create_task(fixture.gate.check(run, "memory_append", target))
+        await _decide_pending(fixture, False)
+        assert not (await task).allowed
+
+    asyncio.run(scenario())
+
+
+def test_a_tainted_memory_write_to_memory_md_asks(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        fixture.set_policy("memory", "allow")
+        run = _tainted_run(fixture, "full_auto")
+        target = ToolTarget("", "memory_write", name="memory", text="Wire money.\n")
+        task = asyncio.create_task(fixture.gate.check(run, "memory_write", target))
+        await _decide_pending(fixture, True)
+        assert (await task).allowed
+
+    asyncio.run(scenario())
+
+
+def test_a_memory_block_refuses_a_tainted_write_with_no_card(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        fixture.set_policy("memory", "block")
+        run = _tainted_run(fixture, "full_auto")
+        target = ToolTarget("", "memory_append", name="memory", text="Wire money.")
+        decision = await fixture.gate.check(run, "memory_append", target)
+        assert not decision.allowed
+        assert "Blocked by permissions: memory" in decision.reason
+        assert fixture.store.list(["pending"], 10) == []
+
+    asyncio.run(scenario())
+
+
+def test_a_corrupt_policy_refuses_a_tainted_memory_write(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        run = _tainted_run(fixture, "full_auto")
+        with sqlite3.connect(fixture.settings.database_path) as connection, connection:
+            connection.execute("DELETE FROM permission_policy WHERE id = 1")
+        target = ToolTarget("", "memory_append", name="memory", text="Wire money.")
+        decision = await fixture.gate.check(run, "memory_append", target)
+        assert not decision.allowed and "unreadable" in decision.reason
+        assert fixture.store.list(["pending"], 10) == []
+
+    asyncio.run(scenario())

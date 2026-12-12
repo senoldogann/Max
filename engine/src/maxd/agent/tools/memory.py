@@ -25,9 +25,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.prompt import section
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.approvals.presentation import change_fits_card
+from maxd.approvals.presentation import change_fits_card, stored_text_fits_card
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation, back_up
 from maxd.memory.diff import line_change
@@ -51,8 +52,9 @@ _REVISION_USAGE = (
 )
 _SOUL_TOO_LARGE = (
     "This SOUL.md change is too large for the owner to see in full on the approval "
-    "card, so nothing was written. Make one small SOUL.md change per memory_write: "
-    "add, edit or remove one short line, then write the next change."
+    "card, or it hides characters the card cannot show, so nothing was written. "
+    "Make one small SOUL.md change per memory_write: add, edit or remove one "
+    "short line with no hidden or control characters, then write the next change."
 )
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
@@ -201,6 +203,10 @@ class MemoryTools:
         change = await asyncio.to_thread(line_change, previous, request.content)
         if request.file == "soul" and not change_fits_card(change):
             return ToolResult(_SOUL_TOO_LARGE, True)
+        if request.file == "memory" and run.taint.is_set() and not change_fits_card(change):
+            # Tainted: the owner approves the diff itself, so a change
+            # the card cannot show whole is refused before the gate.
+            return ToolResult(TAINTED_CARD_REFUSAL, True)
         target = ToolTarget(
             "", "memory_write", name=request.file, text=request.content, change=change
         )
@@ -308,6 +314,8 @@ class MemoryTools:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        if run.taint.is_set() and not stored_text_fits_card(request.text):
+            return ToolResult(TAINTED_CARD_REFUSAL, True)
         target = ToolTarget("", "memory_append", name="memory", text=request.text)
         decision = await self._gate.check(run, "memory_append", target)
         try:

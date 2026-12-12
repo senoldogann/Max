@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from maxd.store import db, migrations
-from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
+from maxd.store.conversation_taint import (
+    ConversationMissingError,
+    ConversationTaintStore,
+    RunMissingError,
+)
 
 _TAINT_MIGRATION = 21
 
@@ -60,6 +64,8 @@ def test_existing_rows_backfill_from_their_tool_calls(
         _insert_chat(connection, "searched", ["web_search"])
         _insert_chat(connection, "looked", ["desktop_look"])
         _insert_chat(connection, "acted", ["desktop_act"])
+        _insert_chat(connection, "calendared", ["calendar_events"])
+        _insert_chat(connection, "reminded", ["reminders_list"])
         _insert_chat(connection, "remembered", ["memory_append", "goal_update"])
         _insert_chat(connection, "quiet", [])
         _insert_chat(connection, "broken", [])
@@ -74,22 +80,32 @@ def test_existing_rows_backfill_from_their_tool_calls(
         "searched": 1,
         "looked": 1,
         "acted": 1,
+        "calendared": 1,
+        "reminded": 1,
         "remembered": 0,
         "quiet": 0,
         "broken": 0,
     }
 
 
-def test_marking_never_clears_and_an_unknown_run_marks_nothing(tmp_path: Path) -> None:
+def test_marking_never_clears_and_an_unknown_run_raises(tmp_path: Path) -> None:
     path = tmp_path / "maxd.sqlite3"
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         _insert_chat(connection, "chat", [])
     store = ConversationTaintStore(path)
-    store.mark_run("no-such-run")
+    # Review of task 319: no silent return that looks like a stored flag.
+    with pytest.raises(RunMissingError):
+        store.mark_run("no-such-run")
     assert _tainted(path) == {"chat": 0}
     store.mark_run("run-chat")
     store.mark_run("run-chat")
     assert store.is_tainted("chat")
     with pytest.raises(ConversationMissingError):
         store.is_tainted("missing")
+
+
+def test_the_first_migrations_tuple_never_grows() -> None:
+    # New migrations go in migrations_hands.py: appending to the first
+    # tuple would renumber shipped migrations (task 319 review).
+    assert len(migrations.FIRST_MIGRATIONS) == 20

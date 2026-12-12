@@ -16,6 +16,15 @@ class ConversationMissingError(LookupError):
     """The conversation a run belongs to is not in the store."""
 
 
+class RunMissingError(LookupError):
+    """The run whose conversation should be tainted is not in the store.
+
+    Marking must not fail silently here: an unrecorded taint would let a
+    later run on the same conversation start untainted, so the caller
+    withholds the untrusted result instead.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class ConversationTaintStore:
     """The ``conversations.tainted`` column in the engine SQLite store."""
@@ -38,13 +47,22 @@ class ConversationTaintStore:
     def mark_run(self, run_id: str) -> None:
         """Taint the conversation ``run_id`` belongs to.
 
-        A run with no stored row has no conversation to mark; its in-memory
-        latch still holds for the rest of the run.
+        Raises ``RunMissingError`` when the run has no stored row, rather
+        than returning as if the flag were stored.
         """
         initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection, connection:
-            connection.execute(
-                "UPDATE conversations SET tainted = 1 WHERE tainted = 0"
-                " AND id = (SELECT conversation_id FROM runs WHERE id = ?)",
-                (run_id,),
+            row = cast(
+                "tuple[str, int] | None",
+                connection.execute(
+                    "SELECT c.id, c.tainted FROM runs r"
+                    " JOIN conversations c ON c.id = r.conversation_id"
+                    " WHERE r.id = ?",
+                    (run_id,),
+                ).fetchone(),
             )
+            if row is None:
+                raise RunMissingError(run_id)
+            if row[1] == 1:
+                return
+            connection.execute("UPDATE conversations SET tainted = 1 WHERE id = ?", (row[0],))

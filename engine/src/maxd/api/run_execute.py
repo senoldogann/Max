@@ -42,7 +42,7 @@ from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
-from maxd.store.conversation_taint import ConversationTaintStore
+from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
 
@@ -322,7 +322,21 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
 ) -> None:
-    run = await _run_context(settings, record)
+    try:
+        run = await _run_context(settings, record)
+    except (sqlite3.Error, OSError, ConversationMissingError) as error:
+        # The taint flag could not be read: fail closed, but as a start
+        # failure, so the run still finalizes and a scheduled run still
+        # feeds its failure streak and pushes (task 319). The latch is
+        # set, never cleared, though no provider runs on it.
+        logger.error(
+            "run_taint_unreadable",
+            extra={"run_id": record.id, "error": type(error).__name__},
+        )
+        failure = StartFailure("maxd could not start this run", False)
+        run = RunContext(
+            record.id, record.approval_mode, record.schedule_id, ConversationTaint(True)
+        )
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")

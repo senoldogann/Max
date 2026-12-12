@@ -46,8 +46,14 @@ recognizable. Mac control Block is the way to rule out agent desktop input;
 unknown potentially committing actions must not be silently treated as safe.
 
 In a tainted conversation (untrusted text has entered it; see [Hands](architecture/hands.md#taint-task-319)),
-`memory_write` and `memory_append` ask in every mode, like a SOUL.md write: Allow cannot relax them below Ask,
-and Block still refuses.
+`memory_write`, `memory_append`, `goal_create`, `goal_update_progress` and `schedule_create` ask in every
+mode, like a SOUL.md write: Allow cannot relax them below Ask, and Block still refuses. A tainted goal or
+schedule write carries the Memory category for that check (only while tainted; untainted, those tools keep
+no category of their own), so a Memory Block refuses it. Their card shows the full text that will be stored
+(the goal title and progress note, the schedule prompt), so the owner sees what an injected page is trying
+to save; a tainted write whose text does not fit the card whole (280 characters per field, no hidden or
+control characters) is refused before any card, memory writes included. Full Auto's Default therefore does
+not allow everything in a chat that has read outside content; the permissions footnote in the apps says so.
 
 Memory Block also skips a nightly consolidation before dispatch and supersedes any
 in-flight tidy write whose commit was not yet authorized; it does not delete memory

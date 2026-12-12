@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -23,7 +23,7 @@ from support.evals.site_tasks import CONTACT_FORM
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("eval-site", "full_auto", None)
+_RUN = RunContext("eval-site", "full_auto", None, ConversationTaint(False))
 _EXPECT = SiteRecorded(at="/contact", count=1, fields={"name": "Ada", "message": "Hi"})
 
 

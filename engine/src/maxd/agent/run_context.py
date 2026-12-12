@@ -53,6 +53,9 @@ class ConversationTaint:
 
     def __init__(self, tainted: bool) -> None:
         self._tainted = tainted
+        # A run that starts tainted read the flag from the store, so the
+        # stored flag is already known set and marking writes nothing.
+        self._stored = tainted
         self._lock = Lock()
 
     def mark(self) -> None:
@@ -62,6 +65,17 @@ class ConversationTaint:
     def is_set(self) -> bool:
         with self._lock:
             return self._tainted
+
+    def is_stored(self) -> bool:
+        """Whether the latch knows the store already carries the flag."""
+        with self._lock:
+            return self._stored
+
+    def mark_stored(self) -> None:
+        """Record that the store now carries the flag (which also sets it)."""
+        with self._lock:
+            self._tainted = True
+            self._stored = True
 
 
 @dataclass(frozen=True, slots=True)

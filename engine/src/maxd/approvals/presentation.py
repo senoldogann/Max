@@ -8,7 +8,10 @@ element names and field names arrive already resolved by the browser or
 desktop layer and are cleaned and bounded here, typed text is masked to
 its length, and form fields contribute their names only, never their values.
 A memory write is the exception: the owner approves the text itself, so its
-card shows that text, or a short diff for a rewrite, bounded.
+card shows that text, or a short diff for a rewrite, bounded. A goal or
+schedule write is the other: its card shows the text that will be stored,
+and a tainted write whose text does not fit the card whole is refused
+before the gate (``stored_text_fits_card``, task 319).
 """
 
 from dataclasses import dataclass
@@ -156,14 +159,24 @@ def _joined(lines: tuple[str, ...]) -> str:
     return " / ".join(lines)
 
 
+def stored_text_fits_card(text: str) -> bool:
+    """True when a card row shows ``text`` whole, hiding nothing.
+
+    The cleaned row must fit the excerpt limit and equal the text with
+    only its whitespace collapsed: ``clean_label`` also drops control
+    and format characters (direction overrides, zero-width and Unicode
+    tag characters), and a text whose cleaning removed anything could
+    hide characters the owner never sees (task 319).
+    """
+    cleaned = clean_label(text, _EXCERPT_LIMIT + 1)
+    return len(cleaned) <= _EXCERPT_LIMIT and cleaned == " ".join(text.split())
+
+
 def change_fits_card(change: LineChange | LineCounts) -> bool:
     """True when the card shows every added and removed line in full, uncut."""
     if isinstance(change, LineCounts):
         return False
-    return all(
-        len(clean_label(_joined(lines), _EXCERPT_LIMIT + 1)) <= _EXCERPT_LIMIT
-        for lines in (change.added, change.removed)
-    )
+    return all(stored_text_fits_card(_joined(lines)) for lines in (change.added, change.removed))
 
 
 def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
@@ -196,14 +209,20 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
     )
 
 
-def _goal(category: ApprovalCategory, target: ToolTarget, update: bool) -> ApprovalPresentation:
+def _goal(
+    category: ApprovalCategory, target: ToolTarget, key: ApprovalTitleKey
+) -> ApprovalPresentation:
     return ApprovalPresentation(
-        "goal_update" if update else "goal_read",
+        key,
         ApprovalTitleArgs(goal=clean_label(target.name, 100)),
         "goal",
         _rows(
             _row("Goal", clean_label(target.name, 100)),
             _row("Action", clean_label(target.action, 32)),
+            # Each stored field its own row. A tainted write reaches the
+            # card only when every field fits whole, so no ellipsis can
+            # appear on a tainted card (task 319).
+            *(_row(label, _excerpt(value)) for label, value in target.stored),
             _category(category),
         ),
     )
@@ -256,9 +275,14 @@ def approval_presentation(
         case "memory_recall" | "memory_write" | "memory_append":
             return _memory(category, target)
         case "goal_list" | "schedule_list":
-            return _goal(category, target, update=False)
-        case "goal_create" | "goal_update_progress" | "schedule_create":
-            return _goal(category, target, update=True)
+            return _goal(category, target, "goal_read")
+        case "goal_create" | "goal_update_progress":
+            return _goal(category, target, "goal_update")
+        case "schedule_create":
+            # The apps do not know this key yet: they read it as the
+            # generic title for the category, Allow included. Their
+            # wording is a follow-up (task 319).
+            return _goal(category, target, "schedule_create")
         case _:
             return _generic(category, target)
 
