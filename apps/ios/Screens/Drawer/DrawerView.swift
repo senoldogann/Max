@@ -43,6 +43,10 @@ struct DrawerView: View {
     @State private var renameDraft = ""
     /// The chat the delete confirmation is asking about.
     @State private var deletingChat: DrawerSideChat?
+    /// VoiceOver lands on the drawer's title when the drawer opens, so the
+    /// element that opened it never keeps the focus while it is covered
+    /// (task 301).
+    @AccessibilityFocusState private var titleFocused: Bool
 
     init(
         tabs: [DrawerTab],
@@ -85,6 +89,8 @@ struct DrawerView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: MaxTheme.Spacing.drawerSectionGap) {
                         MaxTheme.text("Max", style: .profileName)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityFocused($titleFocused)
                         tabsSection
                         sideChatsSection.id(Self.sideChatsAnchor)
                     }
@@ -104,6 +110,7 @@ struct DrawerView: View {
         .padding(.vertical, MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+        .onAppear { titleFocused = true }
         .onChange(of: searchText) { _, newValue in
             onSearch(newValue)
         }

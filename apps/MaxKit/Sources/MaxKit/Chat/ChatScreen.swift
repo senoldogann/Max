@@ -61,6 +61,7 @@ public struct ChatScreen: View {
                 // A second tap while the stop is in flight is ignored by the session.
                 onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
                 isRecording: session.dictation.state == .recording,
+                coveredByDrawer: isBehindDrawer,
                 focusRequested: session.isComposerFocusRequested,
                 onFocused: { session.composerFocusHandled() }
             )
@@ -187,7 +188,9 @@ public struct ChatScreen: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
                     .opacity(isBehindDrawer ? 0 : 1)
-                    .accessibilityHidden(isBehindDrawer)
+                    .accessibilityHidden(
+                        DrawerCoveredControl.composer.isCovered(drawerOpen: isBehindDrawer)
+                    )
             }
             // A bubble popping in, the dots starting, the card showing or an approval
             // appearing all scroll to the content's end, so a bubble that pops in above
