@@ -65,7 +65,7 @@ done
 
 /usr/bin/lipo -create "${slices[@]}" -output "$helpers/uv"
 if [[ "${CODE_SIGNING_ALLOWED:-NO}" == YES && -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]]; then
-    /usr/bin/codesign --force --options runtime --timestamp --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$helpers/uv"
+    /usr/bin/codesign --force --options runtime --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$helpers/uv"
 fi
 
 source="$resources/engine"
