@@ -48,6 +48,12 @@ class ApprovalTargetChangedError(BrowserDriverError):
     code = "approval_target_changed"
 
 
+class SecretFieldError(BrowserDriverError):
+    """The step would type into a password or one-time-code field."""
+
+    code: ClassVar[str] = "secret_field"
+
+
 @dataclass(frozen=True)
 class BrowserConfig:
     """How ChromeSession launches Chrome.

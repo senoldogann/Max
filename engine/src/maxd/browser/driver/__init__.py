@@ -10,6 +10,7 @@ from maxd.browser.driver.check_logic import (
     front_check,
     render_check,
 )
+from maxd.browser.driver.secret_fields import FieldFacts, is_secret_field
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import (
     ActResult,
@@ -19,6 +20,7 @@ from maxd.browser.driver.types import (
     ElementRef,
     NavigationTimeoutError,
     RawSnapshot,
+    SecretFieldError,
     StaleRefError,
     Step,
     StepResult,
@@ -36,14 +38,17 @@ __all__ = [
     "ChromeSession",
     "DownloadStartedError",
     "ElementRef",
+    "FieldFacts",
     "NavigationTimeoutError",
     "RawSnapshot",
     "Reading",
+    "SecretFieldError",
     "StaleRefError",
     "Step",
     "StepResult",
     "TargetNotActionableError",
     "front_check",
+    "is_secret_field",
     "parse_snapshot_refs",
     "pass_human_check",
     "render_check",
