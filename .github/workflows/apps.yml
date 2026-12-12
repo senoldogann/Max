@@ -52,6 +52,37 @@ jobs:
         # lookups fall back to the keys; Swift Build compiles it, as Swift 6.4 does by default.
         run: swift test --build-system swiftbuild
 
+  # The UI suites build the iOS app only for the Simulator. Parts of MaxKit are
+  # compiled only for macOS and the Simulator, so a reference to them from shared
+  # code builds there and fails for a real iPhone; this job is the only one that
+  # compiles the app for a device.
+  ios-device:
+    name: iOS device build
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show the toolchain
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: apps
+        run: xcodegen generate
+
+      - name: Build the iOS app for a device, unsigned
+        working-directory: apps
+        run: >
+          xcodebuild -project Max.xcodeproj -scheme MaxIOS
+          -destination 'generic/platform=iOS' -configuration Debug
+          CODE_SIGNING_ALLOWED=NO build
+
   # The UI suites run as two jobs on two macOS runners (task 115), so the wall
   # time is the slower platform instead of the sum. Each job builds only its own
   # scheme with build-for-testing and then runs its phases with
