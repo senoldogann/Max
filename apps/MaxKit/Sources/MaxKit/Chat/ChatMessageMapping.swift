@@ -25,6 +25,12 @@ public func chatMessage(from message: MessageOut) throws -> ChatMessage {
     try chatMessage(from: message, locale: .current)
 }
 
+/// A stored chat as the chat shows it: every message mapped, then every
+/// question's answer folded in from the owner message that follows it.
+public func chatMessages(from stored: [MessageOut], locale: Locale = .current) throws -> [ChatMessage] {
+    foldAnswers(in: try stored.map { try chatMessage(from: $0, locale: locale) })
+}
+
 public func chatMessage(from message: MessageOut, locale: Locale) throws -> ChatMessage {
     let role: ChatMessage.Role
     switch message.role {
@@ -32,11 +38,15 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     case "assistant": role = .assistant
     default: throw ChatMappingError.unknownRole(message.role)
     }
-    // Cards are drawn only from the envelope this build knows; anything else
-    // (or a newer schema) leaves the reply as its text, which says it all.
+    // Cards and questions are drawn only from the envelope this build knows;
+    // anything else (or a newer schema) leaves the reply as its text, which
+    // says it all.
     let cards = cardLists(from: message)
+    let questions = askQuestions(from: message)
     let storedText = message.textKind?.text(locale: locale) ?? message.text
-    let text = cards.isEmpty ? storedText : textWithoutCardFallback(storedText, cardLists: cards)
+    let text = textWithoutItemFallback(
+        storedText, fallbacks: cards.map(\.fallback) + questions.map(\.fallback)
+    )
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
         role: role,
@@ -53,6 +63,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.runID = message.runID
     mapped.runState = message.runState
     mapped.cardLists = cards
+    mapped.questions = questions
     return mapped
 }
 

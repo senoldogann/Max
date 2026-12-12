@@ -43,7 +43,7 @@ extension ChatSession {
         do {
             _ = try round.server.get()
             opened = try round.opened.get()
-            connection = .connected(try (opened?.messages ?? []).map(chatMessage(from:)))
+            connection = .connected(try chatMessages(from: opened?.messages ?? []))
         } catch {
             opened = nil
             connection = isConnectionError(error)
@@ -112,7 +112,7 @@ extension ChatSession {
                     "Couldn't read the chat's approval mode: \(ownerFacingErrorText(for: failure), privacy: .public)"
                 )
             }
-            let messages = try fetched.opened.messages.map(chatMessage(from:))
+            let messages = try chatMessages(from: fetched.opened.messages)
             detachReply()
             stopSpeaking()
             conversationID = id
@@ -203,7 +203,7 @@ func loadedChatCache(from store: ChatCacheStore) -> LoadedChatCache {
     }
     guard case .cache(let cache) = load else { return LoadedChatCache(load: load, messages: nil) }
     do {
-        return LoadedChatCache(load: load, messages: try cache.messages.map(chatMessage(from:)))
+        return LoadedChatCache(load: load, messages: try chatMessages(from: cache.messages))
     } catch {
         chatCacheLogger.warning(
             "Couldn't map the cached chat: \(ownerFacingErrorText(for: error), privacy: .public)"

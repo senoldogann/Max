@@ -33,12 +33,14 @@ def test_present_items_puts_one_entry_on_the_run() -> None:
     assert result.text == "2 cards presented."
     items = run.activity.items()
     assert len(items) == 1
-    assert items[0].id.startswith("call_")
-    assert [card.url for card in items[0].cards] == [
+    item = items[0]
+    assert isinstance(item, CardsItem)
+    assert item.id.startswith("call_")
+    assert [card.url for card in item.cards] == [
         "https://shop.example/1",
         "https://shop.example/2",
     ]
-    assert "Sony WH-1000XM5" in items[0].fallback
+    assert "Sony WH-1000XM5" in item.fallback
 
 
 def test_a_call_takes_one_to_eight_cards() -> None:
@@ -54,7 +56,9 @@ def test_a_reply_holds_at_most_twenty_cards() -> None:
         assert _call(run, {"items": [_card() for _ in range(8)]}).is_error is False
     assert _call(run, {"items": [_card() for _ in range(8)]}).is_error is True
     assert _call(run, {"items": [_card() for _ in range(4)]}).is_error is False
-    assert sum(len(item.cards) for item in run.activity.items()) == 20
+    assert (
+        sum(len(item.cards) for item in run.activity.items() if isinstance(item, CardsItem)) == 20
+    )
 
 
 def test_only_https_card_urls_are_accepted() -> None:

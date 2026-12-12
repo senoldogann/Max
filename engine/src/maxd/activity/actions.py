@@ -45,8 +45,10 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
-    # Cards are part of the answer itself, so a run that shows them replied.
+    # Cards and a question are part of the answer itself, so a run that
+    # shows them replied.
     "present_items": "replied",
+    "ask_owner": "replied",
 }
 
 

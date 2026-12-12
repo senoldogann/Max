@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
+from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
@@ -152,6 +153,7 @@ def _tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(PresentItems().registry())
+        .combined(AskOwner().registry())
     )
 
 

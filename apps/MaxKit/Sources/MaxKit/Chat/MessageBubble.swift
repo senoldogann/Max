@@ -18,16 +18,34 @@ public struct MessageBubble: View {
 
     private let message: ChatMessage
     private let popsIn: Bool
+    /// The question the Mac number keys can answer, when this reply holds it;
+    /// every other question draws no number.
+    private let numberedQuestionID: String?
+    private let onChooseQuestion: (AskQuestion, QuestionOption) -> Void
     private let onPopped: () -> Void
 
-    public init(_ message: ChatMessage, popsIn: Bool = false, onPopped: @escaping () -> Void = {}) {
+    public init(
+        _ message: ChatMessage,
+        popsIn: Bool = false,
+        numberedQuestionID: String? = nil,
+        onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
+        onPopped: @escaping () -> Void = {}
+    ) {
         self.message = message
         self.popsIn = popsIn
+        self.numberedQuestionID = numberedQuestionID
+        self.onChooseQuestion = onChooseQuestion
         self.onPopped = onPopped
     }
 
+    /// Whether the reply draws anything beside its text, and so needs the
+    /// whole lane width and separate children for VoiceOver.
+    private var hasItems: Bool {
+        !message.cardLists.isEmpty || !message.questions.isEmpty
+    }
+
     public var body: some View {
-        ChatBubbleLane(trailing: message.role.isOwner, fullWidth: !message.cardLists.isEmpty) {
+        ChatBubbleLane(trailing: message.role.isOwner, fullWidth: hasItems) {
             bubble
         }
         .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
@@ -37,9 +55,10 @@ public struct MessageBubble: View {
             withAnimation(.spring(duration: 0.35)) { popped = true }
             onPopped()
         }
-        // A card is its own button, so a bubble that carries cards keeps its
-        // children separate; a text-only bubble still reads as one element.
-        .accessibilityElement(children: message.cardLists.isEmpty ? .combine : .contain)
+        // A card and an option are their own buttons, so a bubble that carries
+        // items keeps its children separate; a text-only bubble still reads as
+        // one element.
+        .accessibilityElement(children: hasItems ? .contain : .combine)
     }
 
     private var bubble: some View {
@@ -50,10 +69,18 @@ public struct MessageBubble: View {
             ForEach(message.cardLists) { list in
                 CardsBlock(list)
             }
+            ForEach(message.questions) { question in
+                QuestionBlock(
+                    question,
+                    showsNumberHints: question.id == numberedQuestionID
+                ) { option in
+                    onChooseQuestion(question, option)
+                }
+            }
         }
         // The lane already caps a text bubble at 88% of the column, so only a
-        // bubble with cards takes the whole width the cards need.
-        .frame(maxWidth: message.cardLists.isEmpty ? nil : .infinity, alignment: .leading)
+        // bubble with items takes the whole width they need.
+        .frame(maxWidth: hasItems ? .infinity : nil, alignment: .leading)
         .multilineTextAlignment(.leading)
         .textSelection(.enabled)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -132,5 +159,6 @@ extension MessageBubble: Equatable {
     /// message's id.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
+            && lhs.numberedQuestionID == rhs.numberedQuestionID
     }
 }

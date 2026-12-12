@@ -114,7 +114,7 @@ extension ChatSession {
             if !transcript.isRunning, let id = conversationID {
                 do {
                     let stored = try await client.messages(conversationID: id)
-                    transcript = .idle(messages: try stored.map(chatMessage(from:)))
+                    transcript = .idle(messages: try chatMessages(from: stored))
                     restorePendingBubbles()
                     reloaded = true
                 } catch {
