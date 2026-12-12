@@ -52,7 +52,8 @@ schedule write carries the Memory category for that check (only while tainted; u
 no category of their own), so a Memory Block refuses it. Their card shows the full text that will be stored
 (the goal title and progress note, the schedule prompt), so the owner sees what an injected page is trying
 to save; a tainted write whose text does not fit the card whole (280 characters per field, one line with
-single spaces, no hidden or control characters) is refused before any card, memory writes included. Such
+single spaces, no hidden or control characters) is refused before any card, memory writes included; a
+whole-file memory write is held to that line by line, its removed lines to the length only. Such
 an approval can be allowed only where the whole text is shown: its notification offers Open and Deny only,
 never Allow from the summary alone, and the approvals lists a notification opens show the card's detail
 rows in full before their Allow.

@@ -59,7 +59,19 @@ are refused, as is U+FE0E; country flags, skin tones and plain emoji pass. White
 rule (round 3): the card collapses every whitespace run to one space, so while tainted the stored text
 must be exactly what the card shows -- one line, single spaces between words, nothing at either end -- and
 a multi-line note or schedule prompt is refused, with the refusal telling the model to write one line
-with single spaces; that cost is accepted too. Every prompt read of SOUL.md and MEMORY.md strips the
+with single spaces; that cost is accepted too. A tainted whole-file `memory_write` holds each added line
+to that rule by itself, checks removed lines by length only (they are never stored, so an indented, a
+double-space or a U+FE0F line can be removed or replaced), and refuses new content with a whitespace-only
+line the old content does not have or a line separator other than a newline (U+2028, U+2029, VT, FF,
+FS, GS, RS, NEL, or a CR the old content does not already have on that line), because the card's diff
+never shows those (round 4, `maxd.approvals.card_fit`). A conversation that is not tainted keeps the rule
+memory had before taint: a SOUL.md change must fit the card with its added lines compared
+whitespace-collapsed (hidden and control characters still refused) and its removed lines by length;
+MEMORY.md, `memory_append`, goal and schedule writes are not checked. Each refusal names its reason. The
+prompt copy strips more than it shows, so a MEMORY.md rewrite from it (untainted, no card) or the nightly
+tidy drops the hidden and category-C characters from the file on disk without the owner seeing it: ❤️
+becomes ❤, and private-use characters and emoji newer than the engine's Unicode version are lost. Both
+keep a backup of the file they replace. Every prompt read of SOUL.md and MEMORY.md strips the
 hidden set -- the system prompt copy strips Unicode category C as well, except newline and tab -- so text
 stored before this check, or written by hand, cannot carry it into a later chat either. A stored-text
 approval (memory, goal and schedule writes, the SOUL.md write among them) has no Allow action on a

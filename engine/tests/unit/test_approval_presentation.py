@@ -3,12 +3,11 @@
 import pytest
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.card_fit import change_fits_card, stored_text_fits_card
 from maxd.approvals.presentation import (
     approval_presentation,
-    change_fits_card,
     presentation_from_stored,
     presentation_json,
-    stored_text_fits_card,
 )
 from maxd.approvals.types import ApprovalCategory
 from maxd.hidden_text import is_hidden_character

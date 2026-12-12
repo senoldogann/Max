@@ -22,7 +22,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.approvals.presentation import stored_text_fits_card
+from maxd.approvals.card_fit import stored_text_fits_card
 from maxd.schedules.models import (
     Cron,
     GoalSpec,

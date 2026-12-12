@@ -11,12 +11,13 @@ A memory write is the exception: the owner approves the text itself, so its
 card shows that text, or a short diff for a rewrite, bounded. A goal or
 schedule write is the other: its card shows the text that will be stored,
 and a tainted write whose text does not fit the card whole is refused
-before the gate (``stored_text_fits_card``, task 319).
+before the gate (``maxd.approvals.card_fit``, task 319).
 """
 
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
 from maxd.approvals.summary import clean_label, punycode_host
 from maxd.approvals.types import (
     ApprovalCategory,
@@ -27,9 +28,8 @@ from maxd.approvals.types import (
     icon_of,
     title_key_of,
 )
-from maxd.hidden_text import is_hidden_character
 from maxd.json_types import JsonObject, JsonValue
-from maxd.memory.diff import LineChange, LineCounts, change_counts
+from maxd.memory.diff import LineCounts, change_counts
 
 _MAIL_HOSTS = frozenset(
     {"mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com"}
@@ -46,8 +46,6 @@ _CATEGORY_LABELS = {
     "system_settings": "System settings",
     "run_commands": "Run commands",
 }
-#: Stored rows are read back cut to 300 characters, so a card row stays under it.
-_EXCERPT_LIMIT = 280
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,41 +149,9 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
 
 
 def _excerpt(text: str) -> str:
-    """Text for a card row, cleaned and cut to ``_EXCERPT_LIMIT`` with an ellipsis."""
-    flat = clean_label(text, _EXCERPT_LIMIT + 1)
-    return flat if len(flat) <= _EXCERPT_LIMIT else flat[: _EXCERPT_LIMIT - 1] + "…"
-
-
-def _joined(lines: tuple[str, ...]) -> str:
-    return " / ".join(lines)
-
-
-def stored_text_fits_card(text: str) -> bool:
-    """True when a card row shows ``text`` whole, hiding nothing.
-
-    The cleaned row must fit the excerpt limit and equal the text
-    exactly: ``clean_label`` drops control and format characters and
-    collapses whitespace runs to one space, and a text whose cleaning
-    changed anything could hide characters the owner never sees (task
-    319). Default-ignorable and blank-rendering characters in other
-    categories survive ``clean_label``, so the shared hidden rule
-    refuses them too (round 2; U+FE0F emoji refused while tainted, an
-    accepted cost). Whitespace likewise (round 3): one line, single
-    U+0020 spaces between words, nothing at either end.
-    """
-    if any(is_hidden_character(char) for char in text):
-        return False
-    if text != " ".join(text.split()):
-        return False
-    cleaned = clean_label(text, _EXCERPT_LIMIT + 1)
-    return len(cleaned) <= _EXCERPT_LIMIT and cleaned == text
-
-
-def change_fits_card(change: LineChange | LineCounts) -> bool:
-    """True when the card shows every added and removed line in full, uncut."""
-    if isinstance(change, LineCounts):
-        return False
-    return all(stored_text_fits_card(_joined(lines)) for lines in (change.added, change.removed))
+    """Text for a card row, cleaned and cut to ``EXCERPT_LIMIT`` with an ellipsis."""
+    flat = clean_label(text, EXCERPT_LIMIT + 1)
+    return flat if len(flat) <= EXCERPT_LIMIT else flat[: EXCERPT_LIMIT - 1] + "…"
 
 
 def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
@@ -197,8 +163,8 @@ def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
         return (_row("Change", change_counts(change)),)
     return (
         _row("Change", change_counts(change)),
-        _row("Adds", _excerpt(_joined(change.added))),
-        _row("Removes", _excerpt(_joined(change.removed))),
+        _row("Adds", _excerpt(joined_lines(change.added))),
+        _row("Removes", _excerpt(joined_lines(change.removed))),
     )
 
 
