@@ -292,6 +292,29 @@ def test_a_new_policy_category_must_inherit() -> None:
     assert _failure_names(_manifest(), now) == {"new category run_commands (inherit)"}
 
 
+def test_only_the_new_engines_starter_idea_may_appear() -> None:
+    """Found on the Mac (task 364 round 3): the new engine offers its
+    morning summary starter at start and the stable build has none, so
+    "ideas unchanged" turned a clean upgrade red."""
+    starter: dict[str, _Json] = {
+        "id": "idea-starter",
+        "title": "Sabah özeti",
+        "kind": "schedule",
+        "cron": upgrade_checks.STARTER_IDEA_CRON,
+    }
+    offered = copy.deepcopy(_manifest())
+    offered.ideas.append(starter)
+    checks = upgrade_checks.manifest_checks(_manifest(), offered)
+    assert [check.name for check in checks if not check.ok] == []
+    assert [check.name for check in checks].count(upgrade_checks.STARTER_IDEA_CHECK) == 1
+    other = copy.deepcopy(offered)
+    other.ideas.append({"id": "idea-other", "title": "Other", "kind": "chat", "cron": None})
+    assert _failure_names(_manifest(), other) == {"ideas unchanged"}
+    twice = copy.deepcopy(offered)
+    twice.ideas.append(dict(starter, id="idea-starter-2"))
+    assert _failure_names(_manifest(), twice) == {"ideas unchanged"}
+
+
 def test_the_manifest_round_trips_and_refuses_an_unknown_version() -> None:
     manifest = _manifest()
     restored = upgrade_manifest.manifest_from_json(upgrade_manifest.manifest_to_json(manifest))
