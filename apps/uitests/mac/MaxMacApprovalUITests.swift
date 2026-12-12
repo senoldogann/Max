@@ -54,7 +54,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         assertText(Self.allowedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app).exists,
-            "denied text appeared after Allow"
+            "denied text appeared after Allow. Accessibility tree:\n\(app.debugDescription)"
         )
     }
 
@@ -91,7 +91,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         assertText(Self.deniedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app).exists,
-            "allowed text appeared after Deny"
+            "allowed text appeared after Deny. Accessibility tree:\n\(app.debugDescription)"
         )
     }
 

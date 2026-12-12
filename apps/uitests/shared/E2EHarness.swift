@@ -109,7 +109,9 @@ enum E2EHarness {
     /// With `dark`, `-appearance dark` pins the app's own appearance mode
     /// (the legacy defaults key `AppearanceSettingsStore` migrates into
     /// its settings on first launch), so the variant does not depend on
-    /// the simulator or system appearance.
+    /// the simulator or system appearance. The Mac app launches without
+    /// the windows of an earlier launch (`withoutWindowRestoration`), and
+    /// the launch fails unless its main window is the only one.
     static func launch(dataDirectory: String, dark: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         pointAtTestMaxd(app, dataDirectory: dataDirectory)
@@ -121,7 +123,13 @@ enum E2EHarness {
         if dark {
             app.launchArguments += ["-appearance", "dark"]
         }
+        #if os(macOS)
+            app.launchArguments += withoutWindowRestoration
+        #endif
         app.launch()
+        #if os(macOS)
+            assertOnlyMainWindow(in: app)
+        #endif
         return app
     }
 

@@ -332,7 +332,9 @@ final class MaxMacPairingUITests: XCTestCase {
             "-AppleLocale", locale,
             "-onboardingDismissed", "YES",
         ]
+        app.launchArguments += E2EHarness.withoutWindowRestoration
         app.launch()
+        E2EHarness.assertOnlyMainWindow(in: app)
         return app
     }
 

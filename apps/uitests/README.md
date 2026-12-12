@@ -296,7 +296,10 @@ a localized label (`E2EHarness.ID` lists them with the file that sets
 each one). Text lookups are left only for what the scripted provider and
 the fixtures write: replies, idea titles and the approval's control and
 site. The Mac launch also
-passes `-onboardingDismissed YES` so the first-launch window stays closed.
+passes `-onboardingDismissed YES` so the first-launch window stays closed,
+and `-ApplePersistenceIgnoreState YES` so macOS restores no window of an
+earlier launch; every launch then fails unless the main window is the only
+one (`E2EHarness.assertOnlyMainWindow`).
 
 ## Known limits
 

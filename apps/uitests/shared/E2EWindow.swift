@@ -2,9 +2,37 @@
     import AppKit
     import XCTest
 
-    /// Where the Mac app's main window sits on the runner's screen.
+    /// Which windows the Mac app launches with, and where the main one sits
+    /// on the runner's screen.
     @MainActor
     extension E2EHarness {
+
+        /// Launch arguments that stop macOS from restoring the windows of an
+        /// earlier launch.
+        ///
+        /// XCUITest ends the app with a kill, and the saved window state can
+        /// then still list a window the test had closed. On CI run
+        /// 49008014312 (PR #253) the report window came back in front of the
+        /// chat and kept the keyboard focus, and a second main window stayed
+        /// on "Max is not running" after the first had recovered. With this
+        /// argument AppKit starts without the saved state and leaves it
+        /// untouched.
+        static let withoutWindowRestoration = ["-ApplePersistenceIgnoreState", "YES"]
+
+        /// The app launched with exactly one window, the main one. A window
+        /// from an earlier launch fails here by name, instead of failing a
+        /// later step on keyboard focus or on another chat's text.
+        static func assertOnlyMainWindow(in app: XCUIApplication) {
+            let main = app.windows.matching(NSPredicate(format: "identifier BEGINSWITH 'main'")).firstMatch
+            XCTAssertTrue(
+                main.waitForExistence(timeout: 20),
+                "no main window after launch. Accessibility tree:\n\(app.debugDescription)"
+            )
+            XCTAssertEqual(
+                app.windows.count, 1,
+                "the app launched with more than its main window. Accessibility tree:\n\(app.debugDescription)"
+            )
+        }
 
         /// The main window lies inside the main display's visible frame (no
         /// part under the Dock or past the bottom), so every control in it
