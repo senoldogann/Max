@@ -341,16 +341,6 @@
         }
       }
     },
-    "Finished scheduled work shows up here." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biten zamanlanmış işler burada görünür."
-          }
-        }
-      }
-    },
     "This scheduled run failed." : {
       "localizations" : {
         "en" : {
@@ -579,16 +569,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max seni bekliyor"
-          }
-        }
-      }
-    },
-    "Max suggests work here from your goals." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max hedeflerine göre burada iş önerir."
           }
         }
       }

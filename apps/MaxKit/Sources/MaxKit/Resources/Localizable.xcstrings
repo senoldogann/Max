@@ -3035,22 +3035,6 @@
         }
       }
     },
-    "Nothing yet. Ask Max something." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing yet. Ask Max something."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Henüz bir şey yok. Max’e bir şey sor."
-          }
-        }
-      }
-    },
     "Once" : {
       "localizations" : {
         "en" : {
@@ -3473,22 +3457,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gönder"
-          }
-        }
-      }
-    },
-    "Shared browser" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shared browser"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paylaşılan tarayıcı"
           }
         }
       }
