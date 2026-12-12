@@ -100,7 +100,10 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   Max never installs an engine that knows fewer migrations (`maxd --schema-version`) than the database's
   `PRAGMA user_version`; the refusal is logged in `engine-install.log` and the running engine stays.
   After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
-  engine without starting the owner's daemon or using a real provider.
+  engine without starting the owner's daemon or using a real provider. Before a release, also run
+  `apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/NEW.app`, where OLD is built from the newest
+  `stable-YYYYMMDD` tag (a build installed on the owner's Mac) by the same script that built NEW: it seeds
+  OLD with real-shaped data through its public API and checks the upgrade loses none of it (task 364).
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.
 
 To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.

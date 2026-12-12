@@ -9,38 +9,30 @@ app="$(cd "$app" && pwd)"
 uv="$app/Contents/Helpers/uv"
 source="$app/Contents/Resources/engine"
 scratch="$(mktemp -d)"
-pid=
+# shellcheck source=install-smoke-lib.sh
+source "$repo/apps/scripts/install-smoke-lib.sh"
+smoke_setup
 cleanup() {
-    stop_daemon
+    stop_engine
     rm -rf "$scratch"
 }
-stop_daemon() {
-    if [[ -n "$pid" ]]; then
-        kill "$pid" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
-        pid=
-    fi
-}
 trap cleanup EXIT
-home="$scratch/test home"
-root="$home/Library/Application Support/Max"
-engine="$root/engine"
-python="$engine/.venv/bin/python"
-mkdir -p "$root" "$scratch/logs"
 
-# Products and the smoke run exactly the same Swift command builder, layout and decision.
-kit="$repo/apps/MaxKit/Sources/MaxKit/Agent"
-swiftc "$kit/EngineInstallCommand.swift" "$kit/EngineInstallLayout.swift" "$kit/EngineBuild.swift" \
-    "$kit/EngineSchemaGuard.swift" "$kit/EngineDatabaseSchema.swift" \
-    "$repo/apps/scripts/EngineInstallSmoke.swift" -o "$scratch/install"
+compile_install_helper
 "$uv" --version
 
 expect_install() {
     local output
-    output="$("$scratch/install" "$uv" "$1" "$home" "$root")"
+    output="$(run_install "$uv" "$1")"
     [[ "$output" == "$2 $3" ]] || { echo "error: expected '$2 $3', got '$output'" >&2; exit 1; }
     [[ "$(cat "$engine/.max-version")" == "$3" ]] || { echo "error: receipt is not $3" >&2; exit 1; }
     echo "Updater decision: $output"
+    # The helper leaves an installed tree pending, as the app does until
+    # its health verdict; this smoke's verdict is the checks below, and
+    # the next decision needs a settled tree.
+    if [[ "$2" == installed ]]; then
+        finish_install
+    fi
 }
 
 installed_build() {
@@ -55,39 +47,14 @@ expect_install "$source" installed "$first"
 "$python" --version
 test -x "$engine/.venv/bin/maxd"
 
-# Reserve distinct loopback ports for the fixture; production keeps 8770/8771.
-read -r port tailnet < <("$python" - <<'PY'
-import socket
-with socket.socket() as primary, socket.socket() as secondary:
-    primary.bind(("127.0.0.1", 0))
-    secondary.bind(("127.0.0.1", 0))
-    print(primary.getsockname()[1], secondary.getsockname()[1])
-PY
-)
-env -i HOME="$home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" MAX_DATA_DIR="$root" \
-    MAX_LOG_DIR="$scratch/logs" MAX_PROVIDER=opencode-go MAX_TAILNET_PORT="$tailnet" \
-    "$python" - "$port" "$engine/.venv/bin/maxd" >"$scratch/daemon.log" 2>&1 <<'PY' &
-import os
-import runpy
-import sys
-from dataclasses import replace
-from unittest.mock import patch
-from maxd.settings import Settings
-
-settings = replace(Settings.load(os.environ), port=int(sys.argv[1]))
-with patch.object(Settings, "load", return_value=settings):
-    runpy.run_path(sys.argv[2], run_name="__main__")
-PY
-pid=$!
-endpoint="http://127.0.0.1:$port"
-verified=
-for _ in $(seq 1 60); do
-    if kill -0 "$pid" 2>/dev/null && [[ -s "$root/local-device-token" ]] \
-        && health="$(curl --noproxy '*' -fsS --max-time 1 "$endpoint/v1/health" 2>/dev/null)"; then
-        version="$(curl --noproxy '*' -fsS --max-time 1 \
-            -H "Authorization: Bearer $(cat "$root/local-device-token")" "$endpoint/v1/version")"
-        published="$(/usr/bin/awk -F '"' '/^version = "/ { print $2; exit }' "$engine/pyproject.toml")"
-        "$python" - "$health" "$version" "$published" "$first" <<'PY'
+reserve_ports
+start_engine ""
+wait_health
+health="$(curl --noproxy '*' -fsS --max-time 1 "$endpoint/v1/health")"
+version="$(curl --noproxy '*' -fsS --max-time 1 \
+    -H "Authorization: Bearer $(cat "$root/local-device-token")" "$endpoint/v1/version")"
+published="$(/usr/bin/awk -F '"' '/^version = "/ { print $2; exit }' "$engine/pyproject.toml")"
+"$python" - "$health" "$version" "$published" "$first" <<'PY'
 import json
 import sys
 health, version = map(json.loads, sys.argv[1:3])
@@ -99,19 +66,10 @@ print(
     f" build {version['engine_build']}; API {version['api_version']}"
 )
 PY
-        cmp "$root/SOUL.md" "$engine/src/maxd/defaults/SOUL.md"
-        cmp "$root/MEMORY.md" "$engine/src/maxd/defaults/MEMORY.md"
-        echo "Both packaged memory templates seeded; no live provider call."
-        verified=1
-        break
-    fi
-    sleep 0.25
-done
-if [[ -z "$verified" ]]; then
-    cat "$scratch/daemon.log" >&2
-    exit 1
-fi
-stop_daemon
+cmp "$root/SOUL.md" "$engine/src/maxd/defaults/SOUL.md"
+cmp "$root/MEMORY.md" "$engine/src/maxd/defaults/MEMORY.md"
+echo "Both packaged memory templates seeded; no live provider call."
+stop_engine
 
 # The same bundle again is a no-op: the engine directory is not replaced.
 tree="$(stat -f %i "$engine")"
@@ -149,7 +107,7 @@ printf '\n# install-smoke: engine older than the database\n' >> "$older/src/maxd
 third="$(/bin/bash "$repo/apps/scripts/engine_build_id.sh" "$older")"
 printf '%s\n' "$third" > "$older/src/maxd/build-id"
 tree="$(stat -f %i "$engine")"
-output="$("$scratch/install" "$uv" "$older" "$home" "$root")"
+output="$(run_install "$uv" "$older")"
 [[ "$output" == "refused $third $schema $((schema + 1))" ]] \
     || { echo "error: expected a refusal of $third, got '$output'" >&2; exit 1; }
 [[ "$(stat -f %i "$engine")" == "$tree" && "$(cat "$engine/.max-version")" == "$second" ]] \

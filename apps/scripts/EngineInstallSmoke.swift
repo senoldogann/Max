@@ -1,6 +1,8 @@
-// Compiled with the MaxKit Agent files install-smoke.sh lists; not part of Max.app. It makes the
-// updater's install decision, runs its uv commands and schema guard and switches the tree, but
-// never launchctl, so the owner's agent is not touched.
+// Compiled with the MaxKit Agent files install-smoke-lib.sh lists; not part of Max.app. It
+// makes the updater's install decision, runs its uv commands and schema guard, backs the
+// database up, writes the install marker and switches the tree, but never launchctl, so the
+// owner's agent is not touched. An installed tree stays pending until the caller runs the
+// finish form after its health verdict, the app's order (task 364).
 import Darwin
 import Foundation
 
@@ -8,6 +10,13 @@ import Foundation
 struct EngineInstallSmoke {
     static func main() throws {
         let arguments = CommandLine.arguments
+        if arguments.count == 3, arguments[1] == "finish" {
+            let layout = EngineInstallLayout(root: URL(fileURLWithPath: arguments[2]))
+            try layout.finish()
+            try layout.clearInstallMarker()
+            print("finished")
+            return
+        }
         precondition(arguments.count == 5, "usage: smoke <uv> <bundled engine> <home> <data root>")
         let uv = URL(fileURLWithPath: arguments[1])
         let source = URL(fileURLWithPath: arguments[2])
@@ -40,8 +49,18 @@ struct EngineInstallSmoke {
             return
         }
         try layout.prepare(stage, build: build)
+        // The app's order with the engine stopped: database backup and
+        // its receipt, the install marker, then the switch. The tree
+        // stays pending until the caller's health verdict and finish.
+        if let backup = try EngineDatabaseBackup(root: layout.root)
+            .save(oldVersion: layout.build, now: Date())
+        {
+            try layout.recordDatabaseBackup(backup, in: stage)
+        }
+        try layout.writeInstallMarker(
+            EngineInstallMarker(build: build, databaseVersion: stored)
+        )
         try layout.activate(stage)
-        try layout.finish()
         print("installed \(build)")
     }
 
