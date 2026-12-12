@@ -32,6 +32,13 @@
 # simulator failed is reported as not run. The script ends with a summary
 # of all phases and fails unless every planned phase passed.
 #
+# A failed phase keeps what explains it: its app log, the test result bundle
+# of each xcodebuild run, and the maxd log of its data directory, in
+# UI_TEST_ARTIFACTS_DIR/<phase> (task 477; see ui-test-failed-artifacts.sh).
+# A passing phase keeps nothing, the run prints each kept folder with its
+# size, and the summary names it. The test maxd's device token is redacted
+# from everything kept before it can be uploaded.
+#
 # Mac: chat, approvals 120/30, ideas, permissions, pairing, offline, live,
 # recover, stopped. iOS: chat, approvals 120/30, ideas, permissions, recover.
 set -eu
@@ -138,6 +145,8 @@ stop_maxd() {
     wait "$maxd_script" 2>/dev/null || true
     maxd_script=""
   fi
+  # Before the data directory goes: a failed phase keeps its maxd log.
+  collect_phase_artifacts
   if [ -n "$data_dir" ]; then
     # Print what maxd said before the only copy goes with the data directory:
     # the job log is where this was read from before (round 2, finding 1).
@@ -311,11 +320,18 @@ build_ios() {
 }
 
 # ui_test <scheme> <destination> [xcodebuild arguments...]: one test run
-# against the one build, so no invocation compiles or links anything.
+# against the one build, so no invocation compiles or links anything. With a
+# phase folder, the run writes its result bundle there under a fresh name:
+# one phase can run several invocations, and a taken bundle path fails the
+# run.
 ui_test() {
   ui_scheme=$1
   ui_destination=$2
   shift 2
+  if [ -n "$phase_artifacts" ]; then
+    ui_bundle=$(mktemp -d "$phase_artifacts/run.XXXXXX")
+    set -- -resultBundlePath "$ui_bundle/result.xcresult" "$@"
+  fi
   xcodebuild test-without-building \
     -project Max.xcodeproj -scheme "$ui_scheme" \
     -destination "$ui_destination" "$@"
@@ -356,10 +372,11 @@ run_pairing() {
 }
 
 # The phase functions live in their own file, the phase recorder in another,
-# and the start wait in a third, sourced here so the helpers above and the
-# dispatch below stay in one place.
+# what a failed phase keeps in a third, and the start wait in a fourth,
+# sourced here so the helpers above and the dispatch below stay in one place.
 . "$apps_dir/scripts/ui-test-maxd-wait.sh"
 . "$apps_dir/scripts/ui-test-phases-record.sh"
+. "$apps_dir/scripts/ui-test-failed-artifacts.sh"
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
 
 planned_phases=0

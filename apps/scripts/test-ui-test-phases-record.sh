@@ -4,12 +4,16 @@
 # recorded as failed even though later commands in it would succeed. Also
 # checks ui-test-maxd-wait.sh: a maxd that stays silent gives up after its
 # seconds with the tail of its log, and one that is gone says it exited.
+# Also checks ui-test-failed-artifacts.sh: a failed phase keeps its app log,
+# maxd log and diagnostics with the device token redacted, a passing phase
+# keeps nothing, and the summary names a failed phase's folder.
 # Runs no UI test and starts nothing. Usage: apps/scripts/test-ui-test-phases-record.sh
 set -eu
 
 scripts_dir=$(cd "$(dirname "$0")" && pwd)
 . "$scripts_dir/ui-test-phases-record.sh"
 . "$scripts_dir/ui-test-maxd-wait.sh"
+. "$scripts_dir/ui-test-failed-artifacts.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ui-phases-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -219,11 +223,81 @@ outer_late=$(wait_for_start_script $$ 1 "$work/slow.log" false 2>&1) || true
 check_text "an outer wait that runs out of time prints the log itself" \
   "$outer_late" "maxd: starting" "printed above"
 
+# What a failed phase keeps (task 477): its app log, the app's diagnostics
+# trail and maxd's log, and never the test maxd's device token. The plain
+# capture functions are replaced here because `log` and the apps exist only
+# on a Mac; everything a run can break stays under test.
+UI_TEST_ARTIFACTS_DIR="$work/artifacts"
+export UI_TEST_ARTIFACTS_DIR
+app_log_to() { printf 'GET /v1/policy with token %s\n' "${test_token:-none}" >"$1"; }
+app_diagnostics_to() { printf '{"kind":"http","error_code":"url_-1005"}\n' >"$1"; }
+test_token=token-abc123
+data_dir="$work/phase-data"
+mkdir -p "$data_dir"
+printf 'token-abc123\n' >"$data_dir/local-device-token"
+printf 'maxd: starting\n' >"$data_dir/maxd.log"
+
+check_file() {
+  if [ -f "$2" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: $2 is missing"
+    failures=$((failures + 1))
+  fi
+}
+
+check_absent() {
+  if [ -e "$2" ]; then
+    echo "FAIL $1: $2 is there"
+    failures=$((failures + 1))
+  else
+    echo "ok   $1"
+  fi
+}
+
+start_phase_artifacts failed-phase
+collect_phase_artifacts
+finish_phase_artifacts failed-phase failed 2>/dev/null
+kept="$work/artifacts/failed-phase"
+check_file "a failed phase keeps maxd's log" "$kept/maxd.log"
+check_file "a failed phase keeps the app's log" "$kept/app.log"
+check_file "a failed phase keeps the app's diagnostics" "$kept/app-diagnostics.json"
+check_text "the kept app log holds no device token" \
+  "$(cat "$kept/app.log")" "[redacted]" "token-abc123"
+
+start_phase_artifacts passed-phase
+collect_phase_artifacts
+finish_phase_artifacts passed-phase passed
+check_absent "a passing phase keeps nothing" "$work/artifacts/passed-phase"
+
+artifacts_summary="$work/artifact-summary"
+printf 'failed-phase\tfailed\tstatus 65\npassed-phase\tpassed\t\n' >"$artifacts_summary"
+check_text "the summary names a failed phase's folder" \
+  "$(summarise_phases "$artifacts_summary" 2 2>&1)" \
+  "; artifacts: $work/artifacts/failed-phase" "artifacts: $work/artifacts/passed-phase"
+
+keeps_a_file() {
+  printf 'run log\n' >"$phase_artifacts/run.log"
+  false
+}
+
+drops_a_file() {
+  printf 'run log\n' >"$phase_artifacts/run.log"
+  true
+}
+
+artifacts_run="$work/artifacts-run"
+: >"$artifacts_run"
+run_recorded_phase "$artifacts_run" "" kept keeps_a_file
+run_recorded_phase "$artifacts_run" "" dropped drops_a_file
+check_file "a failed phase's folder is kept" "$work/artifacts/kept/run.log"
+check_absent "a passing phase's folder is removed" "$work/artifacts/dropped"
+
 ran=$(wc -l <"$cleanups" | tr -d ' ')
-if [ "$ran" -eq 7 ]; then
+if [ "$ran" -eq 9 ]; then
   echo "ok   every phase that ran ran its cleanup"
 else
-  echo "FAIL cleanup ran $ran times, expected 7"
+  echo "FAIL cleanup ran $ran times, expected 9"
   failures=$((failures + 1))
 fi
 

@@ -90,6 +90,30 @@ directory prints the same log when it exits, just before it deletes it. The
 readiness check has a 2 s connect and total timeout, and
 `MAX_E2E_START_SECONDS` must be a whole number of seconds.
 
+## What a failed phase keeps
+
+A failed phase keeps what explains it in `UI_TEST_ARTIFACTS_DIR/<phase>`
+(default `${TMPDIR:-/tmp}/max-ui-artifacts`); a passing phase keeps nothing
+and its folder is removed. The folder holds (task 477):
+
+- `run.*/result.xcresult` — the result bundle of each `xcodebuild` run in
+  the phase, attachments and screenshots included.
+- `app.log` — the app's own unified log, cut to its subsystem
+  (`dev.senoldogan.max`) and to the last 30 minutes: `log show` on the Mac,
+  `simctl spawn … log show` on the Simulator.
+- `app-diagnostics.json` — the app's diagnostics trail. The app's client
+  writes the error code of a request that never got an answer there
+  (`error_code`, for example `url_-1005`), so a policy write that never
+  reached maxd is explained by this file, not by `maxd.log`.
+- `maxd.log` — maxd's own output for the phase, copied before the data
+  directory goes (the phase log is printed into the job log as well).
+
+The run prints each kept folder with its size, the summary names it, and the
+workflow uploads the root as `ui-test-artifacts-mac` or
+`ui-test-artifacts-ios` when the job fails. The test maxd's device token is
+redacted from every kept file before the upload, and the collection step
+says how many files it changed.
+
 On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
 `MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in
 test mode only (`MAX_TEST_MODE=1`), so a `MAX_PORT` left in the host
