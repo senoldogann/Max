@@ -8,6 +8,7 @@ from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING, cast
 
 from maxd.agent.local_time import LocalTimeUnavailable, system_locale
@@ -22,11 +23,14 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
+from maxd.diagnostics.current import write_line
+from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import (
     ChatMessage,
     Done,
     Error,
+    ErrorCode,
     McpConnection,
     Provider,
     ProviderPrompt,
@@ -209,29 +213,50 @@ async def _stream_run(
     prompt = plan.prompt()
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
+    started = perf_counter()
     events = provider.stream(prompt.history, prompt.system, mcp)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )
-    async with cleanup as stream:
-        async for event in stream:
-            if isinstance(event, Done):
-                # A private reply is committed later, in the shielded
-                # commit step (_commit_outcome), with the run's outcome.
-                return _Outcome(event, "".join(text), run.activity.items())
-            if isinstance(event, Error):
-                if plan.finish_private_reply is not None:
-                    event = Error(event.code, "The provider could not complete this job.")
-                return _Outcome(event, "")
-            kept = plan.keep(event)
-            if kept is None:
-                continue
-            await persist_event(store, run.run_id, kept)
-            if isinstance(kept, TextDelta):
-                text.append(kept.text)
-    return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
+    # One provider line per stream, whatever ends it. A raise gets the run's own code
+    # (execute_run's ``malformed`` or ``transient``); a stop, watchdog or shutdown
+    # cancel is ``interrupted``, and ``run_finalized`` says which of the three.
+    # A reply that the commit step rejects or cannot save leaves this line
+    # without a code: the provider answered, and ``run_finalized`` has the reason.
+    code: ErrorCode | None = None
+    try:
+        async with cleanup as stream:
+            async for event in stream:
+                if isinstance(event, Done):
+                    # A private reply is committed later, in the shielded
+                    # commit step (_commit_outcome), with the run's outcome.
+                    return _Outcome(event, "".join(text), run.activity.items())
+                if isinstance(event, Error):
+                    if plan.finish_private_reply is not None:
+                        event = Error(event.code, "The provider could not complete this job.")
+                    code = event.code
+                    return _Outcome(event, "")
+                kept = plan.keep(event)
+                if kept is None:
+                    continue
+                await persist_event(store, run.run_id, kept)
+                if isinstance(kept, TextDelta):
+                    text.append(kept.text)
+        code = "transient"
+        return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
+    except asyncio.CancelledError:
+        code = "interrupted"
+        raise
+    except TextJobInvalid:
+        code = "malformed"
+        raise
+    except Exception:
+        code = "transient"
+        raise
+    finally:
+        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))
 
 
 @dataclass(frozen=True, slots=True)

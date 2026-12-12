@@ -155,6 +155,91 @@ def test_stop_all_stops_queued_messages_of_every_chat(
     asyncio.run(scenario())
 
 
+def test_a_cancelled_stop_all_still_stops_its_snapshot_and_starts_nothing(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Task 470: cancelling the stop-everything request abandons only it.
+
+    Seen while fixing task 411: the loop resumed the queue from its
+    ``finally``, so a request cancelled while one stop was held let the
+    held chat's waiting message start once that stop finished, and the
+    chats the loop had not reached kept running. The remaining stops
+    finish shielded from the request's cancellation instead, as a
+    single stop's finalization already does.
+    """
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider({"a1", "b1"}, False, False)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        conversations = ConversationStore(settings.database_path)
+        x = conversations.create_conversation("x")
+        y = conversations.create_conversation("y")
+        entered = threading.Event()
+        release = threading.Event()
+        all_stopped = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        stopped: set[str] = set()
+        lock = threading.Lock()
+        original = RunStore.try_end_run
+        snapshot: set[str] = set()
+
+        def gated(store: RunStore, run_id: str, event: Error) -> bool:
+            if run_id == held[0]:
+                entered.set()
+                release.wait(HANG_GUARD_SECONDS)
+            result = original(store, run_id, event)
+            if result:
+                with lock:
+                    stopped.add(run_id)
+                    if stopped >= snapshot:
+                        loop.call_soon_threadsafe(all_stopped.set)
+            return result
+
+        monkeypatch.setattr(RunStore, "try_end_run", gated)
+        held: list[str] = []
+        try:
+            a1 = _accept(launcher, x.id, "a1")
+            a2 = _accept(launcher, x.id, "a2")
+            b1 = _accept(launcher, y.id, "b1")
+            b2 = _accept(launcher, y.id, "b2")
+            held.append(a1)
+            snapshot.update((a1, a2, b1, b2))
+            await asyncio.wait_for(provider.started("a1").wait(), HANG_GUARD_SECONDS)
+            await asyncio.wait_for(provider.started("b1").wait(), HANG_GUARD_SECONDS)
+            a2_completed = provider.completed("a2")
+            stop_all = asyncio.create_task(launcher.stop_all())
+            assert await asyncio.to_thread(entered.wait, HANG_GUARD_SECONDS)
+            stop_all.cancel()
+            outcome = await asyncio.gather(stop_all, return_exceptions=True)
+            assert isinstance(outcome[0], asyncio.CancelledError)
+            release.set()
+            # Whichever comes first decides: the waiting message starting
+            # (the bug) or every run in the snapshot reaching its stop.
+            waits = {
+                asyncio.create_task(a2_completed.wait()),
+                asyncio.create_task(all_stopped.wait()),
+            }
+            done, pending = await asyncio.wait(
+                waits, timeout=HANG_GUARD_SECONDS, return_when=asyncio.FIRST_COMPLETED
+            )
+            for wait in pending:
+                wait.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            assert done
+            assert sorted(provider.prompts) == ["a1", "b1"]
+            assert all_stopped.is_set()
+            await asyncio.gather(*launcher.tasks, return_exceptions=True)
+            for run_id in (a1, a2, b1, b2):
+                assert run_events(settings, run_id) == [("error", "interrupted")]
+        finally:
+            release.set()
+            provider.release_all()
+            await launcher.close()
+
+    asyncio.run(scenario())
+
+
 def test_close_with_a_queued_message_starts_nothing(tmp_path: Path) -> None:
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
