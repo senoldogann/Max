@@ -104,6 +104,7 @@ class RunLauncher:
         )
         self._closing = False
         self._stopping_all = 0
+        self._stop_alls: set[asyncio.Task[list[str]]] = set()
         self._blocked_logged: set[tuple[str, str]] = set()
 
     def _paused(self) -> bool:
@@ -181,7 +182,38 @@ class RunLauncher:
         nor retried by an advance that was already waiting to retry, and
         one ``StopAllIncomplete`` names the failed runs at the end. A
         later stop of a failed run retries it and advances its chat.
+
+        The loop is owned here, not by the request, and the caller awaits
+        it through a shield, as a single stop's finalization is: the
+        clients do not retry this request (the Mac menu bar shows the
+        error and refreshes its list; the iPhone has no stop-everything
+        caller, and the POST carries no timeout of its own), so a
+        cancelled request -- a disconnect, the system timeout -- must
+        not leave the rest of the snapshot running or let a waiting
+        message of a chat it had not reached start from the resume.
+        Cancelling abandons only the answer: the remaining stops
+        finish, and messages accepted after the snapshot start once
+        they have, as after an uncancelled stop everything.
         """
+        task = asyncio.create_task(self._stop_all_snapshot())
+        self._stop_alls.add(task)
+        task.add_done_callback(self._stop_all_done)
+        return await asyncio.shield(task)
+
+    def _stop_all_done(self, task: asyncio.Task[list[str]]) -> None:
+        self._stop_alls.discard(task)
+        if (
+            not task.cancelled()
+            and (error := task.exception()) is not None
+            and not isinstance(error, StopAllIncomplete)
+        ):
+            # A caller that was still waiting saw this failure; one that
+            # had already disconnected did not, so leave a record. The
+            # failed runs of a StopAllIncomplete are already logged one
+            # by one in the loop.
+            logger.error("stop_all_failed", exc_info=error)
+
+    async def _stop_all_snapshot(self) -> list[str]:
         stopped: list[str] = []
         failed: list[tuple[Run, Exception]] = []
         self._stopping_all += 1
@@ -490,6 +522,9 @@ class RunLauncher:
         # can end without ending its run task (the run had already
         # finished, or the finalization failed), so the next pass takes
         # that task: shutdown never returns with a run task still running.
+        # A stop everything still running is gathered too, so its
+        # remaining stops finish before shutdown returns; its resume is
+        # paused while closing, so it starts nothing.
         while True:
             finalizing = self._stopper.finalizing()
             run_tasks = tuple(
@@ -502,9 +537,13 @@ class RunLauncher:
             for task in watchdogs:
                 task.cancel()
             await asyncio.gather(
-                *run_tasks, *watchdogs, *self._stopper.active(), return_exceptions=True
+                *run_tasks,
+                *watchdogs,
+                *self._stopper.active(),
+                *self._stop_alls,
+                return_exceptions=True,
             )
-            if not self._stopper.active() and not self._run_tasks:
+            if not self._stopper.active() and not self._run_tasks and not self._stop_alls:
                 break
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here
