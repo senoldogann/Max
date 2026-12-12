@@ -166,9 +166,10 @@ def finish_chat_message(
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
             (run.id, data["type"], json.dumps(data), now),
         )
-    notify_run_changed(path, run.id)
-    # The chat's own end: the one line this run gets, as on every other path.
+    # The chat's own end: the one line this run gets, as on every other path,
+    # and before the notify, as in try_end_run.
     write_line(run_end_line(run.id, event, run.created_at, now))
+    notify_run_changed(path, run.id)
     return True
 
 

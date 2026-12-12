@@ -386,10 +386,11 @@ class RunStore:
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run.id, data["type"], json.dumps(data), now),
             )
-        notify_run_changed(self.database_path, run.id)
         # The natural end of a chat, scheduled or private run: the same single
         # place a stopped run ends, so a run has exactly one of these lines.
+        # Before the notify, as in try_end_run.
         write_line(run_end_line(run.id, event, run.created_at, now))
+        notify_run_changed(self.database_path, run.id)
         return True
 
     def finish_run(self, run_id: str, status: str) -> None:
