@@ -53,7 +53,7 @@ owns that work. This note leaves it alone:
 
 ## Today's model and its limits
 
-- `messages` (`engine/src/maxd/store/db.py`) holds `id`, `conversation_id`, `role`, `text`,
+- `messages` (`engine/src/maxd/store/migrations.py`) holds `id`, `conversation_id`, `role`, `text`,
   `created_at`, `run_id` and the two search columns. The assistant row is written once, at the end
   of the run (`engine/src/maxd/api/run_execute.py`). Nothing in the row says what the text means.
 - `CreateMessageBody` (`api/routes.py`) carries `text` and an optional `message_id`; `PUT

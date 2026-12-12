@@ -14,7 +14,8 @@ from maxd.providers.base import Error
 from maxd.run_error_detail import error_detail
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
-from maxd.store.db import MIGRATIONS, connect, initialize_database
+from maxd.store.db import connect, initialize_database
+from maxd.store.migrations import MIGRATIONS
 
 
 def test_a_preexisting_exact_title_stays_owner_text_on_migration(tmp_path: Path) -> None:

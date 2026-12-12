@@ -48,9 +48,9 @@ from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
-from maxd.store.db import MIGRATIONS
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
+from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
 
 logger = logging.getLogger(__name__)

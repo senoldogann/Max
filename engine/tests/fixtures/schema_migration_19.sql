@@ -1,0 +1,226 @@
+-- index approval_once_pending on approvals
+CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
+
+-- index approvals_run_status on approvals
+CREATE INDEX approvals_run_status ON approvals(run_id, status);
+
+-- index approvals_status_created on approvals
+CREATE INDEX approvals_status_created ON approvals(status, created_at);
+
+-- index messages_conversation_created on messages
+CREATE INDEX messages_conversation_created
+        ON messages(conversation_id, created_at, id);
+
+-- index messages_run_role on messages
+CREATE UNIQUE INDEX messages_run_role ON messages(run_id, role) WHERE run_id IS NOT NULL;
+
+-- index policy_challenges_device_expires on policy_challenges
+CREATE INDEX policy_challenges_device_expires
+        ON policy_challenges(device_id, expires_at);
+
+-- index problem_report_admissions_device_window on problem_report_admissions
+CREATE INDEX problem_report_admissions_device_window
+        ON problem_report_admissions(device_id, received_at);
+
+-- index problem_report_admissions_expiry on problem_report_admissions
+CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(received_at);
+
+-- index problem_reports_status_received on problem_reports
+CREATE INDEX problem_reports_status_received ON problem_reports(status, received_at);
+
+-- index run_events_run_id on run_events
+CREATE INDEX run_events_run_id ON run_events(run_id, id);
+
+-- index runs_conversation_created on runs
+CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
+
+-- index runs_status_conversation on runs
+CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
+
+-- index schedules_goal_id on schedules
+CREATE INDEX schedules_goal_id ON schedules(goal_id);
+
+-- index sqlite_autoindex_approvals_1 on approvals
+-- (implicit);
+
+-- index sqlite_autoindex_conversations_1 on conversations
+-- (implicit);
+
+-- index sqlite_autoindex_devices_1 on devices
+-- (implicit);
+
+-- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_messages_1 on messages
+-- (implicit);
+
+-- index sqlite_autoindex_policy_challenges_1 on policy_challenges
+-- (implicit);
+
+-- index sqlite_autoindex_problem_reports_1 on problem_reports
+-- (implicit);
+
+-- index sqlite_autoindex_runs_1 on runs
+-- (implicit);
+
+-- index sqlite_autoindex_schedules_1 on schedules
+-- (implicit);
+
+-- table approvals on approvals
+CREATE TABLE "approvals" (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        tool TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN (
+            'web_browsing', 'desktop_control', 'memory', 'payment', 'send',
+            'delete', 'system_settings'
+        )),
+        categories_json TEXT NOT NULL CHECK (
+            json_type(categories_json) = 'array'
+            AND json_array_length(categories_json) >= 1
+        ),
+        summary TEXT NOT NULL,
+        target_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied', 'expired')),
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id)
+    , decided_credential_kind TEXT
+        CHECK (decided_credential_kind IN ('bearer', 'device_proof')));
+
+-- table conversations on conversations
+CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        created_at TEXT NOT NULL
+    , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT);
+
+-- table devices on devices
+CREATE TABLE devices (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+    , kind TEXT NOT NULL DEFAULT 'local'
+        CHECK (kind IN ('local', 'paired')), pending_until REAL, tailscale_login TEXT, push_token TEXT, push_environment TEXT, name_set_by_owner INTEGER NOT NULL DEFAULT 0
+        CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT);
+
+-- table goals on goals
+CREATE TABLE goals (
+        id TEXT PRIMARY KEY NOT NULL,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('tracking', 'active', 'done')),
+        progress_note TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+
+-- table messages on messages
+CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER);
+
+-- table permission_policy on permission_policy
+CREATE TABLE permission_policy (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        "web_browsing" TEXT NOT NULL
+            CHECK ("web_browsing" IN ('inherit', 'allow', 'ask', 'block')),
+        "desktop_control" TEXT NOT NULL
+            CHECK ("desktop_control" IN ('inherit', 'allow', 'ask', 'block')),
+        "memory" TEXT NOT NULL
+            CHECK ("memory" IN ('inherit', 'allow', 'ask', 'block')),
+        "payment" TEXT NOT NULL
+            CHECK ("payment" IN ('inherit', 'allow', 'ask', 'block')),
+        "send" TEXT NOT NULL
+            CHECK ("send" IN ('inherit', 'allow', 'ask', 'block')),
+        "delete" TEXT NOT NULL
+            CHECK ("delete" IN ('inherit', 'allow', 'ask', 'block')),
+        "system_settings" TEXT NOT NULL
+            CHECK ("system_settings" IN ('inherit', 'allow', 'ask', 'block'))
+    );
+
+-- table policy_challenges on policy_challenges
+CREATE TABLE policy_challenges (
+        challenge_id TEXT PRIMARY KEY NOT NULL,
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        nonce TEXT NOT NULL,
+        expires_at REAL NOT NULL,
+        consumed_at REAL
+    );
+
+-- table problem_report_admissions on problem_report_admissions
+CREATE TABLE problem_report_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+
+-- table problem_reports on problem_reports
+CREATE TABLE problem_reports (
+        id TEXT PRIMARY KEY NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('ios', 'macos')),
+        body_json TEXT NOT NULL,
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        engine_version TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        body_sha256 TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+        closed_by TEXT CHECK (length(closed_by) <= 512),
+        closed_at TEXT,
+        screenshot_bytes INTEGER NOT NULL CHECK (screenshot_bytes BETWEEN 0 AND 4194304),
+        has_screenshot INTEGER NOT NULL CHECK (has_screenshot = (screenshot_bytes > 0)),
+        CHECK (status = 'open' OR has_screenshot = 0)
+    );
+
+-- table run_events on run_events
+CREATE TABLE run_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        type TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+
+-- table runs on runs
+CREATE TABLE runs (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1));
+
+-- table schedules on schedules
+CREATE TABLE schedules (
+        id TEXT PRIMARY KEY NOT NULL,
+        goal_id TEXT REFERENCES goals(id) ON DELETE RESTRICT,
+        prompt TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('cron', 'once')),
+        cron TEXT,
+        run_at TEXT,
+        timezone TEXT NOT NULL,
+        needs_desktop INTEGER NOT NULL CHECK (needs_desktop IN (0, 1)),
+        approval_mode TEXT NOT NULL CHECK (approval_mode IN ('full_auto', 'ask_risky')),
+        provider TEXT NOT NULL
+            CHECK (provider IN ('claude-subscription', 'claude-api', 'opencode-go')),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        last_slot TEXT,
+        created_at TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0
+        CHECK (consecutive_failures >= 0),
+        CHECK (
+            (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
+            OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)
+        )
+    );
+
+-- table sqlite_sequence on sqlite_sequence
+CREATE TABLE sqlite_sequence(name,seq);
