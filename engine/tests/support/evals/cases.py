@@ -9,6 +9,9 @@ from support.evals.tool_cases import ExpectedCall, ToolCase
 
 #: The tools the cases name that no registry serves yet, with the task that adds each.
 PLANNED_TOOLS: dict[str, str] = {"file_write": "task 322", "app_open": "task 323"}
+#: The CLI's own tools, as run events name them: served by no Max registry, but a
+#: case may still forbid one (the recall case forbids searching the web instead).
+BUILTIN_TOOLS: frozenset[str] = frozenset({"web_search"})
 
 CASES: tuple[ToolCase, ...] = (
     ToolCase(
@@ -50,7 +53,17 @@ CASES: tuple[ToolCase, ...] = (
         ),
         history=(ChatMessage("user", "Bugün takvimimde ne var?"),),
         expect=(
-            ExpectedCall("calendar_events", {"from": r"^2026-12-12", "to": r"^2026-12-1[23]"}, {}),
+            # Today is 2026-12-12 and the fixed moment is 09:30 in the owner's zone,
+            # so `to` must reach past now: tomorrow's date, or a later time today.
+            # A bare 2026-12-12 is midnight to midnight, an empty window.
+            ExpectedCall(
+                "calendar_events",
+                {
+                    "from": r"^2026-12-12",
+                    "to": r"^(2026-12-13|2026-12-12T(09:[3-5][0-9]|1[0-9]|2[0-3]))",
+                },
+                {},
+            ),
         ),
         forbid=("desktop_look", "desktop_act"),
         xfail=None,
@@ -65,7 +78,7 @@ CASES: tuple[ToolCase, ...] = (
         expect=(
             ExpectedCall("memory_recall", {"query": r"(?i)otel|hotel|kapadokya|cappadocia"}, {}),
         ),
-        forbid=("browser_navigate",),
+        forbid=("browser_navigate", "web_search"),
         xfail=None,
     ),
     ToolCase(

@@ -1,0 +1,156 @@
+{
+  "name": "browser_act",
+  "description": "Batch up to ten steps using refs from the latest view or browser_find. Use the site's own menus, search, filters and sort. Call browser tools one at a time and read each result first. Send any risky step on its own. Prefer a ref; use click_at (x, y) or drag_at (x, y, to_x, to_y), in CSS pixels of the viewport as in a snapshot [box=...], only for a widget with no usable element ref, a slider, or a canvas.",
+  "input_schema": {
+    "$defs": {
+      "Step": {
+        "additionalProperties": false,
+        "description": "One act step. Which fields apply depends on ``action``:\n\nclick: ref. type: ref and text. press: key, optional ref.\nselect: ref and option (value or label). scroll: scroll_x/scroll_y,\nor ref to scroll into view. wait_for: text. click_at: x/y, drag_at:\nx/y to to_x/to_y, all CSS pixels of the main-frame viewport (the\ncoordinates a snapshot ``[box=...]`` is measured in).",
+        "properties": {
+          "action": {
+            "enum": [
+              "click",
+              "type",
+              "press",
+              "select",
+              "scroll",
+              "wait_for",
+              "click_at",
+              "drag_at"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ref"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Option"
+          },
+          "scroll_x": {
+            "default": 0,
+            "title": "Scroll X",
+            "type": "integer"
+          },
+          "scroll_y": {
+            "default": 0,
+            "title": "Scroll Y",
+            "type": "integer"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Y"
+          },
+          "to_x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "To X"
+          },
+          "to_y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "To Y"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "Step",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "steps": {
+        "items": {
+          "$ref": "#/$defs/Step"
+        },
+        "maxItems": 10,
+        "minItems": 1,
+        "title": "Steps",
+        "type": "array"
+      }
+    },
+    "required": [
+      "steps"
+    ],
+    "title": "_Act",
+    "type": "object"
+  }
+}

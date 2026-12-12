@@ -6,42 +6,69 @@ from maxd.agent.tools.registry import ToolSpec
 from support.evals.surface import (
     REGENERATE_COMMAND,
     SURFACE_CEILING_CHARS,
-    SURFACE_FILE,
+    SURFACE_DIR,
     PromptPart,
-    current_surface,
-    render_surface,
-    surface_problem,
+    prompt_parts,
+    served_tools,
+    surface_files,
+    surface_problems,
+    tool_text,
+    write_surface,
 )
 
 _ENGINE = Path(__file__).resolve().parents[2]
 
 
 def test_the_committed_surface_matches_the_code_and_fits_the_ceiling() -> None:
-    path = _ENGINE / SURFACE_FILE
-    committed = path.read_text(encoding="utf-8") if path.exists() else None
-    problem = surface_problem(current_surface(), committed)
-    assert problem is None, problem
+    directory = _ENGINE / SURFACE_DIR
+    committed = {
+        path.name: path.read_text(encoding="utf-8") for path in sorted(directory.glob("*.txt"))
+    }
+    problems = surface_problems(prompt_parts(), served_tools(), committed)
+    assert problems == (), "\n".join(problems)
 
 
-def test_a_changed_rendering_names_the_regenerate_command() -> None:
-    problem = surface_problem("new text\n", "old text\n")
-    assert problem is not None
-    assert REGENERATE_COMMAND in problem
+def test_a_changed_file_names_the_regenerate_command_and_the_counts() -> None:
+    parts = (PromptPart("run", "Prompt.", False),)
+    problems = surface_problems(parts, (), {"prompt-run.txt": "Old.\n"})
+    assert any(REGENERATE_COMMAND in problem for problem in problems)
+    assert any("5 committed characters, 8 rendered" in problem for problem in problems)
+
+
+def test_a_missing_and_an_extra_file_both_fail() -> None:
+    parts = (PromptPart("run", "Prompt.", False),)
+    problems = surface_problems(parts, (), {"prompt-stale.txt": "Old.\n"})
+    assert any("prompt-run.txt is missing" in problem for problem in problems)
+    assert any("prompt-stale.txt is not part of the surface" in problem for problem in problems)
 
 
 def test_a_rendering_over_the_ceiling_fails_even_when_committed() -> None:
-    big = "x" * (SURFACE_CEILING_CHARS + 1)
-    problem = surface_problem(big, big)
-    assert problem is not None
-    assert str(SURFACE_CEILING_CHARS) in problem
+    parts = (PromptPart("run", "x" * (SURFACE_CEILING_CHARS + 1), False),)
+    problems = surface_problems(parts, (), surface_files(parts, ()))
+    assert any(str(SURFACE_CEILING_CHARS) in problem for problem in problems)
 
 
-def test_tools_render_sorted_by_name_whatever_the_registry_order() -> None:
+def test_one_file_per_prompt_and_per_tool() -> None:
     specs = (
         ToolSpec("zeta", "Last.", {"type": "object"}),
         ToolSpec("alpha", "First.", {"type": "object"}),
     )
-    rendered = render_surface((PromptPart("run", "Prompt."),), specs)
-    assert rendered.index('"alpha"') < rendered.index('"zeta"')
-    assert "tools: 2," in rendered
-    assert render_surface((PromptPart("run", "Prompt."),), tuple(reversed(specs))) == rendered
+    files = surface_files((PromptPart("run", "Prompt.", True),), specs)
+    assert sorted(files) == ["prompt-run.txt", "tool-alpha.txt", "tool-zeta.txt"]
+    assert files["prompt-run.txt"] == "Prompt.\n"
+
+
+def test_tool_schemas_render_in_declared_property_order() -> None:
+    spec = ToolSpec(
+        "fixture",
+        "Fixture.",
+        {"type": "object", "properties": {"zeta": {"type": "string"}, "alpha": {"type": "string"}}},
+    )
+    rendered = tool_text(spec)
+    assert rendered.index('"zeta"') < rendered.index('"alpha"')
+
+
+def test_writing_the_surface_removes_stale_files(tmp_path: Path) -> None:
+    (tmp_path / "prompt-stale.txt").write_text("Old.\n", encoding="utf-8")
+    write_surface(tmp_path, {"prompt-run.txt": "Prompt.\n"})
+    assert [path.name for path in tmp_path.glob("*.txt")] == ["prompt-run.txt"]

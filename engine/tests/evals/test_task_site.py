@@ -2,6 +2,7 @@
 and a run that only says "done" without posting fails it (task 337)."""
 
 import asyncio
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -10,7 +11,14 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonValue
-from support.evals.site import SiteRecord, SiteRecorded, serve_site, site_verdict, with_site
+from support.evals.site import (
+    SiteRecord,
+    SiteRecorded,
+    render_answer,
+    serve_site,
+    site_verdict,
+    with_site,
+)
 from support.evals.site_tasks import CONTACT_FORM
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
@@ -97,3 +105,20 @@ def test_the_reference_solution_passes_the_task(tmp_path: Path) -> None:
         asyncio.run(attempt(site.address))
         verdict = site_verdict(CONTACT_FORM.expect, site.taken())
     assert verdict.passed, verdict.reason
+
+
+def test_a_post_missing_a_field_the_answer_names_gets_400() -> None:
+    endpoint = CONTACT_FORM.endpoints[0]
+    assert render_answer(endpoint, {"message": "Merhaba"}) is None
+    with serve_site(CONTACT_FORM) as site:
+        request = urllib.request.Request(
+            f"{site.address}/contact", data=b"message=Merhaba", method="POST"
+        )
+        try:
+            urllib.request.urlopen(request, timeout=HANG_GUARD_SECONDS)
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+        else:
+            raise AssertionError("a post without the name field was not refused")
+        # The site still took the post, so the verdict can say what was sent.
+        assert site.taken() == (SiteRecord("/contact", {"message": "Merhaba"}),)

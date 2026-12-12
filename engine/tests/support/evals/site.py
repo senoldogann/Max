@@ -90,10 +90,16 @@ def site_verdict(expect: SiteRecorded, taken: Sequence[SiteRecord]) -> Verdict:
     return Verdict(True, f"the site took {expect.count} posts at {expect.at} as expected")
 
 
-def render_answer(endpoint: SiteEndpoint, fields: Mapping[str, str]) -> str:
-    """The endpoint's reply to ``fields``, each value escaped as page text."""
+def render_answer(endpoint: SiteEndpoint, fields: Mapping[str, str]) -> str | None:
+    """The endpoint's reply to ``fields``, each value escaped as page text.
+
+    ``None`` when the answer names a field the post did not send: the handler
+    answers 400 for that instead of raising in its thread."""
     shown = {name: html.escape(value) for name, value in fields.items()}
-    return endpoint.answer.format_map(shown)
+    try:
+        return endpoint.answer.format_map(shown)
+    except KeyError:
+        return None
 
 
 class _Site(ThreadingHTTPServer):
@@ -134,7 +140,11 @@ class _Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(length)).decode("utf-8", errors="replace")
         fields = dict(parse_qsl(body, keep_blank_values=True))
         self._site().take(SiteRecord(path, fields))
-        self._send(200, render_answer(endpoint, fields))
+        answer = render_answer(endpoint, fields)
+        if answer is None:
+            self._send(400, _NOT_FOUND)
+            return
+        self._send(200, answer)
 
     def _send(self, status: int, body: str) -> None:
         data = body.encode("utf-8")
