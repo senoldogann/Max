@@ -68,6 +68,9 @@ public struct ScheduleSpec: Codable, Equatable, Sendable {
 ///
 /// Only the fields that are set are sent: the engine merges the patch over
 /// the stored schedule, and an explicit null would fail its validation.
+/// The one exception is a patch that sets the kind: it sends the other
+/// kind's field as an explicit null (`cron` for a one-off, `run_at` for a
+/// cron), so switching kinds clears what the new kind must not carry.
 public struct SchedulePatch: Codable, Equatable, Sendable {
     public var goalID: String?
     public var prompt: String?
@@ -115,8 +118,16 @@ public struct SchedulePatch: Codable, Equatable, Sendable {
         try container.encodeIfPresent(goalID, forKey: .goalID)
         try container.encodeIfPresent(prompt, forKey: .prompt)
         try container.encodeIfPresent(kind, forKey: .kind)
-        try container.encodeIfPresent(cron, forKey: .cron)
-        try container.encodeIfPresent(runAt, forKey: .runAt)
+        if kind == .once, cron == nil {
+            try container.encodeNil(forKey: .cron)
+        } else {
+            try container.encodeIfPresent(cron, forKey: .cron)
+        }
+        if kind == .cron, runAt == nil {
+            try container.encodeNil(forKey: .runAt)
+        } else {
+            try container.encodeIfPresent(runAt, forKey: .runAt)
+        }
         try container.encodeIfPresent(timezone, forKey: .timezone)
         try container.encodeIfPresent(needsDesktop, forKey: .needsDesktop)
         try container.encodeIfPresent(approvalMode, forKey: .approvalMode)
@@ -163,32 +174,25 @@ public func scheduleProviderName(_ id: String) -> String {
     }
 }
 
-/// A short line for a schedule row in the given locale: when it runs, plus the linked
-/// goal's title when there is one.
-///
-/// A cron reads as words ("Weekdays at 09:00", "Every 15 minutes"), and
-/// one the recogniser does not know reads "Custom schedule", never the raw
-/// cron. A one-off reads in the schedule's own timezone
-/// ("Once · 31 Dec 2026 at 12:00").
-public func scheduleSubtitle(
-    _ schedule: Schedule, goals: [Goal], calendar: Calendar, locale: Locale
-) -> String {
-    let when: String
+/// When a schedule runs, in plain words for its row and its editor:
+/// "Weekdays at 09:00", "Mon, Wed and Fri at 07:30", "Monthly on day 1 at
+/// 09:00", or a one-off in the schedule's own time zone ("Once · 31 Dec
+/// 2026 at 12:00"). A cron the editor's choices do not cover still reads
+/// as words where it can ("Every 2 hours") and as "Custom schedule"
+/// otherwise, never as the raw cron.
+public func scheduleWhenText(_ schedule: Schedule, calendar: Calendar, locale: Locale) -> String {
     switch schedule.kind {
     case .cron:
-        when = cronSubtitle(schedule.cron, locale: locale)
+        if let cron = schedule.cron, let recurrence = scheduleRecurrence(cron: cron) {
+            return scheduleRecurrenceText(recurrence, calendar: calendar, locale: locale)
+        }
+        return cronSubtitle(schedule.cron, locale: locale)
     case .once:
-        when = onceSubtitle(schedule, calendar: calendar, locale: locale)
+        return onceSubtitle(schedule, calendar: calendar, locale: locale)
     }
-    guard let goalID = schedule.goalID,
-        let goal = goals.first(where: { $0.id == goalID })
-    else {
-        return when
-    }
-    return "\(when) · \(goal.title)"
 }
 
-/// The create sheet's starting one-off time: one hour from `now`, rounded
+/// The editor's starting one-off time: one hour from `now`, rounded
 /// up to the next five minutes in `calendar`.
 public func defaultOnceRunAt(now: Date, calendar: Calendar) -> Date {
     let hourLater = calendar.date(byAdding: .hour, value: 1, to: now) ?? now
@@ -273,7 +277,8 @@ private func scheduleRefusalCode(in body: String) -> String? {
     return envelope.detail.first?.type
 }
 
-/// "Once · 31 Dec 2026 at 12:00" in the schedule's timezone and locale.
+/// "Once · 31 Dec 2026 at 12:00 PM" in the schedule's timezone and locale,
+/// the time in the locale's own clock.
 private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Locale) -> String {
     guard let runAt = schedule.runAt, let date = parseISO8601(runAt) else {
         return String(localized: LocalizedStringResource("Once", locale: locale, bundle: .module))
@@ -283,7 +288,7 @@ private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Loca
         calendar.timeZone = timeZone
     }
     let dateText = date.formatted(dayMonthYearStyle(calendar: calendar, locale: locale))
-    let timeText = date.formatted(hourMinuteStyle(calendar: calendar, locale: locale))
+    let timeText = date.formatted(localeTimeStyle(calendar: calendar, locale: locale))
     return String(
         localized: LocalizedStringResource(
             "Once · \(dateText) at \(timeText)", locale: locale, bundle: .module

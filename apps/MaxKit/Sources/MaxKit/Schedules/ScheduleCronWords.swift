@@ -1,8 +1,8 @@
 import Foundation
 
 /// Words for a schedule's cron, in the given locale: "Every minute",
-/// "Every 15 minutes", "Every hour", "Every 2 hours", "Weekdays at 09:00",
-/// "Monthly on day 1 at 09:00". A cron the recogniser does not know reads
+/// "Every 15 minutes", "Every hour", "Every 2 hours", "Weekdays at 9:00 AM",
+/// "Monthly on day 1 at 9:00 AM", times in the locale's own clock. A cron the recogniser does not know reads
 /// "Custom schedule", never the raw cron; a missing cron reads "Repeats".
 ///
 /// The Ideas rows use it too: a schedule idea shows its prompt and its cron
@@ -61,11 +61,8 @@ private func dailyWords(_ fields: [String], locale: Locale) -> String? {
     else {
         return nil
     }
-    return String(
-        localized: LocalizedStringResource(
-            "\(days) at \(padded(hour)):\(padded(minute))", locale: locale, bundle: .module
-        )
-    )
+    let time = localeClockText(hour: hour, minute: minute, locale: locale)
+    return String(localized: LocalizedStringResource("\(days) at \(time)", locale: locale, bundle: .module))
 }
 
 /// `M H D * *`: one day of every month.
@@ -77,7 +74,7 @@ private func monthlyWords(_ fields: [String], locale: Locale) -> String? {
     else {
         return nil
     }
-    let time = "\(padded(hour)):\(padded(minute))"
+    let time = localeClockText(hour: hour, minute: minute, locale: locale)
     return String(
         localized: LocalizedStringResource("Monthly on day \(day) at \(time)", locale: locale, bundle: .module)
     )
@@ -96,10 +93,6 @@ private func stepField(_ field: String, limit: Int) -> Int? {
 private func clockField(_ field: String, limit: Int) -> Int? {
     guard let value = Int(field), (0...limit).contains(value) else { return nil }
     return value
-}
-
-private func padded(_ value: Int) -> String {
-    value < 10 ? "0\(value)" : "\(value)"
 }
 
 private func word(_ key: String.LocalizationValue, locale: Locale) -> String {

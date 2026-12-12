@@ -1,20 +1,20 @@
 import Foundation
 import Observation
 
-/// The Schedules screen's schedules and goals: loads both, creates a
-/// schedule, pauses or resumes one, and deletes one.
+/// The Schedules screen's schedules: loads them, creates or edits one,
+/// pauses or resumes one, and deletes one.
 ///
 /// A thin adapter over `MaxClient`: the row words are the pure
-/// `scheduleSubtitle` and `scheduleGlyph` functions.
+/// `scheduleWhenText`, `scheduleStatusText` and `scheduleGlyph` functions,
+/// and the editor's bodies come from the pure `ScheduleDraft`.
 @MainActor
 @Observable
 public final class SchedulesSession {
     public private(set) var schedules: [Schedule] = []
-    public private(set) var goals: [Goal] = []
     public private(set) var isLoading = false
     public private(set) var failure: String?
-    /// The create sheet's own error, kept apart from the list's `failure`
-    /// so a refused create does not stay on the list after Cancel.
+    /// The editor sheet's own error, kept apart from the list's `failure`
+    /// so a refused create or edit does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
 
     /// When the last fetch succeeded; a failed one leaves it, so the next
@@ -31,17 +31,13 @@ public final class SchedulesSession {
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
     }
 
-    /// Loads the schedules and the goals their rows name. A second load
-    /// while one is running is ignored.
+    /// Loads the schedules. A second load while one is running is ignored.
     public func load() async {
         guard !isLoading else { return }
         isLoading = true
         failure = nil
         do {
-            async let loadedSchedules = client.listSchedules()
-            async let loadedGoals = client.listGoals()
-            schedules = try await loadedSchedules
-            goals = try await loadedGoals
+            schedules = try await client.listSchedules()
             loadedAt = .now
         } catch {
             failure = scheduleErrorMessage(for: error)
@@ -101,7 +97,7 @@ public final class SchedulesSession {
         }
     }
 
-    /// Clears the create sheet's error when the sheet closes.
+    /// Clears the editor sheet's error when the sheet closes.
     public func clearSheetFailure() {
         sheetFailure = nil
     }
@@ -169,10 +165,10 @@ public final class SchedulesSession {
     /// signs the mode switch, exactly as maxd asks; disabling,
     /// lowering to Ask Risky and Ask Risky edits send no proof. The
     /// mode is never silently downgraded: a refused or cancelled
-    /// proof leaves the schedule as it was and lands in `failure`.
-    /// Returns true when the edit was saved.
+    /// proof leaves the schedule as it was and lands in `sheetFailure`,
+    /// under the editor that sent it. Returns true when the edit was saved.
     public func update(_ schedule: Schedule, patch: SchedulePatch) async -> Bool {
-        failure = nil
+        sheetFailure = nil
         let merged = mergedScheduleContent(schedule, patch)
         do {
             let updated: Schedule
@@ -222,7 +218,7 @@ public final class SchedulesSession {
             replace(updated)
             return true
         } catch {
-            failure =
+            sheetFailure =
                 error is DeviceProofFailure
                 ? looseningFailureText(for: error, locale: .current)
                 : scheduleErrorMessage(for: error)
@@ -270,8 +266,9 @@ func mergedScheduleContent(_ schedule: Schedule, _ patch: SchedulePatch)
 {
     let prompt = patch.prompt ?? schedule.prompt
     let kind = patch.kind ?? schedule.kind
-    let cron = patch.cron ?? schedule.cron
-    let runAt = patch.runAt ?? schedule.runAt
+    // A kind switch clears the other kind's field, as the patch sends it.
+    let cron = kind == .once ? nil : patch.cron ?? schedule.cron
+    let runAt = kind == .cron ? nil : patch.runAt ?? schedule.runAt
     let timezone = patch.timezone ?? schedule.timezone
     let sameRunAt: Bool
     if let runAt, let stored = schedule.runAt,
