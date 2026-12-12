@@ -1,0 +1,8 @@
+{
+  "api_version": 3,
+  "command": "uv run python scripts/generate_openapi.py tests/support/openapi_baselines/stable-20261212.json",
+  "commit": "9dbacd638cbdee633fbf44a4e824f68f92fe65b8",
+  "note": "Generated in a checkout of stable-20261212 (from engine/) with that tag's own scripts/generate_openapi.py; regenerating from the tag is byte-identical, and the snapshot equals the tag's committed engine/openapi.json. The tag predates the info.x-max-api-version stamp and the MaxKit open-response-fields list (both task 365), so the API version it speaks is recorded here and no response field counts as openly read for this baseline. From the next stable tag on, the snapshot carries the stamp and the gate reads the open-fields list from the tag itself.",
+  "sha256": "4c08112f25a92f4598a0d19e9ba47773693d0a3478febfef7062a215f542d9f0",
+  "tag": "stable-20261212"
+}

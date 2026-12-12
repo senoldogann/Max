@@ -9,7 +9,7 @@ from typing import cast
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from maxd.api.auth import API_VERSION_ERROR, API_VERSION_MISMATCH, api_version_matches
+from maxd.api.auth import API_VERSION, API_VERSION_MISMATCH, api_version_error, api_version_matches
 from maxd.live import BrowserIdle, BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
 from maxd.live.control import Control, DesktopAck, KeyFrame, Stop, Watch, parse_control
 from maxd.live.desktop import DesktopLiveHub, DesktopSubscription
@@ -286,7 +286,13 @@ def register_live_route(
             # The live view is a protected device route too; a socket
             # cannot answer HTTP 426, so it carries the same code and
             # closes with 4426 before any token is read.
-            await websocket.send_json({"code": API_VERSION_MISMATCH, "error": API_VERSION_ERROR})
+            await websocket.send_json(
+                {
+                    "code": API_VERSION_MISMATCH,
+                    "error": api_version_error(websocket.headers),
+                    "api_version": API_VERSION,
+                }
+            )
             await websocket.close(code=4426)
             return
         try:
