@@ -221,9 +221,10 @@ async def _stream_run(
         else nullcontext(events)
     )
     # One provider line per stream, whatever ends it: the done path, an error
-    # event, a provider that raises or a stream that stops without an event.
-    # The stream carries the code the run ends with; a raise is what
-    # execute_run turns into ``transient``.
+    # event, a raise, a cancel or a stream that stops without an event. A raise
+    # gets the code execute_run ends the run with (``malformed`` for a rejected
+    # text job, else ``transient``); a cancel (stop, watchdog, shutdown) is
+    # ``interrupted``, and ``run_finalized`` says which of the three it was.
     code: ErrorCode | None = None
     try:
         async with cleanup as stream:
@@ -250,6 +251,9 @@ async def _stream_run(
                     text.append(kept.text)
         code = "transient"
         return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
+    except asyncio.CancelledError:
+        code = "interrupted"
+        raise
     except Exception:
         code = "transient"
         raise
