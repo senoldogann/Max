@@ -13,7 +13,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.net.fetch import Fetched, FetchError, FetchLimits, WebFetcher
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import Choice, PolicyStore
+from maxd.store.policy import Choice, PolicyStore, start_rule
 from maxd.web.pdf import PdfUnavailable
 from support.gates import FullAutoGate
 
@@ -47,7 +47,14 @@ def _real_gate(
     policy = PolicyStore(database)
     policy.patch("web_browsing", choice, policy.read().revision)
     tokens = RunTokens()
-    run = RunContext("web-fetch-run", "full_auto", None, ConversationTaint(False))
+    # The rule a run claimed at this moment is bound to (task 386).
+    run = RunContext(
+        "web-fetch-run",
+        "full_auto",
+        None,
+        ConversationTaint(False),
+        start_rule=start_rule(policy.read(), "full_auto"),
+    )
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("fetch")
     with sqlite3.connect(database) as connection:
