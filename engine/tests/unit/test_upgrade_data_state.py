@@ -14,6 +14,9 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+#: The JSON the stand-in client answers with (the scripts' own type is in a module loaded by path).
+type _Json = bool | int | float | str | list[_Json] | dict[str, _Json] | None
+
 
 def _load(name: str) -> ModuleType:
     scripts = Path(__file__).resolve().parents[2] / "scripts"
@@ -124,7 +127,7 @@ def test_seed_ideas_refreshes_once_and_checks_what_came_back() -> None:
     """Round 4: ideas are seeded by one manual refresh, which reserves
     the daily slot so no later start runs the daily job."""
     posted: list[str] = []
-    served: list[dict[str, object]] = [
+    served: list[dict[str, _Json]] = [
         dict(idea, id=f"idea-{index}") for index, idea in enumerate(upgrade_ideas.SEEDED_IDEAS)
     ]
 
@@ -132,14 +135,14 @@ def test_seed_ideas_refreshes_once_and_checks_what_came_back() -> None:
         posted.append(path)
         return {"run_id": "run-1"}
 
-    def get(path: str) -> list[dict[str, object]]:
+    def get(path: str) -> list[dict[str, _Json]]:
         return served
 
     upgrade_ideas.seed_ideas(SimpleNamespace(post=post, get=get))
     assert posted == ["/v1/ideas/refresh"]
     wrong = [dict(idea, kind="chat", cron=None) for idea in served]
 
-    def get_wrong(path: str) -> list[dict[str, object]]:
+    def get_wrong(path: str) -> list[dict[str, _Json]]:
         return wrong
 
     with pytest.raises(ApiError):
@@ -152,13 +155,13 @@ def test_seed_ideas_leaves_out_the_starter_old_already_offered() -> None:
     ideas and ``len == 3`` never held. One starter is left out of the
     count; two fail, naming them. Fails on e12fee7f: the four-idea
     case waits out the 30 s deadline and raises "seeded 4 ideas"."""
-    starter: dict[str, object] = {
+    starter: dict[str, _Json] = {
         "id": "idea-starter",
         "title": "Morning summary",
         "kind": "schedule",
         "cron": "30 8 * * *",  # STARTER_IDEA_CRON, literal so this fails on e12fee7f too
     }
-    served: list[dict[str, object]] = [
+    served: list[dict[str, _Json]] = [
         starter,
         *[dict(idea, id=f"idea-{index}") for index, idea in enumerate(upgrade_ideas.SEEDED_IDEAS)],
     ]
@@ -166,7 +169,7 @@ def test_seed_ideas_leaves_out_the_starter_old_already_offered() -> None:
     def post(path: str, body: dict[str, str]) -> dict[str, str]:
         return {"run_id": "run-1"}
 
-    def get(path: str) -> list[dict[str, object]]:
+    def get(path: str) -> list[dict[str, _Json]]:
         return served
 
     upgrade_ideas.seed_ideas(SimpleNamespace(post=post, get=get))
@@ -182,3 +185,11 @@ def test_a_row_served_twice_is_a_problem() -> None:
     before = [{"id": "a", "value": 1}, {"id": "b", "value": 2}]
     problems, _ = upgrade_manifest.row_differences(before, [*before, {"id": "a", "value": 1}])
     assert problems == ["id a served twice"]
+
+
+def test_the_build_match_rule_is_the_apps() -> None:
+    matches = sys.modules["upgrade_client"].build_matches
+    assert matches({"engine_build": "abc", "engine_version": "1.0"}, "abc")
+    assert not matches({"engine_build": "abc", "engine_version": "1.0"}, "1.0")
+    assert matches({"engine_build": None, "engine_version": "1.0"}, "1.0")
+    assert not matches({"engine_version": "1.0"}, "abc")

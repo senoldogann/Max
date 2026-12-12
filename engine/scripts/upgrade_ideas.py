@@ -45,6 +45,12 @@ SEEDED_IDEAS: list[JsonObject] = [
 ]
 
 
+def is_starter(idea: JsonObject) -> bool:
+    """Whether `idea` is the morning summary starter: the seed and the
+    verify checks name it by this one rule."""
+    return idea.get("kind") == "schedule" and idea.get("cron") == STARTER_IDEA_CRON
+
+
 def ideas_turn() -> list[Json]:
     """The scripted-provider turn the manual refresh consumes: the
     seeded ideas as the JSON array the generation job parses."""
@@ -73,11 +79,7 @@ def seed_ideas(client: Client) -> None:
     deadline = time.monotonic() + TIMEOUT_SECONDS
     while True:
         ideas = objects(client.get("/v1/ideas"))
-        starters = [
-            idea
-            for idea in ideas
-            if idea.get("kind") == "schedule" and idea.get("cron") == STARTER_IDEA_CRON
-        ]
+        starters = [idea for idea in ideas if is_starter(idea)]
         if len(starters) > 1:
             raise ApiError(f"OLD holds {len(starters)} morning summary starters: {starters!r}")
         seeded = [idea for idea in ideas if all(idea is not starter for starter in starters)]

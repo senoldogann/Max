@@ -45,7 +45,7 @@ def test_the_old_script_covers_every_seeded_run() -> None:
     assert len(turns) == upgrade_data.LONG_TURNS + upgrade_data.SHORT_TURNS + 5
     seeded = json.loads(turns[-1][0]["text"])
     assert [idea["kind"] for idea in seeded] == ["chat", "chat", "schedule"]
-    assert seeded[2]["cron"] != upgrade_checks.STARTER_IDEA_CRON
+    assert seeded[2]["cron"] != sys.modules["upgrade_ideas"].STARTER_IDEA_CRON
     kinds = [step["type"] for turn in turns for step in turn]
     assert kinds.count("approval") == 2
     assert kinds.count("error") == 1
@@ -338,7 +338,7 @@ def test_only_the_new_engines_starter_idea_may_appear() -> None:
         "id": "idea-starter",
         "title": "Sabah özeti",
         "kind": "schedule",
-        "cron": upgrade_checks.STARTER_IDEA_CRON,
+        "cron": sys.modules["upgrade_ideas"].STARTER_IDEA_CRON,
     }
     offered = copy.deepcopy(_manifest())
     offered.ideas.append(starter)
@@ -356,6 +356,13 @@ def test_only_the_new_engines_starter_idea_may_appear() -> None:
     twice = copy.deepcopy(offered)
     twice.ideas.append(dict(starter, id="idea-starter-2"))
     assert _failure_names(_manifest(), twice) == {"ideas unchanged"}
+    # The old engine already offered the starter (stable-20261212), so it
+    # is seeded data: unchanged it passes with no "new idea" line, and a
+    # starter the new engine adds beside it is the second one.
+    kept = upgrade_checks.manifest_checks(offered, copy.deepcopy(offered))
+    assert [check.name for check in kept if not check.ok] == []
+    assert upgrade_checks.STARTER_IDEA_CHECK not in [check.name for check in kept]
+    assert _failure_names(offered, twice) == {"ideas unchanged"}
 
 
 def test_the_manifest_round_trips_and_refuses_an_unknown_version() -> None:
@@ -388,11 +395,3 @@ def test_a_malformed_exchange_reply_never_prints_the_token(
     with pytest.raises(shape_error) as caught:
         upgrade_data.pair_device(client)
     assert secret not in str(caught.value)
-
-
-def test_the_build_match_rule_is_the_apps() -> None:
-    matches = upgrade_client.build_matches
-    assert matches({"engine_build": "abc", "engine_version": "1.0"}, "abc")
-    assert not matches({"engine_build": "abc", "engine_version": "1.0"}, "1.0")
-    assert matches({"engine_build": None, "engine_version": "1.0"}, "1.0")
-    assert not matches({"engine_version": "1.0"}, "abc")

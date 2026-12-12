@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from upgrade_client import build_matches
 from upgrade_data import POLICY_CHOICES
-from upgrade_ideas import STARTER_IDEA_CRON
+from upgrade_ideas import is_starter
 from upgrade_json import JsonObject, optional_text
 from upgrade_manifest import Manifest, row_differences, row_id
 
@@ -67,19 +67,17 @@ def _rows_check(name: str, before: list[JsonObject], now: list[JsonObject]) -> l
 def _ideas_checks(before: Manifest, now: Manifest) -> list[Check]:
     """Every seeded idea whole; the one idea an upgrade may add is the starter.
 
-    The new engine offers its built-in morning summary once at start, so
-    that idea appearing is the product working and gets its own line. Any
-    other idea that appears, and a second starter, stay problems.
+    An engine offers its built-in morning summary once, so that idea
+    appearing after the upgrade is the product working and gets its own
+    line, but only when the old engine had not offered it: a starter
+    already in the manifest is the one there may be, and a new engine
+    that offers another no longer knows its own idea. Any other idea
+    that appears, and a second starter, stay problems.
     """
     seeded = {row_id(row) for row in before.ideas}
-    starters = [
-        row_id(row)
-        for row in now.ideas
-        if row_id(row) not in seeded
-        and row.get("kind") == "schedule"
-        and row.get("cron") == STARTER_IDEA_CRON
-    ]
-    offered = starters[:1]
+    seeded_starters = sum(1 for row in before.ideas if is_starter(row))
+    starters = [row_id(row) for row in now.ideas if row_id(row) not in seeded and is_starter(row)]
+    offered = starters[: max(0, 1 - seeded_starters)]
     compared = [row for row in now.ideas if row_id(row) not in offered]
     checks = _rows_check("ideas unchanged", before.ideas, compared)
     checks += [Check(STARTER_IDEA_CHECK, True, "") for _ in offered]

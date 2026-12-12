@@ -106,8 +106,8 @@ PY
 # script file it runs the scripted test provider; without one it runs
 # the default provider name with a placeholder executable, so schedules
 # can be stored (a scripted engine refuses them) and nothing is called.
-# TZ=UTC in both forms: the stable engine gates its daily ideas job on
-# the UTC day and hour, the new one on the local day and hour, so both
+# TZ=UTC in both forms: stable-20261211 gates its daily ideas job on
+# the UTC day and hour, later engines on the local day and hour, so both
 # must agree on "today" or a morning run turns red on the clock, not on
 # data loss (task 364 round 4). This relies on the engine reading its
 # zone from TZ; an engine that took the system zone instead would
