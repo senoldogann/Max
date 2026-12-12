@@ -388,8 +388,12 @@ def test_a_hostile_shape_costs_no_more_than_ten_ordinary_pages() -> None:
     hostile shape's CPU time stays within 10x an ordinary page of the same
     size. A ratio of CPU time, never a bound on elapsed time."""
     shapes = (
+        # Barely discriminates (9.9 on the round 3 code, under the bound);
+        # kept as a guard, the shapes below are the discriminating ones.
         "<div>" * 511 + "<div>x</div>" * 15_000,
-        "<svg>" + "<div>" * 511 + "<x/>" * 47_000,
+        # A real foreign shape: ``g`` stays inside the svg (a ``div``
+        # would break out of it at the first tag).
+        "<svg>" + "<g>" * 510 + "<x/>" * 47_000,
         "<div>" + "<desc>" * 510 + "<object>" + "</div>" * 32_000,
     )
     _ = _cpu_seconds("<p>word</p>" * 100)  # Warm the code paths before measuring.
@@ -397,3 +401,50 @@ def test_a_hostile_shape_costs_no_more_than_ten_ordinary_pages() -> None:
     for shape in shapes:
         ratio = _cpu_seconds(shape) / baseline
         assert ratio <= 10, ratio
+
+
+def test_a_table_part_start_tag_clears_foster_parented_elements() -> None:
+    """Task 414 round 5 finding 1: a table-part start tag pops what a
+    browser foster-parented above its table context, so a later end tag
+    cannot pop a hidden element there (Chrome's output; each leaked or
+    lost text on 30a032a3)."""
+    assert (
+        _read("<table><div><tbody><span hidden></div>SECRET-FP1</span></table><p>After</p>")
+        == "After"
+    )
+    html = '<table><tr><td>a</td></tr><div><tr><span style="display:none"></div>SECRET-FP3</table>'
+    assert _read(html) == "| a"
+    assert _read("<table><div hidden><tr><td>VISIBLE-FP5</td></tr></table>") == "| VISIBLE-FP5"
+    assert "SECRET-FP2" not in _read(
+        "<table><div><tr><span hidden></div>SECRET-FP2</table><p>After</p>"
+    )
+
+
+def test_a_foreign_end_tag_is_not_blocked_by_its_own_integration_point() -> None:
+    """Task 414 round 5 finding 2: an open annotation-xml or SVG title
+    does not block the end tag of its own math/svg (Chrome's output; each
+    leaked or lost the page on 30a032a3)."""
+    html = "<math><annotation-xml></math><section hidden><b>SECRET-AX1</b></section><p>After</p>"
+    assert _read(html) == "After"
+    assert (
+        _read("<p><svg><title>Icon</svg> Visible text</p><p>After</p>") == "Visible text\n\nAfter"
+    )
+    assert "SECRET-AX4" not in _read(
+        "<math><annotation-xml></math><dialog><b>SECRET-AX4</b></dialog><p>After</p>"
+    )
+
+
+def test_an_svg_inside_annotation_xml_is_a_new_foreign_root() -> None:
+    """Task 414 round 5 finding 3: without an HTML encoding the svg still
+    starts SVG content, so its desc is an integration point (Chrome shows
+    nothing; 30a032a3 leaked)."""
+    assert _read("<div hidden><math><annotation-xml><svg><desc><p></div>SECRET-AXS2") == ""
+
+
+def test_a_template_in_foreign_content_is_not_an_html_template() -> None:
+    """Task 414 round 5 finding 4: only HTML-namespace templates are
+    markers, so a breakout tag inside a MathML template pops the math
+    (Chrome's output; each leaked or lost text on 30a032a3)."""
+    assert _read("<math><template><span hidden></math>SECRET-BT4</span>") == ""
+    assert _read("<math><template><b hidden></math>x</b>VISIBLE-BT3") == "VISIBLE-BT3"
+    assert _read("<p><math><template><b>VISIBLE-BT1</b></template></math></p>") == "VISIBLE-BT1"

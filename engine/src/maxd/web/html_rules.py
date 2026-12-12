@@ -27,10 +27,19 @@ MAIN_TAGS: frozenset[str] = frozenset({"main", "article"})
 VOID_TAGS: frozenset[str] = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input"}
 ) | frozenset({"link", "meta", "param", "source", "track", "wbr", "frame", "keygen", "image"})
-# The elements that end an HTML scope (the tree builder's "has an element in
-# scope" list), plus the foreign-content and select boundaries: ``</div>``
-# inside a table cell, an ``svg`` foreignObject, a MathML text integration
-# point or a ``select`` cannot close a div outside it.
+# Integration points: foreign elements whose children are HTML. An
+# ``annotation-xml`` joins them only with an HTML encoding, but it is a
+# scope boundary either way, so it is listed with them here.
+SVG_INTEGRATION_TAGS: frozenset[str] = frozenset({"foreignobject", "desc", "title"})
+MATH_INTEGRATION_TAGS: frozenset[str] = frozenset({"mi", "mo", "mn", "ms", "mtext"})
+INTEGRATION_TAGS: frozenset[str] = (
+    SVG_INTEGRATION_TAGS | MATH_INTEGRATION_TAGS | frozenset({"annotation-xml"})
+)
+# The HTML elements that end an HTML scope (the tree builder's "has an
+# element in scope" list, plus ``select``): ``</div>`` inside a table cell
+# or a ``select`` cannot close a div outside it. Foreign integration
+# points and ``annotation-xml`` are boundaries too, filed by namespace in
+# the stack, so their names are not repeated here.
 SCOPE_BOUNDARIES: frozenset[str] = frozenset(
     {
         "applet",
@@ -43,15 +52,6 @@ SCOPE_BOUNDARIES: frozenset[str] = frozenset(
         "template",
         "th",
         "select",
-        "foreignobject",
-        "desc",
-        "mi",
-        "mo",
-        "mn",
-        "ms",
-        "mtext",
-        "annotation-xml",
-        "title",
     }
 )
 # Table-part end tags use table scope, so ``</td>`` cannot pop through an
@@ -110,20 +110,18 @@ for _section in ("thead", "tbody", "tfoot"):
 _LI_STOP: frozenset[str] = (
     (SPECIAL_TAGS - frozenset({"address", "div", "p", "li"}))
     | SCOPE_BOUNDARIES
-    | frozenset({"svg", "math", "title"})
+    | INTEGRATION_TAGS
+    | frozenset({"svg", "math"})
 )
 _DT_STOP: frozenset[str] = (
     (SPECIAL_TAGS - frozenset({"address", "div", "p", "dt", "dd"}))
     | SCOPE_BOUNDARIES
-    | frozenset({"svg", "math", "title"})
+    | INTEGRATION_TAGS
+    | frozenset({"svg", "math"})
 )
 IMPLIED_STOP: dict[str, frozenset[str]] = {
     "li": _LI_STOP,
     **dict.fromkeys(("dt", "dd"), _DT_STOP),
-    **dict.fromkeys(
-        ("td", "th", "tr", "thead", "tbody", "tfoot", "caption", "colgroup"),
-        TABLE_SCOPE_BOUNDARIES,
-    ),
 }
 # End tags with their own tree-builder rule. Every other end tag is generic:
 # it is ignored when a special element is open inside the element it names,
@@ -187,7 +185,4 @@ BREAKOUT_TAGS: frozenset[str] = (
     | frozenset({"meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong"})
     | frozenset({"strike", "sub", "sup", "table", "tt", "u", "ul", "var"})
     | HEADING_TAGS
-)
-INTEGRATION_TAGS: frozenset[str] = frozenset(
-    {"foreignobject", "desc", "title", "mi", "mo", "mn", "ms", "mtext", "annotation-xml"}
 )

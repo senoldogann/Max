@@ -21,12 +21,14 @@ from collections import Counter
 
 from maxd.web import html_rules as _rules
 
-_SVG_INTEGRATION = frozenset({"foreignobject", "desc", "title"})
-_MATH_INTEGRATION = frozenset({"mi", "mo", "mn", "ms", "mtext"})
 # The boundary lists kept per scope kind: the general scope, table scope,
 # and the stop sets of the li and dt/dd implied-end searches.
 _BOUNDARY_KINDS = ("scope", "table", "li", "dt")
-_TABLE_PARTS = frozenset({"td", "th", "tr", "thead", "tbody", "tfoot", "caption", "colgroup"})
+# The table context a table-part start tag clears back to: a cell clears to
+# its row (or section or table), a row to its section or table, the rest to
+# the table itself.
+_ROW_CONTEXT = ("table", "tbody", "thead", "tfoot", "tr")
+_SECTION_CONTEXT = ("table", "tbody", "thead", "tfoot")
 
 
 class StackMixin:
@@ -39,8 +41,9 @@ class StackMixin:
         self._positions: dict[str, list[int]] = {}
         self._boundaries: dict[str, list[int]] = {kind: [] for kind in _BOUNDARY_KINDS}
         self._special_at: list[int] = []
-        self._integration_at: dict[str, list[int]] = {"svg": [], "math": []}
         self._foreign_roots: list[int] = []
+        self._html_at: list[int] = []
+        self._html_template_at: list[int] = []
         self._hidden_formatting_at: list[int] = []
         self._open: Counter[str] = Counter()
         self._overflow: Counter[str] = Counter()
@@ -99,9 +102,15 @@ class StackMixin:
         # ``math`` inside an ``svg`` stays an SVG element, and only an
         # ``svg``/``math`` in HTML content starts foreign content.
         namespace = context if context != "html" else tag if tag in {"svg", "math"} else "html"
-        integration = (namespace == "svg" and tag in _SVG_INTEGRATION) or (
+        if tag == "svg" and self._stack[-1:] == ["annotation-xml"] and context == "math":
+            # An ``svg`` inside an ``annotation-xml`` without an HTML
+            # encoding is a new SVG foreign root, not a MathML element.
+            namespace, context = "svg", "html"
+        integration = (namespace == "svg" and tag in _rules.SVG_INTEGRATION_TAGS) or (
             namespace == "math"
-            and (tag in _MATH_INTEGRATION or (tag == "annotation-xml" and annotation_html))
+            and (
+                tag in _rules.MATH_INTEGRATION_TAGS or (tag == "annotation-xml" and annotation_html)
+            )
         )
         index = len(self._stack)
         self._stack.append(tag)
@@ -111,8 +120,10 @@ class StackMixin:
         self._open[tag] += 1
         if context == "html" and namespace != "html":
             self._foreign_roots.append(index)
-        if integration:
-            self._integration_at[namespace].append(index)
+        if namespace == "html":
+            self._html_at.append(index)
+            if tag == "template":
+                self._html_template_at.append(index)
         if hidden_formatting:
             self._hidden_formatting_at.append(index)
         if tag in _rules.SPECIAL_TAGS:
@@ -130,18 +141,17 @@ class StackMixin:
         (a ``td`` in an ``svg``) ends no scope.
         """
         foreign_boundary = integration or (tag == "annotation-xml" and namespace == "math")
-        html_boundary = (
-            namespace == "html"
-            and tag in _rules.SCOPE_BOUNDARIES
-            and tag not in _rules.INTEGRATION_TAGS
-        )
-        if html_boundary or foreign_boundary:
+        if (namespace == "html" and tag in _rules.SCOPE_BOUNDARIES) or foreign_boundary:
             self._boundaries["scope"].append(index)
-        if tag in _rules.TABLE_SCOPE_BOUNDARIES:
+        # Only an HTML ``template`` is a table-scope boundary; a template
+        # in MathML or SVG is an ordinary foreign element.
+        if tag in _rules.TABLE_SCOPE_BOUNDARIES and namespace == "html":
             self._boundaries["table"].append(index)
         for kind in ("li", "dt"):
             stop = _rules.IMPLIED_STOP[kind]
             if tag in stop and (tag not in _rules.INTEGRATION_TAGS or foreign_boundary):
+                if tag == "template" and namespace != "html":
+                    continue
                 self._boundaries[kind].append(index)
 
     def _close_overflow(self, tag: str) -> None:
@@ -174,7 +184,7 @@ class StackMixin:
     def _pop_through(self, index: int, *, cause: str) -> None:
         # A template is an active-formatting marker: a hidden formatting
         # element inside a popped template is not reconstructed outside it.
-        templates = self._positions.get("template", [])
+        templates = self._html_template_at
         at_template = bisect_left(templates, index)
         marker = templates[at_template] if at_template < len(templates) else None
         while self._hidden_formatting_at and self._hidden_formatting_at[-1] >= index:
@@ -193,7 +203,12 @@ class StackMixin:
         for boundaries in self._boundaries.values():
             while boundaries and boundaries[-1] >= index:
                 boundaries.pop()
-        for indices in (self._special_at, self._foreign_roots, *self._integration_at.values()):
+        for indices in (
+            self._special_at,
+            self._foreign_roots,
+            self._html_at,
+            self._html_template_at,
+        ):
             while indices and indices[-1] >= index:
                 indices.pop()
         if self._skip_at is not None and index <= self._skip_at:
@@ -218,9 +233,29 @@ class StackMixin:
         ):
             return
         candidate = self._foreign_root()
-        template = self._innermost("template")
-        if candidate is not None and not (template is not None and template > candidate):
+        if candidate is not None:
             self._pop_through(candidate, cause=tag)
+
+    def _clear_to_table_context(self, tag: str) -> None:
+        """A table-part start tag pops foster-parented elements above its context.
+
+        Anything open above the innermost table context (the row for a
+        cell, the section for a row, the table for the rest) was
+        foster-parented out of the table by a browser, so it does not
+        contain the new part: a later end tag must not pop through a
+        hidden element sitting there. A table-scope boundary (an HTML
+        template) above the context keeps what is inside it open.
+        """
+        names = (
+            _ROW_CONTEXT if tag in {"td", "th"} else _SECTION_CONTEXT if tag == "tr" else ("table",)
+        )
+        found = [at for name in names if (at := self._innermost(name)) is not None]
+        if not found:
+            return
+        context = max(found)
+        if context < len(self._stack) - 1 and not self._boundary_above(context, "table"):
+            self._close_anchor(context + 1)
+            self._pop_through(context + 1, cause=tag)
 
     def _close_head(self, tag: str) -> None:
         """Body content ends an unclosed head, as a browser does."""
@@ -249,7 +284,9 @@ class StackMixin:
         closable = _rules.IMPLIED_END.get(tag)
         if closable is None:
             return
-        kind = {"li": "li", "dt": "dt", "dd": "dt"}.get(tag, "table" if tag in _TABLE_PARTS else "")
+        kind = {"li": "li", "dt": "dt", "dd": "dt"}.get(
+            tag, "table" if tag in _rules.TABLE_PART_TAGS else ""
+        )
         while True:
             found = [at for name in closable if (at := self._innermost(name)) is not None]
             if not found:
@@ -267,6 +304,8 @@ class StackMixin:
                 return
             self._close_anchor(index)
             self._pop_through(index, cause=tag)
+        if kind == "table":
+            self._clear_to_table_context(tag)
         if (
             tag in _rules.HEADING_TAGS
             and self._stack[-1:]

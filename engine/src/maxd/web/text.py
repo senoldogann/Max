@@ -5,7 +5,7 @@ Ported from Dot's ``src/dotagent/web/text.py`` (f220a1e) and cut down to what
 ``hidden`` attribute, ``aria-hidden``, inline ``display:none`` and
 ``visibility:hidden``/``collapse``, furniture tags), as ``html.parser``
 reads it; parser and CSS tricks and tag-soup corners of the tree builder
-(adoption agency, frameset, nested foreign content) are not covered.
+(adoption agency, foster parenting, frameset, nested foreign content) are not covered.
 Hiding by a stylesheet class or by script is not seen either, so this is a
 cleaner of page furniture and not the defence against injected instructions
 (conversation taint is). The page is data: nothing here follows a link, runs
@@ -232,8 +232,12 @@ class _Reader(StackMixin, HTMLParser):
 
     def _end_in_scope(self, tag: str, index: int) -> bool:
         """Whether an end tag may pop through the elements above its element."""
-        if tag in {"svg", "math"} and self._integration_above(tag, index):
-            return False
+        if tag in {"svg", "math"} and self._namespace[index] != "html":
+            # A foreign end tag walks down to its element, unless it meets
+            # an HTML element first (then it is an ignored HTML end tag):
+            # an open annotation-xml or SVG title does not block the end
+            # tag of its own math/svg.
+            return not (self._html_at and self._html_at[-1] > index)
         foreign = self._foreign_root()
         if foreign is not None and index > foreign and index != len(self._stack) - 1:
             return False  # a foreign element's end tag closes only itself
@@ -265,11 +269,6 @@ class _Reader(StackMixin, HTMLParser):
             and index < foreign
             and not self._special_between(index, foreign)
         )
-
-    def _integration_above(self, tag: str, index: int) -> bool:
-        """Whether an integration point of ``tag``'s namespace is open above ``index``."""
-        points = self._integration_at[tag]
-        return bool(points) and points[-1] > index
 
     def handle_data(self, data: str) -> None:
         if self._title_at is not None:
