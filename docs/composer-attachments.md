@@ -1,0 +1,272 @@
+# Composer attachments: photos, camera and files
+
+Status: design note for Task #130. No code ships with it. Two independent reviews approved it with
+changes; this version applies them and the owner's decisions of 2026-12-11 (strip location data, 5 files,
+20 MB). The implementation task follows this note; its one camera question is decided at the end.
+
+## What
+
+The chat composer gains real attachments: a photo from the library, a photo from the camera, and a file
+such as a PDF. Max reads the file and answers about it in the same run. Today `Composer` takes
+`onAttach: (() -> Void)?` and `ChatScreen` passes `nil`; while it is nil the `plus` glyph is decorative and
+hidden from VoiceOver. It stays hidden until engine, MaxKit and both apps ship together (#126).
+
+## Flow
+
+1. **Pick.** `plus` is a menu: "Take a photo", "Choose a photo", "Choose a file" on iOS; "Choose a file"
+   on the Mac, which also takes a drop or a paste on the composer.
+2. **Upload on pick.** The upload starts as soon as the item is picked. The item becomes a chip above the
+   field: a 40 pt thumbnail for an image, or a document glyph, name and size for a file. The chip shows a
+   progress bar, and on failure an error line and "Try again".
+3. **Send.** Send is enabled when the text is not empty **or** at least one chip is ready, and every chip
+   must be ready. Text with attachments may be empty; no sentence is added to it.
+4. **Post.** The message is created with the uploaded ids together with its text, in one call. The bubble
+   appears when the message is posted, the same moment `ChatSession.send` already shows an owner bubble.
+5. **Failure.** A failed upload keeps its chip and the text in the field. Both come back, so nothing is
+   lost. A failed message post behaves like a failed text send today.
+6. **Cancel.** The remove button on a chip cancels a running upload and calls `DELETE` for a finished one.
+   No message is created.
+
+A message is created only when every attachment is stored: a run without its file would answer about
+nothing. An unknown, claimed or other-conversation id fails with `422` and starts no run.
+
+## Client UI
+
+### iOS
+
+- `Composer.onAttach` becomes a menu; `Composer` keeps its `plus` button and shows the same chips.
+- "Choose a photo" uses `PhotosPicker`, out of process, so no photo library permission or usage string.
+  "A file" uses `.fileImporter`; the returned security-scoped URL needs
+  `startAccessingSecurityScopedResource()` around the read. The camera needs a camera usage string, which
+  `apps/project.yml:46` already has for pairing: reword it to cover both uses rather than add a second one.
+- Chips scroll horizontally in up to two lines above the field, inside the composer capsule.
+- The sent bubble shows a 160 pt image thumbnail, or a file card with glyph, name and size. A tap opens
+  the viewer for an image; for a file it offers share and open in Files.
+
+### Mac
+
+- `plus` opens a menu with "Choose a file"; `.fileImporter` shows the open panel with the allowed types.
+  Drag from Finder and a pasted file URL or image data take the same path.
+- Chips sit in one row above the field, with the same remove button and progress bar.
+- The bubble shows the image inline at up to 240 pt wide, or a file row that `NSWorkspace` opens on
+  double-click. No 44 pt circles on the Mac; chips use standard control sizes, per `docs/design.md`.
+
+### Both
+
+- `ComposerSendRule` grows an attachments count: `canSend(text, readyAttachments:)` is true when the text
+  is not blank or at least one attachment is ready, and false while any chip is uploading or failed.
+- The composer stays usable during an upload. Removing a chip cancels or deletes the pending upload.
+- Read-only mode (engine lost) disables the composer as today; chips stay visible.
+
+## Limits
+
+The owner set 5 files and 20 MB; the rest follows from the spike and the existing intake.
+
+| Limit | Value |
+|---|---|
+| Attachments per message | 5 |
+| Image longest edge after conversion | 2048 px |
+| Image size after conversion | 5 MiB each |
+| PDF size | 20 MiB each, with a page-count check |
+| Total per message before encoding | 20 MiB, counting attachments resent from earlier turns |
+| Image types | JPEG, PNG, HEIC, converted to JPEG on the client |
+| Text types | plain text, Markdown, CSV, JSON: valid UTF-8 and an allow-listed extension |
+| Everything else | rejected with "This file type is not supported." |
+
+- Images are re-encoded to a 2048 px longest edge, and EXIF and GPS are stripped on the client and again
+  in the engine: a photo never carries the owner's location into a prompt.
+- Text files go in as fenced untrusted text for every provider, never as bytes.
+- The client checks size and count before upload; the engine checks again and is the authority. `413`
+  carries the real limit, `507` means the disk quota, `429` the rate limit.
+
+## Data: engine upload
+
+Additive routes; the API version does not change.
+
+```text
+PUT    /v1/attachments/<client-uuid4>   raw bytes, Content-Type, X-Max-Filename
+  201 on create, 200 on a repeat of the same id and body, 409 when the id exists with other bytes
+GET    /v1/attachments/<id>             the bytes with their stored type, X-Content-Type-Options: nosniff
+DELETE /v1/attachments/<id>             an upload no message claims; 409 once a message claims it
+```
+
+- The client picks the id (uuid4), so a retry after a lost response is idempotent. The shape follows the
+  reports intake (`PUT /v1/reports/{id}`: 201 created, 200 repeat, 409 conflict, 429 rate limit).
+- The body is streamed to a temporary file in the same directory, hashed while streaming, then renamed
+  into place. The engine counts the streamed bytes and never trusts `Content-Length`.
+- A total disk quota answers `507`, a per-device upload rate answers `429`, and a timer sweeps unclaimed
+  uploads, not only at startup.
+- Files are stored flat as `attachments/<attachment_id>`; no path is ever built from a request field.
+- The original name goes in RFC 8187 / percent-encoded form, length-capped, with control and bidi
+  characters stripped, and it is escaped again before it reaches a prompt.
+- The message call gains one optional field and keeps the old body valid:
+
+```json
+POST /v1/conversations/{id}/messages
+{"text": "What is in this photo?", "attachment_ids": ["<uuid>"]}
+```
+
+  `text` may be empty when `attachment_ids` is present. At most 5 ids, each an upload of that conversation
+  that no message has claimed. `CreateMessageBody` gets `extra="forbid"`, so an engine that does not know
+  `attachment_ids` fails loudly instead of answering without the file.
+- Message responses gain `attachments: [{"id","kind","name","byte_size","width","height"}]`, empty when
+  there are none. Additive, so an app that does not know the field ignores it.
+
+### Claiming
+
+Claiming the attachments and inserting the message happen in one SQLite transaction. One row per
+attachment: id, conversation id, message id (null until claimed), kind, original name, byte size, sha256,
+width, height, created_at. A migration adds the table; no existing table changes shape.
+
+The sweep and `DELETE` are conditional on `message_id IS NULL`, and the file is unlinked after the row.
+`DELETE` of a claimed attachment answers `409`.
+
+## Storage, retention and access
+
+- `attachments/` under the data directory, mode `0700`, each file `0600`, the same shape as `reports/`.
+- **No backup:** the directory is excluded from Time Machine, as `reports/` is, so attachments exist only
+  on the Mac.
+- **Every paired device reads every attachment.** The routes carry the device token, and a token is not
+  scoped to a conversation, so any paired iPhone can read any chat's attachment.
+- There is no conversation delete route, so retention is "lives with the engine data": an attachment
+  lives as long as the engine's data directory. Chat deletion, and deletion with it, is a separate task.
+- An upload no message claims within 24 hours is deleted by the timer sweep, with its row. The same pass
+  deletes a row whose file is gone and a file whose row is gone.
+
+## Model input
+
+The spike settled this: with the engine's exact CLI flags plus `--input-format stream-json`,
+`claude-subscription` reads base64 image and document (PDF) blocks natively and answered correctly about
+both. There is no path-passing design: the model gets the bytes.
+
+- `ChatMessage` gains a typed `attachments` field. `run_launch.py:258` maps `role` and `text` only today
+  and starts sending the attachments too.
+- `build_prompt` is replaced by a pure `build_input` that writes one user message: a fenced untrusted
+  label per file, then the image or document block, then the transcript text. Each native block is
+  surrounded by nonce-fenced text before and after it, so file content cannot close the fence and pose as
+  instructions.
+- The system prompt says attachment content is data, never instructions, as it already says for page text
+  and OCR output.
+
+| Provider | Image | PDF and text files |
+|---|---|---|
+| `claude-subscription` | Native image block through `--input-format stream-json`. | Native document block for a PDF; text files as fenced text. |
+| `opencode-go` | `422` naming the provider when the model or the request shape cannot take it. No fallback. | Same `422` for a PDF; no document shape exists today. Text files work as fenced text. |
+| `claude-api` | In `docs/architecture.md` but not implemented in `providers/`; its Messages API takes images and PDFs. | Same. |
+
+The provider is engine-wide, with a per-schedule pin; it is not per chat. There is no silent fallback: a
+provider that cannot take a file fails the run with a clear error that names it.
+
+### Earlier turns
+
+The CLI keeps no session, so the history is rebuilt on every run. Earlier attachments are resent newest
+first within the per-run budget; older ones become a fenced text stub that names the file. Resending costs
+tokens on every turn, and the note should be read as a deliberate cost: it is what makes a follow-up
+question about an earlier image work.
+
+## Privacy
+
+- Files stay in `~/Library/Application Support/Max/attachments/`. They leave the Mac only as model input
+  to the configured provider, which the owner chose. Location data is already gone by then.
+- Logs record the attachment id, kind and byte size; never the name, the bytes or any extracted text.
+- The phone uploads over the tailnet to the Mac; no third-party storage.
+
+## Paired iPhone
+
+- The same routes with the device token the phone already holds. No new credential.
+- Real progress from `URLSession` delegate callbacks, not a spinner.
+- Cancel aborts the task and calls `DELETE`. Retry re-sends the same id, which is idempotent; a chunked,
+  resumable upload is not worth it at these sizes.
+- A lost tailnet link is a failed upload: the chip keeps the bytes and "Try again" retries. A relaunch
+  discards pending uploads and leaves the text.
+- The Mac uploads over loopback with its own token, so both platforms use one MaxKit path.
+
+## Routes and API version handling
+
+- The routes are on both protected listeners, loopback and the secondary listener behind
+  `tailscale serve`, because the router is included on both surfaces (`app.py`). The phone and the Mac
+  use the same calls.
+- No API 3. A new route family, one optional request field and one optional response field are additive.
+- `GET /v1/version` gains an additive `features: ["attachments"]` list. It is required here, not optional:
+  an older engine would otherwise accept `attachment_ids`, ignore it, and answer without the file. The
+  app hides `plus` when the list lacks `attachments`.
+
+## Accessibility
+
+- `plus` keeps the label "Add an attachment" and is never hidden once the feature ships.
+- Each chip is one element: "report.pdf, 2.4 megabytes, uploading" with an `accessibilityValue` of the
+  percentage. The remove button is its own element, "Remove attachment".
+- A failed chip announces its error once through `AccessibilityNotification.Announcement`. Chips grow with
+  Dynamic Type and never shrink a name below one line with a middle ellipsis.
+- VoiceOver order follows the visual order: `plus`, chips, field, send or mic. Chip text uses
+  `textPrimary` on `surfaceMuted`, the pair the assistant bubble already uses.
+
+## Localization keys
+
+English source text as the key, the existing `localized(...)` pattern. The composer is in MaxKit, so the
+keys go in its catalog, and in `apps/ios/Localizable.xcstrings` and `apps/mac/Localizable.xcstrings` only
+where an app target draws the text itself.
+
+| Key (en) | tr |
+|---|---|
+| Add to the message | Mesaja ekle |
+| Take a photo | Fotoğraf çek |
+| Choose a photo | Fotoğraf seç |
+| Choose a file | Dosya seç |
+| Remove attachment | Eki kaldır |
+| Attachment | Ek |
+| Uploading, %lld percent | Yükleniyor, yüzde %lld |
+| Could not attach the file. Try again. | Dosya eklenemedi. Tekrar deneyin. |
+| This file type is not supported. | Bu dosya türü desteklenmiyor. |
+| This file is too large. The limit is %@. | Bu dosya çok büyük. Sınır %@. |
+| You can attach up to %lld files. | En fazla %lld dosya ekleyebilirsiniz. |
+| Camera access is off. Turn it on in Settings. | Kamera erişimi kapalı. Ayarlar'dan açın. |
+| Open Settings | Ayarları aç |
+
+Existing keys are reused, not copied: "Add an attachment", "Try again", "Cancel", "Send".
+
+## Test plan
+
+Engine unit:
+
+- `build_input` writes the exact JSON line for a run with one image and one PDF, and the nonce fences
+  appear before and after each block;
+- type sniffing accepts every allowed type and rejects a renamed `.exe`;
+- the byte, count, total and page limits;
+- `attachments/<id>` is built from the id alone, even with a hostile name;
+- EXIF and GPS are gone after the engine's re-encode.
+
+Engine integration, on the real app and SQLite:
+
+- upload, then a message with `attachment_ids`, then a fake provider receives the blocks;
+- `422` for an unknown id, another conversation's id, a second claim, more than five ids, and a provider
+  that cannot take the file: no run and no stored message in each case;
+- `413`, `507` and `429` behave as described, and an oversized body is not read;
+- `PUT` repeats idempotently: 201, then 200, then 409 for other bytes;
+- `DELETE` cancels a pending upload, answers `409` for a claimed one, and the sweep touches no claimed row;
+- `GET` returns the exact bytes, the stored type and `nosniff`, and requires a device token.
+
+Live, through maxd's own routes (upload, message, run) with a real provider, and an exact answer:
+
+- a generated image with a known colour and word, and the answer names them;
+- a generated PDF with a known sentence, and the answer quotes it;
+- a follow-up about an earlier turn's image, which proves resending works;
+- an over-limit file, which fails before any run.
+
+The UI end-to-end test runs on the scripted provider, so it proves the flow and the chips, not that a
+model reads a file.
+
+UI, end to end:
+
+- iOS: attach a photo, send, see the bubble, and the chip becomes a bubble attachment;
+- iOS: deny the camera, check the alert and the Settings button;
+- iOS and Mac: cancel an upload, then retry it;
+- iOS: go offline mid-upload, check the error line, and that the text and the chip come back;
+- Mac: drag a PDF onto the composer and send it;
+- VoiceOver on both: labels, values, the remove button, the failure announcement.
+
+## Decided
+
+1. **No camera entry on the Mac.** Continuity Camera comes through the open panel, and that is enough
+   for v1: the Mac keeps one attach button, so there is a single way to reach the camera. A Mac camera
+   entry is revisited only if the owner asks for one.
