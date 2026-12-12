@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// A short failure or notice in the chat: a 16 pt glyph and one caption
@@ -29,6 +30,54 @@ struct ChatNotice: View {
     }
 }
 
+/// The sentence under the composer while the chat shows saved history
+/// because Max on the Mac cannot be reached: why it is read-only, and when
+/// the history it shows was saved.
+///
+/// A language may put the saved time first in its second sentence: the
+/// Turkish line reads "%@ kaydedilen sohbet gösteriliyor.", so a time such
+/// as "şimdi" opens that sentence with a lower-case letter. Every sentence
+/// starts with a capital here, in the locale's own case rules, before the
+/// line reaches the screen. A sentence that starts with a number ("5 dk
+/// önce…") is left alone, so the word after the number keeps its case.
+public func chatOfflineNotice(savedText: String, locale: Locale) -> String {
+    let notice = String(
+        localized: LocalizedStringResource(
+            "Can’t reach Max on your Mac. Showing the chat saved \(savedText).",
+            locale: locale,
+            bundle: .module
+        )
+    )
+    return startingEverySentenceUpper(notice, locale: locale)
+}
+
+/// The text with the first letter of every sentence uppercased in `locale`:
+/// Turkish keeps its dotted İ and its Ş this way. Only a letter is
+/// uppercased; a sentence that starts with a number or a quote is left as
+/// it is.
+func startingEverySentenceUpper(_ text: String, locale: Locale) -> String {
+    var result = ""
+    var isAtSentenceStart = true
+    for character in text {
+        if isAtSentenceStart {
+            if character == " " {
+                result.append(character)
+                continue
+            }
+            isAtSentenceStart = false
+            if character.isLetter {
+                result += String(character).uppercased(with: locale)
+                continue
+            }
+        }
+        result.append(character)
+        if character == "." || character == "!" || character == "?" {
+            isAtSentenceStart = true
+        }
+    }
+    return result
+}
+
 /// The line under the composer while the chat shows saved history because
 /// Max on the Mac cannot be reached, with the way back.
 ///
@@ -38,6 +87,7 @@ struct ChatOfflineRow: View {
     let savedText: String
     let isRetrying: Bool
     let onRetry: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -48,9 +98,8 @@ struct ChatOfflineRow: View {
                 .frame(width: 16, height: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
-            MaxTheme.text(
-                localized("Can’t reach Max on your Mac. Showing the chat saved \(savedText)."),
-                style: .caption
+            MaxTheme.verbatim(
+                chatOfflineNotice(savedText: savedText, locale: locale), style: .caption
             )
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

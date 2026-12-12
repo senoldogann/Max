@@ -193,7 +193,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the transcript and 10 pt above the tab bar in a bottom safe-area bar with no background of its own, so the
   transcript scrolls under it and softens at the bottom edge the same way it does under the top chrome. While the
   chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
-  was saved, and offers "Tekrar dene" as a state capsule. Action cards inside the chat (a
+  was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
+  language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
@@ -212,6 +213,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
   its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, a swipe left reveals
   Delete, and a long press offers Rename (a new title, 1 to 120 characters, saved with `PATCH`) and Delete chat.
+  Delete is a `destructive` capsule at the row's trailing end: the row keeps its leading edge and gives up to 88 pt
+  to the action, so its one-line text is cut at the trailing end and never clipped at the left, and the capsule's
+  label shows once the swipe settles.
   The swipe locks to the first movement's direction, so a vertical drag stays the drawer's scroll, and its
   touch-up never opens the chat; VoiceOver offers Delete chat as a row action. Deleting asks first in an alert
   ("Delete this chat?" naming the chat, Cancel, then a destructive Delete) and then sends `DELETE`; a chat still working is refused and the failure line says to stop it first.
