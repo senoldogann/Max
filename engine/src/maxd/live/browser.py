@@ -4,7 +4,8 @@ The screencast follows the run the watcher looks at, or the newest run with
 a page when the watcher names none. The first watcher starts capture; the
 last one stops it. All frames are acknowledged, but rate-limited delivery
 and newest-only mailboxes prevent a slow socket from backing up capture. A
-watchdog follows a page that appears, restarts capture after a browser
+watchdog follows a page that appears, moves capture to a tab the watched
+run adopts (or falls back to), restarts capture after a browser
 restart and shows the idle state while no run has a page. The screencast
 never holds a run's browser actions lock. Watcher mailboxes and pacing live
 in ``browser_stream``, the raw CDP calls in ``browser_cdp``; the public names
@@ -20,7 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import cast
 
-from playwright.async_api import CDPSession
+from playwright.async_api import CDPSession, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver import BrowserDriverError, ChromeSession
@@ -73,6 +74,12 @@ class BrowserLiveHub:
         self._lock = asyncio.Lock()
         self._watchers: set[LiveSubscription] = set()
         self._cdp: CDPSession | None = None
+        # The session capture last resolved to, and the page its CDP
+        # session is attached to. The watchdog compares that page with
+        # the watched run's current page: an adopted tab is a different
+        # page, so capture moves to it instead of showing the opener.
+        self._resolved_session: ChromeSession | None = None
+        self._captured_page: Page | None = None
         self._capturing = False
         self._max_width = 0
         self._max_height = 0
@@ -185,13 +192,18 @@ class BrowserLiveHub:
         followed without a new watcher.
         """
         width, height = self._wanted
-        if self._capturing and await self._capture_is_live():
+        was_blank = self._blank
+        if self._capturing and await self._capture_is_live() and not self._capture_page_changed():
             if width > self._max_width or height > self._max_height:
                 await self._restart_capture(
                     max(width, self._max_width), max(height, self._max_height)
                 )
             return
         if self._capturing:
+            # A stale session, or the watched run's current tab is no
+            # longer the captured one (it adopted a popup, or fell back
+            # to the opener): stop the old capture and start on the
+            # current page below.
             await self._stop_capture()
         try:
             await self._start_capture(width, height)
@@ -207,22 +219,51 @@ class BrowserLiveHub:
             if self._blank is not True:
                 # A page appeared after an idle gap: frames resume now.
                 self._announce_idle(False)
+        elif was_blank and self._blank is False:
+            # Capture moved off a blank page: the stop reset the blank
+            # state, so the restart's seed could not announce this.
+            self._announce_idle(False)
 
     def _announce_idle(self, idle: bool) -> None:
         for watcher in list(self._watchers):
             watcher.offer_idle(idle)
 
+    def _capture_page_changed(self) -> bool:
+        """Whether the watched run's current page is not the captured one.
+
+        Identity, not URL: an adopted popup is a new page even before it
+        navigates, and the opener it replaces still answers CDP probes,
+        so liveness alone would keep showing the opener.
+        """
+        session = self._resolved_session
+        if session is None:
+            return False
+        return session.live_page(self._watched_run) is not self._captured_page
+
     async def _start_capture(self, width: int, height: int) -> None:
         session = self._session
         if not isinstance(session, ChromeSession):
             session = await session()
+        self._resolved_session = session
+        # Read the page before attaching: if the run adopts a tab while
+        # the CDP session opens, the stored page is the older one and
+        # the next watchdog tick moves capture again, never the reverse.
+        page = session.live_page(self._watched_run)
         try:
             cdp = await session.new_cdp_session(self._watched_run)
         except BrowserDriverError as error:
             raise NoPage from error
         self._cdp = cdp
-        cdp.on("Page.screencastFrame", self._on_screencast_frame)
-        cdp.on("Page.frameNavigated", self._on_frame_navigated)
+        self._captured_page = page
+
+        def on_frame(params: dict[str, object]) -> None:
+            self._on_screencast_frame(cdp, params)
+
+        def on_navigated(params: dict[str, object]) -> None:
+            self._on_frame_navigated(cdp, params)
+
+        cdp.on("Page.screencastFrame", on_frame)
+        cdp.on("Page.frameNavigated", on_navigated)
         try:
             # The Page domain must be enabled for frameNavigated events to
             # arrive; the enable goes first so no navigation is missed.
@@ -231,6 +272,7 @@ class BrowserLiveHub:
             await self._send_start(cdp, width, height)
         except BaseException:
             self._cdp = None
+            self._captured_page = None
             with contextlib.suppress(PlaywrightError):
                 await cdp.detach()
             raise
@@ -297,6 +339,7 @@ class BrowserLiveHub:
 
     async def _stop_capture(self) -> None:
         cdp, self._cdp = self._cdp, None
+        self._captured_page = None
         self._capturing = False
         self._blank = None
         self._no_page = False
@@ -353,7 +396,7 @@ class BrowserLiveHub:
         if blank or was_blank:
             self._announce_idle(blank)
 
-    def _on_frame_navigated(self, params: dict[str, object]) -> None:
+    def _on_frame_navigated(self, cdp: CDPSession, params: dict[str, object]) -> None:
         """Follow the page out of (and into) the idle state on navigation.
 
         The CDP session reports every main-frame navigation, so the
@@ -363,6 +406,10 @@ class BrowserLiveHub:
         about a change into or out of idle, and joining a blank browser
         is told at subscribe time instead.
         """
+        if cdp is not self._cdp:
+            # The capture this one replaced (an adopted tab moved it):
+            # the old page's navigations no longer set the idle state.
+            return
         frame = params.get("frame")
         if not isinstance(frame, dict):
             return
@@ -374,10 +421,13 @@ class BrowserLiveHub:
             return
         self._apply_page_url(url)
 
-    def _on_screencast_frame(self, params: dict[str, object]) -> None:
-        cdp = self._cdp
+    def _on_screencast_frame(self, cdp: CDPSession, params: dict[str, object]) -> None:
+        if cdp is not self._cdp:
+            # A frame from the capture this one replaced (an adopted tab
+            # moved it): the old page must not leak into the live view.
+            return
         session_id = params.get("sessionId")
-        if cdp is not None and isinstance(session_id, int):
+        if isinstance(session_id, int):
             task = asyncio.create_task(self._ack(cdp, session_id))
             self._ack_tasks.add(task)
             task.add_done_callback(self._ack_tasks.discard)

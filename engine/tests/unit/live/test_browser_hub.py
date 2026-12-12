@@ -87,6 +87,10 @@ class FakeSession:
 
     def __init__(self, cdp: FakeCdp) -> None:
         self.cdp = cdp
+        self.page = object()
+
+    def live_page(self, run_id: str | None) -> object:
+        return self.page
 
     async def new_cdp_session(self, run_id: str | None) -> CDPSession:
         return cast(CDPSession, self.cdp)
