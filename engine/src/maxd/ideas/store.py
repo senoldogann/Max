@@ -30,6 +30,15 @@ class _State(BaseModel):
     dismissed: list[str] = Field(default_factory=list, max_length=_MAX_DISMISSED)
 
 
+@dataclass(frozen=True, slots=True)
+class Reservation:
+    """The answer to one ``reserve``: whether the day was taken, and the
+    attempt recorded before it, read in the same locked step."""
+
+    taken: bool
+    before: date | None
+
+
 def idea_key(spec: IdeaSpec) -> str:
     """One idea's identity: its kind, prompt and cron, ignoring case and spacing.
 
@@ -108,7 +117,7 @@ class IdeaStore:
         # A replace is atomic, so a read needs no lock.
         return self._read().ideas
 
-    def reserve(self, day: date, manual: bool) -> bool:
+    def reserve(self, day: date, manual: bool) -> Reservation:
         """Reserve one local day before provider access so a restart cannot repeat it."""
         with self._lock:
             current = self._read()
@@ -116,10 +125,24 @@ class IdeaStore:
                 (current.last_attempt is not None and current.last_attempt >= day)
                 or len(current.ideas) >= _MAX_OPEN
             ):
-                return False
+                return Reservation(False, current.last_attempt)
             last = max(current.last_attempt or day, day)
             self._write(_State(last_attempt=last, ideas=current.ideas, dismissed=current.dismissed))
-            return True
+            return Reservation(True, current.last_attempt)
+
+    def release(self, day: date, before: date | None) -> None:
+        """Give back the attempt reserved for ``day`` when its job never started.
+
+        ``before`` is what that reserve answered. A later attempt recorded
+        since is left alone.
+        """
+        with self._lock:
+            current = self._read()
+            if current.last_attempt != day:
+                return
+            self._write(
+                _State(last_attempt=before, ideas=current.ideas, dismissed=current.dismissed)
+            )
 
     def add(self, batch: list[IdeaSpec], now: datetime, zone: str) -> None:
         """Publish the new ideas of ``batch``; their crons are in ``zone``."""

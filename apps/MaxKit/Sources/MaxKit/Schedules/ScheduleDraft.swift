@@ -115,9 +115,10 @@ public struct ScheduleDraft: Equatable, Sendable {
 
     /// The edit patch for `schedule`, or nil when the draft cannot be
     /// saved or changes nothing. It carries only what changed: a new
-    /// prompt, and a new timing (kind, cron or one-off time, and this
-    /// device's time zone) only when the timing differs from the stored
-    /// one, so an unchanged timing keeps its zone. A custom cron is never
+    /// prompt, and a new timing (kind, cron or one-off time, and the
+    /// editor's time zone, which is the schedule's own for a stored one)
+    /// only when the timing differs from the stored one, so an unchanged
+    /// timing keeps its zone. A custom cron is never
     /// sent back. The goal, the Mac-screen check, the mode and the
     /// provider stay as stored.
     public func patch(for schedule: Schedule, now: Date, timeZone: TimeZone) -> SchedulePatch? {

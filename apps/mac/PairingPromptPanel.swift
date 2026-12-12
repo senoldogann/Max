@@ -99,6 +99,7 @@ private struct PairingPromptView: View {
             MaxTheme.verbatim(
                 String(format: String(localized: "Pair “%@”?"), device.name), style: .rowTitle
             )
+            .accessibilityIdentifier("pairing-prompt-title")
             if let login = device.tailscaleLogin, !login.isEmpty {
                 MaxTheme.verbatim(
                     String(format: String(localized: "Tailscale reports this login: %@"), login),
@@ -120,7 +121,9 @@ private struct PairingPromptView: View {
                     ProgressView().controlSize(.small)
                 }
                 Button("Don't pair") { answer(device, allow: false) }
+                    .accessibilityIdentifier("pairing-prompt-deny")
                 Button("Pair") { answer(device, allow: true) }
+                    .accessibilityIdentifier("pairing-prompt-allow")
             }
             .disabled(notifier.decidingID != nil || armedID != device.id)
         }
