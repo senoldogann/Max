@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -69,7 +69,7 @@ async def _call_slow_tool(tmp_path: Path) -> types.CallToolResult:
         listener.bind(("127.0.0.1", 0))
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         provider = ClaudeSubscriptionProvider(Path("never-started"), tmp_path)
-        token = mcp.tokens.mint(RunContext("slow", "full_auto", None))
+        token = mcp.tokens.mint(RunContext("slow", "full_auto", None, ConversationTaint(False)))
         async with (
             _serve(listener, create_app_with_mcp(settings, provider, mcp)),
             asyncio.timeout(HANG_GUARD_SECONDS),

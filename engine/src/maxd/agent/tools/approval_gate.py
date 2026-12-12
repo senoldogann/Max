@@ -4,7 +4,8 @@ The gate reads the policy fresh on every check (docs/permissions.md):
 the applicable categories are the tool's own category plus the resolved
 risk category, and Block beats Ask, which beats Allow, across them. An
 explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
-saved mode deciding. A SOUL.md write always asks unless blocked. An
+saved mode deciding. A SOUL.md write always asks unless blocked, and so
+does a memory write in a tainted conversation (task 319). An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
 multi-step act.
@@ -15,6 +16,7 @@ from collections.abc import Callable
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
@@ -172,7 +174,8 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
-        if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
+        forced = _always_asks(tool, target) or asks_when_tainted(tool, run.taint.is_set())
+        if not forced and ("ask" not in results.values() or _never_asks(tool)):
             if not live():
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)

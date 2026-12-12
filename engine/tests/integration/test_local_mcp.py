@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
@@ -156,7 +156,7 @@ async def _integration(tmp_path: Path) -> None:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         endpoint = site + MCP_PATH
-        token = mcp.tokens.mint(RunContext("fixture", "full_auto", None))
+        token = mcp.tokens.mint(RunContext("fixture", "full_auto", None, ConversationTaint(False)))
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)):
             async with httpx.AsyncClient(timeout=HANG_GUARD_SECONDS, trust_env=False) as client:
@@ -207,7 +207,9 @@ async def _live(tmp_path: Path, executable: Path) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None))
+        token = mcp.tokens.mint(
+            RunContext("live-fixture", "full_auto", None, ConversationTaint(False))
+        )
         connection = McpConnection(site + MCP_PATH, token, web_search=True)
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
@@ -279,7 +281,9 @@ async def _assert_terminal_revocation(
     for _ in runs:
         prompt, credential, observed = await provider.results.get()
         assert json.loads(observed) == [runs[prompt], "full_auto", None]
-        assert mcp.tokens.resolve(credential.token) == RunContext(runs[prompt], "full_auto", None)
+        assert mcp.tokens.resolve(credential.token) == RunContext(
+            runs[prompt], "full_auto", None, ConversationTaint(False)
+        )
         credentials.append(credential)
     assert len({credential.token for credential in credentials}) == 2
 
@@ -385,7 +389,7 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         connection = McpConnection(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
-            mcp.tokens.mint(RunContext("long-probe", "ask_risky", None)),
+            mcp.tokens.mint(RunContext("long-probe", "ask_risky", None, ConversationTaint(False))),
             web_search=True,
         )
         async with _serve(listener, _app(settings, mcp, provider)):

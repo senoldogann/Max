@@ -18,8 +18,10 @@ from maxd.agent.prompt import (
     with_current_time,
     with_scheduled_frame,
 )
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import taints_conversation
+from maxd.agent.tools.taint import mark_tainted
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -33,12 +35,14 @@ from maxd.providers.base import (
     RunEvent,
     StreamEvent,
     TextDelta,
+    ToolCall,
 )
 from maxd.rich_items import CardsItem, stored_reply
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
 
@@ -222,6 +226,11 @@ async def _stream_run(
                 if plan.finish_private_reply is not None:
                     event = Error(event.code, "The provider could not complete this job.")
                 return _Outcome(event, "")
+            if isinstance(event, ToolCall) and taints_conversation(event.name):
+                # The provider's own web search never reaches Max's tools;
+                # its call in the stream is where Max learns of it, before
+                # its results reach the model's next step.
+                await mark_tainted(ConversationTaintStore(settings.database_path), run)
             kept = plan.keep(event)
             if kept is None:
                 continue
@@ -290,6 +299,18 @@ def record_schedule_outcome(
         return None
 
 
+async def _run_context(settings: Settings, record: Run) -> RunContext:
+    """The run's fixed context, its taint read from the conversation (task 319).
+
+    An unreadable flag fails the run rather than starting it untainted.
+    """
+    store = ConversationTaintStore(settings.database_path)
+    tainted = await asyncio.to_thread(store.is_tainted, record.conversation_id)
+    return RunContext(
+        record.id, record.approval_mode, record.schedule_id, ConversationTaint(tainted)
+    )
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -301,7 +322,7 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    run = await _run_context(settings, record)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")

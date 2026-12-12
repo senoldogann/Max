@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 from maxd.agent.prompt import build_system_prompt, cap_memory_text
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import MAX_RESULT_CHARS, RecallTools
@@ -14,7 +14,7 @@ from maxd.store import ConversationStore, initialize_database
 from maxd.store.conversation_delete import delete_conversation
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None)
+_RUN = RunContext("current-run", "full_auto", None, ConversationTaint(False))
 
 
 class _DenyGate:

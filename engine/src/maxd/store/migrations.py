@@ -1,11 +1,16 @@
 """Schema migrations, in order.
 
 One SQLite file holds the whole store. Migrations are keyed by
-``PRAGMA user_version``: append a new SQL statement to ``MIGRATIONS`` and
-never edit one that has shipped. ``store.db`` runs them.
+``PRAGMA user_version``: append a new SQL statement to the newest list
+(``store.migrations_hands`` from migration 21 on, so neither file grows
+past its size limit) and never edit one that has shipped. ``store.db``
+runs them.
 """
 
-MIGRATIONS: tuple[str, ...] = (
+from maxd.store.migrations_hands import HANDS_MIGRATIONS
+
+#: Migrations 1 to 20, as they shipped.
+_FIRST_MIGRATIONS: tuple[str, ...] = (
     """
     CREATE TABLE devices (
         id INTEGER PRIMARY KEY,
@@ -351,3 +356,5 @@ MIGRATIONS: tuple[str, ...] = (
         WHERE kind = 'password';
     """,
 )
+
+MIGRATIONS: tuple[str, ...] = _FIRST_MIGRATIONS + HANDS_MIGRATIONS

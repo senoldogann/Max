@@ -1,6 +1,7 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 319–323).
+Everything on this page is **planned** (tasks 316 and 321–323), except conversation taint for its current sources
+and memory writes (task 319).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -19,14 +20,23 @@ A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
   - every `browser_*` tool and `web_search`;
-  - `desktop_look` text;
-  - `file_read` outside the Max workspace;
-  - memory written while the conversation is tainted.
+  - `desktop_look` text, and the same view `desktop_act` returns after its steps;
+  - `file_read` outside the Max workspace (**planned**, with the file tools);
+  - memory written while the conversation is tainted (**planned**).
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
-  - every shell command outside the allowlist asks, even in full_auto;
-  - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
+  - every shell command outside the allowlist asks, even in full_auto (**planned**, with the shell);
+  - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration (**planned**);
   - memory writes ask.
+
+**Built.** `conversations.tainted` (migration 21, 0 or 1) is the stored flag; it never clears. The migration
+taints existing conversations whose stored tool calls name a source. The pure rule is
+`maxd.agent.taint.taints_conversation`. Max's own tools mark through a registry wrapper before their result
+returns; every result marks, errors included, and a result whose mark could not be stored is withheld. The CLI's
+`web_search` never reaches Max's tools, so the run marks when the call appears in the stream, before its results
+reach the model's next step. A run starts from the stored flag, and `RunContext.taint` is a latch the gate and
+the tools read. While it is set, `memory_append` and `memory_write` ask in every mode: an Allow or Full Auto
+cannot relax them below Ask, and a Block still refuses. The conversation routes carry `tainted: bool`.
 
 ## The `run_commands` permission category (task 320)
 

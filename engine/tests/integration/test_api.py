@@ -13,7 +13,7 @@ from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from maxd import __version__
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
@@ -126,7 +126,7 @@ def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
         pending = http.get("/v1/pairing/pending", headers={"Authorization": f"Bearer {local}"})
         assert pending.status_code == 200
         # Run-token MCP transport is a separate trust boundary.
-        run_token = tokens.mint(RunContext("run", "full_auto", None))
+        run_token = tokens.mint(RunContext("run", "full_auto", None, ConversationTaint(False)))
         mcp_response = http.post(
             MCP_PATH,
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},

@@ -44,6 +44,10 @@ is **best effort** while Mac control is Allow: a custom control or shortcut may 
 recognizable. Mac control Block is the way to rule out agent desktop input;
 unknown potentially committing actions must not be silently treated as safe.
 
+In a tainted conversation (untrusted text has entered it; see [Hands](architecture/hands.md#taint-task-319)),
+`memory_write` and `memory_append` ask in every mode, like a SOUL.md write: Allow cannot relax them below Ask,
+and Block still refuses.
+
 Memory Block also skips a nightly consolidation before dispatch and supersedes any
 in-flight tidy write whose commit was not yet authorized; it does not delete memory
 or the backups. Memory Ask is honored through the same broker before a rewrite,

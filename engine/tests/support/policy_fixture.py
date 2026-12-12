@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.approvals.broker import ApprovalBroker
@@ -37,7 +37,7 @@ class PolicyFixture:
             MessageRun(conversation.id, "fixture", "claude-subscription", mode, None),
         )
         assert record is not None
-        run = RunContext(record.id, mode, None)
+        run = RunContext(record.id, mode, None, ConversationTaint(False))
         self._run_tokens[run.run_id] = self.tokens.mint(run)
         return run
 

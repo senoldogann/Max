@@ -8,7 +8,7 @@ from typing import cast
 import httpx
 from fastapi.testclient import TestClient
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api import create_app
 from maxd.settings import Settings
@@ -152,7 +152,7 @@ def test_run_pending_and_revoked_credentials_never_reach_the_routes(
 ) -> None:
     client, settings, headers = _client(tmp_path)
     store = DeviceTokenStore(settings.database_path)
-    run_token = RunTokens().mint(RunContext("fixture", "full_auto", None))
+    run_token = RunTokens().mint(RunContext("fixture", "full_auto", None, ConversationTaint(False)))
     _, pending_token = store.create_pending(
         "Phone", None, datetime.now(UTC), approval_seconds=600, proof_public_key=None
     )

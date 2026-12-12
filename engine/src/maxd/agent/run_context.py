@@ -43,11 +43,35 @@ class RunActivity:
             return tuple(self.presented)
 
 
+class ConversationTaint:
+    """Whether untrusted text has entered the run's conversation.
+
+    A latch: it starts from the stored flag when the run starts and only
+    ever sets (``maxd.agent.taint``). The gate and the tools read it on
+    every call; the store keeps the flag for later runs and restarts.
+    """
+
+    def __init__(self, tainted: bool) -> None:
+        self._tainted = tainted
+        self._lock = Lock()
+
+    def mark(self) -> None:
+        with self._lock:
+            self._tainted = True
+
+    def is_set(self) -> bool:
+        with self._lock:
+            return self._tainted
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
     approval_mode: ApprovalMode
     schedule_id: str | None
+    #: The conversation's taint, shared by every tool call of the run. It is
+    #: state, not identity, so two contexts for the same run compare equal.
+    taint: ConversationTaint = field(compare=False)
     #: The run's ledger (cards presented, calls in flight). It is state, not
     #: identity, so two contexts for the same run compare equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)

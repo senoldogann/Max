@@ -6,7 +6,7 @@ from typing import cast
 
 from playwright.async_api import Error as PlaywrightError
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
@@ -15,7 +15,7 @@ from maxd.browser.view import BrowserView
 from maxd.memory import MemoryFiles
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
 _CLOSED = "Target page, context or browser has been closed"
 
 

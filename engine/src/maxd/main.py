@@ -24,6 +24,7 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.taint import tainting
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -48,6 +49,7 @@ from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
@@ -152,6 +154,7 @@ def _tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(PresentItems().registry())
+        .wrapped(tainting(ConversationTaintStore(settings.database_path)))
     )
 
 

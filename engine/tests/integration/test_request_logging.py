@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException, Response
 from starlette.types import Receive, Scope, Send
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
@@ -168,7 +168,9 @@ def test_only_mcp_server_errors_write_access_records(
             ) as client,
         ):
             for path, endpoint in ((MCP_PATH, tools), (MEMORY_MCP_PATH, tidy)):
-                token = endpoint.tokens.mint(RunContext("fixture", "full_auto", None))
+                token = endpoint.tokens.mint(
+                    RunContext("fixture", "full_auto", None, ConversationTaint(False))
+                )
                 headers = {
                     "X-Max-API": "3",
                     "Authorization": f"Bearer {token}",

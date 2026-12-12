@@ -64,6 +64,7 @@ def _response(summary: ConversationSummary) -> ConversationOut:
         last_message_at=summary.last_message_at,
         preview=summary.preview,
         preview_kind=summary.preview_kind,
+        tainted=summary.tainted,
     )
 
 
@@ -122,6 +123,7 @@ def register_conversations(
             display_title=display_title(conversation.title, None),
             last_message_at=None,
             preview=None,
+            tainted=False,
         )
 
     @protected.get("/v1/conversations")

@@ -1,0 +1,95 @@
+"""Migration 21: the conversation taint column and its backfill (task 319)."""
+
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from maxd.store import db, migrations
+from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
+
+_TAINT_MIGRATION = 21
+
+
+def _tainted(path: Path) -> dict[str, int]:
+    with sqlite3.connect(path) as connection:
+        rows = connection.execute("SELECT id, tainted FROM conversations").fetchall()
+    return {str(key): int(value) for key, value in rows}
+
+
+def test_a_fresh_store_has_the_column_and_its_check(tmp_path: Path) -> None:
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    with sqlite3.connect(path) as connection, connection:
+        connection.execute(
+            "INSERT INTO conversations (id, title, created_at) VALUES ('chat', 'x', 'now')"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE conversations SET tainted = 2 WHERE id = 'chat'")
+    assert _tainted(path) == {"chat": 0}
+    assert not ConversationTaintStore(path).is_tainted("chat")
+
+
+def _insert_chat(connection: sqlite3.Connection, key: str, tools: list[str]) -> None:
+    connection.execute(
+        "INSERT INTO conversations (id, title, created_at) VALUES (?, ?, 'now')", (key, key)
+    )
+    connection.execute(
+        "INSERT INTO runs (id, conversation_id, status, created_at) VALUES (?, ?, 'done', 'now')",
+        (f"run-{key}", key),
+    )
+    for index, tool in enumerate(tools):
+        data = json.dumps({"type": "tool_call", "id": f"c{index}", "name": tool})
+        connection.execute(
+            "INSERT INTO run_events (run_id, type, data, created_at)"
+            " VALUES (?, 'tool_call', ?, 'now')",
+            (f"run-{key}", data),
+        )
+
+
+def test_existing_rows_backfill_from_their_tool_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "maxd.sqlite3"
+    shipped = migrations.MIGRATIONS
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[: _TAINT_MIGRATION - 1])
+    db.initialize_database(path)
+    with sqlite3.connect(path) as connection, connection:
+        _insert_chat(connection, "browsed", ["memory_read", "browser_open"])
+        _insert_chat(connection, "searched", ["web_search"])
+        _insert_chat(connection, "looked", ["desktop_look"])
+        _insert_chat(connection, "acted", ["desktop_act"])
+        _insert_chat(connection, "remembered", ["memory_append", "goal_update"])
+        _insert_chat(connection, "quiet", [])
+        _insert_chat(connection, "broken", [])
+        connection.execute(
+            "INSERT INTO run_events (run_id, type, data, created_at)"
+            " VALUES ('run-broken', 'tool_call', 'not json', 'now')"
+        )
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
+    db.initialize_database(path)
+    assert _tainted(path) == {
+        "browsed": 1,
+        "searched": 1,
+        "looked": 1,
+        "acted": 1,
+        "remembered": 0,
+        "quiet": 0,
+        "broken": 0,
+    }
+
+
+def test_marking_never_clears_and_an_unknown_run_marks_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    with sqlite3.connect(path) as connection, connection:
+        _insert_chat(connection, "chat", [])
+    store = ConversationTaintStore(path)
+    store.mark_run("no-such-run")
+    assert _tainted(path) == {"chat": 0}
+    store.mark_run("run-chat")
+    store.mark_run("run-chat")
+    assert store.is_tainted("chat")
+    with pytest.raises(ConversationMissingError):
+        store.is_tainted("missing")
