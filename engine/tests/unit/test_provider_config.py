@@ -31,7 +31,7 @@ def test_go_selects_configured_model() -> None:
 
 
 def test_only_claude_subscription_selects_the_claude_tool_registry(tmp_path: Path) -> None:
-    # _tool_registry (and its schedule_create provider pin) is reached
+    # tool_registry (and its schedule_create provider pin) is reached
     # only through _run_claude, which only ClaudeConfig selects.
     script = tmp_path / "script.json"
     script.write_text("[]", encoding="utf-8")
