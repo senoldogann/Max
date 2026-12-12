@@ -21,7 +21,9 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
         await loseConnection(session)
         try await reconnectFindingAGone(session)
 
-        let successor = try await replace(session, store: store)
+        let successor = try await replaceAsIOS(session, store: store) { _ in
+            try await self.held("GET /v1/version").answer(self.versionJSON)
+        }
 
         XCTAssertNil(successor.openConversationID)
         XCTAssertTrue(successor.transcript.messages.isEmpty)
@@ -59,7 +61,7 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
         let journal = try await addUnsentMessages(["kept"], to: session, in: "A")
         await loseConnection(session)
         try await reconnectFindingAGone(session)
-        XCTAssertEqual(try journal.load().map(\.phase), [.recovered])
+        XCTAssertEqual(try journal.load().map(\.isRecovered), [true])
 
         session.engineHasQueue = true
         let sending = Task { await session.send(spoken: false, language: "en") }
@@ -82,7 +84,7 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
         let journal = try await addUnsentMessages(["dropped"], to: session, in: "A")
         await loseConnection(session)
         try await reconnectFindingAGone(session)
-        XCTAssertEqual(try journal.load().map(\.phase), [.recovered])
+        XCTAssertEqual(try journal.load().map(\.isRecovered), [true])
 
         session.setDraft("")
 
@@ -150,7 +152,7 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
             .answer(status: 404, body: notFound)
         await until("the live session left A") { live.openConversationID == nil && live.postTask == nil }
         XCTAssertEqual(live.draft, "hi")
-        XCTAssertEqual(try XCTUnwrap(live.pendingStore).load().map(\.phase), [.recovered])
+        XCTAssertEqual(try XCTUnwrap(live.pendingStore).load().map(\.isRecovered), [true])
     }
 
     /// A post in flight when the root discards the session is accepted: it
@@ -171,21 +173,6 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
 
     // MARK: - Helpers
 
-    /// What the roots do when the chat reaches maxd again: the handover,
-    /// the discard, a new session prepared from it, its start against a
-    /// held engine that answers only the version, then the handover's rest.
-    private func replace(_ session: ChatSession, store: ChatCacheStore) async throws -> ChatSession {
-        let handover = session.handover()
-        session.stopWatching()
-        let successor = makeSuccessor(of: session, store: store)
-        successor.prepare(replacing: handover)
-        let starting = Task { _ = await successor.start() }
-        try await held("GET /v1/version").answer(versionJSON)
-        await settle(starting, "the replacement started")
-        successor.finish(replacing: handover)
-        return successor
-    }
-
     /// A new session over the same stores with nothing handed over, as
     /// after the app was killed; its start answers the version and an
     /// empty chat list when it asks for one.
@@ -199,18 +186,5 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
         }
         await settle(starting, "the successor started")
         return successor
-    }
-
-    /// Opens A and sends one message whose post maxd holds.
-    private func sendHeld(_ text: String, from session: ChatSession) async throws -> (PendingChatSend, HeldRequest) {
-        try await open(session, "A")
-        await session.loadPendingPosts()
-        session.engineHasQueue = true
-        session.setDraft(text)
-        await session.send(spoken: false, language: "en")
-        let post = try XCTUnwrap(session.posts.first)
-        session.setForegroundActive(true)
-        let put = try await held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
-        return (post, put)
     }
 }

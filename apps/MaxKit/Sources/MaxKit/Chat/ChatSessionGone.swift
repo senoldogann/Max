@@ -10,12 +10,6 @@ extension ChatSession {
         notice = nil
     }
 
-    /// Shows a notice carried over from the session this one replaced, as
-    /// a reconnect does with the draft.
-    public func showNotice(_ notice: ChatSessionNotice) {
-        self.notice = notice
-    }
-
     /// The drawer is about to delete this chat on maxd. A 404 for it from
     /// now on is this device's own delete: no notice blames another device,
     /// and its unsent messages are dropped as a drawer delete drops them.

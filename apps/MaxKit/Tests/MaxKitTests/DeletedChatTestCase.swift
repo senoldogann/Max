@@ -58,6 +58,81 @@ class DeletedChatTestCase: StaleLoadTestCase {
         return successor
     }
 
+    /// The order of calls of `performReconnect(trigger:)` in
+    /// apps/ios/IOSRootView+Connection.swift: the handover, the old
+    /// session's discard, a new session prepared from the handover, its
+    /// start, whose requests `answer` releases, then the same handover's
+    /// finish.
+    func replaceAsIOS(
+        _ session: ChatSession, store: ChatCacheStore,
+        answering answer: (ChatSession) async throws -> Void
+    ) async throws -> ChatSession {
+        let handover = session.handover()
+        session.stopWatching()
+        let successor = makeSuccessor(of: session, store: store)
+        successor.prepare(replacing: handover)
+        let starting = Task { _ = await successor.start() }
+        try await answer(successor)
+        await settle(starting, "the replacement started")
+        successor.finish(replacing: handover)
+        return successor
+    }
+
+    /// The order of calls of `connect()` in apps/mac/MacRootView.swift,
+    /// with `MacConnection.connect(handover:)`: a first handover prepares
+    /// the new session, whose start runs while the old session stays on
+    /// screen and keeps working (`meanwhile` releases the start's requests
+    /// and does what happens during the connect); then a second handover,
+    /// the old session's discard, and the finish with that second handover.
+    func replaceAsMac(
+        _ session: ChatSession, store: ChatCacheStore,
+        meanwhile: (ChatSession) async throws -> Void
+    ) async throws -> ChatSession {
+        let successor = makeSuccessor(of: session, store: store)
+        successor.prepare(replacing: session.handover())
+        let starting = Task { _ = await successor.start() }
+        try await meanwhile(successor)
+        await settle(starting, "the replacement started")
+        let handover = session.handover()
+        session.stopWatching()
+        successor.finish(replacing: handover)
+        return successor
+    }
+
+    /// Answers a start that opens A, the newest and only chat: the
+    /// version, the chat list and A's messages.
+    func answerStartOpeningA() async throws {
+        try await held("GET /v1/version").answer(versionJSON)
+        try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
+        try await answerMessages("A")
+    }
+
+    /// Opens A and sends one message whose post maxd holds.
+    func sendHeld(_ text: String, from session: ChatSession) async throws -> (PendingChatSend, HeldRequest) {
+        try await open(session, "A")
+        await session.loadPendingPosts()
+        session.engineHasQueue = true
+        session.setDraft(text)
+        await session.send(spoken: false, language: "en")
+        let post = try XCTUnwrap(session.posts.first)
+        session.setForegroundActive(true)
+        let put = try await held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+        return (post, put)
+    }
+
+    /// Answers every version check from now on, whichever session makes
+    /// it: a watch poll of a session in the foreground can come at any time.
+    func answerEveryVersionCheck() {
+        let requests = self.requests
+        let json = versionJSON
+        let answering = Task {
+            while let check = await requests.next("GET /v1/version") {
+                check.answer(json)
+            }
+        }
+        addTeardownBlock { answering.cancel() }
+    }
+
     /// Waits for a task under the hang guard, so a test that fails never
     /// hangs on a request nobody answers.
     func settle(_ task: Task<Void, Never>, _ description: String) async {

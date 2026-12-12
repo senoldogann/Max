@@ -32,6 +32,9 @@ extension ChatSession {
         defer { endLoading(ticket) }
         await loadPendingPosts()
         let startsNew = takeStartOnNewConversation() || recoverUnheldText()
+        // On a new chat from here, whatever the start's outcome: a start
+        // that ends read-only or failed still hands a new chat over.
+        if startsNew { landedOnNewConversation = true }
         // A new chat paints and opens nothing cached.
         let cache = startsNew ? LoadedChatCache(load: .none, messages: nil) : await readChatCache()
         if applies(ticket) {

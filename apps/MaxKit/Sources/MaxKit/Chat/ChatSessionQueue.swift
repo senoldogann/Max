@@ -77,7 +77,7 @@ extension ChatSession {
     }
 
     func restorePendingBubbles() {
-        for post in posts where post.conversationID == conversationID && post.phase != .recovered {
+        for post in posts where post.conversationID == conversationID && !isRecovered(post, held: draftRecoveredIDs) {
             if transcript.messages.contains(where: { $0.id == post.id && $0.runID != nil }) {
                 acknowledgePending(post.id)
                 continue
@@ -95,7 +95,7 @@ extension ChatSession {
     /// queue never posts into a conversation maxd no longer has. Text
     /// already recovered into the composer stays until the owner is done.
     func dropPendingPosts(conversationID id: String) {
-        for post in posts where post.conversationID == id && post.phase != .recovered {
+        for post in posts where post.conversationID == id && !isRecovered(post, held: draftRecoveredIDs) {
             acknowledgePending(post.id)
         }
         if retryPost?.conversationID == id {
@@ -113,7 +113,10 @@ extension ChatSession {
 
     func flushPendingPosts() {
         guard postTask == nil, !isReadOnly, acceptsPosts, isForegroundActive,
-              let engineHasQueue, let post = posts.first(where: { $0.phase.mayPost(queueSupported: engineHasQueue) })
+              let engineHasQueue,
+              let post = posts.first(where: {
+                  $0.phase.mayPost(queueSupported: engineHasQueue) && !isRecovered($0, held: draftRecoveredIDs)
+              })
         else { return }
         if !engineHasQueue, replyTask != nil { return }
         postTask = Task { [weak self] in

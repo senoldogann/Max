@@ -5,16 +5,12 @@ struct PendingChatSend: Codable, Equatable, Sendable {
         case waiting
         case postedWithID
         case review
-        /// The chat was deleted on another device: the text went back to
-        /// the composer, and the entry stays only so the text survives
-        /// until the owner sends it or empties the composer. Never posted.
-        case recovered
 
         func mayPost(queueSupported: Bool) -> Bool {
             switch self {
             case .waiting: true
             case .postedWithID: queueSupported
-            case .review, .recovered: false
+            case .review: false
             }
         }
     }
@@ -26,6 +22,18 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     let spokenLanguage: String?
     let dictated: Bool
     var phase: Phase = .waiting
+    /// Set on an entry of a chat deleted on another device whose text went
+    /// back to the composer: the entry stays only so the text survives
+    /// until the owner sends it or empties the composer. Such an entry is
+    /// written as `.review`, so a build that predates this key, which
+    /// ignores it, never posts the entry either; a journal written before
+    /// it decodes as nil.
+    var recoveredFromDeletedChat: Bool?
+
+    /// Whether the entry holds recovered text: never posted, never shown.
+    var isRecovered: Bool {
+        phase == .review && recoveredFromDeletedChat == true
+    }
 }
 
 /// Private per-message journal, separate from evictable chat history.

@@ -31,17 +31,32 @@ extension ChatSession {
     /// the old draft holds are not recovered a second time; and the chats
     /// this device is deleting stay marked.
     public func prepare(replacing handover: ChatSessionHandover) {
+        preparedHandover = handover
         startsOnNewConversation = handover.isOnNewConversation
         draftRecoveredIDs.formUnion(handover.draftRecoveredIDs)
         conversationsDeletedHere.formUnion(handover.conversationsDeletedHere)
     }
 
-    /// After this session's start: the old draft, first, with any text the
-    /// start recovered itself after it, and the notice the old session had
-    /// not shown, unless the start set its own.
+    /// After this session's start, with what the replaced session hands
+    /// over now: on the Mac it stayed on screen during the start, so this
+    /// can differ from what `prepare(replacing:)` was given.
+    ///
+    /// - The chats it began deleting meanwhile stay marked.
+    /// - A new chat it went to meanwhile, pressed or landed on, is where
+    ///   this session goes too.
+    /// - The old draft comes first, then any text this start recovered
+    ///   itself, without the entries the old draft already holds: both
+    ///   sessions may have seen the same 404 for them.
+    /// - The notice the old session had not shown, unless the start set
+    ///   its own.
     public func finish(replacing handover: ChatSessionHandover) {
-        if !handover.draft.isEmpty {
-            let startedWith = draft
+        conversationsDeletedHere.formUnion(handover.conversationsDeletedHere)
+        if handover.isOnNewConversation, preparedHandover?.isOnNewConversation != true,
+            (selectingConversationID ?? conversationID) != nil {
+            startNewConversation()
+        }
+        let startedWith = draftRemoving(textsAlsoHeld(by: handover), from: draft)
+        if !handover.draft.isEmpty || startedWith != draft {
             restoreDraft(
                 startedWith.isEmpty ? handover.draft : draftAppending(startedWith, to: handover.draft),
                 dictated: startedWith.isEmpty && handover.draftIsDictated
@@ -51,5 +66,28 @@ extension ChatSession {
         if notice == nil, let carried = handover.notice {
             notice = carried
         }
+    }
+
+    /// The texts this session recovered itself, oldest first, whose
+    /// entries the replaced session's draft holds as well.
+    private func textsAlsoHeld(by handover: ChatSessionHandover) -> [String] {
+        let handedAtPrepare = preparedHandover?.draftRecoveredIDs ?? []
+        let ownAndHeld = draftRecoveredIDs.subtracting(handedAtPrepare).intersection(handover.draftRecoveredIDs)
+        return posts.filter { ownAndHeld.contains($0.id) }.sorted { $0.date < $1.date }.map(\.text)
+    }
+}
+
+/// The draft without each text, once, as `draftAppending(_:to:)` joined
+/// it: a whole part between blank lines, the blank line going with it.
+func draftRemoving(_ texts: [String], from draft: String) -> String {
+    texts.reduce(draft) { current, text in
+        let separator = "\n\n"
+        if current == text { return "" }
+        if current.hasPrefix(text + separator) { return String(current.dropFirst(text.count + separator.count)) }
+        if let range = current.range(of: separator + text + separator) {
+            return current.replacingCharacters(in: range, with: separator)
+        }
+        if current.hasSuffix(separator + text) { return String(current.dropLast(text.count + separator.count)) }
+        return current
     }
 }

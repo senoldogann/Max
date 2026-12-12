@@ -32,7 +32,7 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
         XCTAssertEqual(session.notice, .chatDeletedElsewhereWithUnsentText)
         XCTAssertFalse(session.posts.contains { $0.phase.mayPost(queueSupported: true) })
         XCTAssertEqual(try journal.load().map(\.text), ["first", "second"])
-        XCTAssertEqual(try journal.load().map(\.phase), [.recovered, .recovered])
+        XCTAssertEqual(try journal.load().map(\.isRecovered), [true, true])
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
         assertLive(session)
         await session.cacheWrite?.value
@@ -168,7 +168,7 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
         XCTAssertEqual(session.draft, "hi")
         XCTAssertNil(session.retryPost)
         XCTAssertEqual(session.notice, .chatDeletedElsewhereWithUnsentText)
-        XCTAssertEqual(try XCTUnwrap(session.pendingStore).load().map(\.phase), [.recovered])
+        XCTAssertEqual(try XCTUnwrap(session.pendingStore).load().map(\.isRecovered), [true])
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
     }
 

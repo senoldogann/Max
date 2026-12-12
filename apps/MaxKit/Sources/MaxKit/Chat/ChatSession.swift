@@ -102,6 +102,9 @@ public final class ChatSession {
     /// Set by `prepare(replacing:)`: the next start opens a new chat
     /// instead of the newest one. The start clears it.
     var startsOnNewConversation = false
+    /// What `prepare(replacing:)` was given, so `finish(replacing:)` sees
+    /// what changed on the replaced session while this one started.
+    var preparedHandover: ChatSessionHandover?
     /// A return from a lost engine is running; a second one waits for the
     /// next poll instead of loading the chat again.
     var isReturningLive = false
