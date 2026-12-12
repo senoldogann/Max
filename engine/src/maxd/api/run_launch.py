@@ -104,6 +104,7 @@ class RunLauncher:
         )
         self._closing = False
         self._stopping_all = 0
+        self._stop_alls: set[asyncio.Task[list[str]]] = set()
         self._blocked_logged: set[tuple[str, str]] = set()
 
     def _paused(self) -> bool:
@@ -181,7 +182,44 @@ class RunLauncher:
         nor retried by an advance that was already waiting to retry, and
         one ``StopAllIncomplete`` names the failed runs at the end. A
         later stop of a failed run retries it and advances its chat.
+
+        The loop is owned here, not by the request, and the caller awaits
+        it through a shield, as a single stop's finalization is. The
+        request is cancelled in one case, a shutdown: uvicorn cancels
+        the requests still running after its two-second grace, then the
+        lifespan closes this launcher. A client that disconnects or
+        times out cancels nothing; the handler runs to its end and only
+        the answer is lost. Cancelled inside the request, the loop left
+        the rest of its snapshot running, its resume could start a
+        waiting message of a chat it had not reached, and the messages
+        still waiting started after the restart, against the owner's
+        Stop everything. The clients do not retry this request (the Mac
+        menu bar shows the error and refreshes its list; the iPhone has
+        no stop-everything caller), so the remaining stops finish here
+        and ``close`` waits for them. Cancelling abandons only the
+        answer: a stop that fails afterwards is logged and nobody gets
+        its error, and messages accepted after the snapshot start once
+        the stops have finished, as after an uncancelled stop everything.
         """
+        task = asyncio.create_task(self._stop_all_snapshot())
+        self._stop_alls.add(task)
+        task.add_done_callback(self._stop_all_done)
+        return await asyncio.shield(task)
+
+    def _stop_all_done(self, task: asyncio.Task[list[str]]) -> None:
+        self._stop_alls.discard(task)
+        if (
+            not task.cancelled()
+            and (error := task.exception()) is not None
+            and not isinstance(error, StopAllIncomplete)
+        ):
+            # A caller that was still waiting saw this failure; one that
+            # had already disconnected did not, so leave a record. The
+            # failed runs of a StopAllIncomplete are already logged one
+            # by one in the loop.
+            logger.error("stop_all_failed", exc_info=error)
+
+    async def _stop_all_snapshot(self) -> list[str]:
         stopped: list[str] = []
         failed: list[tuple[Run, Exception]] = []
         self._stopping_all += 1
@@ -244,7 +282,7 @@ class RunLauncher:
         owner_visible: bool,
         kind: RunKind,
     ) -> tuple[str, asyncio.Task[None]] | None:
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         run = enqueue(self.settings.database_path, message)
         if run is None:
             return None
@@ -293,7 +331,7 @@ class RunLauncher:
         run sees only the snapshot and records no memory text in its events or reply.
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
             TITLE, "memory_tidy"
         )
@@ -316,7 +354,7 @@ class RunLauncher:
 
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         if self.provider is None:
             return None
         chat = ConversationStore(self.settings.database_path).create_engine_conversation(
@@ -334,7 +372,7 @@ class RunLauncher:
         return started[0] if started is not None else None
 
     def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         run_id = accept_chat_message(
             self.settings.database_path, conversation_id, text, self.settings.provider, message_id
         )
@@ -342,8 +380,8 @@ class RunLauncher:
             self._advance(conversation_id)
         return run_id
 
-    def _refuse_when_closing(self) -> None:
-        """Every run entry point starts nothing once close() has begun."""
+    def refuse_when_closing(self) -> None:
+        """Every run entry point starts nothing once closing has begun."""
         if self._closing:
             raise EngineClosing
 
@@ -473,9 +511,19 @@ class RunLauncher:
             return None
         return started[0]
 
-    async def close(self) -> None:
+    def begin_closing(self) -> None:
+        """Refuse new work from now on; running work is untouched.
+
+        No message, memory tidy, text job or scheduled slot starts after
+        this, and no queue advance is retried. A settings restart calls it
+        before stopping the server, so nothing can slip in between the
+        restart decision and shutdown.
+        """
         self._closing = True
         self.advances.close()
+
+    async def close(self) -> None:
+        self.begin_closing()
         # A run being finalized is already cancelled once by its
         # finalization; cancelling it again could cut its cleanup short.
         # Wait for the finalization instead, so shutdown returns only
@@ -490,6 +538,9 @@ class RunLauncher:
         # can end without ending its run task (the run had already
         # finished, or the finalization failed), so the next pass takes
         # that task: shutdown never returns with a run task still running.
+        # A stop everything still running is gathered too, so its
+        # remaining stops finish before shutdown returns; its resume is
+        # paused while closing, so it starts nothing.
         while True:
             finalizing = self._stopper.finalizing()
             run_tasks = tuple(
@@ -502,9 +553,13 @@ class RunLauncher:
             for task in watchdogs:
                 task.cancel()
             await asyncio.gather(
-                *run_tasks, *watchdogs, *self._stopper.active(), return_exceptions=True
+                *run_tasks,
+                *watchdogs,
+                *self._stopper.active(),
+                *self._stop_alls,
+                return_exceptions=True,
             )
-            if not self._stopper.active() and not self._run_tasks:
+            if not self._stopper.active() and not self._run_tasks and not self._stop_alls:
                 break
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here

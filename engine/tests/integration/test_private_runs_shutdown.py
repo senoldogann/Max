@@ -8,18 +8,21 @@ outcome together. Real SQLite, gates on events, no sleeps.
 
 import asyncio
 import errno
+import json
 import logging
 import threading
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.idea_generation import IdeaGeneration
-from maxd.api.run_launch import EngineClosing, RunToolAccess
+from maxd.api.run_launch import EngineClosing, RunLauncher, RunToolAccess
 from maxd.api.text_job import TextJob
-from maxd.ideas.store import IdeaStore
+from maxd.ideas.store import IdeaStore, Reservation
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation
 from maxd.memory.files import MEMORY_BUDGET_BYTES
@@ -132,7 +135,12 @@ def test_callers_treat_a_closing_engine_as_not_started(tmp_path: Path) -> None:
             await launcher.close()
             with pytest.raises(EngineClosing):
                 _ = await ideas.refresh(datetime(2026, 12, 12, 10, 0, tzinfo=UTC))
+            with pytest.raises(EngineClosing):
+                _ = await ideas.start(datetime(2026, 12, 12, 10, 0, tzinfo=UTC), False)
+            # Both refused before the day is taken: the ideas file is not written.
+            assert not (settings.data_dir / "ideas.json").exists()
             await ideas.daily(datetime(2026, 12, 12, 10, 0, tzinfo=UTC))
+            assert _reserved_day(settings) is None
             consolidation.changed(len(memory.encode()))
             assert _row_count(settings, "runs") == 0
             assert provider.prompts == []
@@ -207,3 +215,148 @@ def test_a_text_job_whose_commit_cannot_write_ends_with_that_reason(
     messages = [record.getMessage() for record in caplog.records]
     assert messages.count("text_job_commit_failed") == 1
     assert "run_task_failed" not in messages
+
+
+def _reserved_day(settings: Settings) -> str | None:
+    """The day the ideas file records as attempted, read from the file itself."""
+    path = settings.data_dir / "ideas.json"
+    if not path.exists():
+        return None
+    stored: dict[str, str | None] = json.loads(path.read_text(encoding="utf-8"))
+    return stored["last_attempt"]
+
+
+def _ideas_on(settings: Settings, store: IdeaStore, launcher: RunLauncher) -> IdeaGeneration:
+    return IdeaGeneration(
+        store,
+        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR),
+        GoalStore(settings.database_path),
+        launcher,
+        SystemClock(),
+        lambda: "Europe/Istanbul",
+        lambda: "en-US",
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _ClosingDuringReserve(IdeaStore):
+    """An ideas store during whose slot write the engine begins to restart.
+
+    The write runs on a worker thread; closing begins on the loop before that
+    thread answers, which is the window a check before the write cannot cover."""
+
+    begin_closing: Callable[[], None]
+    loop: asyncio.AbstractEventLoop
+
+    def reserve(self, day: date, manual: bool) -> Reservation:
+        reservation = IdeaStore.reserve(self, day, manual)
+        closed = threading.Event()
+
+        def close() -> None:
+            self.begin_closing()
+            closed.set()
+
+        _ = self.loop.call_soon_threadsafe(close)
+        assert closed.wait(HANG_GUARD_SECONDS)
+        return reservation
+
+
+_NOON = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+
+
+def test_a_daily_ideas_check_refused_by_a_closing_engine_keeps_its_day(tmp_path: Path) -> None:
+    """Task 436: a settings restart closes admission while the scheduler still
+    ticks. A daily check in that window takes no day, so the engine that
+    starts next makes today's ideas, once."""
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        _ = (tmp_path / "MEMORY.md").write_text("The owner likes tea.\n", encoding="utf-8")
+        path = settings.data_dir / "ideas.json"
+
+        restarting = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        try:
+            restarting.begin_closing()
+            await _ideas_on(settings, IdeaStore(path), restarting).daily(_NOON)
+            assert _reserved_day(settings) is None
+            assert _row_count(settings, "runs") == 0
+        finally:
+            await restarting.close()
+
+        restarted = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        try:
+            after = _ideas_on(settings, IdeaStore(path), restarted)
+            await after.daily(_NOON)
+            assert after.current_run is not None
+            assert _reserved_day(settings) == "2026-12-12"
+            # Once: neither this engine's next tick nor another reader of the
+            # same file starts a second job for the day.
+            await after.daily(_NOON + timedelta(minutes=1))
+            await _ideas_on(settings, IdeaStore(path), restarted).daily(_NOON)
+            assert _row_count(settings, "runs") == 1
+        finally:
+            await restarted.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_restart_that_begins_during_the_slot_write_gives_the_day_back(tmp_path: Path) -> None:
+    """Task 436: closing can begin while the daily check writes its slot on a
+    worker thread. The refused check gives the day back, and the engine that
+    starts next still makes today's ideas."""
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        _ = (tmp_path / "MEMORY.md").write_text("The owner likes tea.\n", encoding="utf-8")
+        path = settings.data_dir / "ideas.json"
+
+        restarting = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        try:
+            store = _ClosingDuringReserve(
+                path, restarting.begin_closing, asyncio.get_running_loop()
+            )
+            await _ideas_on(settings, store, restarting).daily(_NOON)
+            assert _reserved_day(settings) is None
+            assert _row_count(settings, "runs") == 0
+        finally:
+            await restarting.close()
+
+        restarted = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        try:
+            after = _ideas_on(settings, IdeaStore(path), restarted)
+            await after.daily(_NOON)
+            assert after.current_run is not None
+            assert _reserved_day(settings) == "2026-12-12"
+        finally:
+            await restarted.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("earlier", [None, date(2026, 12, 11), date(2026, 12, 12)])
+def test_a_refresh_refused_during_its_slot_write_leaves_the_day_as_it_was(
+    tmp_path: Path, earlier: date | None
+) -> None:
+    """Task 436: a manual refresh that the restart refuses after its slot
+    write puts back what the file held: nothing, an earlier day, or today
+    when the daily check already ran."""
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        path = settings.data_dir / "ideas.json"
+        if earlier is not None:
+            assert IdeaStore(path).reserve(earlier, False).taken
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        try:
+            store = _ClosingDuringReserve(path, launcher.begin_closing, asyncio.get_running_loop())
+            with pytest.raises(EngineClosing):
+                _ = await _ideas_on(settings, store, launcher).refresh(_NOON)
+            assert _reserved_day(settings) == (None if earlier is None else earlier.isoformat())
+            assert _row_count(settings, "runs") == 0
+        finally:
+            await launcher.close()
+
+    asyncio.run(scenario())

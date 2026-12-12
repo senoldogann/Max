@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from maxd.diagnostics.current import write_run_end
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
@@ -315,11 +316,22 @@ class RunStore:
             )
             if cursor.rowcount == 0:
                 return False
+            # The update matched this row, so it is there to read.
+            (created_at,) = cast(
+                "tuple[str]",
+                connection.execute(
+                    "SELECT created_at FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
             expire_run_approvals(connection, run_id, now)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
             )
+        # Every end state reaches the sink here, once: a stop, the watchdog,
+        # a crashed run and restart recovery. Before the notify, so a notify
+        # that raises after the commit still leaves the run its line.
+        write_run_end(run_id, event, created_at, now)
         notify_run_changed(self.database_path, run_id)
         return True
 
@@ -373,6 +385,10 @@ class RunStore:
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run.id, data["type"], json.dumps(data), now),
             )
+        # The natural end of a chat, scheduled or private run: the same single
+        # place a stopped run ends, so a run has exactly one of these lines.
+        # Before the notify, as in try_end_run.
+        write_run_end(run.id, event, run.created_at, now)
         notify_run_changed(self.database_path, run.id)
         return True
 

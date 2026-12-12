@@ -347,6 +347,218 @@ def test_stale_session_restarts_capture_for_remaining_watchers(
     asyncio.run(run())
 
 
+class _FailingEnableCdp(FakeCdp):
+    """A CDP session whose page refuses to enable the Page domain."""
+
+    async def send(
+        self, method: str, params: dict[str, object] | None = None
+    ) -> dict[str, object] | None:
+        if method == "Page.enable":
+            raise PlaywrightError("Target page, context or browser has been closed")
+        return await super().send(method, params)
+
+
+class _BlockingStopCdp(FakeCdp):
+    """A CDP session whose stopScreencast blocks until released, so a
+    subscribe can be cancelled while the old capture is stopping."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered_stop = asyncio.Event()
+        self.release_stop = asyncio.Event()
+
+    async def send(
+        self, method: str, params: dict[str, object] | None = None
+    ) -> dict[str, object] | None:
+        if method == "Page.stopScreencast":
+            self.entered_stop.set()
+            await self.release_stop.wait()
+        return await super().send(method, params)
+
+
+class _PerRunSession:
+    """One CDP session per run, so a subscribe to run B can be told apart
+    from the capture on run A."""
+
+    def __init__(self) -> None:
+        self.cdps: dict[str | None, list[FakeCdp]] = {}
+        self.page = object()
+        # Set when a subscribe to run B reaches new_cdp_session; the test
+        # cancels it there. Released only if a test wants B to proceed.
+        self.entered_b = asyncio.Event()
+        self.release_b = asyncio.Event()
+        self.fail_b_enable = False
+        self.block_a_stop = False
+
+    def live_page(self, run_id: str | None) -> object:
+        return self.page
+
+    async def new_cdp_session(self, run_id: str | None) -> CDPSession:
+        if run_id == "A" and self.block_a_stop and not self.cdps.get("A"):
+            cdp: FakeCdp = _BlockingStopCdp()
+        elif run_id == "B" and self.fail_b_enable:
+            cdp = _FailingEnableCdp()
+        else:
+            cdp = FakeCdp()
+        self.cdps.setdefault(run_id, []).append(cdp)
+        if run_id == "B" and not self.fail_b_enable:
+            self.entered_b.set()
+            await self.release_b.wait()
+        return cast(CDPSession, cdp)
+
+
+def test_cancelled_subscribe_keeps_the_other_watcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 412 (N-C2e-1): cancelling one watcher's subscribe to another
+    run ends only that watcher; the first watcher keeps its stream."""
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        session = _PerRunSession()
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        first = await hub.subscribe(640, 400, "A")
+        assert hub.is_capturing
+        second_task = asyncio.create_task(hub.subscribe(640, 400, "B"))
+        await asyncio.wait_for(session.entered_b.wait(), HANG_GUARD_SECONDS)
+        second_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await second_task
+        assert hub.watcher_count == 1
+        # The watchdog restarts capture on the run the first watcher had.
+        for _ in range(200):
+            if hub.is_capturing:
+                break
+            await asyncio.sleep(0.01)
+        assert hub.is_capturing
+        assert hub.watcher_count == 1
+        a_cdps = session.cdps["A"]
+        assert len(a_cdps) == 2
+        a_cdps[1].emit(7)
+        frame = decode_frame(_frame_bytes(await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS)))
+        assert frame.sequence == 1
+        await hub.unsubscribe(first)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_failed_subscribe_to_another_run_keeps_the_other_watcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 412 (N-C2e-1): a subscribe that fails on another run's page
+    ends only the failing watcher; the first watcher keeps its stream."""
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        session = _PerRunSession()
+        session.fail_b_enable = True
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        first = await hub.subscribe(640, 400, "A")
+        assert hub.is_capturing
+        with pytest.raises(PlaywrightError):
+            await hub.subscribe(640, 400, "B")
+        assert hub.watcher_count == 1
+        # The watchdog restarts capture on the run the first watcher had.
+        for _ in range(200):
+            if hub.is_capturing:
+                break
+            await asyncio.sleep(0.01)
+        assert hub.is_capturing
+        assert hub.watcher_count == 1
+        a_cdps = session.cdps["A"]
+        assert len(a_cdps) == 2
+        a_cdps[1].emit(7)
+        frame = decode_frame(_frame_bytes(await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS)))
+        assert frame.sequence == 1
+        await hub.unsubscribe(first)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_cancelled_subscribe_during_run_switch_keeps_the_other_watcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 412 round 2 (review finding 1): cancelling a subscribe while
+    the old capture is stopping ends only that watcher; the first watcher
+    keeps its stream on its run, and no ghost subscription is left."""
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        session = _PerRunSession()
+        session.block_a_stop = True
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        first = await hub.subscribe(640, 400, "A")
+        assert hub.is_capturing
+        second_task = asyncio.create_task(hub.subscribe(640, 400, "B"))
+        stopping = cast(_BlockingStopCdp, session.cdps["A"][0])
+        await asyncio.wait_for(stopping.entered_stop.wait(), HANG_GUARD_SECONDS)
+        second_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await second_task
+        assert hub.watcher_count == 1
+        # The watchdog restarts capture on the run the first watcher had.
+        for _ in range(200):
+            if hub.is_capturing:
+                break
+            await asyncio.sleep(0.01)
+        assert hub.is_capturing
+        assert hub.watcher_count == 1
+        a_cdps = session.cdps["A"]
+        assert len(a_cdps) == 2
+        a_cdps[1].emit(7)
+        frame = decode_frame(_frame_bytes(await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS)))
+        assert frame.sequence == 1
+        await hub.unsubscribe(first)
+        assert hub.watcher_count == 0
+        assert not hub.is_capturing
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_lone_failed_subscribe_resets_the_followed_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 412 round 2 (review finding 2): a lone subscribe that fails
+    leaves no run behind: the next watcher, naming no run, follows the
+    newest run instead of the failed one."""
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        session = _PerRunSession()
+        session.fail_b_enable = True
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        with pytest.raises(PlaywrightError):
+            await hub.subscribe(640, 400, "B")
+        assert hub.watcher_count == 0
+        watcher = await hub.subscribe(640, 400, None)
+        assert hub.is_capturing
+        assert len(session.cdps["B"]) == 1
+        assert len(session.cdps[None]) == 1
+        await hub.unsubscribe(watcher)
+        await hub.close()
+
+    asyncio.run(run())
+
+
 def test_stale_session_that_cannot_restart_ends_watchers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -17,6 +17,8 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
+from playwright.async_api import Error as PlaywrightError
+
 from maxd.browser.driver import ChromeSession
 from maxd.live.browser_capture import BrowserCapture
 from maxd.live.browser_cdp import NoPage
@@ -100,13 +102,17 @@ class BrowserLiveHub(BrowserCapture):
             if self._closed:
                 raise RuntimeError("live hub is closed")
             self._watchers.add(subscription)
-            if run_id is not None and run_id != self._watched_run:
-                # A different run is watched: capture moves to its page.
-                self._watched_run = run_id
-                if self._capturing:
-                    await self._stop_capture()
+            previous_run = self._watched_run
             self._wanted = (max(width, self._wanted[0]), max(height, self._wanted[1]))
             try:
+                if run_id is not None and run_id != self._watched_run:
+                    # A different run is watched: capture moves to its page.
+                    # Inside the try, so a subscribe cancelled while the old
+                    # capture stops ends only this watcher: the except branch
+                    # below restores the run the others still watch.
+                    self._watched_run = run_id
+                    if self._capturing:
+                        await self._stop_capture()
                 await self._sync_capture(subscription)
                 # Watch even while no run has a page: the page that appears
                 # later is followed without a new watcher.
@@ -115,15 +121,32 @@ class BrowserLiveHub(BrowserCapture):
                     # Joining a blank page: say so at once, instead of
                     # leaving the watcher on a white frame with no state.
                     subscription.offer_idle(True)
-            except BaseException:
+            except BaseException as error:
                 self._watchers.discard(subscription)
+                if not self._watchers:
+                    # Nobody is left to follow the failed run.
+                    self._reset_followed_run()
+                if self._watchers and isinstance(error, (asyncio.CancelledError, PlaywrightError)):
+                    # Only this subscriber failed: the browser and the
+                    # other watchers' run are fine, so they keep their
+                    # stream and the watchdog restarts capture on it.
+                    self._watched_run = previous_run
+                    self._ensure_watchdog()
+                    raise
                 if not self._capturing:
                     # Capture is down and could not restart: the remaining
                     # watchers get an error instead of a frozen stream.
                     self._end_watchers(BROWSER_UNAVAILABLE)
+                    self._reset_followed_run()
                     await self._stop_capture()
                 raise
         return subscription
+
+    def _reset_followed_run(self) -> None:
+        """Forget the followed run and size: the next watcher starts fresh,
+        on the newest run, at its own size."""
+        self._watched_run = None
+        self._wanted = (0, 0)
 
     async def unsubscribe(self, subscription: LiveSubscription) -> None:
         """Stop watching; capture stops when the last watcher leaves."""
@@ -131,9 +154,7 @@ class BrowserLiveHub(BrowserCapture):
             self._watchers.discard(subscription)
             if self._watchers:
                 return
-            # The next watcher starts fresh: the newest run, its own size.
-            self._watched_run = None
-            self._wanted = (0, 0)
+            self._reset_followed_run()
             if self._capturing:
                 await self._stop_capture()
 

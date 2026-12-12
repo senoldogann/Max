@@ -1,0 +1,229 @@
+"""What browser_upload saw before the gate, and the recheck after it (task 327).
+
+Split out of ``browser_files.py`` in round 7 for the size limit:
+``capture`` reads the starting point in one lock hold, ``recheck``
+reads it again after the decision, under the same lock hold as the
+upload itself.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.async_api import ElementHandle, FileChooser
+
+from maxd.agent.tools.browser_read import changed
+from maxd.agent.tools.gate import GateDecision
+from maxd.agent.tools.registry import ToolResult
+from maxd.approvals.summary import site_origin
+from maxd.browser.driver import (
+    ApprovalTargetChangedError,
+    BrowserClosedError,
+    BrowserDriverError,
+    ElementRef,
+    StaleRefError,
+    TargetNotActionableError,
+)
+from maxd.browser.driver.inputs import InputFrame
+from maxd.browser.service import BrowserService
+from maxd.browser.view import BrowserView
+
+NO_CHOOSER = (
+    "No file chooser is open. Click the page's upload control with browser_act first; "
+    "the result says when the page opened a file chooser."
+)
+NOT_ISSUED = "Look again and use an element from the latest browser view."
+_NO_SITE = (
+    "The frame holding the file input has no site of its own (it is an "
+    "about:blank, about:srcdoc, data: or blob: frame), so Max cannot "
+    "show where the file would go and will not upload to it."
+)
+#: The frame URL schemes an upload may go to; anything else (about:blank,
+#: about:srcdoc, data:, blob:, javascript:) has no site for the card.
+_FRAME_SCHEMES = frozenset({"http", "https", "file"})
+
+
+@dataclass(frozen=True, slots=True)
+class UploadStart:
+    """What the upload saw before the gate: epoch, chooser, top page and input frame.
+
+    ``top_url`` is the top page the decision is tied to (the issued page
+    for a ref, the chooser's page for a chooser) and ``frame`` is the
+    frame holding the input, whose origin the card shows. Both are read
+    again after the decision, under the same lock hold as the upload.
+    """
+
+    epoch: int
+    chooser: FileChooser | None
+    downloads: Path
+    top_url: str
+    element: ElementRef | None
+    ref: str | None
+    frame: InputFrame
+    #: ``site_origin(frame.url)``, computed in Python: the Site row.
+    origin: str
+    #: Whether the input takes several files, read at capture (the
+    #: ref's live ``multiple``, the chooser's ``is_multiple()``), so
+    #: several files to a one-file input are refused before the
+    #: approval card, not after it (round 8). The file-input check
+    #: itself runs at capture on both paths, so a folder input is
+    #: refused before the card too (round 9).
+    multiple: bool
+
+
+def single_file_refusal(count: int) -> str:
+    """Several files to a one-file input, refused before anything is sent.
+
+    Playwright raises that error before setting anything, so letting
+    it reach the fill read as "the page may already have the files"
+    and hid the real reason (round 8).
+    """
+    return (
+        f"You gave {count} files, but this input takes one file. "
+        "Call browser_upload with one file at a time, or choose an input "
+        "that takes several files."
+    )
+
+
+async def _checked_multiple(
+    view: BrowserView, handle: ElementHandle, ref: str | None
+) -> bool | ToolResult:
+    """The captured input's ``multiple``, or why the upload cannot start.
+
+    The file-input check runs at capture on both paths (rounds 8
+    and 9): it reports ``multiple`` for the before-the-card count
+    refusal, and an input that is not a file input, or takes a
+    folder, is refused before the owner is asked, not after. The
+    caller passes the handle itself, never an Optional to guess
+    from, and releases it after a refusal when the capture owns it
+    (the ref path's handle, not the chooser's element).
+    """
+    try:
+        return await view.check_file_input(handle, ref)
+    except BrowserClosedError as error:
+        return ToolResult(str(error), True)
+    except TargetNotActionableError as error:
+        return ToolResult(str(error), True)
+    except BrowserDriverError:
+        return ToolResult("The browser could not read this page; look again.", True)
+
+
+async def capture(
+    browser: BrowserService, view: BrowserView, run_id: str, ref: str | None
+) -> UploadStart | ToolResult:
+    """The upload's starting point, read in one lock hold, or why it cannot start."""
+    async with browser.actions(run_id):
+        epoch = view.epoch
+        chooser = view.chooser()
+        downloads = view.downloads_dir()
+        element = None if ref is None else view.issued_ref(ref)
+        if ref is not None:
+            if element is None:
+                return ToolResult(NOT_ISSUED, True)
+            top_url = view.issued_url()
+            try:
+                frame = await view.input_frame(ref, element)
+            except StaleRefError:
+                return ToolResult(NOT_ISSUED, True)
+            except BrowserClosedError as error:
+                return ToolResult(str(error), True)
+            except BrowserDriverError as error:
+                return ToolResult(f"The browser could not read this page: {error}.", True)
+            if frame.handle is None:
+                raise RuntimeError("input_frame returned no handle for a ref upload")
+            checked = await _checked_multiple(view, frame.handle, ref)
+            if isinstance(checked, ToolResult):
+                await view.dispose_handle(frame.handle)
+                return checked
+            multiple = checked
+        elif chooser is not None:
+            top_url = chooser.page.url
+            # Playwright's own read for the count; the check below
+            # runs at capture too, so a folder input is refused
+            # before the card on this path as well (round 9).
+            multiple = chooser.is_multiple()
+            checked = await _checked_multiple(view, chooser.element, None)
+            if isinstance(checked, ToolResult):
+                return checked
+            try:
+                frame = await view.chooser_frame(chooser)
+            except BrowserClosedError as error:
+                return ToolResult(str(error), True)
+            except BrowserDriverError as error:
+                return ToolResult(f"The browser could not read this page: {error}.", True)
+        else:
+            return ToolResult(NO_CHOOSER, True)
+    origin = site_origin(frame.url)
+    if urlsplit(frame.url).scheme.lower() not in _FRAME_SCHEMES or not origin:
+        # No page script decides the Site row (task 327 round 4): the
+        # frame is Playwright's and the origin is computed here from
+        # its URL. A frame that is not http, https or file
+        # (about:blank, about:srcdoc, data:, blob:, javascript:) has
+        # no site to put on the card, so no upload. A sandboxed
+        # http(s) frame keeps its true site: the document came from
+        # that server (task 327 round 5).
+        if frame.handle is not None:
+            await view.dispose_handle(frame.handle)
+        return ToolResult(_NO_SITE, True)
+    return UploadStart(epoch, chooser, downloads, top_url, element, ref, frame, origin, multiple)
+
+
+async def recheck(
+    view: BrowserView, start: UploadStart, decision: GateDecision, count: int
+) -> ToolResult | None:
+    """The post-decision checks, under the same lock hold as the upload.
+
+    The page may have navigated while the gate waited or the files
+    were read: the top page must still be the one the decision saw,
+    and the frame holding the input must still be the frame on the
+    card, by URL. Anything else is target-changed, and nothing is
+    uploaded yet. The bounded file-input check is here too, not in
+    the fill (round 5), on the chooser's element as well as the
+    ref's handle, and ``count`` is judged against the live
+    ``multiple`` again (round 8): Playwright raises those errors
+    before setting anything, and the fill would call them
+    unconfirmed. An input that turned into a folder input, or was
+    re-rendered and detached, while the gate waited is refused
+    here too (round 9). The live refusal is read last, after every
+    await; ``fill_file_input`` says what can still happen after it.
+    """
+    if view.epoch != start.epoch or (start.element is None and view.chooser() is not start.chooser):
+        return changed()
+    try:
+        current = await view.current_url()
+    except BrowserClosedError as error:
+        return ToolResult(str(error), True)
+    except BrowserDriverError:
+        return changed()
+    if current != start.top_url:
+        return changed()
+    try:
+        if start.frame.handle is not None:
+            frame_url = await view.handle_frame_url(start.frame.handle)
+        elif start.chooser is not None:
+            frame_url = (await view.chooser_frame(start.chooser)).url
+        else:
+            return changed()
+    except BrowserClosedError as error:
+        return ToolResult(str(error), True)
+    except BrowserDriverError:
+        return changed()
+    if frame_url != start.frame.url:
+        return changed()
+    handle = start.frame.handle
+    if handle is None and start.chooser is not None:
+        handle = start.chooser.element
+    if handle is not None:
+        try:
+            multiple = await view.check_file_input(handle, start.ref)
+        except BrowserClosedError as error:
+            return ToolResult(str(error), True)
+        except ApprovalTargetChangedError:
+            return changed()
+        except BrowserDriverError as error:
+            return ToolResult(f"The browser could not give the page the files: {error}.", True)
+        if count > 1 and not multiple:
+            return ToolResult(single_file_refusal(count), True)
+    if denied := decision.refusal("Max did not allow this upload."):
+        return ToolResult(denied, True)
+    return None
