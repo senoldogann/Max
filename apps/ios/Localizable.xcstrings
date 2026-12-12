@@ -519,6 +519,38 @@
         }
       }
     },
+    "Max can’t start right now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max can’t start right now"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max şimdilik başlayamıyor"
+          }
+        }
+      }
+    },
+    "Max finished a task for you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max finished a task for you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senin için bir işi bitirdi"
+          }
+        }
+      }
+    },
     "Max is blocked" : {
       "localizations" : {
         "en" : {
