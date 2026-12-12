@@ -11,50 +11,53 @@ still say so. When a changed node's rendered line looks the same as before, the 
 carries the new length and tail, so two identical-looking lines never appear.
 
 A changed line also changes its context, which counts as changed as a whole and all its
-lines are printed. Tables reuse row elements, so a row can come to show another item's
-data while its controls keep their refs; printing the whole context puts every control in
-it beside the data it now acts on, and a ref is carried over only when nothing in its
-context changed. The candidate context is the enclosing row when there is one; below a
-list, table, outline, grid or browser, the item just below that container (the container
-itself when the changed line sits directly in it); with no such container, the outermost
-group below the window; then the enclosing cell or column. A candidate is accepted only
-when neither it nor any of its ancestors below the outermost enclosing container (below the
-window when there is none) has a control among its siblings in the built view; otherwise the
-context widens one level at a time, to the whole view at the top. That ancestor-sibling rule
-is what pruned grouping needs: an unlabelled item group emits no line, so what remains of
-the item sits beside its Delete in the built view, sometimes a level or two up (an order
-card's table of lines, a nested list, a labelled wrapper), and widening puts the Delete
-inside the printed context instead of carrying it over unseen — whether the changed data
-is text, a control itself, or a group holding some other control (task 250 rounds 3 to 5).
-Above the outermost container the rule stops, so a toolbar beside a table or a Send button
-beside a message list does not widen a row's diff. When nothing encloses the changed line
-at all, the context is the whole view, except that a focused text-entry control (text
-field, text area, combo box, search field) is its own context: typing into it is the
-change, beside whatever buttons the window also holds. A focused checkbox, button or row
-gets no such exception; a re-sorted list reuses it for another item.
+lines are printed. Lists and tables reuse item elements, so an item can come to show another
+item's data while its controls keep their refs; printing the whole context puts every
+control in it beside the data it now acts on, and a ref is carried over only when nothing in
+its context changed. The rule lives in :mod:`maxd.desktop.view.context`:
 
-One known limit: a toolbar's Delete beside a table acts on the selection, not on a row,
-so a changed row prints alone and the toolbar stays actable unshown; the diff's marker
-says the selection is not shown.
+- The candidate context is the enclosing row when there is one; below a list, table,
+  outline, grid or browser, the item just below that container (the container itself when
+  the changed line sits directly in it); with no such container, the outermost group below
+  the window; then the enclosing cell or column.
+- A node acts beside data when it is a control, or when it holds a control and no data at
+  any depth: a toolbar, an "Actions" group, a cell of buttons. Data is text the model reads
+  that names nothing actable: a static text, a non-control's value, a text-entry control's
+  typed value; a group's or a control's own label is not data. A node holding both data and
+  controls is a unit of its own (another item, row or card) and does not act beside data.
+- A candidate is accepted only when neither it nor any of its ancestors below the
+  outermost enclosing container (below the window when there is none) has a sibling that
+  acts beside data in the built view; otherwise the context widens one level at a time, to
+  the whole view at the top. Unlabelled item groups emit no line, so what remains of an
+  item sits beside its Delete in the built view, bare or in an "Actions" group or a
+  toolbar, sometimes a level or two up; widening puts that Delete inside the printed
+  context instead of carrying it over unseen. A table whose cells are its direct children
+  (no rows) is covered the same way: a cell of buttons beside the changed cell widens the
+  context to the table.
+- When nothing encloses the changed line at all, the context is the whole view, except for
+  a focused text-entry control (text field, text area, combo box, search field), the
+  typing case. Its siblings are cut into units at each text-entry sibling. With no other
+  text-entry sibling the field is a unit of its own and prints alone (a chat composer beside
+  Send, a note beside its formatting buttons). Among other fields it prints with every
+  sibling of its unit that acts beside data: a pruned to-do list's reused item prints its
+  field with its Delete, a form's last field with its Submit. A focused checkbox, button or
+  row gets no such exception; a re-sorted list reuses it for another item.
+
+Known limits. Above the outermost container the rule stops, so any control beside the
+outermost list, table or outline (a toolbar's Delete, a bare Delete, a Send) is carried
+over when a row inside changes; such a control acts on the selection or on the whole
+window, not on a row, and the diff's marker says the selection is not shown. A focused
+field's typing context looks only at the field's own siblings, not at its ancestors'.
 """
 
 from dataclasses import dataclass, replace
 
-from maxd.desktop.view.nodes import INTERACTIVE_ROLES, DesktopView, ViewNode
+from maxd.desktop.view.context import ViewIndex, context_of, index_of
+from maxd.desktop.view.nodes import DesktopView, ViewNode
 from maxd.desktop.view.render import Line, render_lines
 
 _MIN_DELTA_NODES: int = 12
 _MAX_DELTA_LINES: int = 80
-# Containers whose children are items a control acts on. Below one, the
-# context is the item, not the innermost group inside it.
-_CONTAINER_ROLES: frozenset[str] = frozenset(
-    {"AXList", "AXTable", "AXOutline", "AXGrid", "AXBrowser"}
-)
-# The roles a focused control is typed into: the only controls that are
-# their own context when nothing encloses them.
-_TEXT_ENTRY_ROLES: frozenset[str] = frozenset(
-    {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
-)
 _TAIL_CHARS: int = 24
 
 
@@ -71,131 +74,6 @@ class ViewDelta:
     changed: tuple[Line, ...]
     unchanged: int
     removed: int
-
-
-@dataclass(frozen=True, slots=True)
-class _Index:
-    """What the sibling rule needs, computed in one pass over the view:
-    each node's parent in the built view (-1 at the top level) and, per
-    parent, how many of its children are controls. ``control_children``
-    is indexed by parent + 1, so the top level has its own count.
-    Rescanning a subtree per changed line to ask what it held made the
-    diff quadratic on a big group of moved lines (task 250 round 4)."""
-
-    parents: tuple[int, ...]
-    control_children: tuple[int, ...]
-
-
-def _index(nodes: tuple[ViewNode, ...]) -> _Index:
-    parents: list[int] = []
-    control_children: list[int] = [0] * (len(nodes) + 1)
-    stack: list[int] = []
-    for at, node in enumerate(nodes):
-        del stack[node.indent :]
-        parent: int = stack[-1] if stack else -1
-        parents.append(parent)
-        if node.role in INTERACTIVE_ROLES:
-            control_children[parent + 1] += 1
-        stack.append(at)
-    return _Index(parents=tuple(parents), control_children=tuple(control_children))
-
-
-def _chain(index: _Index, at: int) -> tuple[int, ...]:
-    """A node and its emitted ancestors, outermost first."""
-    chain: list[int] = []
-    step: int = at
-    while step != -1:
-        chain.append(step)
-        step = index.parents[step]
-    chain.reverse()
-    return tuple(chain)
-
-
-def _candidate(nodes: tuple[ViewNode, ...], chain: tuple[int, ...]) -> int | None:
-    """The position in ``chain`` of the first context a node offers,
-    before the sibling rule widens it: its enclosing row; below a list,
-    table, outline, grid or browser, the item just below that container
-    (the container itself when the node sits directly in it); else the
-    outermost group below the window — the window is skipped by its
-    role, not by indent, so an untitled window (pruned, its groups at
-    indent 0) still finds them; else the enclosing cell or column."""
-    last: int = len(chain) - 1
-    row: int | None = next(
-        (pos for pos in range(last, -1, -1) if nodes[chain[pos]].role == "AXRow"), None
-    )
-    if row is not None:
-        return row
-    container_at: int | None = next(
-        (pos for pos in range(last, -1, -1) if nodes[chain[pos]].role in _CONTAINER_ROLES),
-        None,
-    )
-    if container_at is not None:
-        return min(container_at + 1, last)
-    group: int | None = next(
-        (pos for pos in range(last + 1) if nodes[chain[pos]].role == "AXGroup"), None
-    )
-    if group is not None:
-        return group
-    return next(
-        (pos for pos in range(last, -1, -1) if nodes[chain[pos]].role in {"AXCell", "AXColumn"}),
-        None,
-    )
-
-
-def _beside_control(nodes: tuple[ViewNode, ...], index: _Index, at: int) -> bool:
-    """Whether a node has a control among its siblings in the built view."""
-    own: int = 1 if nodes[at].role in INTERACTIVE_ROLES else 0
-    return index.control_children[index.parents[at] + 1] - own > 0
-
-
-def _widen(nodes: tuple[ViewNode, ...], index: _Index, chain: tuple[int, ...], pos: int) -> int:
-    """The accepted context for the candidate at ``chain[pos]``, as a
-    node index; -1 for the whole view. A position is accepted when no
-    node from it up to (not including) the outermost container above
-    it — up to the top when there is none — has a control among its
-    siblings; otherwise the next position up is tried. One pass over
-    the chain, so O(depth) per changed node."""
-    first_container: int = next(
-        (each for each in range(len(chain)) if nodes[chain[each]].role in _CONTAINER_ROLES),
-        len(chain),
-    )
-    # beside[p]: how many of chain[0..p-1] sit beside a control.
-    beside: list[int] = [0]
-    for node in chain:
-        beside.append(beside[-1] + (1 if _beside_control(nodes, index, node) else 0))
-    for each in range(pos, -1, -1):
-        start: int = first_container + 1 if each > first_container else 0
-        if beside[each + 1] - beside[start] == 0:
-            return chain[each]
-    return -1
-
-
-def _context(nodes: tuple[ViewNode, ...], index: _Index, at: int) -> int:
-    """The index of the context a node sits in, printed whole when it
-    changes; -1 for the whole view.
-
-    The candidate from :func:`_candidate`, accepted only when neither it
-    nor any of its ancestors below the outermost enclosing container
-    (below the window when there is none) has a control among its
-    siblings in the built view; otherwise it widens a level at a time
-    (:func:`_widen`). A control beside the candidate or beside one of
-    those ancestors acts on the item the changed data belongs to — an
-    order card's Delete beside its table of lines — so it belongs inside
-    the printed context, never carried over unseen. Above the outermost
-    container the items' own siblings no longer matter. At the top the
-    context is the whole view (-1), so the diff falls back to a full
-    view. When nothing encloses the node at all, the whole view too,
-    unless the node is a focused text-entry control — typing into it is
-    the change the model must see. A focused checkbox, button or row
-    gets no such exception: clicking one moves focus to it, and when
-    the list re-sorts under it the reused element shows another item.
-    """
-    chain: tuple[int, ...] = _chain(index, at)
-    candidate: int | None = _candidate(nodes, chain)
-    if candidate is None:
-        typing: bool = nodes[at].focused and nodes[at].role in _TEXT_ENTRY_ROLES
-        return at if typing else -1
-    return _widen(nodes, index, chain, candidate)
 
 
 def subtree_range(nodes: tuple[ViewNode, ...], root: int) -> range:
@@ -241,7 +119,7 @@ def delta(previous: DesktopView, current: DesktopView) -> ViewDelta:
     before: dict[int, ViewNode] = {node.ref: node for node in previous.nodes}
     before_lines: dict[int, str] = {line.ref: line.text for line in render_lines(previous)}
     lines: tuple[Line, ...] = render_lines(current)
-    index: _Index = _index(current.nodes)
+    index: ViewIndex = index_of(current.nodes)
     printed: set[int] = set()
     # Each context subtree is built once, however many changed lines sit
     # in it: rebuilding the whole list per changed node made the diff
@@ -261,7 +139,8 @@ def delta(previous: DesktopView, current: DesktopView) -> ViewDelta:
         old: ViewNode | None = before.get(node.ref)
         if old is not None and _same(old, node):
             continue
-        print_context(_context(current.nodes, index, at))
+        for root in context_of(current.nodes, index, at):
+            print_context(root)
         if old is not None and before_lines.get(node.ref) == lines[at].text:
             notes[at] = _beyond_clip(old, node)
     present: set[int] = {node.ref for node in current.nodes}
@@ -269,16 +148,16 @@ def delta(previous: DesktopView, current: DesktopView) -> ViewDelta:
     if removed_refs:
         # A line gone from a row that is still there changes that row as a
         # whole too: its remaining controls act beside different data now.
-        before_index: _Index = _index(previous.nodes)
+        before_index: ViewIndex = index_of(previous.nodes)
         current_at: dict[int, int] = {node.ref: at for at, node in enumerate(current.nodes)}
         for at, node in enumerate(previous.nodes):
             if node.ref in present:
                 continue
-            context: int = _context(previous.nodes, before_index, at)
-            if context < 0:
-                print_context(-1)
-            elif (context_ref := previous.nodes[context].ref) in current_at:
-                print_context(current_at[context_ref])
+            for context in context_of(previous.nodes, before_index, at):
+                if context < 0:
+                    print_context(-1)
+                elif (context_ref := previous.nodes[context].ref) in current_at:
+                    print_context(current_at[context_ref])
     changed: tuple[Line, ...] = tuple(
         replace(lines[at], text=lines[at].text + notes.get(at, "")) for at in sorted(printed)
     )
