@@ -8,9 +8,13 @@
 # only when the process is gone.
 
 # maxd_output_tail <log-file>: print the last lines of a start's log, so the
-# failure names what maxd said before it was killed.
+# failure names what maxd said before it was killed. A log that was never
+# written is named as missing, not as empty: a start that refused before maxd
+# existed leaves no file at all (task 475 round 2, finding 4).
 maxd_output_tail() {
-  if [ -s "$1" ]; then
+  if [ ! -e "$1" ]; then
+    echo "$1 was never written: maxd never started" >&2
+  elif [ -s "$1" ]; then
     echo "last lines of $1:" >&2
     tail -n 20 "$1" >&2
   else
@@ -33,7 +37,14 @@ wait_for_maxd() {
     fi
     if ! kill -0 "$wait_pid" 2>/dev/null; then
       echo "e2e maxd exited before it was ready" >&2
-      maxd_output_tail "$wait_log"
+      # The start script prints the log of its own failure before it exits;
+      # the wait outside it sets WAIT_TAIL_ON_EXIT=0 so the same lines are not
+      # printed twice (task 475 round 2, finding 4).
+      if [ "${WAIT_TAIL_ON_EXIT:-1}" = "1" ]; then
+        maxd_output_tail "$wait_log"
+      else
+        echo "what the start script said is printed above" >&2
+      fi
       return 1
     fi
     if [ "$(date +%s)" -ge "$wait_deadline" ]; then

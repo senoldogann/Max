@@ -76,6 +76,12 @@ cleanup() {
     wait "$maxd_pid" 2>/dev/null || true
   fi
   if [ "$keep_data" -eq 0 ]; then
+    # The log goes with the data directory, so print it while it is here: a
+    # hand run has no other copy of what maxd said.
+    if [ -n "${log_file:-}" ] && [ -s "$log_file" ]; then
+      echo "=== maxd log of this run" >&2
+      cat "$log_file" >&2
+    fi
     rm -rf "$data_dir"
   fi
 }
@@ -108,11 +114,13 @@ fi
 
 # maxd_ready: our own maxd answers an authenticated request with the token
 # it wrote, so a foreign maxd on the same port can never be mistaken for it.
+# Both timeouts are short: a request that hangs would otherwise outlast the
+# start deadline, and the cleanup after it (task 475 round 2, finding 2).
 maxd_ready() {
   [ -s "$token_file" ] || return 1
   token=$(cat "$token_file")
   [ -n "$token" ] || return 1
-  curl -fsS \
+  curl -fsS --connect-timeout 2 --max-time 2 \
     -H "Authorization: Bearer $token" \
     -H "X-Max-API: 3" \
     "http://127.0.0.1:$port/v1/conversations" >/dev/null 2>&1

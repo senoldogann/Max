@@ -83,6 +83,13 @@ exits prints the tail of `<data-dir>/maxd.log`; "exited" is said only when
 the process is gone. A cold run therefore pays the build once, not per
 phase.
 
+maxd's output goes to `<data-dir>/maxd.log`, and the script prints that log
+into the job log before it removes the data directory, so a failed phase's
+maxd is still readable afterwards. A hand run of `e2e-maxd.sh` without a data
+directory prints the same log when it exits, just before it deletes it. The
+readiness check has a 2 s connect and total timeout, and
+`MAX_E2E_START_SECONDS` must be a whole number of seconds.
+
 On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
 `MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in
 test mode only (`MAX_TEST_MODE=1`), so a `MAX_PORT` left in the host
