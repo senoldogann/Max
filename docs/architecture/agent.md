@@ -54,6 +54,10 @@
   A row without its `title_kind` still fails to decode; a `title_kind` the
   apps do not know reads as unknown and shows the row's title as it arrived
   (see Versions).
+- **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read
+  at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
+  values. The engine speaks one JSON object per invocation over stdin/stdout (see
+  `engine/src/maxd/vault/protocol.py`); values never appear in argv or in any log line.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval

@@ -56,6 +56,8 @@ From `engine/`:
     `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`), but macOS then attaches the
     grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
+  - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
+    empty the vault is unavailable, with no fallback and no cached values.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 - Every fix comes with a regression test that fails before the fix.
 - The test docstring says where the bug was found.
