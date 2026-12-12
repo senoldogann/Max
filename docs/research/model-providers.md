@@ -2,7 +2,7 @@
 
 Research as of 2026-12-10. This is a recommendation, not an architecture decision. No provider credentials, paid requests, or owner hardware were used.
 
-**Architecture decision (2026-12-10):** Max exposes three selectable providers: `claude-api` (Claude Messages with an owner-created Console key), `claude-subscription` (the unmodified locally signed-in Claude Code CLI, for the owner's personal use on their Mac), and `opencode-go`. The owner chooses the default; a schedule can pin a provider. Exhausted quota stops that run with a clear reason and a notification, never a silent switch. See the [architecture contract](../architecture.md).
+**Architecture decision (2026-12-10):** Max exposes three selectable providers: `claude-api` (Claude Messages with an owner-created Console key), `claude-subscription` (the unmodified locally signed-in Claude Code CLI, for the owner's personal use on their Mac), and `opencode-go`. The owner chooses the default; a schedule can pin a provider. Exhausted quota stops that run with a clear reason and a notification, never a silent switch. See the [architecture contract](../architecture/providers.md).
 
 ## Claude: runtime support and permission are different
 

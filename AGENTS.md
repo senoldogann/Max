@@ -1,7 +1,8 @@
 # Max
 
-Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the contract) and `docs/design.md`
-(the design language) before any change. Setup, test, lint and run commands are added here as each part lands.
+Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` and the
+`docs/architecture/` files it links (the contract) and `docs/design.md` (the design language) before
+any change. Setup, test, lint and run commands are added here as each part lands.
 
 ## Workflow
 
@@ -22,7 +23,8 @@ Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the c
   install; change them only in a PR that says why.
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
-- Speed budgets in `docs/architecture.md` are acceptance criteria for browser and desktop PRs.
+- Speed budgets in `docs/architecture/browser.md` and `docs/architecture/desktop.md` are acceptance
+  criteria for browser and desktop PRs.
 
 ## Engine
 
@@ -55,6 +57,10 @@ From `engine/`:
     grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
+- Every fix comes with a regression test that fails before the fix.
+- The test docstring says where the bug was found.
+- UI tests assert on accessibility identifiers and state, never on visible words, because the apps
+  are localized.
 - Tests never bind a port, close the socket and let a server bind the number again (hand the bound socket
   over), and never assert an upper bound on real time: wait on events under `support.waits.HANG_GUARD_SECONDS`,
   and check bounds on `support.virtual_clock`.

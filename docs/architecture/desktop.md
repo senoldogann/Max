@@ -1,0 +1,19 @@
+# Max architecture: desktop
+
+- **Desktop:** accessibility snapshot with stable refs, a full view capped at 8,500 characters on every look,
+  `desktop_act` with up to 25 steps, accessibility press before pointer clicks. A locked screen or sleeping display
+  fails desktop runs fast with that reason; browser-only runs continue. A skeleton view for dense windows and diffs
+  between looks are **planned**: their pure functions are in `desktop/view/`, but `desktop_look` does not use them.
+
+  The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
+  running app's focused window. It only acts on refs from the latest view, by accessibility actions and
+  pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
+  typing or a scroll. A separate focus step brings a running app forward, and so does input while Max itself is
+  frontmost; either way the app the owner had in front is put back after the batch unless the owner moved on.
+  Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
+  There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
+  gate.
+  The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
+  Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
+  test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
+  `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.
