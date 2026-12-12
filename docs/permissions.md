@@ -130,7 +130,9 @@ narrowing made mid-run. A decision for an in-flight run can therefore
 narrow but not broaden: a chat or schedule narrowed from Full Auto to
 Ask Risky mid-run asks for the run's remaining risky steps, and a mode
 or category loosened mid-run does not broaden the run already in
-progress. A run with no start rule refuses categorized tools; there is
+progress past what held when it started (a mode narrowed mid-run and
+then set back returns the run to its start, not below it). A run with
+no start rule refuses categorized tools; there is
 no fallback, and a category missing from the start rule counts as
 Block. An unreadable policy at claim time binds Block for every
 category. The provider's own web search follows the same rule: it is

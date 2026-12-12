@@ -10,6 +10,7 @@ schedule store are the real ones.
 """
 
 import asyncio
+import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -74,7 +75,9 @@ def _fire_full_auto_schedule(fixture: PolicyFixture) -> _Fired:
 
 
 @pytest.mark.parametrize("narrowed", list(_NARROWINGS))
-def test_deleting_the_schedule_mid_run_leaves_the_run_asking(tmp_path: Path, narrowed: str) -> None:
+def test_deleting_the_schedule_mid_run_leaves_the_run_asking(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, narrowed: str
+) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         fired = _fire_full_auto_schedule(fixture)
@@ -89,7 +92,13 @@ def test_deleting_the_schedule_mid_run_leaves_the_run_asking(tmp_path: Path, nar
                 )
             assert fixture.gate.asks_for_risk(fired.run, "browser_act", _SEND)
         assert fired.schedules.delete(fired.schedule_id)
-        assert fixture.policy.current_mode(fired.run.run_id, fired.schedule_id) == "ask_risky"
+        with caplog.at_level(logging.WARNING, logger="maxd.store.run_mode"):
+            mode = fixture.policy.current_mode(fired.run.run_id, fired.schedule_id)
+        assert mode == "ask_risky"
+        # The log says why this run now asks.
+        (record,) = [r for r in caplog.records if r.msg == "schedule_missing_mid_run"]
+        assert getattr(record, "run_id", None) == fired.run.run_id
+        assert getattr(record, "schedule_id", None) == fired.schedule_id
         assert fixture.gate.asks_for_risk(fired.run, "browser_act", _SEND)
         refusal = decision.live()
         assert refusal is not None

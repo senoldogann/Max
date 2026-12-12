@@ -7,9 +7,12 @@ read and the ordering of the two modes; ``PolicyStore`` opens the
 connection and turns a store error into its own error type.
 """
 
+import logging
 import sqlite3
 
 from maxd.schedules.models import ApprovalMode
+
+logger = logging.getLogger(__name__)
 
 _MODE_RANK: dict[ApprovalMode, int] = {"full_auto": 0, "ask_risky": 1}
 
@@ -36,8 +39,9 @@ def current_mode_in(
     stricter of its conversation's mode and its schedule's, so narrowing
     either one mid-run narrows the run. The schedule is outer-joined:
     the owner can delete a schedule while its run goes on, and that run
-    then counts as Ask Risky. Falling back to the mode the run started
-    with would undo a narrowing the owner made during the run.
+    then counts as Ask Risky, with a warning in the log so the cards it
+    starts to show can be explained. Falling back to the mode the run
+    started with would undo a narrowing the owner made during the run.
 
     Raises ``sqlite3.Error``."""
     if schedule_id is None:
@@ -56,4 +60,8 @@ def current_mode_in(
     ).fetchone()
     if row is None:
         return None
+    if row[1] is None:
+        logger.warning(
+            "schedule_missing_mid_run", extra={"run_id": run_id, "schedule_id": schedule_id}
+        )
     return stricter_mode(stored_mode(row[0]), stored_mode(row[1]))
