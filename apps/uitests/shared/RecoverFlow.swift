@@ -26,6 +26,9 @@ enum RecoverFlow {
         try await E2EHarness.postSignal("offline-recover-restart")
         try await E2EHarness.awaitMaxdUp(timeout: 60)
         awaitRecovered(in: app, since: Date())
+        #if os(macOS)
+            E2EHarness.assertMainWindowOnScreen(in: app)
+        #endif
         assertDraft(draftText, in: app)
         sendDraftAndAwaitReply(in: app)
     }

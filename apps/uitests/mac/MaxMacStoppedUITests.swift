@@ -73,6 +73,7 @@ final class MaxMacStoppedUITests: XCTestCase {
             stoppedTitle(in: app).waitForNonExistence(timeout: 5),
             "stopped screen stayed up after recovery"
         )
+        E2EHarness.assertMainWindowOnScreen(in: app)
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 

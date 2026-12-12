@@ -135,12 +135,18 @@ enum E2EHarness {
         }
     }
 
-    /// Clicks on macOS, taps on iOS: the one interaction that differs. On
-    /// macOS a control that is not hittable first gets its evidence logged
-    /// (`E2EHitDiagnostics`).
+    /// Clicks on macOS, taps on iOS: the one interaction that differs.
+    ///
+    /// On macOS 26 XCUITest reports the SwiftUI composer field and send
+    /// button as not hittable even inside the window (CI run 48966734928:
+    /// field (307, 662, 622, 18) in window (0, 31, 1024, 674)). `click()`
+    /// then logs "Falling back to element center point" and clicks the
+    /// element's centre itself; this harness adds nothing to that. The
+    /// click is real: the typed text lands in the field and the send
+    /// reaches maxd. An element outside the window or the screen still
+    /// fails the click, as the recover and stopped tests did there.
     static func activate(_ element: XCUIElement) {
         #if os(macOS)
-            E2EHitDiagnostics.reportIfNotHittable(element)
             element.click()
         #else
             element.tap()

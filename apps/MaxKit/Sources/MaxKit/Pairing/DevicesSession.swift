@@ -27,6 +27,10 @@ public final class DevicesSession {
     public private(set) var revokingIDs: Set<Int> = []
 
     private let client: MaxClient
+    /// Counts the loads asked for; only the newest one's answer is kept.
+    @ObservationIgnored private var loadGeneration = 0
+    /// The loads still waiting for maxd, so `isLoading` covers them all.
+    @ObservationIgnored private var loadsInFlight = 0
 
     public init(client: MaxClient) {
         self.client = client
@@ -35,19 +39,34 @@ public final class DevicesSession {
     /// Fetches the device list. A failure keeps the rows already shown and
     /// sets `errorText`. A load cancelled because its view went away (the
     /// pairing sheet's reload loop) is not a failure and leaves no message.
+    ///
+    /// A load asked for while another is in flight runs too, and only the
+    /// newest one's answer is kept: the pairing sheet's Done reloads while
+    /// the sheet's own reload, started before the owner allowed the phone,
+    /// may still be on its way or being cancelled. Dropping the newer load
+    /// left the new phone off the list until Max came forward again (Mac UI
+    /// test `testPairAndRevokeDevice`, CI run 48966734928).
     public func load() async {
-        guard !isLoading else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadsInFlight += 1
         isLoading = true
+        defer {
+            loadsInFlight -= 1
+            isLoading = loadsInFlight > 0
+        }
         do {
-            devices = try await client.devices()
+            let fetched = try await client.devices()
+            guard generation == loadGeneration else { return }
+            devices = fetched
             hasLoaded = true
             errorText = nil
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
+            guard generation == loadGeneration else { return }
             errorText = ownerFacingErrorText(for: error)
         }
-        isLoading = false
     }
 
     /// Asks maxd for a fresh pairing code, replacing any earlier one. A

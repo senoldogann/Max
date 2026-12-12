@@ -39,13 +39,19 @@ struct MaxMacApp: App {
 
     var body: some Scene {
         WindowGroup(id: "main") {
-            MacRootView(
-                approvalNotifier: approvalNotifier,
-                engineConnectionGeneration: engineInstall.connectionGeneration,
-                reportCenter: reportCenter,
-                showInspector: $showInspector,
-                inspectorPanel: $inspectorPanel
-            )
+            // The window's minimum height comes from here, not from the
+            // screen on show: a wrapped notice or state message would
+            // otherwise grow the open window past the bottom of the screen.
+            // 480 pt is the floor the welcome window keeps too.
+            MaxWindowContent(minHeight: 480) {
+                MacRootView(
+                    approvalNotifier: approvalNotifier,
+                    engineConnectionGeneration: engineInstall.connectionGeneration,
+                    reportCenter: reportCenter,
+                    showInspector: $showInspector,
+                    inspectorPanel: $inspectorPanel
+                )
+            }
                 .modifier(OnboardingLauncher(session: onboardingSession))
                 .task { engineInstall.startIfNeeded(agent: agentRegistration) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
