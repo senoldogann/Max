@@ -36,7 +36,7 @@ async def wait_for_editor(service: DesktopService) -> str:
 
 
 async def measure() -> int:
-    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"))
+    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"), monotonic)
     looks: list[float] = []
     actions: list[float] = []
     try:

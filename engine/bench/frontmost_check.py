@@ -32,6 +32,7 @@ import re
 import sys
 from pathlib import Path
 from tempfile import gettempdir
+from time import monotonic
 
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
@@ -64,7 +65,7 @@ async def _look_at_textedit(service: DesktopService) -> Step:
 
 
 async def check() -> None:
-    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"))
+    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"), monotonic)
     try:
         await _prompt("Bring TextEdit forward (document with text open), then press Enter. ")
         step = await _look_at_textedit(service)
