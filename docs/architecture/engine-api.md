@@ -179,7 +179,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
   If one run cannot be stopped, every other run is still stopped, the request answers 500, and that run's
   chat starts none of its waiting messages by itself: they wait until that run is stopped, the owner sends
-  that chat another message (the oldest waiting message starts first) or maxd restarts. A queue advance that
+  that chat another message (the oldest waiting message starts first) or maxd restarts. A stop-everything
+  request is cancelled only when maxd shuts down while it runs (requests still running two seconds into a
+  shutdown are cancelled; a client that disconnects or times out cancels nothing, and the clients do not
+  retry it). Its remaining stops then finish before the shutdown does, as if it had not been cancelled: no
+  waiting message of a chat in its snapshot starts, then or after the restart. Only the answer is lost, and
+  a stop that fails is logged. A queue advance that
   fails on a transient store error (locked, busy, I/O) is tried again after 1, 5 and 15 seconds, then logged
   as `chat_advance_failed`.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
