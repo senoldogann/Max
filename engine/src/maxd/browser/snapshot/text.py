@@ -28,9 +28,14 @@ def _without_trailing_blanks(text: str) -> str:
 
 def fence_untrusted(url: str, body: str, nonce: str) -> str:
     """Wrap page-derived text so the prompt can state that everything inside is data and only
-    ``nonce`` closes it."""
+    ``nonce`` closes it.
+
+    The address is the server's word too (a redirect names it), so a closing tag in it is broken
+    like one in the body.
+    """
     safe: str = _unclosing(body, "web_content")
-    quoted: str = '"' + url.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    address: str = _unclosing(url, "web_content")
+    quoted: str = '"' + address.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return f'<web_content nonce="{nonce}" url={quoted}>\n{safe}\n</web_content nonce="{nonce}">'
 
 

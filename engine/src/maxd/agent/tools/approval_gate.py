@@ -45,8 +45,12 @@ _ENDED = "This run has ended. The action was not taken."
 
 
 def _tool_category(tool: str) -> CategoryId | None:
-    """The tool's own category; goal tools have none, risk only."""
-    if tool.startswith("browser_"):
+    """The tool's own category; goal tools have none, risk only.
+
+    ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
+    browser tools: a Block refuses it and an Ask asks (task 325 review).
+    """
+    if tool.startswith("browser_") or tool == "web_fetch":
         return "web_browsing"
     if tool.startswith("desktop_"):
         return "desktop_control"
