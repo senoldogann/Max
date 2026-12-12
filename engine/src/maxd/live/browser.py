@@ -4,43 +4,34 @@ The screencast follows the run the watcher looks at, or the newest run with
 a page when the watcher names none. The first watcher starts capture; the
 last one stops it. All frames are acknowledged, but rate-limited delivery
 and newest-only mailboxes prevent a slow socket from backing up capture. A
-watchdog follows a page that appears, restarts capture after a browser
+watchdog follows a page that appears, moves capture to a tab the watched
+run adopts (or falls back to), restarts capture after a browser
 restart and shows the idle state while no run has a page. The screencast
 never holds a run's browser actions lock. Watcher mailboxes and pacing live
-in ``browser_stream``, the raw CDP calls in ``browser_cdp``; the public names
+in ``browser_stream``, the raw CDP calls in ``browser_cdp``, the capture
+lifecycle and its identity logic in ``browser_capture``; the public names
 are re-exported here.
 """
 
 import asyncio
-import base64
-import binascii
-import contextlib
 import logging
-import time
 from collections.abc import Awaitable, Callable
-from typing import cast
 
-from playwright.async_api import CDPSession
-from playwright.async_api import Error as PlaywrightError
-
-from maxd.browser.driver import BrowserDriverError, ChromeSession
-from maxd.live.browser_cdp import NoPage, cdp_call, cdp_send, stop_step
+from maxd.browser.driver import ChromeSession
+from maxd.live.browser_capture import BrowserCapture
+from maxd.live.browser_cdp import NoPage
 from maxd.live.browser_stream import (
     BROWSER_UNAVAILABLE,
-    JPEG_QUALITY,
     MAX_FPS,
     MAX_PREVIEW_HEIGHT,
     MAX_PREVIEW_WIDTH,
     BrowserIdle,
     LiveSubscription,
     LiveSubscriptionClosed,
-    as_number,
     frame_interval,
     is_blank_page,
-    jpeg_size,
     next_send_time,
 )
-from maxd.live.frames import FrameType, LiveFrame, StreamKind, encode_frame
 
 __all__ = [
     "BROWSER_UNAVAILABLE",
@@ -62,36 +53,23 @@ logger = logging.getLogger(__name__)
 PROBE_INTERVAL_SECONDS = 1.0
 
 
-class BrowserLiveHub:
+class BrowserLiveHub(BrowserCapture):
     """Fan the browser screencast out to whoever is watching."""
 
     def __init__(self, session: ChromeSession | Callable[[], Awaitable[ChromeSession]]) -> None:
+        super().__init__()
         # A session, or an async provider for the shared one (the browser
         # service owns the profile; screencast must not hold its actions
         # lock, it only needs the session once capture starts).
         self._session = session
         self._lock = asyncio.Lock()
         self._watchers: set[LiveSubscription] = set()
-        self._cdp: CDPSession | None = None
-        self._capturing = False
-        self._max_width = 0
-        self._max_height = 0
-        self._sequence = 0
-        self._next_due = 0.0
-        self._ack_tasks: set[asyncio.Task[None]] = set()
         self._closed = False
-        self._watchdog: asyncio.Task[None] | None = None
         # The run whose page the watcher follows; None follows the newest
         # run with a page, which is what a client that names no run sees.
         self._watched_run: str | None = None
         # The size the newest watcher asked for, kept across restarts.
         self._wanted = (0, 0)
-        # No run has a page right now: watchers are told once, not per probe.
-        self._no_page = False
-        # Whether the page the screencast shows is blank; None until
-        # capture start seeds it from the frame tree. Frames are held
-        # while blank, and the watchers hear about every change.
-        self._blank: bool | None = None
 
     @property
     def is_capturing(self) -> bool:
@@ -185,13 +163,18 @@ class BrowserLiveHub:
         followed without a new watcher.
         """
         width, height = self._wanted
-        if self._capturing and await self._capture_is_live():
+        was_blank = self._blank
+        if self._capturing and await self._capture_is_live() and not self._capture_page_changed():
             if width > self._max_width or height > self._max_height:
                 await self._restart_capture(
                     max(width, self._max_width), max(height, self._max_height)
                 )
             return
         if self._capturing:
+            # A stale session, or the watched run's current tab is no
+            # longer the captured one (it adopted a popup, or fell back
+            # to the opener): stop the old capture and start on the
+            # current page below.
             await self._stop_capture()
         try:
             await self._start_capture(width, height)
@@ -207,121 +190,10 @@ class BrowserLiveHub:
             if self._blank is not True:
                 # A page appeared after an idle gap: frames resume now.
                 self._announce_idle(False)
-
-    def _announce_idle(self, idle: bool) -> None:
-        for watcher in list(self._watchers):
-            watcher.offer_idle(idle)
-
-    async def _start_capture(self, width: int, height: int) -> None:
-        session = self._session
-        if not isinstance(session, ChromeSession):
-            session = await session()
-        try:
-            cdp = await session.new_cdp_session(self._watched_run)
-        except BrowserDriverError as error:
-            raise NoPage from error
-        self._cdp = cdp
-        cdp.on("Page.screencastFrame", self._on_screencast_frame)
-        cdp.on("Page.frameNavigated", self._on_frame_navigated)
-        try:
-            # The Page domain must be enabled for frameNavigated events to
-            # arrive; the enable goes first so no navigation is missed.
-            await cdp_send(cdp, "Page.enable", {})
-            await self._seed_blank_state(cdp)
-            await self._send_start(cdp, width, height)
-        except BaseException:
-            self._cdp = None
-            with contextlib.suppress(PlaywrightError):
-                await cdp.detach()
-            raise
-        self._capturing = True
-        self._max_width = width
-        self._max_height = height
-        self._ensure_watchdog()
-
-    async def _seed_blank_state(self, cdp: CDPSession) -> None:
-        """Seed the blank state once from the page capture starts on.
-
-        A fresh shared browser sits on about:blank until a run navigates
-        somewhere; without this seed a watcher joining before any
-        navigation gets white screencast frames instead of the idle state.
-        One Page.getFrameTree call, right after Page.enable and before
-        Page.startScreencast; if the call raises it raises like the other
-        capture-start CDP calls do. A result with no usable URL keeps the
-        last known state, like a navigation event with no URL does.
-        """
-        result = await cdp_call(cdp, "Page.getFrameTree", {})
-        if not isinstance(result, dict):
-            return
-        tree = cast(dict[str, object], result).get("frameTree")
-        if not isinstance(tree, dict):
-            return
-        frame = cast(dict[str, object], tree).get("frame")
-        if not isinstance(frame, dict):
-            return
-        url = cast(dict[str, object], frame).get("url")
-        if isinstance(url, str):
-            self._apply_page_url(url)
-
-    def _ensure_watchdog(self) -> None:
-        """One watchdog per hub, while anyone watches."""
-        if self._watchdog is None or self._watchdog.done():
-            self._watchdog = asyncio.create_task(self._watch_capture())
-
-    async def _restart_capture(self, width: int, height: int) -> None:
-        cdp = self._cdp
-        if cdp is None:
-            await self._start_capture(width, height)
-            return
-        try:
-            await cdp_send(cdp, "Page.stopScreencast", {})
-            await self._send_start(cdp, width, height)
-        except BaseException:
-            await self._stop_capture()
-            raise
-        self._max_width = width
-        self._max_height = height
-
-    async def _send_start(self, cdp: CDPSession, width: int, height: int) -> None:
-        await cdp_send(
-            cdp,
-            "Page.startScreencast",
-            {
-                "format": "jpeg",
-                "quality": JPEG_QUALITY,
-                "maxWidth": width,
-                "maxHeight": height,
-                "everyNthFrame": 1,
-            },
-        )
-
-    async def _stop_capture(self) -> None:
-        cdp, self._cdp = self._cdp, None
-        self._capturing = False
-        self._blank = None
-        self._no_page = False
-        self._max_width = 0
-        self._max_height = 0
-        watchdog = self._watchdog
-        if watchdog is not None and watchdog is not asyncio.current_task():
-            self._watchdog = None
-            watchdog.cancel()
-        if cdp is None:
-            return
-        await stop_step("live_browser_stop_failed", cdp_send(cdp, "Page.stopScreencast", {}))
-        await stop_step("live_browser_detach_failed", cdp.detach())
-
-    async def _capture_is_live(self) -> bool:
-        """Whether the CDP session capture runs on still answers."""
-        cdp = self._cdp
-        if cdp is None:
-            return False
-        try:
-            await cdp_send(cdp, "Page.getLayoutMetrics", {})
-        except PlaywrightError as error:
-            logger.warning("live_browser_stale_session", extra={"error": str(error)})
-            return False
-        return True
+        elif was_blank and self._blank is False:
+            # Capture moved off a blank page: the stop reset the blank
+            # state, so the restart's seed could not announce this.
+            self._announce_idle(False)
 
     async def _watch_capture(self) -> None:
         """Follow the watched run while someone watches: pages, restarts, idle."""
@@ -337,99 +209,3 @@ class BrowserLiveHub:
                     self._end_watchers(BROWSER_UNAVAILABLE)
                     await self._stop_capture()
                     return
-
-    def _apply_page_url(self, url: str) -> None:
-        """Fold one page URL into the blank state and tell the watchers.
-
-        The one path both the capture-start seed and Page.frameNavigated
-        use: a change into or out of blank is announced, anything else
-        leaves the watchers alone.
-        """
-        blank = is_blank_page(url)
-        if blank == self._blank:
-            return
-        was_blank = self._blank
-        self._blank = blank
-        if blank or was_blank:
-            self._announce_idle(blank)
-
-    def _on_frame_navigated(self, params: dict[str, object]) -> None:
-        """Follow the page out of (and into) the idle state on navigation.
-
-        The CDP session reports every main-frame navigation, so the
-        screencast learns the page left about:blank from the event
-        instead of polling its URL. A subframe's navigation is not the
-        page the screencast shows and is ignored; a watcher only hears
-        about a change into or out of idle, and joining a blank browser
-        is told at subscribe time instead.
-        """
-        frame = params.get("frame")
-        if not isinstance(frame, dict):
-            return
-        frame = cast(dict[str, object], frame)
-        if frame.get("parentId") is not None:
-            return
-        url = frame.get("url")
-        if not isinstance(url, str):
-            return
-        self._apply_page_url(url)
-
-    def _on_screencast_frame(self, params: dict[str, object]) -> None:
-        cdp = self._cdp
-        session_id = params.get("sessionId")
-        if cdp is not None and isinstance(session_id, int):
-            task = asyncio.create_task(self._ack(cdp, session_id))
-            self._ack_tasks.add(task)
-            task.add_done_callback(self._ack_tasks.discard)
-        now = time.monotonic()
-        if not self._capturing or self._blank or now < self._next_due:
-            return
-        frame = self._frame_from_event(params)
-        if frame is None:
-            return
-        encoded = encode_frame(frame)
-        next_due = next_send_time(self._next_due, now, frame_interval(len(encoded)))
-        assert next_due is not None  # The due check above uses this same time.
-        self._next_due = next_due
-        for watcher in list(self._watchers):
-            watcher.offer(encoded)
-
-    async def _ack(self, cdp: CDPSession, session_id: int) -> None:
-        try:
-            await cdp_send(cdp, "Page.screencastFrameAck", {"sessionId": session_id})
-        except PlaywrightError as error:
-            # Expected once capture stops and the CDP session detaches.
-            logger.warning(
-                "live_browser_ack_failed", extra={"session_id": session_id, "error": str(error)}
-            )
-
-    def _frame_from_event(self, params: dict[str, object]) -> LiveFrame | None:
-        data = params.get("data")
-        if not isinstance(data, str):
-            return None
-        try:
-            payload = base64.b64decode(data, validate=True)
-        except (binascii.Error, ValueError):
-            logger.warning("live_browser_bad_frame")
-            return None
-        metadata = params.get("metadata")
-        fields = cast(dict[str, object], metadata) if isinstance(metadata, dict) else {}
-        size = jpeg_size(payload)
-        if size is None:
-            device_width = as_number(fields.get("deviceWidth"))
-            device_height = as_number(fields.get("deviceHeight"))
-            if device_width is None or device_height is None:
-                return None
-            size = (max(int(device_width), 1), max(int(device_height), 1))
-        timestamp = as_number(fields.get("timestamp"))
-        capture_ms = int(timestamp * 1000) if timestamp is not None else int(time.time() * 1000)
-        self._sequence += 1
-        return LiveFrame(
-            stream=StreamKind.BROWSER,
-            frame_type=FrameType.JPEG,
-            sequence=self._sequence,
-            capture_timestamp_ms=max(capture_ms, 0),
-            width=size[0],
-            height=size[1],
-            payload=payload,
-        )

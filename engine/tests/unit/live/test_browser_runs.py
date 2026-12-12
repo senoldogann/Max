@@ -20,8 +20,9 @@ from support.waits import HANG_GUARD_SECONDS
 
 
 class _Cdp:
-    def __init__(self, run_id: str | None) -> None:
+    def __init__(self, run_id: str | None, page: str) -> None:
         self.run_id = run_id
+        self.page = page
         self.commands: list[str] = []
         self.detached = False
         self._handlers: dict[str, Callable[[dict[str, object]], None]] = {}
@@ -58,6 +59,10 @@ class _Session:
         self.runs = runs
         self.requests: list[str | None] = []
         self.cdps: list[_Cdp] = []
+        # Each run's current tab, by identity: adopting a popup swaps
+        # in a new token while the opener token stays alive underneath.
+        self.pages: dict[str, object] = {run_id: object() for run_id in runs}
+        self.page_names: dict[int, str] = {id(page): "opener" for page in self.pages.values()}
 
     def has_page(self, run_id: str) -> bool:
         return run_id in self.runs
@@ -65,12 +70,25 @@ class _Session:
     def active_run(self) -> str | None:
         return next(iter(self.runs), None)
 
+    def live_page(self, run_id: str | None) -> object | None:
+        target = run_id if run_id is not None else self.active_run()
+        if target is None or target not in self.runs:
+            return None
+        return self.pages.setdefault(target, object())
+
+    def adopt(self, run_id: str) -> None:
+        """The run's action opened a popup and it became the current tab."""
+        popup = object()
+        self.pages[run_id] = popup
+        self.page_names[id(popup)] = "popup"
+
     async def new_cdp_session(self, run_id: str | None) -> CDPSession:
         self.requests.append(run_id)
         target = run_id if run_id is not None else self.active_run()
         if target is None or target not in self.runs:
             raise BrowserDriverError("the browser page is closed or has not started")
-        cdp = _Cdp(target)
+        page = self.live_page(target)
+        cdp = _Cdp(target, self.page_names.get(id(page), "opener"))
         self.cdps.append(cdp)
         return cast(CDPSession, cdp)
 
@@ -135,6 +153,42 @@ def test_a_watched_run_without_a_page_shows_idle_until_it_acts(
         session.cdps[0].emit()
         item = await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS)
         assert isinstance(item, bytes)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_capture_moves_to_an_adopted_tab_and_stops_the_old_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 219: the opener still answers CDP after adoption, so capture
+    must follow the run's current tab by identity, not by liveness."""
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        session = _Session({"run-a"})
+        hub = _hub(session)
+        subscription = await hub.subscribe(640, 400, "run-a")
+        session.cdps[0].emit()
+        assert isinstance(await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS), bytes)
+
+        session.adopt("run-a")
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while len(session.cdps) < 2:
+                await asyncio.sleep(0.01)
+        assert session.cdps[0].detached
+        assert "Page.stopScreencast" in session.cdps[0].commands
+        assert session.cdps[1].page == "popup"
+
+        # A late frame from the opener's capture must not leak through;
+        # the next frame the watcher sees is the popup's.
+        session.cdps[0].emit()
+        await asyncio.sleep(0.05)  # Past the frame pacing interval.
+        session.cdps[1].emit()
+        item = await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS)
+        assert isinstance(item, bytes)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscription.get(), timeout=0.2)
         await hub.close()
 
     asyncio.run(run())

@@ -1,15 +1,24 @@
-"""Unit tests: the human check as pure logic."""
+"""Unit tests: the human check as pure logic, and its tab-focus steps."""
 
+import asyncio
+from typing import cast
+
+import pytest
+from playwright.async_api import Frame, Page
+
+from maxd.browser.driver import check as check_module
 from maxd.browser.driver.check_logic import (
     Check,
     CheckBox,
     CheckOutcome,
+    Reading,
     check_from_finding,
     checks_cleared,
     checks_passed,
     counterpart,
     decide_after,
     front_check,
+    make_outcome,
     press_point,
     render_check,
 )
@@ -189,3 +198,72 @@ def test_checks_passed_and_cleared() -> None:
     assert checks_cleared((_check("recaptcha", "checkbox", box, state="checked"),))
     assert not checks_cleared((_check("human_check", "checkbox", box),))
     assert not checks_cleared((_check("blocked", "blocked", box),))
+
+
+def test_check_fronts_its_tab_before_each_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 219: another run's new tab can push this tab to the
+    background, so the checking tab is fronted before the first read,
+    before each attempt's confirm read, and before the press itself."""
+    order: list[str] = []
+    front = _check("human_check", "checkbox", CheckBox(0, 0, 10, 10))
+    reading = Reading({}, (front,))
+
+    class FakeMouse:
+        async def click(self, x: float, y: float) -> None:
+            order.append("click")
+
+    class FakePage:
+        mouse = FakeMouse()
+
+        async def bring_to_front(self) -> None:
+            order.append("front")
+
+    async def fake_find(page: Page, watched: set[Frame], deadline: float | None = None) -> Reading:
+        order.append("find")
+        return reading
+
+    async def fake_entry(
+        page: Page,
+        first: Reading,
+        started: float,
+        timeout_s: float,
+        authorized: tuple[str, str] | None,
+    ) -> tuple[CheckOutcome | None, Check | None]:
+        order.append("entry")
+        return (None, front)
+
+    async def fake_confirm(
+        page: Page, front_check: Check, watched: set[Frame], deadline: float
+    ) -> tuple[check_module._Press | None, Reading, str]:  # pyright: ignore[reportPrivateUsage]
+        order.append("confirm")
+        return (check_module._Press(front, (5.0, 5.0)), reading, "")  # pyright: ignore[reportPrivateUsage]
+
+    async def fake_poll(page: Page, until: float, watched: set[Frame]) -> Reading:
+        return reading
+
+    async def fake_read_after(
+        page: Page,
+        check: Check,
+        after: Reading,
+        started: float,
+        did: tuple[str, ...],
+        attempts: int,
+        attempts_left: int,
+        cleared_note: str,
+        why: str,
+    ) -> CheckOutcome:
+        return make_outcome("passed", check, 0.1, did, cleared_note, attempts=attempts)
+
+    monkeypatch.setattr(check_module, "find_checks", fake_find)
+    monkeypatch.setattr(check_module, "entry", fake_entry)
+    monkeypatch.setattr(check_module, "_confirm_press", fake_confirm)
+    monkeypatch.setattr(check_module, "poll_checks", fake_poll)
+    monkeypatch.setattr(check_module, "read_after", fake_read_after)
+
+    outcome = asyncio.run(
+        check_module.pass_human_check(
+            cast(Page, FakePage()), 5.0, ("human_check", "checkbox"), None
+        )
+    )
+    assert outcome.result == "passed"
+    assert order == ["front", "find", "entry", "front", "confirm", "front", "click"]

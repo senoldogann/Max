@@ -1,0 +1,53 @@
+# Max architecture: schedules and ideas
+
+- **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
+  note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
+  the desktop. Missed runs while the Mac slept run once on wake, within a late limit: a cron slot more than 12 hours late is dropped and the next slot runs instead, and a one-off more than 7 days late is skipped, with the skip recorded as a `too_late` Activity row. Each run is an ordinary run with the schedule's
+  approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
+  records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
+  numeric fields in the schedule's IANA timezone: a local minute DST skips runs at the next valid minute
+  (every skipped minute of that hour collapses to that one run), and repeated minutes
+  run once at their earlier occurrence. A new schedule whose body names no timezone gets the Mac's own
+  zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. A cron whose
+  wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
+  too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
+  localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
+  the task, do not set up a schedule.") that is never stored in its conversation. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
+  stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
+  are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
+  that run then fails the slot does not fire again: a scheduled run starts at most once. While a schedule is
+  blocked on a provider mismatch, missed cron occurrences collapse to the latest one; the earlier ones do
+  not run when the provider matches again. A stored schedule whose provider no longer matches the
+  configured one is skipped without consuming its slot and lists a `blocked`; when the provider
+  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never, up to the 7-day limit above. A locked
+  or sleeping display for a desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that
+  mode, and so does its chat: it waits for the owner's decision on each risky action instead of running
+  it as `full_auto`.
+- **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
+  from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
+  earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's
+  prompt or the engine's own fallback when no prompt is left; the apps format the fallback from their catalog,
+  and `title` keeps the English text for older clients. A row without its `title_kind` still fails to decode;
+  a `title_kind` the apps do not know reads as unknown and shows the row's title as it arrived (see Versions). The Claude CLI stream puts a blank line
+  between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
+  recorded without turn markers keep their existing summaries.
+  Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
+  check can start one visible Activity run per local day after 09:00 in the Mac's zone; it skips a fresh
+  install with no goals or personal memory; a failing check is logged at most once a UTC day. `POST
+  /v1/ideas/refresh` starts or joins one run and returns its id, or a 503 with the reason when the zone
+  cannot be read. The job gets the same `<context>` block as a run and writes recurring ideas' crons in that zone;
+  each idea keeps the zone it was written in (ideas stored before zones were kept were written in UTC).
+  The Ideas list publishes only validated batches and keeps up to 20 suggestions in a private local file.
+  Dismissing an idea removes it and keeps a hash of its kind, prompt (case and spacing ignored) and cron,
+  the latest 500 of them, so a later batch cannot bring it back. Accepting a chat starts it with approvals
+  for risky actions. Accepting a recurring idea saves a disabled schedule in the idea's zone for the owner
+  to review; no model-proposed schedule starts on its own.
+  One idea is built in: a morning summary schedule at 08:30 in the Mac's zone, in Turkish for a Turkish locale and
+  English otherwise. The scheduler heartbeat offers it at most once a local day, with no provider, goals or memory
+  needed, unless it is open, was dismissed in either language, or a schedule is already a morning summary (the
+  starter itself, or a daily cron at a 05:00–11:59 hour whose prompt asks for a summary, brief or digest).
+  Accepting it is like any recurring idea: a disabled `ask_risky` schedule. An accepted starter counts as
+  dismissed, so it is never offered again, even after the owner deletes its schedule.
+  The apps do not accept: tapping an idea, the built-in one included, puts its title and why in the chat
+  composer for the owner to edit and send, and dismisses the idea so it is not offered again.
