@@ -182,17 +182,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version, currently API 3. Only tagged
   builds are a supported pair: the contract gate (`engine/tests/support/api_compat.py`) compares
-  `engine/openapi.json` with the baseline snapshot for both pairs (old app with new engine, new
-  app with old engine), and breaking differences need the API version bumped past the snapshot's;
-  a second breaking change after that bump and before the next tag is excused by the same bump.
-  The snapshot is the build installed on the owner's devices, named by the newest `stable-*` tag
-  and committed at `engine/tests/support/openapi_baselines/<tag>.json` with a provenance note.
-  After each release install the lead regenerates it from a checkout of the new tag — from
-  `engine/` there, `uv run python scripts/generate_openapi.py
-  tests/support/openapi_baselines/stable-YYYYMMDD.json` — and opens a small PR replacing the
-  previous snapshot and provenance. The gate cannot see a changed meaning with the same type, the
-  live socket's message shapes (task 391), error statuses and codes, or omitted versus null, so
-  its green never reads as "compatible".
+  `engine/openapi.json` with the newest `stable-*` tag's own committed copy for both pairs (old
+  app with new engine, new app with old engine), and breaking differences need the API version
+  bumped past the tag's; a second breaking change after that bump and before the next tag is
+  excused by the same bump. The baseline is read from the tag with `git show`, so there is no
+  snapshot to regenerate after a release install. What the gate cannot see is listed once, in
+  `support.api_compat`'s docstring, so its green never reads as "compatible".
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
   and `chat_queue`.

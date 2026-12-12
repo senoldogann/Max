@@ -37,11 +37,13 @@ jobs:
       run:
         working-directory: engine
     steps:
-      # Full history: the OpenAPI contract test compares the committed
-      # schema against origin/main's copy for unaccepted breaking removals.
+      # Full history and tags: the OpenAPI contract tests compare the
+      # committed schema against origin/main's copy and against the
+      # newest stable-* tag's own copy (the contract gate baseline).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          fetch-tags: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"

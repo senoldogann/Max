@@ -4,6 +4,9 @@ from maxd.json_types import JsonObject, JsonValue
 
 _IGNORED_KEYS = {"title", "description", "examples"}
 _REF_PREFIX = "#/components/schemas/"
+#: Keys whose values are maps of field name to schema: every name is a
+#: field, even one called ``title``, so only the values normalise.
+_FIELD_MAPS = {"properties", "patternProperties", "$defs", "definitions"}
 
 
 def obj(value: JsonValue) -> JsonObject:
@@ -55,11 +58,23 @@ def deep_resolve(schema: JsonValue, components: JsonObject, seen: frozenset[str]
 
 
 def normalise(schema: JsonValue) -> JsonValue:
-    """Drop noise keys; sort the set-valued keys."""
+    """Drop noise keys from schema dicts; sort the set-valued keys.
+
+    ``title``/``description``/``examples`` are noise only as schema
+    annotations: inside ``properties`` they are field names, and
+    dropping them made ten schemas' ``title`` field invisible
+    (task 365 review item 1), so a field map keeps every name and
+    normalises only each field's schema.
+    """
     if isinstance(schema, dict):
-        out: JsonObject = {
-            key: normalise(value) for key, value in schema.items() if key not in _IGNORED_KEYS
-        }
+        out: JsonObject = {}
+        for key, value in schema.items():
+            if key in _IGNORED_KEYS:
+                continue
+            if key in _FIELD_MAPS and isinstance(value, dict):
+                out[key] = {name: normalise(field) for name, field in value.items()}
+            else:
+                out[key] = normalise(value)
         for key in ("required", "enum", "anyOf"):
             value = out.get(key)
             if isinstance(value, list):
@@ -73,6 +88,16 @@ def normalise(schema: JsonValue) -> JsonValue:
 def schemas(schema: JsonObject) -> JsonObject:
     """The component schemas of an OpenAPI document."""
     return obj(obj(schema.get("components")).get("schemas"))
+
+
+def request_media(operation: JsonObject) -> set[str]:
+    """The media types an operation's request body declares."""
+    return set(obj(obj(operation.get("requestBody")).get("content")))
+
+
+def response_media(response: JsonValue) -> set[str]:
+    """The media types a response declares."""
+    return set(obj(obj(response).get("content")))
 
 
 def body_schema(operation: JsonObject) -> JsonValue:
@@ -101,23 +126,13 @@ def is_array_of(array_schema: JsonValue, scalar_schema: JsonValue) -> bool:
 
 
 def member_key(schema: JsonValue, components: JsonObject) -> str:
+    """A union member's identity: its ``type`` const, else its whole
+    normalised text (truncating it let two inline members collide,
+    review item 7). Members reach here deep-resolved, so no ``$ref``
+    name is ever seen."""
     resolved = resolve(schema, components, frozenset())
     if isinstance(resolved, dict):
-        type_prop = obj(obj(resolved.get("properties")).get("type"))
-        const = type_prop.get("const")
+        const = obj(obj(resolved.get("properties")).get("type")).get("const")
         if const:
             return str(const)
-        if isinstance(schema, dict):
-            ref = schema.get("$ref")
-            if isinstance(ref, str):
-                return ref.rsplit("/", 1)[-1]
-    return repr(normalise(resolved))[:80]
-
-
-def is_run_event_union(
-    schema: JsonObject, members: list[JsonValue], components: JsonObject
-) -> bool:
-    if obj(schema.get("discriminator")).get("propertyName") == "type":
-        return True
-    keys = {member_key(member, components) for member in members}
-    return bool(keys) and all(key.endswith("Event") for key in keys)
+    return repr(normalise(resolved))

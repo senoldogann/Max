@@ -1,62 +1,53 @@
 """The app/engine contract gate against the installed build (task 365).
 
-The baseline snapshot is the build installed on the owner's devices,
-named by the newest ``stable-*`` tag:
-``engine/tests/support/openapi_baselines/<tag>.json`` with a
-``<tag>.provenance.json`` note (tag, commit, API version, sha256, the
-command that made it). After each release install the lead regenerates
-it from a checkout of the new tag — from ``engine/`` there, one
-command::
+The baseline is the build installed on the owner's devices, named by
+the newest ``stable-*`` tag, and read from the tag itself:
+``git show <tag>:engine/openapi.json``. Every tag carries its own
+CI-verified copy, so there is no committed snapshot to regenerate
+and no window where a tag push reds every engine PR (review item
+11). A tag older than the ``x-max-api-version`` stamp records its
+version in ``_UNSTAMPED_TAGS`` below, the one small map the gate
+keeps. No tag, or the tag's file unreadable, fails naming the fix;
+the gate never skips and never falls back to another baseline.
 
-    uv run python scripts/generate_openapi.py \\
-        tests/support/openapi_baselines/stable-YYYYMMDD.json
-
-— and opens a small PR replacing the previous snapshot and provenance.
-A newest tag with no committed snapshot fails here: that is the
-forgotten-snapshot hole this gate exists to close.
-
-Breaking differences between the snapshot and HEAD's
+Breaking differences between the baseline and HEAD's
 ``engine/openapi.json`` need the API version bumped past the
-snapshot's, for both pairs (old app/new engine, new app/old engine).
-Unclassified differences always fail: they cannot be accepted in
-accepted-breaking-changes.md. What the gate cannot see is in
-support.api_compat's docstring and in every failure message here, so
-green never reads as "compatible".
+baseline's, for both pairs (old app/new engine, new app/old
+engine). Unclassified differences always fail: they cannot be
+accepted in accepted-breaking-changes.md. What the gate cannot see
+is listed once, in support.api_compat's docstring.
 """
 
 import copy
-import hashlib
 import json
 import subprocess
 from pathlib import Path
-from typing import Any
 
+from maxd.json_types import JsonObject, JsonValue
 from support.api_compat import api_version_of, classify
 
 REPO = Path(__file__).parents[3]
-BASELINES = Path(__file__).parents[1] / "support" / "openapi_baselines"
 OPEN_FIELDS_PATH = "apps/MaxKit/Sources/MaxKit/Resources/open-response-fields.json"
-
-CANNOT_SEE = (
-    "This gate cannot see: a changed meaning with the same type, the "
-    "live socket (/v1/live is not in openapi.json; task 391), error "
-    "statuses and codes (401, 403 needs_device_proof/needs_device_key, "
-    "426, the X-Max-API header), or omitted versus null."
-)
+#: Tags from before the schema carried x-max-api-version, and the API
+#: version each speaks. Nothing else is recorded per tag.
+_UNSTAMPED_TAGS: dict[str, int] = {"stable-20261212": 3}
 
 
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=False)
 
 
+def _obj(value: JsonValue) -> JsonObject:
+    assert isinstance(value, dict), f"expected a JSON object, got {value!r}"
+    return value
+
+
 def _newest_stable_tag() -> str:
     """The newest stable tag, merged into HEAD or not.
 
-    The snapshot is the build installed on the owner's devices, which
+    The baseline is the build installed on the owner's devices, which
     does not depend on this branch's base: a branch cut before the
-    tag still ships against the installed build. A tag newer than
-    the committed snapshot therefore reds the gate until the lead's
-    regeneration PR lands.
+    tag still ships against the installed build.
     """
     listed = _git("tag", "--list", "stable-*", "--sort=-v:refname")
     assert listed.returncode == 0, f"git tag failed: {listed.stderr.strip()}"
@@ -65,38 +56,22 @@ def _newest_stable_tag() -> str:
     return tags[0]
 
 
-def _baseline(tag: str) -> tuple[dict[str, Any], int]:
-    """The committed snapshot for ``tag`` and the API version it speaks.
-
-    The snapshot is generated from the tag with the tag's own
-    generator, never hand-edited: the provenance sha256 must match
-    the file, and a snapshot carrying ``info.x-max-api-version``
-    must agree with the provenance API version. Snapshots from tags
-    before the stamp existed (stable-20261212) record the version in
-    the provenance note alone.
-    """
-    snapshot = BASELINES / f"{tag}.json"
-    provenance_path = BASELINES / f"{tag}.provenance.json"
-    assert snapshot.is_file() and provenance_path.is_file(), (
-        f"no committed baseline snapshot for {tag} at {snapshot}. After the "
-        "release install, regenerate it from a checkout of the tag (from "
-        f"engine/ there): uv run python scripts/generate_openapi.py "
-        f"tests/support/openapi_baselines/{tag}.json — then open a small PR "
-        "replacing the previous snapshot and its provenance note."
+def _baseline(tag: str) -> tuple[JsonObject, int]:
+    """The tag's own committed schema and the API version it speaks."""
+    shown = _git("show", f"{tag}:engine/openapi.json")
+    assert shown.returncode == 0, (
+        f"cannot read engine/openapi.json at {tag}: {shown.stderr.strip()}. "
+        "Fetch the tags (git fetch --tags); the gate never falls back "
+        "to another baseline."
     )
-    raw = snapshot.read_bytes()
-    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
-    assert provenance["tag"] == tag, f"{provenance_path} names {provenance['tag']}, not {tag}"
-    assert hashlib.sha256(raw).hexdigest() == provenance["sha256"], (
-        f"{snapshot} does not match its provenance sha256; regenerate it from "
-        f"{tag} instead of editing it by hand"
-    )
-    schema = json.loads(raw)
-    version = provenance["api_version"]
-    assert isinstance(version, int)
-    stamped = api_version_of(schema)
-    assert stamped is None or stamped == version, (
-        f"{snapshot} stamps API {stamped} but its provenance says {version}"
+    parsed: JsonValue = json.loads(shown.stdout)
+    schema = _obj(parsed)
+    version = api_version_of(schema)
+    if version is None:
+        version = _UNSTAMPED_TAGS.get(tag)
+    assert version is not None, (
+        f"{tag} carries no x-max-api-version stamp and is not in "
+        "_UNSTAMPED_TAGS; record its API version there."
     )
     return schema, version
 
@@ -110,18 +85,23 @@ def _open_fields(tag: str) -> frozenset[str]:
     tag whose build carries that proof excuses a new value.
     stable-20261212 predates the list, so nothing is excused against
     it; the list in HEAD starts counting from the next stable tag.
+    Only the path not existing in the tag reads as empty; any other
+    git failure raises (review item 12).
     """
     shown = _git("show", f"{tag}:{OPEN_FIELDS_PATH}")
     if shown.returncode != 0:
-        return frozenset()
-    entries = json.loads(shown.stdout)
-    return frozenset(str(entry["field"]) for entry in entries)
+        if "does not exist in" in shown.stderr or "exists on disk, but not in" in shown.stderr:
+            return frozenset()
+        raise AssertionError(f"cannot read {OPEN_FIELDS_PATH} at {tag}: {shown.stderr.strip()}")
+    entries: JsonValue = json.loads(shown.stdout)
+    assert isinstance(entries, list)
+    return frozenset(str(_obj(entry)["field"]) for entry in entries)
 
 
 def _gate_failures(
-    baseline: dict[str, Any],
+    baseline: JsonObject,
     baseline_api: int,
-    head: dict[str, Any],
+    head: JsonObject,
     open_fields: frozenset[str],
 ) -> list[str]:
     differences = classify(baseline, head, open_fields)
@@ -150,57 +130,81 @@ def test_the_newest_stable_tag_has_a_baseline() -> None:
 def test_head_against_the_stable_baseline() -> None:
     tag = _newest_stable_tag()
     baseline, baseline_api = _baseline(tag)
-    head = json.loads((REPO / "engine" / "openapi.json").read_text(encoding="utf-8"))
+    parsed_head: JsonValue = json.loads(
+        (REPO / "engine" / "openapi.json").read_text(encoding="utf-8")
+    )
+    head = _obj(parsed_head)
     failures = _gate_failures(baseline, baseline_api, head, _open_fields(tag))
     assert not failures, (
         f"contract gate against {tag} (API {baseline_api}):\n"
         + "\n".join(f"  - {failure}" for failure in failures)
-        + f"\n{CANNOT_SEE}"
+        + "\nWhat this gate cannot see: support.api_compat's docstring."
     )
 
 
-# Planted differences on top of the committed snapshot: each class the
-# gate must catch, pinned against the real baseline schema rather than
-# a toy one, so a classifier change that stops seeing a class in the
-# real shape fails here by name.
+# Planted differences on top of the baseline schema: each class the
+# gate must catch, pinned against the real baseline rather than a toy
+# one, so a classifier change that stops seeing a class in the real
+# shape fails here by name.
 
 
-def _planted() -> tuple[dict[str, Any], int, dict[str, Any]]:
-    """The snapshot, its API version, and a mutable copy as HEAD."""
+def _planted() -> tuple[JsonObject, int, JsonObject]:
+    """The baseline, its API version, and a mutable copy as HEAD."""
     baseline, baseline_api = _baseline(_newest_stable_tag())
     head = copy.deepcopy(baseline)
-    head.setdefault("info", {})["x-max-api-version"] = baseline_api
+    _obj(head.setdefault("info", {}))["x-max-api-version"] = baseline_api
     return baseline, baseline_api, head
 
 
-def _component(head: dict[str, Any], name: str) -> dict[str, Any]:
-    component: dict[str, Any] = head["components"]["schemas"][name]
-    return component
+def _component(head: JsonObject, name: str) -> JsonObject:
+    return _obj(_obj(_obj(head["components"])["schemas"])[name])
+
+
+def _properties(component: JsonObject) -> JsonObject:
+    return _obj(component["properties"])
 
 
 def test_a_planted_removed_response_field_fails_without_a_bump_and_passes_with_one() -> None:
     baseline, baseline_api, head = _planted()
     version_out = _component(head, "VersionOut")
-    del version_out["properties"]["chat_queue"]
-    version_out["required"].remove("chat_queue")
+    del _properties(version_out)["chat_queue"]
+    required = version_out["required"]
+    assert isinstance(required, list)
+    required.remove("chat_queue")
     red = _gate_failures(baseline, baseline_api, head, frozenset())
     assert any("chat_queue: field removed" in failure for failure in red), red
-    head["info"]["x-max-api-version"] = baseline_api + 1
+    _obj(head["info"])["x-max-api-version"] = baseline_api + 1
     assert _gate_failures(baseline, baseline_api, head, frozenset()) == []
+
+
+def test_a_planted_removed_title_field_fails() -> None:
+    """Review item 1, in the real shape: ConversationOut.title was
+    invisible to the classifier on 569d2c5f."""
+    baseline, baseline_api, head = _planted()
+    conversation = _component(head, "ConversationOut")
+    del _properties(conversation)["title"]
+    required = conversation["required"]
+    assert isinstance(required, list)
+    if "title" in required:
+        required.remove("title")
+    red = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any(".title: field removed" in failure for failure in red), red
 
 
 def test_a_planted_new_required_request_field_fails() -> None:
     baseline, baseline_api, head = _planted()
     body = _component(head, "CreateConversationBody")
-    body["properties"]["planted_required"] = {"type": "string"}
-    body.setdefault("required", []).append("planted_required")
+    _properties(body)["planted_required"] = {"type": "string"}
+    required = body.setdefault("required", [])
+    assert isinstance(required, list)
+    required.append("planted_required")
     red = _gate_failures(baseline, baseline_api, head, frozenset())
     assert any("planted_required: field added (required)" in failure for failure in red), red
 
 
 def test_a_planted_removed_route_method_fails() -> None:
     baseline, baseline_api, head = _planted()
-    del head["paths"]["/v1/activity"]["get"]
+    del _obj(_obj(head["paths"])["/v1/activity"])["get"]
     red = _gate_failures(baseline, baseline_api, head, frozenset())
     assert any("GET /v1/activity: route removed" in failure for failure in red), red
 
@@ -209,7 +213,10 @@ def test_a_planted_new_value_on_an_unlisted_response_field_fails() -> None:
     """ConversationOut.origin is not in the open-fields list, so a new
     value breaks the baseline app, which decodes it as a closed enum."""
     baseline, baseline_api, head = _planted()
-    _component(head, "ConversationOut")["properties"]["origin"]["enum"].append("planted_origin")
+    origin = _obj(_properties(_component(head, "ConversationOut"))["origin"])
+    enum = origin["enum"]
+    assert isinstance(enum, list)
+    enum.append("planted_origin")
     red = _gate_failures(baseline, baseline_api, head, frozenset())
     assert any(
         ".origin: value 'planted_origin' added" in failure and "breaking" in failure
@@ -224,10 +231,14 @@ def test_a_planted_new_value_on_a_listed_response_field_passes() -> None:
     read from HEAD here only to plant against a real entry; the gate
     itself reads it from the baseline tag."""
     baseline, baseline_api, head = _planted()
-    listed = json.loads((REPO / OPEN_FIELDS_PATH).read_text(encoding="utf-8"))
-    open_fields = frozenset(str(entry["field"]) for entry in listed)
+    listed: JsonValue = json.loads((REPO / OPEN_FIELDS_PATH).read_text(encoding="utf-8"))
+    assert isinstance(listed, list)
+    open_fields = frozenset(str(_obj(entry)["field"]) for entry in listed)
     assert "GET /v1/activity response 200[].state" in open_fields
-    _component(head, "ActivityItemOut")["properties"]["state"]["enum"].append("planted_state")
+    state = _obj(_properties(_component(head, "ActivityItemOut"))["state"])
+    enum = state["enum"]
+    assert isinstance(enum, list)
+    enum.append("planted_state")
     assert _gate_failures(baseline, baseline_api, head, open_fields) == []
     # Without the list the identical plant is breaking: the excuse
     # comes from the list, not from the classifier ignoring enums.
@@ -237,8 +248,9 @@ def test_a_planted_new_value_on_a_listed_response_field_passes() -> None:
 
 def test_a_planted_unclassifiable_difference_fails_even_with_a_bump() -> None:
     baseline, baseline_api, head = _planted()
-    _component(head, "VersionOut")["properties"]["engine_version"]["pattern"] = "^planted"
-    head["info"]["x-max-api-version"] = baseline_api + 1
+    version = _obj(_properties(_component(head, "VersionOut"))["engine_version"])
+    version["pattern"] = "^planted"
+    _obj(head["info"])["x-max-api-version"] = baseline_api + 1
     red = _gate_failures(baseline, baseline_api, head, frozenset())
     assert any("unclassified" in failure and "cannot be accepted" in failure for failure in red), (
         red
