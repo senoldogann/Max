@@ -1,11 +1,15 @@
 import Foundation
+import Synchronization
 @testable import MaxKit
 
 /// A maxd whose answers the test releases one at a time, in the order it
 /// chooses, so a load that finishes late is reproduced without sleeps.
 /// Every request is held until the test answers it.
+///
+/// Each client gets its own engine, told apart by a host name of its own, so
+/// tests that run in parallel in one process never see each other's requests.
 final class HeldEngine: URLProtocol {
-    nonisolated(unsafe) static var requests = HeldRequests()
+    private static let engines = Mutex<[String: HeldRequests]>([:])
 
     override static func canInit(with request: URLRequest) -> Bool {
         true
@@ -17,21 +21,40 @@ final class HeldEngine: URLProtocol {
 
     override func startLoading() {
         let key = "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
-        Self.requests.arrive(HeldRequest(key: key, loader: self, runLoop: CFRunLoopGetCurrent()))
+        let host = request.url?.host() ?? ""
+        let requests = Self.engines.withLock { $0[host] }
+        guard let requests else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        requests.arrive(HeldRequest(key: key, loader: self, runLoop: CFRunLoopGetCurrent()))
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        let host = request.url?.host() ?? ""
+        Self.engines.withLock { $0[host] }?.stopped(self)
+    }
 
-    /// A client whose every request goes to this engine.
-    static func makeClient() -> MaxClient {
+    /// A client whose every request goes to a new engine of its own, and the
+    /// requests that engine holds.
+    static func makeEngine() -> (client: MaxClient, requests: HeldRequests, host: String) {
+        let host = "held-\(UUID().uuidString.lowercased()).test"
+        let requests = HeldRequests()
+        engines.withLock { $0[host] = requests }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [HeldEngine.self]
-        return MaxClient(
-            baseURL: URL(string: "http://maxd.test")!,
+        let client = MaxClient(
+            baseURL: URL(string: "http://\(host)")!,
             deviceToken: "test-token",
             session: URLSession(configuration: configuration),
             diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
+        return (client, requests, host)
+    }
+
+    /// Forgets the engine of a client that is no longer used.
+    static func release(host: String) {
+        engines.withLock { $0[host] = nil }
     }
 
     /// One chat as maxd lists it.
@@ -41,6 +64,23 @@ final class HeldEngine: URLProtocol {
         "display_title":"\(id)","last_message_at":"2026-12-11T01:00:00Z",\
         "approval_mode":"full_auto","origin":"chat","title_kind":"literal"}
         """
+    }
+
+    /// The chat's owner message with a reply still running: the run the
+    /// chat follows by streaming its events.
+    static func runningMessagesJSON(
+        conversationID: String, text: String, hexID: String, runID: String
+    ) -> String {
+        """
+        [{"id":"\(hexID)","conversation_id":"\(conversationID)","role":"user",\
+        "text":"\(text)","created_at":"2026-12-11T01:00:00Z",\
+        "run_id":"\(runID)","run_state":"running"}]
+        """
+    }
+
+    /// One server-sent event frame carrying a run event payload.
+    static func eventFrame(id: Int, json: String) -> String {
+        "id: \(id)\ndata: \(json)\n\n"
     }
 
     /// One owner message in a chat, with a fixed id the test can find.
@@ -60,11 +100,33 @@ final class HeldRequests: @unchecked Sendable {
     private let lock = NSLock()
     private var arrived: [HeldRequest] = []
     private var waiting: [Waiter] = []
+    private var stoppedLoaders: [ObjectIdentifier] = []
 
     private struct Waiter {
         let id: UUID
         let key: String
         let continuation: CheckedContinuation<HeldRequest?, Never>
+    }
+
+    /// Whether a request with this key arrived and nobody took it yet.
+    func hasArrived(_ key: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return arrived.contains { $0.key == key }
+    }
+
+    /// URL loading cancelled this request's load, as it does for a stream
+    /// the client stopped reading.
+    func stopped(_ loader: URLProtocol) {
+        lock.lock()
+        stoppedLoaders.append(ObjectIdentifier(loader))
+        lock.unlock()
+    }
+
+    func isStopped(_ request: HeldRequest) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stoppedLoaders.contains(request.loaderID)
     }
 
     func arrive(_ request: HeldRequest) {
@@ -127,17 +189,41 @@ final class HeldRequest: @unchecked Sendable {
         self.runLoop = runLoop
     }
 
+    var loaderID: ObjectIdentifier { ObjectIdentifier(loader) }
+
     func answer(_ body: String) {
+        answer(status: 200, body: body)
+    }
+
+    func answer(status: Int, body: String) {
         let loader = self.loader
         deliver {
             let response = HTTPURLResponse(
-                url: loader.request.url!, statusCode: 200, httpVersion: nil,
+                url: loader.request.url!, statusCode: status, httpVersion: nil,
                 headerFields: ["Content-Type": "application/json"]
             )!
             loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
             loader.client?.urlProtocol(loader, didLoad: Data(body.utf8))
             loader.client?.urlProtocolDidFinishLoading(loader)
         }
+    }
+
+    /// Starts an event stream: the response head, with no body yet.
+    func openStream() {
+        let loader = self.loader
+        deliver {
+            let response = HTTPURLResponse(
+                url: loader.request.url!, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type": "text/event-stream"]
+            )!
+            loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+    }
+
+    /// One chunk of an open event stream.
+    func send(_ chunk: String) {
+        let loader = self.loader
+        deliver { loader.client?.urlProtocol(loader, didLoad: Data(chunk.utf8)) }
     }
 
     func fail(_ code: URLError.Code) {

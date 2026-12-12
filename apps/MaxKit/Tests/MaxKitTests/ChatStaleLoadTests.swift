@@ -9,7 +9,7 @@ import XCTest
 /// creation each applied their result after an await without checking that
 /// the same selection was still current.
 @MainActor
-final class ChatStaleLoadTests: XCTestCase {
+final class ChatStaleLoadTests: StaleLoadTestCase {
 
     /// A, B and C opened quickly, answered C, A, B: C stays, and so does
     /// its cache. Before the fix the last answer to arrive won.
@@ -215,73 +215,106 @@ final class ChatStaleLoadTests: XCTestCase {
         try await assertCache(store, holds: "B", texts: ["from B"], after: session)
     }
 
-    // MARK: - Helpers
+    /// A, B and C opened quickly, answered B, C, A: C stays, and only C's
+    /// answer ends the loading. B's answer, which came first, changes nothing.
+    func testOnlyTheLatestOpenEndsLoadingWhenAnswersArriveBCA() async throws {
+        let (session, store) = try makeSession()
+        let openA = Task { await session.open(conversationID: "A") }
+        let messagesA = try await held("GET /v1/conversations/A/messages")
+        try await answerMode("A")
+        let openB = Task { await session.open(conversationID: "B") }
+        let messagesB = try await held("GET /v1/conversations/B/messages")
+        try await answerMode("B")
+        let openC = Task { await session.open(conversationID: "C") }
+        let messagesC = try await held("GET /v1/conversations/C/messages")
+        try await answerMode("C")
 
-    private func makeSession() throws -> (ChatSession, ChatCacheStore) {
-        HeldEngine.requests = HeldRequests()
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let store = ChatCacheStore(directory: directory)
-        let session = ChatSession(
-            client: HeldEngine.makeClient(), speaker: StaleLoadSilentSpeaker(), cacheStore: store
-        )
-        // No watch polls: each test drives the connection signals itself.
-        session.setForegroundActive(false)
-        addTeardownBlock { @MainActor in session.stopWatching() }
-        return (session, store)
+        messagesB.answer(messagesJSON("B", text: "from B"))
+        await openB.value
+        XCTAssertTrue(session.isLoading)
+        XCTAssertNil(session.openConversationID)
+
+        messagesC.answer(messagesJSON("C", text: "from C"))
+        await openC.value
+        XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.openConversationID, "C")
+
+        messagesA.answer(messagesJSON("A", text: "from A"))
+        await openA.value
+        XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.openConversationID, "C")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from C"])
+        try await assertCache(store, holds: "C", texts: ["from C"], after: session)
     }
 
-    private func held(_ key: String) async throws -> HeldRequest {
-        let request = await HeldEngine.requests.next(key)
-        return try XCTUnwrap(request, "\(key) never arrived")
+    /// The same chat opened twice quickly, the first answer arriving first:
+    /// it is stale and leaves the chat loading; the second one applies.
+    func testTheSecondOpenOfTheSameChatAppliesWhenTheFirstAnswersFirst() async throws {
+        let (session, store) = try makeSession()
+        let first = Task { await session.open(conversationID: "A") }
+        let firstMessages = try await held("GET /v1/conversations/A/messages")
+        try await answerMode("A")
+        let second = Task { await session.open(conversationID: "A") }
+        let secondMessages = try await held("GET /v1/conversations/A/messages")
+        try await answerMode("A")
+
+        firstMessages.answer(messagesJSON("A", text: "first answer"))
+        await first.value
+        XCTAssertTrue(session.isLoading)
+        XCTAssertNil(session.openConversationID)
+
+        secondMessages.answer(messagesJSON("A", text: "second answer"))
+        await second.value
+        XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.openConversationID, "A")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["second answer"])
+        try await assertCache(store, holds: "A", texts: ["second answer"], after: session)
     }
 
-    /// Opens one chat with its answers released at once.
-    private func open(_ session: ChatSession, _ id: String) async throws {
-        let opening = Task { await session.open(conversationID: id) }
-        try await answerMode(id)
-        try await answerMessages(id)
-        await opening.value
+    /// The same, the second answer arriving first: it applies at once, and
+    /// the first one, stale when it ends, leaves the screen and the flag alone.
+    func testTheSecondOpenOfTheSameChatAppliesWhenItAnswersFirst() async throws {
+        let (session, store) = try makeSession()
+        let first = Task { await session.open(conversationID: "A") }
+        let firstMessages = try await held("GET /v1/conversations/A/messages")
+        try await answerMode("A")
+        let second = Task { await session.open(conversationID: "A") }
+        let secondMessages = try await held("GET /v1/conversations/A/messages")
+        try await answerMode("A")
+
+        secondMessages.answer(messagesJSON("A", text: "second answer"))
+        await second.value
+        XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["second answer"])
+
+        firstMessages.answer(messagesJSON("A", text: "first answer"))
+        await first.value
+        XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["second answer"])
+        try await assertCache(store, holds: "A", texts: ["second answer"], after: session)
     }
 
-    private func answerMode(_ id: String) async throws {
-        try await held("GET /v1/conversations/\(id)").answer(HeldEngine.conversationJSON(id))
+    /// The open chat A is deleted while B, chosen by the owner, is still
+    /// loading. B wins: the delete neither lists the chats nor replaces the
+    /// selection, and B's answer lands on screen and in the cache. A is gone
+    /// from the cache and its unsent messages are dropped.
+    func testDeletingTheOpenChatKeepsASelectionAlreadyInFlight() async throws {
+        let (session, store) = try makeSession()
+        try await open(session, "A")
+        let openB = Task { await session.open(conversationID: "B") }
+        let deleting = Task { await session.conversationWasDeleted(id: "A") }
+        let messagesB = try await held("GET /v1/conversations/B/messages")
+        try await answerMode("B")
+
+        messagesB.answer(messagesJSON("B", text: "from B"))
+        await openB.value
+
+        XCTAssertEqual(session.openConversationID, "B")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from B"])
+        XCTAssertFalse(session.isLoading)
+        XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the delete listed the chats")
+        try await assertCache(store, holds: "B", texts: ["from B"], after: session)
+        // The delete had nothing to wait for, so it is over already.
+        XCTAssertNotNil(deleting)
     }
-
-    private func answerMessages(_ id: String) async throws {
-        try await held("GET /v1/conversations/\(id)/messages").answer(messagesJSON(id, text: "from \(id)"))
-    }
-
-    private func messagesJSON(_ id: String, text: String) -> String {
-        HeldEngine.messagesJSON(
-            conversationID: id, text: text, hexID: String(repeating: id.lowercased(), count: 32)
-        )
-    }
-
-    private func loseConnection(_ session: ChatSession) async {
-        await session.applyConnectionSignal(
-            .unreachable, error: URLError(.notConnectedToInternet), saveCache: false
-        )
-        XCTAssertEqual(session.connectionState, .lost)
-    }
-
-    private func assertCache(
-        _ store: ChatCacheStore, holds id: String, texts: [String], after session: ChatSession
-    ) async throws {
-        await session.cacheWrite?.value
-        let cached = try XCTUnwrap(try store.load())
-        XCTAssertEqual(cached.conversationID, id)
-        XCTAssertEqual(cached.messages.map(\.text), texts)
-    }
-}
-
-/// Records sentences nowhere: nothing here is spoken.
-@MainActor
-private final class StaleLoadSilentSpeaker: ReplySpeaking {
-    var isSpeaking = false
-    var onSpeakingChanged: (@MainActor (Bool) -> Void)?
-
-    func enqueue(_ sentence: String, language: String) {}
-    func stop() {}
 }
