@@ -53,14 +53,24 @@ def run_end_line(
     crashed or recovered run has no start time in memory, and the row's own
     ``created_at`` gives all of them the same measure, the one
     :class:`~maxd.diagnostics.lines.RunFinalized` describes.
+
+    Raises ``ValueError`` when the two timestamps give no duration. The store
+    writes through :func:`~maxd.diagnostics.current.write_run_end`, which
+    keeps that from reaching the run's end.
     """
     return run_finalized(run_id, event, _duration_between(created_at, finished_at))
 
 
 def _duration_between(created_at: str, finished_at: str) -> float:
-    """The two ISO timestamps as milliseconds; one that does not parse raises ``ValueError``."""
+    """The two ISO timestamps as milliseconds.
+
+    Raises ``ValueError`` for a timestamp that does not parse, and for a pair
+    of which only one carries a UTC offset: those two cannot be subtracted.
+    """
     started = datetime.fromisoformat(created_at)
     ended = datetime.fromisoformat(finished_at)
+    if (started.tzinfo is None) != (ended.tzinfo is None):
+        raise ValueError(f"Only one of {created_at!r} and {finished_at!r} carries a UTC offset.")
     return round((ended - started).total_seconds() * 1000, 3)
 
 

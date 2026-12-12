@@ -6,11 +6,16 @@ created once at start and read through :func:`sink`. A call site writes with
 nothing, so no call site needs a sink of its own.
 """
 
+import logging
 from datetime import UTC, datetime
 from uuid import UUID
 
 from maxd.diagnostics.lines import DiagnosticsLine
+from maxd.diagnostics.run_lines import run_end_line
 from maxd.diagnostics.sink import DiagnosticsSink
+from maxd.providers.base import Done, Error
+
+_LOG = logging.getLogger(__name__)
 
 _sink_in_use: DiagnosticsSink | None = None
 
@@ -31,6 +36,27 @@ def write_line(line: DiagnosticsLine) -> None:
     current = _sink_in_use
     if current is not None:
         current.write(line)
+
+
+def write_run_end(run_id: str, event: Done | Error, created_at: str, finished_at: str) -> None:
+    """Write the run's end line; a row whose times give no duration gets none.
+
+    The store calls this after the run's end is committed, so nothing here may
+    raise at the stop, the natural finish or the restart recovery that ended
+    the run. A ``created_at`` that cannot be read is logged as
+    ``run_end_line_unbuilt`` with the row's own value and counted with the
+    sink's failed writes. No line is written: the file never carries a
+    duration nobody measured.
+    """
+    try:
+        line = run_end_line(run_id, event, created_at, finished_at)
+    except ValueError:
+        _LOG.exception("run_end_line_unbuilt", extra={"run_id": run_id, "created_at": created_at})
+        current = _sink_in_use
+        if current is not None:
+            current.count_unwritten()
+        return
+    write_line(line)
 
 
 def request_id_of(raw: str | None) -> str | None:

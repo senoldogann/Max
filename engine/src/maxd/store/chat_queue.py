@@ -8,8 +8,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
-from maxd.diagnostics.current import write_line
-from maxd.diagnostics.run_lines import run_end_line
+from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error, event_to_dict
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -168,7 +167,7 @@ def finish_chat_message(
         )
     # The chat's own end: the one line this run gets, as on every other path,
     # and before the notify, as in try_end_run.
-    write_line(run_end_line(run.id, event, run.created_at, now))
+    write_run_end(run.id, event, run.created_at, now)
     notify_run_changed(path, run.id)
     return True
 

@@ -64,7 +64,7 @@ class DiagnosticsSink:
 
     @property
     def failures(self) -> int:
-        """How many writes the sink could not make."""
+        """How many lines never reached the file: failed writes and lines never built."""
         return self._failures
 
     def write(self, line: DiagnosticsLine) -> None:
@@ -79,6 +79,11 @@ class DiagnosticsSink:
                 self._count(error)
                 return
             self._recover()
+
+    def count_unwritten(self) -> None:
+        """Count one line its caller could not build, so there is nothing to write."""
+        with self._lock:
+            self._failures += 1
 
     def _render(self, line: DiagnosticsLine) -> bytes:
         """One line: ``at``, ``kind``, then the line's own fields."""

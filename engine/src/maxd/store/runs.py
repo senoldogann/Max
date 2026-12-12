@@ -13,8 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from maxd.diagnostics.current import write_line
-from maxd.diagnostics.run_lines import run_end_line
+from maxd.diagnostics.current import write_run_end
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
@@ -332,7 +331,7 @@ class RunStore:
         # Every end state reaches the sink here, once: a stop, the watchdog,
         # a crashed run and restart recovery. Before the notify, so a notify
         # that raises after the commit still leaves the run its line.
-        write_line(run_end_line(run_id, event, created_at, now))
+        write_run_end(run_id, event, created_at, now)
         notify_run_changed(self.database_path, run_id)
         return True
 
@@ -389,7 +388,7 @@ class RunStore:
         # The natural end of a chat, scheduled or private run: the same single
         # place a stopped run ends, so a run has exactly one of these lines.
         # Before the notify, as in try_end_run.
-        write_line(run_end_line(run.id, event, run.created_at, now))
+        write_run_end(run.id, event, run.created_at, now)
         notify_run_changed(self.database_path, run.id)
         return True
 
