@@ -269,7 +269,7 @@ def _build_surfaces(
     if memory is not None:
         app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
-    restart = RestartSignal()
+    restart = RestartSignal(parts.launcher.begin_closing)
     app.state.restart_signal = restart
     app.state.token_store = parts.token_store
     app.state.provider = provider

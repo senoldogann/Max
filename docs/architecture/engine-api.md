@@ -154,7 +154,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   when the file is fine; otherwise `path`, `setting` and `reason`, never a value; the name is `setting`, not
   `key`, because the log formatter redacts a field called `key`), and `PUT /v1/settings` on the Mac listener
   validates with the same schema, merges the keys in the body, writes atomically with mode 0600 and stops the
-  engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. A file that cannot be
+  engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. While a run is active
+  the PUT is refused with 409 unless the body sets `restart_now`, and once the file is saved the engine takes
+  no new chat message (503, as during any shutdown) until it has restarted. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
 - **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
@@ -177,13 +179,20 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
   If one run cannot be stopped, every other run is still stopped, the request answers 500, and that run's
   chat starts none of its waiting messages by itself: they wait until that run is stopped, the owner sends
-  that chat another message (the oldest waiting message starts first) or maxd restarts. A queue advance that
+  that chat another message (the oldest waiting message starts first) or maxd restarts. A stop-everything
+  request is cancelled only when maxd shuts down while it runs (requests still running two seconds into a
+  shutdown are cancelled; a client that disconnects or times out cancels nothing, and the clients do not
+  retry it). Its remaining stops then finish before the shutdown does, as if it had not been cancelled: no
+  waiting message of a chat in its snapshot starts, then or after the restart. Only the answer is lost, and
+  a stop that fails is logged. A queue advance that
   fails on a transient store error (locked, busy, I/O) is tried again after 1, 5 and 15 seconds, then logged
   as `chat_advance_failed`.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a
-  crashed run left in the data dir.
+  crashed run left in the data dir. maxd holds an exclusive lock on `<data dir>/maxd.lock` from start until
+  the process ends, so a second maxd on the same data directory writes one `data_dir_in_use` log line and
+  exits with status 1 before it opens the store.
   Schedules are idempotent per slot.
 - **Versions:** maxd and the apps exchange one shared API version, currently API 3.
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the

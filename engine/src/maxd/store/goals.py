@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from maxd.schedules.due import slot_after_patch
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
@@ -179,9 +180,12 @@ def _apply_patch(
         spec.require_future_run_at(now)
     # A one-off moved to a new time (or a schedule turned into one)
     # must fire there even if an earlier slot already ran, so clear
-    # last_slot in the same UPDATE. Other patches keep it, so pausing
-    # or editing a spent one-off never resurrects it.
+    # last_slot in the same UPDATE. Other patches to a one-off keep it,
+    # so pausing or editing a spent one-off never resurrects it.
     clear_slot = rescheduled and spec.kind == "once"
+    # A cron switched on or retimed moves last_slot up to now, so the
+    # slots that already passed never run; any other cron patch keeps it.
+    kept_slot = slot_after_patch(prior, spec, now)
     # Switching a schedule on is the one patch the enabled cap and the
     # failure counter both care about: it needs a free slot among the
     # enabled schedules, and it starts the counter again from zero.
@@ -191,6 +195,7 @@ def _apply_patch(
     args = spec.model_dump(mode="json") | {
         "id": schedule_id,
         "clear_slot": clear_slot,
+        "kept_slot": kept_slot.isoformat() if kept_slot is not None else None,
         "reset_failures": switching_on,
     }
     try:
@@ -198,7 +203,7 @@ def _apply_patch(
             """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
                cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
                approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
-               last_slot=CASE WHEN :clear_slot THEN NULL ELSE last_slot END,
+               last_slot=CASE WHEN :clear_slot THEN NULL ELSE :kept_slot END,
                consecutive_failures=CASE WHEN :reset_failures THEN 0
                    ELSE consecutive_failures END
                WHERE id=:id RETURNING *""",
