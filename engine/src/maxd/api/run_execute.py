@@ -24,13 +24,12 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.diagnostics.current import write_line
-from maxd.diagnostics.lines import FinalStatus, ProviderCall, RunFinalized
+from maxd.diagnostics.run_lines import elapsed_ms, provider_call, run_finalized
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import (
     ChatMessage,
     Done,
     Error,
-    ErrorCode,
     McpConnection,
     Provider,
     ProviderPrompt,
@@ -193,38 +192,6 @@ async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
         raise
 
 
-def _provider_line(
-    settings: Settings, run: RunContext, started: float, code: "ErrorCode | None"
-) -> None:
-    """One ``provider_call`` line: the provider that ran, how long, and how it ended."""
-    write_line(
-        ProviderCall(
-            run.run_id,
-            settings.provider,
-            "custom",
-            round((perf_counter() - started) * 1000, 3),
-            None,
-            code,
-            None,
-            None,
-        )
-    )
-
-
-#: A run's end state from the event that ended it; anything else is a failure.
-_FINAL_STATUS: dict[ErrorCode, FinalStatus] = {"timed_out": "timed_out", "interrupted": "cancelled"}
-
-
-def _final_line(run: RunContext, event: Done | Error, started: float) -> None:
-    """One ``run_finalized`` line: the end state, how long, and the error code."""
-    status: FinalStatus = "finished"
-    code: ErrorCode | None = None
-    if isinstance(event, Error):
-        status = _FINAL_STATUS.get(event.code, "failed")
-        code = event.code
-    write_line(RunFinalized(run.run_id, status, round((perf_counter() - started) * 1000, 3), code))
-
-
 async def _stream_run(
     settings: Settings,
     provider: Provider,
@@ -254,12 +221,14 @@ async def _stream_run(
                     if plan.finish_private_reply
                     else "".join(text)
                 )
-                _provider_line(settings, run, started, None)
+                write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), None))
                 return _Outcome(event, reply, run.activity.items())
             if isinstance(event, Error):
                 if plan.finish_private_reply is not None:
                     event = Error(event.code, "The provider could not complete this job.")
-                _provider_line(settings, run, started, event.code)
+                write_line(
+                    provider_call(settings.provider, run.run_id, elapsed_ms(started), event.code)
+                )
                 return _Outcome(event, "")
             kept = plan.keep(event)
             if kept is None:
@@ -382,7 +351,7 @@ async def execute_run(
     )
     if not finalized:
         return
-    _final_line(run, outcome.event, started)
+    write_line(run_finalized(run.run_id, outcome.event, elapsed_ms(started)))
     desktop_failure = failure is not None and failure.desktop
     schedule_failures = await asyncio.to_thread(
         record_schedule_outcome,

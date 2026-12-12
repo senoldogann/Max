@@ -40,7 +40,7 @@ from maxd.diagnostics.lines import AdmitOutcome, RunAdmitted
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
-from maxd.store.chat_queue import MessageIDConflict
+from maxd.store.chat_queue import MessageIDConflict, existing_message_run
 from maxd.store.policy import PolicyStore
 
 # One message is at most this many characters; over it the route answers 422.
@@ -84,7 +84,12 @@ def _admit_message(
 ) -> CreatedRun:
     try:
         message_hex = message_id.hex if message_id else None
-        replayed = launcher.replayed_message(conversation_id, text, message_hex)
+        replayed = (
+            existing_message_run(
+                launcher.settings.database_path, conversation_id, text, message_hex
+            )
+            is not None
+        )
         run_id = launcher.interactive(conversation_id, text, message_hex)
     except EngineClosing:
         raise HTTPException(status_code=503, detail="engine is stopping") from None

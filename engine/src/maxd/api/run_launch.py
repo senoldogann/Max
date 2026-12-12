@@ -41,7 +41,6 @@ from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
     accept_chat_message,
     claim_next_chat_message,
-    existing_message_run,
     finish_chat_message,
     waiting_chats,
 )
@@ -307,13 +306,6 @@ class RunLauncher:
             "text_job",
         )
         return started[0] if started is not None else None
-
-    def replayed_message(self, conversation_id: str, text: str, message_id: str | None) -> bool:
-        """Whether an earlier send already made a run for this message id."""
-        return (
-            existing_message_run(self.settings.database_path, conversation_id, text, message_id)
-            is not None
-        )
 
     def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
         if self._closing:
