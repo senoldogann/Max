@@ -59,6 +59,17 @@ jobs:
           engine/src/ engine/pyproject.toml engine/uv.lock engine/.python-version
           .github/workflows/apps.yml .github/scripts/changed.sh .github/scripts/verified_base.sh
 
+  # The tests for changed.sh and verified_base.sh. They run here as well as in
+  # engine.yml: a green run of this workflow is the base of its next run on main,
+  # so this run must go red when the scripts that decide what it skips are broken.
+  ci-scripts:
+    name: ci script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/test_changed.sh
+
   maxkit:
     name: MaxKit tests
     needs: changes

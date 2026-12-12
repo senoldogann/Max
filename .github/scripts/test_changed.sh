@@ -78,6 +78,28 @@ git mv engine/app.py moved.py
 git commit -q -m "rename out of engine/"
 expect "a rename out of a prefix counts as a change there" true "$(changed "$(git rev-parse HEAD~1)" engine/)"
 
+# Paths are read NUL-separated: a space or a newline in a name is part of one path.
+base="$(git rev-parse HEAD)"
+commit "engine/with space.py" "a file name with a space" > /dev/null
+expect "a file name with a space is matched" true "$(changed "$base" engine/)"
+base="$(git rev-parse HEAD)"
+commit $'docs/first\nengine/second.md' "a file name with a newline" > /dev/null
+expect "a newline in a name is read as one path" true "$(changed "$base" docs/)"
+expect "a newline in a name does not start a new path" false "$(changed "$base" engine/)"
+
+base="$(git rev-parse HEAD)"
+git rm -q "engine/with space.py"
+git commit -q -m "delete a file under engine/"
+expect "a deleted file counts as a change" true "$(changed "$base" engine/)"
+expect "an empty diff is unchanged" false "$(changed "$(git rev-parse HEAD)" engine/)"
+
+# A prefix is a literal string, never a pattern.
+base="$(git rev-parse HEAD)"
+commit engine-notes/y.md "glob characters in a prefix" > /dev/null
+expect "a star in a prefix is literal" false "$(changed "$base" 'engine*')"
+expect "a question mark in a prefix is literal" false "$(changed "$base" 'engine?notes/')"
+expect "a bracket in a prefix is literal" false "$(changed "$base" 'engine[-]notes/')"
+
 # verified_base.sh with a stub gh on PATH.
 stub="$work/bin"
 mkdir -p "$stub"
