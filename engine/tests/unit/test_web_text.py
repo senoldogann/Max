@@ -1,5 +1,7 @@
 """Unit tests for reading a page as text and deciding what a body is (task 325)."""
 
+import time
+
 from maxd.web.documents import decode_body, document_kind
 from maxd.web.text import main_region, readable_text
 
@@ -211,14 +213,24 @@ def test_body_and_html_end_tags_do_not_end_a_hidden_region() -> None:
         assert readable_text(html, "https://e.com/").text == "Before"
 
 
-def test_a_hostile_page_of_nested_tags_reads_in_linear_time() -> None:
-    """Task 414 round 3 finding 2: the stack is capped and counted past it."""
-    import time
+def _cpu_seconds(html: str) -> float:
+    started = time.process_time()
+    _ = readable_text(html, "https://e.com/")
+    return time.process_time() - started
 
-    for html in ("<div>" * 200_000, "<div>" * 100_000 + "</x>" * 100_000):
-        started = time.monotonic()
-        readable_text(html, "https://e.com/")
-        assert time.monotonic() - started < 2
+
+def test_a_hostile_page_of_nested_tags_reads_in_linear_time() -> None:
+    """Task 414 round 3 finding 2: the stack is capped and counted past it,
+    so four times the tags cost about four times the work, not sixteen.
+    A ratio of CPU time, never a bound on elapsed time: it holds on a slow
+    machine and on a loaded one."""
+    for small, large in (
+        ("<div>" * 25_000, "<div>" * 100_000),
+        ("<div>" * 12_500 + "</x>" * 12_500, "<div>" * 50_000 + "</x>" * 50_000),
+    ):
+        _ = _cpu_seconds(small)  # Warm the code paths before measuring.
+        ratio = _cpu_seconds(large) / _cpu_seconds(small)
+        assert ratio < 8, ratio
 
 
 def test_implied_end_tags_do_not_reach_past_the_tree_builder() -> None:
