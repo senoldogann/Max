@@ -59,6 +59,14 @@ class QueuedStartFailed(Exception):
     """A claim failed to spawn and the run was recorded as interrupted."""
 
 
+class StopAllIncomplete(Exception):
+    """Stop-all stopped every run it could; these runs' stops failed."""
+
+    def __init__(self, run_ids: tuple[str, ...]) -> None:
+        super().__init__(f"{len(run_ids)} run(s) could not be stopped: {', '.join(run_ids)}")
+        self.run_ids = run_ids
+
+
 class RunLauncher:
     def __init__(
         self,
@@ -170,17 +178,30 @@ class RunLauncher:
         """Stop every in-flight run and return the stopped ids, oldest first.
 
         This ends runs; it does not pause schedules, so a stopped schedule
-        still fires at its next slot.
+        still fires at its next slot. A stop that fails does not end the
+        loop: every other run is still stopped, the chats of the failed
+        runs are not advanced (their queued messages belong to the stop),
+        and one ``StopAllIncomplete`` names the failed runs at the end. A
+        later stop of a failed run retries it and advances its chat.
         """
         stopped: list[str] = []
+        failed: list[tuple[Run, Exception]] = []
         self._stopping_all += 1
         try:
             for run in RunStore(self.settings.database_path).list_in_flight():
-                if await self.stop(run.id) == "stopped":
+                try:
+                    outcome = await self.stop(run.id)
+                except Exception as error:
+                    logger.error("run_stop_all_failed", extra={"run_id": run.id}, exc_info=error)
+                    failed.append((run, error))
+                    continue
+                if outcome == "stopped":
                     stopped.append(run.id)
         finally:
             self._stopping_all -= 1
-            self.resume_queue()
+            self._resume_queue_except(frozenset(run.conversation_id for run, _ in failed))
+        if failed:
+            raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped
 
     def _spawn(
@@ -364,9 +385,14 @@ class RunLauncher:
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
+        self._resume_queue_except(frozenset())
+
+    def _resume_queue_except(self, held: frozenset[str]) -> None:
+        """Advance every waiting chat not in ``held``, then drain the scheduled queue."""
         if not self._paused():
             for chat in waiting_chats(self.settings.database_path):
-                self.advances.advance(chat)
+                if chat not in held:
+                    self.advances.advance(chat)
             self._scheduled.drain()
 
     def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
