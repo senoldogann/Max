@@ -34,6 +34,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_upload": "untrusted",
     "browser_screenshot": "untrusted",
     "web_search": "untrusted",
+    # The text of any page or PDF on the web, read without a browser.
+    "web_fetch": "untrusted",
     "desktop_look": "untrusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",

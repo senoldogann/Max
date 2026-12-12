@@ -64,7 +64,7 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
     memory = MemoryTools(files, gate, tmp_path / "memory-backups")
     registry = tool_registry(settings, browser, desktop, gate, memory)
     names = [spec.name for spec in registry.specs]
-    assert len(names) == 20
+    assert len(names) == 21
     unclassified = [name for name in names if name not in TOOL_TRUST]
     assert unclassified == [], f"classify these in TOOL_TRUST: {unclassified}"
     # Conditional cannot park a tool: each one names its rule and the
