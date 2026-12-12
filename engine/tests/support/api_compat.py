@@ -20,38 +20,27 @@ here): a changed meaning with the same type (``timed_out`` gaining
 chat/tidy/text-job timeouts), the live socket (``/v1/live`` is not
 in openapi.json; task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
-and omitted versus null. Only tagged builds are a supported pair; a
-second breaking change after a bump and before the next tag is
-excused by that bump, correct while only ``stable-*`` builds reach
-devices.
+and omitted versus null.
+
+An untagged union becoming a discriminated one is visible but
+over-strict: it reports unclassified until a rule exists. Only
+tagged builds are a
+supported pair; a second breaking change after a bump and before
+the next tag is excused by that bump, correct while only
+``stable-*`` builds reach devices.
 """
 
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_rules as _r
 from support import api_compat_schema as _s
+from support import api_compat_siblings as _k
 from support.api_compat_rules import NEW_APP, OLD_APP, Context, Difference, Direction
 
 __all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify"]
 
 #: The one union whose new members the baseline app skips by design:
-#: run events, discriminated on ``type``, at this location and in the
-#: response direction only (review item 2). Every other union, the
-#: message items included, goes through the normal member rule.
+#: run events, in the response direction only (review item 2).
 _RUN_EVENTS_WHERE = "GET /v1/runs/{run_id}/events response 200"
-
-_KNOWN_KEYS = {
-    "type",
-    "enum",
-    "properties",
-    "required",
-    "items",
-    "anyOf",
-    "oneOf",
-    "additionalProperties",
-    "default",
-    "format",
-    "discriminator",
-}
 
 
 def classify(
@@ -59,11 +48,9 @@ def classify(
 ) -> list[Difference]:
     """Every difference between the schemas, classified for both pairs.
 
-    ``open_response_fields`` names response fields (``"GET /v1/activity
-    response 200[].state"``) the baseline app reads openly, proven by
-    the baseline build's own test; a new value there is compatible
-    for the old app. The list comes from the baseline tag, never HEAD.
-    Callers pass every argument (review item 12).
+    ``open_response_fields`` names response fields the baseline app
+    reads openly, proven by the baseline build's own test; the list
+    comes from the baseline tag, never HEAD (review item 12).
     """
     context = Context(_s.schemas(baseline), _s.schemas(head), open_response_fields)
     differences: list[Difference] = []
@@ -92,15 +79,12 @@ def api_version_of(schema: JsonObject) -> int | None:
 
 
 def _media(where: str, base: set[str], head: set[str]) -> list[Difference]:
-    """Media types compared as key sets (review item 5): any change
-    where both sides declare a body is unclassified until a rule
-    exists. A body appearing or vanishing keeps its own rule."""
+    """Media types as key sets (item 5): a change where both sides
+    declare a body is unclassified until a rule exists."""
     if not base or not head or base == head:
         return []
     return _r.both(
-        "unclassified",
-        "unclassified",
-        f"{where}: media types {sorted(base)} -> {sorted(head)}",
+        "unclassified", "unclassified", f"{where}: media types {sorted(base)} -> {sorted(head)}"
     )
 
 
@@ -213,8 +197,25 @@ def _schema(
         return _r.both("unclassified", "unclassified", f"{where}: schema shape changed")
     union = _union(context, where, direction, base, head, seen)
     if union is not None:
-        # Keys beside anyOf/oneOf are still compared (review item 8).
-        return union + _siblings(where, direction, base, head)
+        if any(key in base for key in ("anyOf", "oneOf")) and any(
+            key in head for key in ("anyOf", "oneOf")
+        ):
+            # Keys beside anyOf/oneOf are still compared (item 8).
+            return (
+                union
+                + _k.siblings(where, direction, base, head)
+                + _k.beside_union(where, base, head)
+            )
+        # One side plain: its keys are the single member, already
+        # compared by the union rule; comparing the top level again
+        # made a nullable title unclassified (round-3 finding 1).
+        # The union side's own top-level keys are not the member's,
+        # so they are read on their own (round-4 finding 2).
+        return (
+            union
+            + _k.discriminator(where, base, head)
+            + _k.one_sided_top(where, direction, base, head)
+        )
     differences = _r.enum(context, where, direction, base, head)
     differences += _r.scalar(where, base, head)
     differences += _object(context, where, direction, base, head, seen)
@@ -226,36 +227,7 @@ def _schema(
             )
         else:
             differences += _r.both("unclassified", "unclassified", f"{where}: array items changed")
-    differences += _siblings(where, direction, base, head)
-    return differences
-
-
-def _siblings(
-    where: str, direction: Direction, base: JsonObject, head: JsonObject
-) -> list[Difference]:
-    """The keys no other rule owns: unknown keys, format, default."""
-    differences: list[Difference] = []
-    for key in sorted((set(base) | set(head)) - _KNOWN_KEYS):
-        if base.get(key) != head.get(key):
-            differences += _r.both(
-                "unclassified", "unclassified", f"{where}: {key} changed (unrecognised)"
-            )
-    if base.get("discriminator") != head.get("discriminator") and (
-        "anyOf" in base or "oneOf" in base or "anyOf" in head or "oneOf" in head
-    ):
-        differences += _r.both(
-            "unclassified", "unclassified", f"{where}: discriminator changed (unrecognised)"
-        )
-    if base.get("format") != head.get("format"):
-        differences += _r.both("unclassified", "unclassified", f"{where}: format changed")
-    if base.get("default") != head.get("default"):
-        # A request default the old app relies on by omitting the
-        # field: changing it changes what it gets (review item 9).
-        differences += _r.both(
-            "breaking" if direction == "request" else "compatible",
-            "compatible",
-            f"{where}: default changed",
-        )
+    differences += _k.siblings(where, direction, base, head)
     return differences
 
 
@@ -319,8 +291,16 @@ def _union(
     head_members = head.get("anyOf") or head.get("oneOf")
     if base_members is None and head_members is None:
         return None
-    base_list: list[JsonValue] = base_members if isinstance(base_members, list) else [base]
-    head_list: list[JsonValue] = head_members if isinstance(head_members, list) else [head]
+    # A plain side enters the member comparison without its
+    # ``default``: that compares at the top level (round-4 finding 2).
+    base_plain_side = {k: v for k, v in base.items() if k != "default"}
+    head_plain_side = {k: v for k, v in head.items() if k != "default"}
+    base_list: list[JsonValue] = (
+        base_members if isinstance(base_members, list) else [base_plain_side]
+    )
+    head_list: list[JsonValue] = (
+        head_members if isinstance(head_members, list) else [head_plain_side]
+    )
     base_plain = [m for m in base_list if not _s.is_null(m)]
     head_plain = [m for m in head_list if not _s.is_null(m)]
     differences: list[Difference] = []

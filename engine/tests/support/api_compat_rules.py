@@ -156,3 +156,13 @@ def required_changed(where: str, direction: Direction, now_required: bool) -> li
         "compatible" if now_required else "breaking",
         f"{where}: {label}",
     )
+
+
+def default_changed(where: str, direction: Direction) -> list[Difference]:
+    # A request default the old app relies on by omitting the
+    # field: changing it changes what it gets (review item 9).
+    return both(
+        "breaking" if direction == "request" else "compatible",
+        "compatible",
+        f"{where}: default changed",
+    )
