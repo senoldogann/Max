@@ -116,6 +116,13 @@ class ChromeSession:
         """The run's page, for callers that may look but not act."""
         return self._pages.get(run_id)
 
+    def live_page(self, run_id: str | None) -> Page | None:
+        """The run's current tab for the live view (``None``: the newest run); never opens one."""
+        target = run_id if run_id is not None else self.active_run()
+        if target is None:
+            return None
+        return self._current(target)
+
     async def start(self) -> None:
         """Start Chrome and its profile; pages wait for the first action."""
         async with self._lock:

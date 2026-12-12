@@ -11,7 +11,9 @@ keeps the puzzles); a grid that opens after a press comes back as
 model can press the tiles and call again. A press is tried at most three
 times in one call: the call's ``timeout_s`` is split evenly across the
 attempts, and nothing is retried after the third. A page that could not be
-read is never a page that passed.
+read is never a page that passed. The checking tab is brought to the
+front before each step, so another run's new tab cannot leave the press
+landing on a background tab whose widget resets (task 219).
 
 The pure logic lives in ``check_logic``, the probe scripts in
 ``check_probe`` and the page reads in ``check_scan``; this module is the
@@ -67,6 +69,19 @@ class CheckRefusedError(BrowserDriverError):
     """The gate refused the press, or the run ended before it."""
 
     code = "check_refused"
+
+
+async def _bring_to_front(page: Page) -> None:
+    """Make the checking run's tab the front tab before a check step.
+
+    Runs share one headed Chrome: another run opening a tab brings that
+    tab to the front and pushes this one to the background, where a
+    press-and-hold widget can notice and reset. Playwright has no
+    background-tab open, and creating targets over raw CDP would bypass
+    its page lifecycle, so the checking tab is brought back to the
+    front before each step instead.
+    """
+    await page.bring_to_front()
 
 
 @dataclass(frozen=True)
@@ -170,6 +185,7 @@ async def _hold(
     started: float = time.monotonic()
     note: str = "it was held as long as it may be"
     jiggled: bool = False
+    await _bring_to_front(page)
     await page.mouse.move(x, y)
     await page.mouse.down()
     try:
@@ -257,6 +273,7 @@ async def _click_attempt(
     the check to press again, and the reading after the click."""
     check: Check = press.check
     x, y = press.point
+    await _bring_to_front(page)
     await page.mouse.click(x, y)
     did.append(f"pressed the check at {x:.0f},{y:.0f}")
     after = await poll_checks(page, until, watched)
@@ -289,6 +306,7 @@ async def pass_human_check(
     started: float = time.monotonic()
     deadline: float = started + timeout_s
     watched: set[Frame] = set()
+    await _bring_to_front(page)
     reading: Reading = await find_checks(page, watched, deadline)
     outcome, front = await entry(page, reading, started, timeout_s, authorized)
     if outcome is not None:
@@ -301,6 +319,10 @@ async def pass_human_check(
     while attempts < _MAX_ATTEMPTS and time.monotonic() < deadline:
         attempts += 1
         attempt_until = min(deadline, time.monotonic() + timeout_s / _MAX_ATTEMPTS)
+        # Another run may have opened a tab since the last step and
+        # pushed this one to the background; front it before reading
+        # and pressing again.
+        await _bring_to_front(page)
         press, last, why = await _confirm_press(page, front, watched, attempt_until + READ_GRACE_S)
         if press is None:
             left = _MAX_ATTEMPTS - attempts
