@@ -30,7 +30,7 @@ struct ChatScrollMetrics: Equatable {
     /// edge and the viewport's.
     var topInset: Double
     /// The composer bar and, on iOS, the keyboard under the viewport.
-    var bottomInset: Double = 0
+    var bottomInset: Double
 
     /// The scroll view's whole height, chrome and keyboard included: one
     /// screen, whether the keyboard is up or down.
@@ -99,7 +99,7 @@ let chatScrollRestingMovesMayBeOwner = false
 /// keyboard or the composer resizing the viewport.
 func chatOwnerScrolled(
     from old: ChatScrollMetrics, to new: ChatScrollMetrics, driver: ChatScrollDriver,
-    restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
+    restingMovesMayBeOwner: Bool
 ) -> Bool {
     guard abs(new.contentOffsetY - old.contentOffsetY) >= 0.5 else { return false }
     switch driver {
@@ -122,7 +122,7 @@ func chatOwnerScrolled(
 /// decide it.
 func chatReadsAtBottom(
     from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool, driver: ChatScrollDriver,
-    drag: ChatScrollDrag?, restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
+    drag: ChatScrollDrag?, restingMovesMayBeOwner: Bool
 ) -> Bool {
     if driver == .owner, let drag, chatDragKeepsEnd(drag, to: new) {
         return true
@@ -142,7 +142,7 @@ func chatReadsAtBottom(
 /// checked again once the scroll comes to rest (`chatScrollSettlesAtEnd`).
 func chatScrollKeepsEndInView(
     from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool, driver: ChatScrollDriver,
-    restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
+    restingMovesMayBeOwner: Bool
 ) -> Bool {
     guard driver == .atRest else { return false }
     let reads = chatReadsAtBottom(
@@ -218,15 +218,19 @@ func chatScrollTail(_ transcript: ChatTranscript) -> ChatScrollTail {
 /// Whether a change at the bottom scrolls to the new target. The owner's
 /// own send and a new approval always do: an approval holds the run until
 /// the owner answers it. The rest of what Max adds (a reply, the dots, the
-/// card, a failure) follows only an owner reading at the bottom, so
-/// scrolling up to read is interrupted only for a decision.
-func chatScrollFollowsTail(from old: ChatScrollTail, to new: ChatScrollTail, atBottom: Bool) -> Bool {
+/// card, a failure) follows only an owner reading at the bottom, and never
+/// under their finger: a reply that lands mid-drag is brought into view as
+/// the scroll rests (`chatScrollPhaseStep`), so scrolling up to read is
+/// interrupted only for a decision.
+func chatScrollFollowsTail(
+    from old: ChatScrollTail, to new: ChatScrollTail, atBottom: Bool, ownerScrolling: Bool
+) -> Bool {
     guard new.target != nil else { return false }
     let ownerSent = new.lastOwnerMessageID != nil && new.lastOwnerMessageID != old.lastOwnerMessageID
     // A new approval blocks the run until the owner answers it, so it is
     // brought into view wherever the owner reads, like their own send.
     let approvalArrived = new.lastApprovalID != nil && new.lastApprovalID != old.lastApprovalID
-    return ownerSent || approvalArrived || atBottom
+    return ownerSent || approvalArrived || (atBottom && !ownerScrolling)
 }
 
 /// Only the typing dots glide into view as they start. A bubble pops in on

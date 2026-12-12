@@ -42,3 +42,31 @@ struct ChatTranscriptEndMarker: View {
             .id(Self.id)
     }
 }
+
+extension ChatScrollSizeChangeAnchor {
+    var unitPoint: UnitPoint {
+        switch self {
+        case .bottom: .bottom
+        case .top: .top
+        }
+    }
+}
+
+/// What the transcript's scroll callbacks remember between calls: the
+/// state the pure functions in `ChatScrollFollow.swift` decide, the phase,
+/// the drag, the newest geometry, and a scroll to the end waiting for the
+/// next main-actor turn. A plain reference the view holds in `@State` and
+/// never observes, so writing it from a geometry or phase callback never
+/// invalidates the view: the callbacks re-ran the transcript's body on
+/// every layout pass, which froze the app.
+@MainActor
+final class ChatScrollTracker {
+    var state = chatScrollStateAtEnd
+    var motion: ChatScrollMotion = .idle
+    var drag: ChatScrollDrag?
+    var metrics: ChatScrollMetrics?
+    /// A scroll to the end asked for by a callback, run on the next turn.
+    var scrollPending = false
+    /// A turn is already scheduled to run the pending work.
+    var turnScheduled = false
+}

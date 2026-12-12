@@ -15,17 +15,19 @@ public struct ChatScreen: View {
     @Environment(\.locale) private var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
-    /// What the scroll view is doing, so layout and the transcript's own
-    /// scrolls are never read as the owner scrolling away.
-    @State private var scrollMotion: ChatScrollMotion = .idle
-    /// The owner's drag or fling in progress, judged from where it began.
-    @State private var drag: ChatScrollDrag?
-    /// Where the owner reads (at the bottom, where a size change, the
-    /// keyboard and the composer keep them and what Max adds scrolls into
-    /// view; scrolled up, a size change keeps the top row instead), the
-    /// jump circle, and the transcript's own glide to its end.
-    @State private var scroll = chatScrollStateAtEnd
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // The scroll state is internal, not private: the callbacks that write
+    // it live in `ChatScreenScroll.swift`.
+    /// What the scroll callbacks remember: where the owner reads, the
+    /// phase, the drag and the transcript's own glide. Never observed, so
+    /// writing it from a callback never re-runs the body.
+    @State var tracker = ChatScrollTracker()
+    /// The jump circle, copied from the tracker only when it flips.
+    @State var showsJumpToEnd = false
+    /// The bottom while the owner reads there, the top row when they
+    /// scrolled up. The layout reads it, so it changes only at rest and
+    /// on a tap or an opened chat, never from the geometry callback.
+    @State var sizeChangeAnchor: ChatScrollSizeChangeAnchor = .bottom
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
@@ -156,17 +158,17 @@ public struct ChatScreen: View {
             // composer (and the keyboard), centered.
             .overlay(alignment: .bottom) {
                 ZStack {
-                    if scroll.showsJumpToEnd {
+                    if showsJumpToEnd {
                         ChatJumpToEndButton { jumpToEnd(proxy) }
                             .padding(.bottom, 8)
                             .transition(.opacity)
                     }
                 }
                 // Only the circle fades; the transcript itself never animates.
-                .animation(.easeOut(duration: 0.2), value: scroll.showsJumpToEnd)
+                .animation(.easeOut(duration: 0.2), value: showsJumpToEnd)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(sizeChangeAnchor, for: .sizeChanges)
+            .defaultScrollAnchor(sizeChangeAnchor.unitPoint, for: .sizeChanges)
             .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
                 followGeometry(from: old, to: new, proxy: proxy)
             }
@@ -220,86 +222,6 @@ public struct ChatScreen: View {
                 ChatTranscriptEndMarker()
             }
         }
-    }
-
-    /// One change of the transcript's geometry: where the owner reads, the
-    /// jump circle, and the end kept above the composer. The keyboard
-    /// rising, the composer growing and rows, cards or the live card taking
-    /// their real heights all keep an owner reading at the bottom there,
-    /// through this one rule. State is written only when it changed, and
-    /// none of it is a length the layout reads.
-    private func followGeometry(from old: ChatScrollMetrics, to new: ChatScrollMetrics, proxy: ScrollViewProxy) {
-        let step = chatScrollStep(
-            from: old, to: new, state: scroll, motion: scrollMotion, drag: drag,
-            restingMovesMayBeOwner: chatScrollRestingMovesMayBeOwner
-        )
-        // No withAnimation here: an animated transaction from a geometry
-        // callback animates the whole transcript, not just the circle.
-        if step.state != scroll {
-            scroll = step.state
-        }
-        if step.scrollsToEnd {
-            scrollToEnd(proxy, animated: false)
-        }
-    }
-
-    /// The owner touching the transcript starts a drag and ends the
-    /// transcript's own scroll; a scroll coming to rest lands at the end
-    /// when the owner reads there, or when the offset was left past the
-    /// content's end.
-    private func scrollPhaseChanged(to phase: ScrollPhase, metrics: ChatScrollMetrics, proxy: ScrollViewProxy) {
-        let motion = ChatScrollMotion(phase)
-        scrollMotion = motion
-        drag = chatScrollDrag(drag, motion: motion, metrics: metrics, atBottom: scroll.atBottom)
-        guard motion != .animating else { return }
-        var next = scroll
-        next.scrollingToEnd = false
-        if motion == .idle && chatScrollRestsPastEnd(metrics) {
-            next.atBottom = true
-        }
-        if next != scroll {
-            scroll = next
-        }
-        if motion == .idle && chatScrollSettlesAtEnd(metrics, atBottom: next.atBottom) {
-            scrollToEnd(proxy, animated: false)
-        }
-    }
-
-    /// The jump circle: the owner reads at the bottom from the tap on, so
-    /// rows measuring on the way keep the end in view instead of the row
-    /// the owner was reading.
-    private func jumpToEnd(_ proxy: ScrollViewProxy) {
-        scroll.atBottom = true
-        scrollToEnd(proxy, animated: !reduceMotion)
-    }
-
-    /// A chat opened or came back: the owner reads at its end again, so the
-    /// rows measuring their real heights afterwards keep the end in view.
-    private func landAtEnd(_ proxy: ScrollViewProxy) {
-        scroll = chatScrollStateAtEnd
-        scrollToEnd(proxy, animated: false)
-    }
-
-    /// Scrolls the content's end to the bottom, above the composer: the only
-    /// way the transcript scrolls itself. It aims at the end marker, never at
-    /// a lazy row whose frame may still be an estimate while the keyboard
-    /// moves (see `ChatTranscriptEndMarker`).
-    private func scrollToEnd(_ proxy: ScrollViewProxy, animated: Bool) {
-        if animated {
-            scroll.scrollingToEnd = true
-            withAnimation { proxy.scrollTo(ChatTranscriptEndMarker.id, anchor: .bottom) }
-        } else {
-            proxy.scrollTo(ChatTranscriptEndMarker.id, anchor: .bottom)
-        }
-    }
-
-    /// Scrolls to the transcript's last item when the change calls for it:
-    /// always for the owner's own send and a new approval, and for the rest
-    /// of Max's additions only when the owner reads at the bottom. Only the
-    /// dots animate in.
-    private func followTail(from old: ChatScrollTail, to new: ChatScrollTail, proxy: ScrollViewProxy) {
-        guard chatScrollFollowsTail(from: old, to: new, atBottom: scroll.atBottom) else { return }
-        scrollToEnd(proxy, animated: chatScrollAnimatesTail(from: old, to: new))
     }
 
     @ViewBuilder
@@ -358,15 +280,6 @@ public struct ChatScreen: View {
     private func popsIn(_ message: ChatMessage) -> Bool {
         message.id == session.transcript.completedReplyID
             && !poppedReplyIDs.contains(message.id)
-    }
-
-    /// The size-change anchor for where the owner is reading: the bottom
-    /// when they are there, the top when they scrolled up.
-    private var sizeChangeAnchor: UnitPoint {
-        switch chatScrollSizeChangeAnchor(atBottom: scroll.atBottom) {
-        case .bottom: .bottom
-        case .top: .top
-        }
     }
 
     /// The live card as the transcript's last item: the run's browser, while
