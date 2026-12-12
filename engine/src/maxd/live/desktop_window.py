@@ -6,6 +6,10 @@ from collections import deque
 # Five unacknowledged pictures are about 166 ms of backlog at 30 fps.
 DESKTOP_WINDOW_FRAMES = 5
 DESKTOP_STALL_SECONDS = 0.5
+# A resync sooner than this after the previous one is ignored: the real
+# client asks at most once a second, so a faster repeat only switches off
+# the back-pressure the window exists for.
+DESKTOP_RESYNC_FLOOR_SECONDS = 0.5
 _MAX_SEQUENCE = 2**64 - 1
 _LOG = logging.getLogger(__name__)
 
@@ -17,6 +21,7 @@ class DesktopWindow:
         self._last_ack: int | None = None
         self._progress = 0.0
         self._stalled_since: float | None = None
+        self._last_resync: float | None = None
 
     def blocked(self, now: float) -> bool:
         if (
@@ -43,6 +48,28 @@ class DesktopWindow:
             self._progress = now
         self._outstanding.append(sequence)
         self._last_sent = sequence
+
+    def resync(self, now: float) -> bool:
+        """A client key-frame request declares it dropped its in-flight
+        frames: stop waiting for their ACKs, but keep the ACK bounds so a
+        late ACK of a dropped frame stays valid. A resync sooner than
+        ``DESKTOP_RESYNC_FLOOR_SECONDS`` after the previous one is
+        ignored, and reports so, so a client cannot switch off the
+        window's back-pressure with repeated key requests. Returns
+        whether the window was resynced."""
+        if self._last_resync is not None and now - self._last_resync < DESKTOP_RESYNC_FLOOR_SECONDS:
+            return False
+        _LOG.info(
+            "desktop_resynced",
+            extra={
+                "outstanding": len(self._outstanding),
+                "stalled": self._stalled_since is not None,
+            },
+        )
+        self._last_resync = now
+        self._outstanding.clear()
+        self._stalled_since = None
+        return True
 
     def acknowledge(self, value: object, now: float) -> tuple[bool, bool]:
         if (

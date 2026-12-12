@@ -357,21 +357,25 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
     headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     client = cast(httpx.Client, TestClient(app, headers=headers))
-    with client:
-        run_id = _seed_scheduled_run(settings)
-        approvals = ApprovalStore(settings.database_path)
-        pending = approvals.open(
-            ApprovalRequest(
-                run_id,
-                "browser_act",
-                "send",
-                "Send: Send reply",
-                {},
-                categories=("web_browsing", "send"),
-            )
+    # Seed before the lifespan starts the scheduler: its first tick can land
+    # after the schedule row exists but before the seed claims the slot, and
+    # the past-due one-off then launches for real, so the seed's enqueue
+    # returns None. Seeded first, the slot is already spent when the
+    # scheduler ticks, and the pending approval is stored before any read.
+    run_id = _seed_scheduled_run(settings)
+    approvals = ApprovalStore(settings.database_path)
+    pending = approvals.open(
+        ApprovalRequest(
+            run_id,
+            "browser_act",
+            "send",
+            "Send: Send reply",
+            {},
+            categories=("web_browsing", "send"),
         )
-        assert pending is not None
-
+    )
+    assert pending is not None
+    with client:
         response = client.get("/v1/activity", params={"limit": 10})
         assert response.status_code == 200
         items = cast(list[JsonObject], response.json())

@@ -48,6 +48,20 @@ def unique_name(name: str, taken: frozenset[str]) -> str:
     return f"{stem} ({number}){suffix}"
 
 
+def clip_to_viewport(
+    box: tuple[float, float, float, float], width: float, height: float
+) -> tuple[float, float, float, float] | None:
+    """The part of a box (x, y, width, height) inside a viewport, or ``None`` when it has none."""
+    x, y, box_width, box_height = box
+    left = max(0.0, x)
+    top = max(0.0, y)
+    right = min(x + box_width, width)
+    bottom = min(y + box_height, height)
+    if right <= left or bottom <= top:
+        return None
+    return (left, top, right - left, bottom - top)
+
+
 def format_size(size: int) -> str:
     """A byte count as people read it: 512 bytes, 1.5 KB, 12.0 MB."""
     if size < 1024:
