@@ -119,7 +119,12 @@ class RunFinalized:
     code: ErrorCode | None
 
 
-LINES: tuple[type, ...] = (
+type DiagnosticsLine = (
+    RunAdmitted | RequestAnswered | ProviderCall | ToolStep | GateDecision | RunFinalized
+)
+"""Every line the sink accepts, as one union: anything else is a type error."""
+
+LINES: tuple[type[DiagnosticsLine], ...] = (
     RunAdmitted,
     RequestAnswered,
     ProviderCall,
@@ -128,8 +133,3 @@ LINES: tuple[type, ...] = (
     RunFinalized,
 )
 """Every line kind the sink accepts."""
-
-type DiagnosticsLine = (
-    RunAdmitted | RequestAnswered | ProviderCall | ToolStep | GateDecision | RunFinalized
-)
-"""Every line the sink accepts, as one union: anything else is a type error."""

@@ -57,12 +57,9 @@ def run_end_line(
 
 
 def _duration_between(created_at: str, finished_at: str) -> float:
-    """The two ISO timestamps as milliseconds; a row that cannot be read is 0."""
-    try:
-        started = datetime.fromisoformat(created_at)
-        ended = datetime.fromisoformat(finished_at)
-    except ValueError:
-        return 0.0
+    """The two ISO timestamps as milliseconds; one that does not parse raises ``ValueError``."""
+    started = datetime.fromisoformat(created_at)
+    ended = datetime.fromisoformat(finished_at)
     return round((ended - started).total_seconds() * 1000, 3)
 
 

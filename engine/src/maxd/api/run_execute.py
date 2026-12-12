@@ -220,11 +220,9 @@ async def _stream_run(
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )
-    # One provider line per stream, whatever ends it: the done path, an error
-    # event, a raise, a cancel or a stream that stops without an event. A raise
-    # gets the code execute_run ends the run with (``malformed`` for a rejected
-    # text job, else ``transient``); a cancel (stop, watchdog, shutdown) is
-    # ``interrupted``, and ``run_finalized`` says which of the three it was.
+    # One provider line per stream, whatever ends it. A raise gets the run's own code
+    # (execute_run's ``malformed`` or ``transient``); a stop, watchdog or shutdown
+    # cancel is ``interrupted``, and ``run_finalized`` says which of the three.
     code: ErrorCode | None = None
     try:
         async with cleanup as stream:
@@ -253,6 +251,9 @@ async def _stream_run(
         return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
     except asyncio.CancelledError:
         code = "interrupted"
+        raise
+    except TextJobInvalid:
+        code = "malformed"
         raise
     except Exception:
         code = "transient"

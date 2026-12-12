@@ -310,12 +310,6 @@ class RunStore:
         data = event_to_dict(event)
         now = _utc_now()
         with closing(connect(self.database_path)) as connection, connection:
-            row = cast(
-                "tuple[str] | None",
-                connection.execute(
-                    "SELECT created_at FROM runs WHERE id = ?", (run_id,)
-                ).fetchone(),
-            )
             cursor = connection.execute(
                 "UPDATE runs SET status = ?, finished_at = ?"
                 " WHERE id = ? AND status IN ('queued', 'running')",
@@ -323,15 +317,23 @@ class RunStore:
             )
             if cursor.rowcount == 0:
                 return False
+            # The update matched this row, so it is there to read.
+            (created_at,) = cast(
+                "tuple[str]",
+                connection.execute(
+                    "SELECT created_at FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
             expire_run_approvals(connection, run_id, now)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
             )
-        notify_run_changed(self.database_path, run_id)
         # Every end state reaches the sink here, once: a stop, the watchdog,
-        # a crashed run and restart recovery all end a run through this write.
-        write_line(run_end_line(run_id, event, row[0] if row else now, now))
+        # a crashed run and restart recovery. Before the notify, so a notify
+        # that raises after the commit still leaves the run its line.
+        write_line(run_end_line(run_id, event, created_at, now))
+        notify_run_changed(self.database_path, run_id)
         return True
 
     def finish_existing_run(

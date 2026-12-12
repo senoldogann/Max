@@ -165,7 +165,7 @@ def test_every_error_code_has_a_final_status() -> None:
 def test_no_line_field_is_plain_str() -> None:
     """Every field is typed, so a free-text value cannot reach the sink (change 9)."""
     for kind in LINES:
-        for field in fields(kind):  # type: ignore[arg-type]
+        for field in fields(kind):
             hinted = get_type_hints(kind)[field.name]
             assert hinted is not str, f"{kind.__name__}.{field.name} is plain str"
 
@@ -181,5 +181,5 @@ def test_a_dataclass_that_is_not_a_sink_kind_is_refused(tmp_path: Path) -> None:
     """A dataclass check is not enough: only the sink's own kinds may be written."""
     sink = _sink(tmp_path)
     with pytest.raises(TypeError):
-        sink.write(_PageText("owner words"))  # type: ignore[arg-type]
+        sink.write(_PageText("owner words"))  # pyright: ignore[reportArgumentType] the wrong kind on purpose: the sink must refuse it at run time
     assert not (tmp_path / SINK_FILE_NAME).exists()

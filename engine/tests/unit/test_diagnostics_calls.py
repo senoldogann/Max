@@ -60,7 +60,7 @@ def _scope(method: str, request_id: str | None, route: object | None) -> Scope:
         headers = [(_HEADER, request_id.encode())]
     scope: Scope = {"type": "http", "method": method, "headers": headers}
     if route is not None:
-        scope["route"] = route  # type: ignore[typeddict-unknown-key]
+        scope["route"] = route
     return scope
 
 

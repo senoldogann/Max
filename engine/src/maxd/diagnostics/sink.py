@@ -13,6 +13,7 @@ a later change reports the count.
 import json
 import logging
 import os
+import threading
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -56,6 +57,10 @@ class DiagnosticsSink:
         self._clock = clock
         self._failures = 0
         self._failing = False
+        # Lines arrive from the event loop and from worker threads (the store's
+        # terminal writes run under ``asyncio.to_thread``), so one write at a
+        # time: two writers must not both rotate a full file.
+        self._lock = threading.Lock()
 
     @property
     def failures(self) -> int:
@@ -66,12 +71,14 @@ class DiagnosticsSink:
         """Append ``line`` with its ``at`` and ``kind``; a failure is counted, never raised."""
         if not is_sink_line(line):
             raise TypeError("The sink writes its own line kinds only.")
-        try:
-            self._append(self._render(line))
-        except OSError as error:
-            self._count(error)
-            return
-        self._recover()
+        data = self._render(line)
+        with self._lock:
+            try:
+                self._append(data)
+            except OSError as error:
+                self._count(error)
+                return
+            self._recover()
 
     def _render(self, line: DiagnosticsLine) -> bytes:
         """One line: ``at``, ``kind``, then the line's own fields."""
@@ -83,7 +90,11 @@ class DiagnosticsSink:
         return (json.dumps(payload, separators=(",", ":")) + "\n").encode()
 
     def _append(self, data: bytes) -> None:
-        """Append ``data``, rotating first when the current file is full."""
+        """Append ``data``, rotating first when the current file is full.
+
+        A short write is finished with the rest of the line, so a line is
+        written whole or the write raises (and is counted as a failure).
+        """
         self._directory.mkdir(parents=True, exist_ok=True, mode=DIR_MODE)
         if self._path.exists() and self._path.stat().st_size + len(data) > MAX_BYTES:
             self._rotate()
@@ -93,7 +104,9 @@ class DiagnosticsSink:
         )
         try:
             os.fchmod(descriptor, FILE_MODE)
-            os.write(descriptor, data)
+            written = 0
+            while written < len(data):
+                written += os.write(descriptor, data[written:])
         finally:
             os.close(descriptor)
 

@@ -10,6 +10,7 @@ re-reads the policy so a mid-run Block refuses the next step of a
 multi-step act.
 """
 
+import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
 
@@ -166,34 +167,42 @@ class ApprovalGate:
         return results.get(risk) == "ask" and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        """The gate's answer, and one sink line for it."""
-        asked_token = _ASKED.set(False)
-        resolution_token = _RESOLUTION.set(None)
-        reason_token = _REASON.set(None)
-        asked = False
-        resolution: ApprovalResolution | None = None
-        reason: GateReason | None = None
+        """The gate's answer, and one sink line for it.
+
+        A check cancelled while it waits (a stop, the watchdog or shutdown
+        ends the run; the broker expires the open card) still writes its
+        line: resolution ``expired`` when a card was open, reason ``ended``.
+        """
+        tokens = (_ASKED.set(False), _RESOLUTION.set(None), _REASON.set(None))
         try:
             decision = await self._decide(run, tool, target)
-            asked = _ASKED.get()
-            resolution = _RESOLUTION.get()
-            reason = _REASON.get()
+        except asyncio.CancelledError:
+            if _ASKED.get():
+                _RESOLUTION.set("expired")
+            _REASON.set("ended")
+            self._write_line(run, tool, target, False)
+            raise
+        else:
+            self._write_line(run, tool, target, decision.allowed)
         finally:
-            _ASKED.reset(asked_token)
-            _RESOLUTION.reset(resolution_token)
-            _REASON.reset(reason_token)
+            _ASKED.reset(tokens[0])
+            _RESOLUTION.reset(tokens[1])
+            _REASON.reset(tokens[2])
+        return decision
+
+    def _write_line(self, run: RunContext, tool: str, target: ToolTarget, allowed: bool) -> None:
+        """The sink's gate line, from what this check recorded in its context."""
         write_line(
             GateDecisionLine(
                 run.run_id,
                 self.broker.take_decision_request(run.run_id),
                 tool,
-                "asked" if asked else ("allowed" if decision.allowed else "refused"),
+                "asked" if _ASKED.get() else ("allowed" if allowed else "refused"),
                 _line_category(tool, target),
-                resolution,
-                reason,
+                _RESOLUTION.get(),
+                _REASON.get(),
             )
         )
-        return decision
 
     async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         categories, primary = _applicable(tool, target)
