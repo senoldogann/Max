@@ -122,23 +122,35 @@ final class ChatScrollAnchorTests: XCTestCase {
         XCTAssertEqual(keyboardDown(offset: bottom).screenHeight, 874)
         XCTAssertEqual(keyboardUp(offset: 1_403).screenHeight, 874)
         XCTAssertEqual(chatScrollDistanceFromEnd(keyboardDown(offset: bottom)), 0)
-        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom)))
-        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 553)))
-        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 874)))
-        XCTAssertTrue(chatShowsJumpToEnd(keyboardDown(offset: bottom - 875)))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom), isShowing: false))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 553), isShowing: false))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 874), isShowing: false))
+        XCTAssertTrue(chatShowsJumpToEnd(keyboardDown(offset: bottom - 875), isShowing: false))
         XCTAssertFalse(
-            chatShowsJumpToEnd(ChatScrollMetrics(contentOffsetY: -172, containerHeight: 553, contentHeight: 553, topInset: 172))
+            chatShowsJumpToEnd(ChatScrollMetrics(contentOffsetY: -172, containerHeight: 553, contentHeight: 553, topInset: 172), isShowing: false)
         )
-        XCTAssertFalse(chatShowsJumpToEnd(ChatScrollMetrics(contentOffsetY: 0, containerHeight: 0, contentHeight: 900, topInset: 0)))
+        XCTAssertFalse(chatShowsJumpToEnd(ChatScrollMetrics(contentOffsetY: 0, containerHeight: 0, contentHeight: 900, topInset: 0), isShowing: false))
+    }
+
+    /// A shown circle stays until the end is back within three quarters of
+    /// a screen (655.5 pt of 874), so rows measuring at the one-screen edge
+    /// cannot flip it every frame; that flipping froze the app.
+    func testAShownJumpCircleStaysUntilTheEndIsWellBackInView() {
+        let bottom = 1_883 - 172 - 553.0
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 874), isShowing: false))
+        XCTAssertTrue(chatShowsJumpToEnd(keyboardDown(offset: bottom - 874), isShowing: true))
+        XCTAssertTrue(chatShowsJumpToEnd(keyboardDown(offset: bottom - 656), isShowing: true))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 655), isShowing: true))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: bottom - 700), isShowing: false))
     }
 
     /// The Simulator showed the circle 360 pt above the end with the
     /// keyboard up, where the viewport is only 308 pt: less than a screen.
     func testJumpToEndIgnoresTheKeyboardShrinkingTheViewport() {
-        XCTAssertFalse(chatShowsJumpToEnd(keyboardUp(offset: 1_403 - 360)))
-        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: 1_158 - 360)))
-        XCTAssertTrue(chatShowsJumpToEnd(keyboardUp(offset: 1_403 - 900)))
-        XCTAssertTrue(chatShowsJumpToEnd(keyboardDown(offset: 1_158 - 900)))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardUp(offset: 1_403 - 360), isShowing: false))
+        XCTAssertFalse(chatShowsJumpToEnd(keyboardDown(offset: 1_158 - 360), isShowing: false))
+        XCTAssertTrue(chatShowsJumpToEnd(keyboardUp(offset: 1_403 - 900), isShowing: false))
+        XCTAssertTrue(chatShowsJumpToEnd(keyboardDown(offset: 1_158 - 900), isShowing: false))
     }
 
     /// The owner's touch always wins; otherwise the transcript's own glide

@@ -161,11 +161,22 @@ func chatScrollDistanceFromEnd(_ metrics: ChatScrollMetrics) -> Double {
     return max(0, metrics.contentHeight - visibleBottom)
 }
 
-/// Whether the jump-to-latest circle shows: only once the end is more than
-/// one screen away. A screen is the scroll view's whole height, not the
-/// viewport, so the keyboard or a taller composer never lowers the bar.
-func chatShowsJumpToEnd(_ metrics: ChatScrollMetrics) -> Bool {
-    metrics.containerHeight > 0 && chatScrollDistanceFromEnd(metrics) > metrics.screenHeight
+/// How far below one screen the end must come back before a shown circle
+/// hides again, as a share of the screen.
+let chatJumpToEndHideShare = 0.75
+
+/// Whether the jump-to-latest circle shows: once the end is more than one
+/// screen away, and a shown circle stays until the end is back within
+/// three quarters of a screen. The gap keeps the circle from flipping on
+/// every frame while lazy rows measure at the edge, which re-ran the
+/// transcript in a loop and froze the app. A screen is the scroll view's
+/// whole height, not the viewport, so the keyboard or a taller composer
+/// never lowers the bar.
+func chatShowsJumpToEnd(_ metrics: ChatScrollMetrics, isShowing: Bool) -> Bool {
+    guard metrics.containerHeight > 0 else { return false }
+    let distance = chatScrollDistanceFromEnd(metrics)
+    let bar = isShowing ? metrics.screenHeight * chatJumpToEndHideShare : metrics.screenHeight
+    return distance > bar
 }
 
 /// What the bottom of the transcript is made of. A change to it may scroll

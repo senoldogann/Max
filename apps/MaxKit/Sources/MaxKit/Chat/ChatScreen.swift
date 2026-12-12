@@ -169,11 +169,15 @@ public struct ChatScreen: View {
             // Inside the composer bar's safe area, so it floats just above the
             // composer (and the keyboard), centered.
             .overlay(alignment: .bottom) {
-                if showsJumpToEnd {
-                    ChatJumpToEndButton { jumpToEnd(proxy) }
-                        .padding(.bottom, 8)
-                        .transition(.opacity)
+                ZStack {
+                    if showsJumpToEnd {
+                        ChatJumpToEndButton { jumpToEnd(proxy) }
+                            .padding(.bottom, 8)
+                            .transition(.opacity)
+                    }
                 }
+                // Only the circle fades; the transcript itself never animates.
+                .animation(.easeOut(duration: 0.2), value: showsJumpToEnd)
             }
             .scrollPosition(id: $anchorRowID, anchor: .top)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -222,9 +226,11 @@ public struct ChatScreen: View {
         if scrollingToEnd && chatIsAtBottom(new) {
             scrollingToEnd = false
         }
-        let showsJump = chatShowsJumpToEnd(new)
+        // No withAnimation here: an animated transaction from a geometry
+        // callback animates the whole transcript, not just the circle.
+        let showsJump = chatShowsJumpToEnd(new, isShowing: showsJumpToEnd)
         if showsJump != showsJumpToEnd {
-            withAnimation(.easeOut(duration: 0.2)) { showsJumpToEnd = showsJump }
+            showsJumpToEnd = showsJump
         }
         if keepsEnd {
             scrollToEnd(proxy)
