@@ -9,11 +9,12 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from playwright.async_api import FileChooser, FilePayload, Page
+from playwright.async_api import ElementHandle, FileChooser, FilePayload, Frame, Page
 
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.registry import JsonObject
 from maxd.browser.driver.files import RunFiles
+from maxd.browser.driver.inputs import FileInputs
 from maxd.browser.driver.types import UploadRefusal
 from maxd.desktop.service import DesktopService
 from support.browser_upload import (
@@ -180,47 +181,30 @@ def test_a_blocking_change_on_the_chooser_says_the_page_may_have_the_files(
     asyncio.run(run())
 
 
-def _hold_busy_first_step(
-    monkeypatch: pytest.MonkeyPatch,
-    page: Page,
-    chooser_path: bool,
-    filling: asyncio.Event,
-    release: asyncio.Event,
+def _hold_first_step(
+    monkeypatch: pytest.MonkeyPatch, entered: asyncio.Event, release: asyncio.Event
 ) -> None:
-    """Spin the inner frame at the fill, then hold the fill itself
-    until ``release``: the take-over happens while the fill is held,
-    so the result depends on that event, not on a time margin
-    against the spin or the bound (task 327 round 9, finding 4)."""
+    """Hold the fill inside its first step, the bounded owner_frame
+    read, until ``release``. The test takes control while that step
+    is open, so only the refusal read after it can refuse: no spin,
+    no clock, and one patch for the ref path and the chooser path
+    (task 327 re-check 9, finding 1)."""
+    original = FileInputs._owner_frame  # pyright: ignore[reportPrivateUsage]
 
-    async def before(hook_page: Page) -> None:
-        await busy_inner(4, filling)(hook_page)
+    async def held(self: FileInputs, handle: ElementHandle) -> Frame | None:
+        entered.set()
         await release.wait()
+        return await original(self, handle)
 
-    if not chooser_path:
-        on_fill(monkeypatch, before, page)
-        return
-    original_answer = RunFiles.answer
-
-    async def busy_answer(
-        self: RunFiles,
-        run_id: str,
-        chooser: FileChooser,
-        files: list[FilePayload],
-        answer_page: Page,
-        refusal: UploadRefusal,
-    ) -> None:
-        await before(answer_page)
-        await original_answer(self, run_id, chooser, files, answer_page, refusal)
-
-    monkeypatch.setattr(RunFiles, "answer", busy_answer)
+    monkeypatch.setattr(FileInputs, "_owner_frame", held)
 
 
-async def _takeover_during_a_busy_first_step(
+async def _takeover_during_the_first_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chooser_path: bool
 ) -> None:
-    """The round 8 probe, on either path: the inner frame spins for
-    4 s (inside the 5 s bound) starting at the fill, and the owner
-    takes control while the fill is held at the gate."""
+    """On either path: the upload is approved, the fill enters its
+    first step, the owner takes control, and only then does the step
+    answer."""
     from maxd.agent.tools.owner_control import controlled_tools
 
     inner_server, outer_server, outer_url = serve_pair()
@@ -231,7 +215,7 @@ async def _takeover_during_a_busy_first_step(
         service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
     )
     notes = notes_file(tmp_path)
-    filling = asyncio.Event()
+    entered = asyncio.Event()
     release = asyncio.Event()
     try:
         ask_risky = fixture.run("ask_risky")
@@ -240,7 +224,7 @@ async def _takeover_during_a_busy_first_step(
         view = await wait_attachment(service, ask_risky)
         page = (await service.session()).page_of(ask_risky.run_id)
         assert page is not None
-        _hold_busy_first_step(monkeypatch, page, chooser_path, filling, release)
+        _hold_first_step(monkeypatch, entered, release)
         if chooser_path:
             inner = await inner_frame(page)
             await inner.evaluate("document.querySelector('input[type=file]').click()")
@@ -251,7 +235,7 @@ async def _takeover_during_a_busy_first_step(
         else:
             arguments = {"files": [str(notes)], "ref": ref(view, "button", "Attachment")}
         asking = await approved_upload(fixture, tools.call(ask_risky, "browser_upload", arguments))
-        await asyncio.wait_for(filling.wait(), 10)
+        await asyncio.wait_for(entered.wait(), 10)
         service.owner_control.take_over(ask_risky.run_id, "phone")
         release.set()
         refused = await asyncio.wait_for(asking, 15)
@@ -266,26 +250,26 @@ async def _takeover_during_a_busy_first_step(
         outer_server.shutdown()
 
 
-def test_a_takeover_during_a_four_second_busy_fill_gets_no_file(
+def test_a_takeover_during_the_fills_first_step_gets_no_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The bug (task 327 round 8, proved by probe): the frame spins
-    for 4 s, inside the 5 s bound, the owner takes control during
-    that spin, and nothing read the live refusal again after the
-    bounded owner_frame step, so the file was delivered as a
-    success with the take-over note. The 7 s test above missed it:
-    that spin outlasts the bound. Round 9: the fill is held at a
-    gate until the take-over is done, so no time margin decides
-    the result. Fails on 98631ed8: success, and the input holds
-    the file."""
-    asyncio.run(_takeover_during_a_busy_first_step(tmp_path, monkeypatch, False))
+    """The bug (task 327 round 8, proved by probe): a frame busy for
+    less than the bound answered the fill's first step inside it,
+    the owner took control during that wait, and nothing read the
+    live refusal again after the step, so the file was delivered as
+    a success with the take-over note. The 7 s test above missed it:
+    that spin outlasts the bound. The step is held at a gate here
+    and released after the take-over, so the refusal read between
+    the two steps is what the result depends on. Fails on 98631ed8,
+    and on a fill that reads the refusal only before the step:
+    success, and the input holds the file."""
+    asyncio.run(_takeover_during_the_first_step(tmp_path, monkeypatch, False))
 
 
-def test_a_takeover_during_a_four_second_busy_chooser_gets_no_file(
+def test_a_takeover_during_the_choosers_first_step_gets_no_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same probe on the chooser path (task 327 round 8):
-    answer_chooser's bounded owner_frame step answered inside the
-    bound and the chooser was answered after the take-over. Fails
-    on 98631ed8: success, and the input holds the file."""
-    asyncio.run(_takeover_during_a_busy_first_step(tmp_path, monkeypatch, True))
+    """The same on the chooser path (task 327 round 8): the chooser
+    was answered after a take-over that came during its first step.
+    Fails on 98631ed8: success, and the input holds the file."""
+    asyncio.run(_takeover_during_the_first_step(tmp_path, monkeypatch, True))

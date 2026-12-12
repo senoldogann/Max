@@ -86,7 +86,7 @@ def single_file_refusal(count: int) -> str:
 
 
 async def _checked_multiple(
-    view: BrowserView, handle: ElementHandle, ref: str | None, dispose: bool
+    view: BrowserView, handle: ElementHandle, ref: str | None
 ) -> bool | ToolResult:
     """The captured input's ``multiple``, or why the upload cannot start.
 
@@ -95,20 +95,17 @@ async def _checked_multiple(
     refusal, and an input that is not a file input, or takes a
     folder, is refused before the owner is asked, not after. The
     caller passes the handle itself, never an Optional to guess
-    from; a refusal releases it when ``dispose`` says the capture
-    owns it (the ref path, not the chooser's element).
+    from, and releases it after a refusal when the capture owns it
+    (the ref path's handle, not the chooser's element).
     """
     try:
         return await view.check_file_input(handle, ref)
     except BrowserClosedError as error:
-        result = ToolResult(str(error), True)
+        return ToolResult(str(error), True)
     except TargetNotActionableError as error:
-        result = ToolResult(str(error), True)
+        return ToolResult(str(error), True)
     except BrowserDriverError:
-        result = ToolResult("The browser could not read this page; look again.", True)
-    if dispose:
-        await view.dispose_handle(handle)
-    return result
+        return ToolResult("The browser could not read this page; look again.", True)
 
 
 async def capture(
@@ -134,8 +131,9 @@ async def capture(
                 return ToolResult(f"The browser could not read this page: {error}.", True)
             if frame.handle is None:
                 raise RuntimeError("input_frame returned no handle for a ref upload")
-            checked = await _checked_multiple(view, frame.handle, ref, True)
+            checked = await _checked_multiple(view, frame.handle, ref)
             if isinstance(checked, ToolResult):
+                await view.dispose_handle(frame.handle)
                 return checked
             multiple = checked
         elif chooser is not None:
@@ -144,7 +142,7 @@ async def capture(
             # runs at capture too, so a folder input is refused
             # before the card on this path as well (round 9).
             multiple = chooser.is_multiple()
-            checked = await _checked_multiple(view, chooser.element, None, False)
+            checked = await _checked_multiple(view, chooser.element, None)
             if isinstance(checked, ToolResult):
                 return checked
             try:
@@ -187,13 +185,7 @@ async def recheck(
     unconfirmed. An input that turned into a folder input, or was
     re-rendered and detached, while the gate waited is refused
     here too (round 9). The live refusal is read last, after every
-    await; the only await after it is the fill's bounded
-    ``owner_frame`` step, after which the fill reads it again
-    (round 8). After that last check a file can still land within
-    one bounded step. A take-over during that step puts its note
-    on the result. A Stop cancels the call (the file may still
-    land). A policy change to Block in that window is not
-    reported.
+    await; ``fill_file_input`` says what can still happen after it.
     """
     if view.epoch != start.epoch or (start.element is None and view.chooser() is not start.chooser):
         return changed()
