@@ -74,6 +74,19 @@ final class DeletedChatMacOrderTests: DeletedChatTestCase {
         // finds it gone, task 379's known state.
         XCTAssertEqual(successor.openConversationID, "A", "the new session left A")
         XCTAssertTrue(successor.posts.isEmpty, "the new session holds an entry to post")
+        // The bug: the queued bubble the start drew for the entry stayed on
+        // A, where nothing sends or follows it, and the next cache write
+        // saved it as one of A's messages.
+        XCTAssertFalse(
+            successor.transcript.messages.contains { $0.id == post.id },
+            "the sent entry's queued bubble stays on A"
+        )
+        successor.writeCache()
+        await successor.cacheWrite?.value
+        XCTAssertEqual(
+            try store.load()?.messages.contains { $0.text == post.text }, false,
+            "the sent entry is cached as one of A's messages"
+        )
 
         let later = makeSuccessor(of: successor, store: store)
         await later.loadPendingPosts()
