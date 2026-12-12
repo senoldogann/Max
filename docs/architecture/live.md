@@ -1,0 +1,44 @@
+# Max architecture: live view
+
+- **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
+  ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
+  background the phone flushes and requests a key frame. The Mac app shows the same two streams in its inspector's
+  Live panel. Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
+  `run_id`, and shows the idle state while no run has a tab. Sending taps or keys from the phone is not
+  implemented: the live view forwards no input, and the owner acts in the Mac's own window. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
+  The browser preview does not resize the browser viewport.
+  **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
+  optional maximum dimensions, `{"request_key_frame":true}` to resynchronize, or `{"stop":true}`.
+  The desktop client sends cumulative `{"desktop_ack":sequence}` for the latest frame enqueued to its
+  decoder, at least every 100 ms while receiving. At most five desktop frames are in flight. A full window
+  drops new frames; after 500 ms without ACK progress the host waits until outstanding frames are acknowledged.
+  Delivery after a gap starts with a forced key frame. Invalid, backwards or future ACKs close with 1008.
+  **Owner control:** a connection sends `{"control":"owner","run_id":…}` to take control of one run and
+  `{"control":"agent","run_id":…}` to hand it back; the host answers `{"control":holder,"run_id":…}` with who
+  holds the run now. The run is the owner's while any connection holds it, and a connection that closes hands
+  back every run it held. While the owner holds a run, its input tools (`browser_navigate`, `browser_act`,
+  `browser_check`, `browser_upload`, `desktop_act`) are refused with `error [owner_has_control]`, never queued;
+  looks (including `browser_screenshot`) still work. The check runs before the tool, again after the gate
+  answers, and before each step's input. After a hand-back, `browser_act`, `browser_upload` (the pending chooser
+  may be one the owner opened) and `desktop_act` on a view of that surface taken before it (even one taken
+  while the owner held control) are refused with `error [view_before_release]` until the run looks again; a
+  `browser_screenshot` counts as a look. The state is per run, in
+  memory, and dropped when the run ends; it does not stop another run from using the desktop.
+  The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
+  browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
+  A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
+  A delta payload is one AVCC access unit. NAL lengths are four-byte big-endian. After a drop, the viewer
+  waits for a new key frame. The first viewer's dimensions set the shared capture, capped at 1280 × 800.
+  The desktop path checks the active display, lock state and Screen Recording without prompting; desktop
+  errors send a JSON `code` and `error` before closing with 4501. Missing grants use `screen_recording_required`.
+  Five seconds with no complete or explicit idle sample ends a frozen capture with `desktop_unavailable`.
+  If native stop times out, the adapter detaches its output and invalidates the encoder; it logs the failure
+  rather than claiming that macOS completed the stop.
+  The encoder targets 36 fps and 1.5 Mbit/s, with no B-frames. On a granted, unlocked test Mac,
+  use `uv run python bench/live_desktop.py` from `engine/` to measure fps, bitrate and encode p50/p95
+  over the real WebSocket. The native test is opt-in: `MAX_RUN_DESKTOP_LIVE=1 uv run pytest -m mac
+  tests/integration/test_desktop_live_mac.py`. Browser JPEG and its messages are unchanged.
+  Benchmark
+  the stream with `bench/live_browser.py --headless` and compare click latency with
+  `bench/browser_act.py --headless --motion` with and without `--live`.
