@@ -65,10 +65,15 @@ class DeletedChatTestCase: StaleLoadTestCase {
     /// phase, its start, whose requests `answer` releases, then the same
     /// handover's finish.
     ///
+    /// Assumes the scene is active (`scenePhase == .active`), as the
+    /// session is only made foreground-active then.
+    ///
     /// Not modelled: the root returns before `finish` when the token check
-    /// rejects the new token (`resolveReconnectCandidate`) and when the
-    /// start ends unavailable (an HTTP error, a rejected token or another
-    /// API version in `connectAndStart()`); this helper always finishes.
+    /// rejects the new token (`resolveReconnectCandidate`), when
+    /// `IOSConnection.connect()` ends `.unpaired` or `.unavailable`, so no
+    /// new session is made, and when the start ends unavailable (an HTTP
+    /// error, a rejected token or another API version in
+    /// `connectAndStart()`); this helper always finishes.
     func replaceAsIOS(
         _ session: ChatSession, store: ChatCacheStore,
         answering answer: (ChatSession) async throws -> Void

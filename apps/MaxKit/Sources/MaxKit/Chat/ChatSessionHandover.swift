@@ -51,8 +51,11 @@ extension ChatSession {
     /// - The old draft comes first, then any text this start recovered
     ///   itself, without the entries the old session also recovered: both
     ///   sessions may have seen the same 404 for them. Those its draft
-    ///   still holds are in it; those the owner sent or cleared there
-    ///   meanwhile leave this session's journal too.
+    ///   still holds are in it.
+    /// - Every entry the owner sent or cleared there meanwhile leaves this
+    ///   session's queue and journal, even one this session has not
+    ///   recovered: a post of it still unanswered then finds nothing to
+    ///   recover or post when it fails.
     /// - The notice the old session had not shown, unless the start set
     ///   its own for text the old session did not recover.
     public func finish(replacing handover: ChatSessionHandover) {
@@ -68,7 +71,7 @@ extension ChatSession {
         // leaves the notice to the old session, which offered that text.
         let ownNotice = !alsoRecovered.isEmpty && alsoRecovered == draftRecoveredIDs ? nil : notice
         mergeDraft(of: handover, without: alsoRecovered)
-        for id in alsoRecovered.intersection(handover.acknowledgedRecoveredIDs) {
+        for id in handover.acknowledgedRecoveredIDs where posts.contains(where: { $0.id == id }) {
             acknowledgePending(id)
         }
         draftRecoveredIDs.subtract(handover.acknowledgedRecoveredIDs)
@@ -92,16 +95,56 @@ extension ChatSession {
 }
 
 /// The draft without each text, once, as `draftAppending(_:to:)` joined
-/// it: a whole part between blank lines, the blank line going with it.
+/// it: the draft's whole parts between blank lines that read as the
+/// text's parts, the blank line after them going with them (before them,
+/// for the last part). Parts are compared without the whitespace around
+/// them, and "\r\n" and "\r" end a line as "\n" does. Whether a text is
+/// in the draft is whether this removes it, so the two never disagree.
 func draftRemoving(_ texts: [String], from draft: String) -> String {
     texts.reduce(draft) { current, text in
-        let separator = "\n\n"
-        if current == text { return "" }
-        if current.hasPrefix(text + separator) { return String(current.dropFirst(text.count + separator.count)) }
-        if let range = current.range(of: separator + text + separator) {
-            return current.replacingCharacters(in: range, with: separator)
-        }
-        if current.hasSuffix(separator + text) { return String(current.dropLast(text.count + separator.count)) }
-        return current
+        guard let range = wholePartsRange(of: text, in: current) else { return current }
+        return current.replacingCharacters(in: range, with: "")
     }
+}
+
+/// Where the text's parts stand in the draft as consecutive whole parts,
+/// with the blank line that joins them to the rest; nil when they do not.
+private func wholePartsRange(of text: String, in draft: String) -> Range<String.Index>? {
+    let wanted = partRanges(of: text).map { partKey(text[$0]) }
+    let parts = partRanges(of: draft)
+    guard !wanted.isEmpty, wanted.count <= parts.count else { return nil }
+    let keys = parts.map { partKey(draft[$0]) }
+    guard let first = (0...(parts.count - wanted.count)).first(where: {
+        Array(keys[$0..<($0 + wanted.count)]) == wanted
+    }) else { return nil }
+    let last = first + wanted.count - 1
+    let isLast = last == parts.count - 1
+    let start = first == 0 ? draft.startIndex : isLast ? parts[first - 1].upperBound : parts[first].lowerBound
+    return start..<(isLast ? draft.endIndex : parts[last + 1].lowerBound)
+}
+
+/// The ranges of the text's parts: runs of lines with something other
+/// than whitespace, split by lines that have none.
+private func partRanges(of text: String) -> [Range<String.Index>] {
+    let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    var ranges: [Range<String.Index>] = []
+    var current: Range<String.Index>?
+    for line in lines {
+        if line.allSatisfy(\.isWhitespace) {
+            if let part = current { ranges.append(part) }
+            current = nil
+        } else {
+            current = (current?.lowerBound ?? line.startIndex)..<line.endIndex
+        }
+    }
+    if let part = current { ranges.append(part) }
+    return ranges
+}
+
+/// A part as compared: its lines joined by "\n", without the whitespace
+/// around the whole.
+private func partKey(_ part: Substring) -> String {
+    part.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        .joined(separator: "\n")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
 }

@@ -214,11 +214,6 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
         XCTAssertEqual(session.notice, .writtenChatDeletedElsewhere)
     }
 
-    // MARK: - Helpers
-
-    /// Opens A and sends one message that maxd refuses with a 500: it waits
-    /// for review in the composer.
-
     /// The failed message "ok" is under review and the owner rewrote the
     /// composer to "book it", which contains "ok" only inside a word, before
     /// the chat was found gone (review round 4, item 3): "ok" is appended
@@ -239,6 +234,29 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
         XCTAssertTrue(try journal.load().isEmpty)
     }
 
+    /// The failed message "ok" is under review and the owner left it in
+    /// the composer with a trailing space (review round 5, item 3): the
+    /// composer still reads as holding it, so nothing is appended.
+    func testAFailedMessageWithATrailingSpaceInTheDraftIsNotAppended() async throws {
+        try await assertDraftHoldsFailedMessage("ok", draft: "ok ")
+    }
+
+    /// The same with a single Return after the message (review round 5,
+    /// item 3).
+    func testAFailedMessageWithATrailingNewlineInTheDraftIsNotAppended() async throws {
+        try await assertDraftHoldsFailedMessage("ok", draft: "ok\n")
+    }
+
+    /// The same with the message as its own part after a blank line written
+    /// with CRLF line ends (review round 5, item 3).
+    func testAFailedMessageAfterACRLFBlankLineIsNotAppended() async throws {
+        try await assertDraftHoldsFailedMessage("ok", draft: "note\r\n\r\nok")
+    }
+
+    // MARK: - Helpers
+
+    /// Opens A and sends one message that maxd refuses with a 500: it waits
+    /// for review in the composer.
     private func failOneSend(_ session: ChatSession, text: String) async throws {
         try await open(session, "A")
         session.engineHasQueue = true
@@ -250,5 +268,23 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
             .answer(status: 500, body: #"{"detail":"boom"}"#)
         await until("the send failed") { session.postTask == nil && session.retryPost != nil }
         session.setForegroundActive(false)
+    }
+
+    /// Fails the send of `text`, sets the composer to `draft`, then finds A
+    /// gone: the draft stays as the owner left it, and the entry stays in
+    /// the journal, marked recovered, until the composer is emptied.
+    private func assertDraftHoldsFailedMessage(_ text: String, draft: String) async throws {
+        let (session, _) = try makeSession()
+        try await failOneSend(session, text: text)
+        session.setDraft(draft)
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        await loseConnection(session)
+        try await reconnectFindingAGone(session)
+
+        XCTAssertEqual(session.draft, draft, "the failed message was appended a second time")
+        XCTAssertEqual(try journal.load().map(\.isRecovered), [true])
+        session.setDraft("")
+        XCTAssertTrue(try journal.load().isEmpty)
     }
 }

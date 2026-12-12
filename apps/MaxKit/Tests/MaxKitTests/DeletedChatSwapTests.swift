@@ -124,7 +124,6 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         XCTAssertTrue(successor.transcript.messages.isEmpty)
     }
 
-
     /// Both sessions of the Mac's swap recover "hi", and the owner sends it
     /// with more text from the old session before the connect returns
     /// (review round 4, item 1): it never comes back to the new session's
@@ -144,6 +143,9 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         XCTAssertEqual(try journal.load().map(\.text), ["more\n\nhi"])
         XCTAssertEqual(try journal.load().map(\.conversationID), ["N"])
         XCTAssertNil(successor.postTask, "the sent text was posted again")
+        XCTAssertTrue(successor.posts.isEmpty, "the new session holds an entry to post")
+        let sent = try XCTUnwrap(journal.load().first)
+        try await assertPostedOnce(sent, from: session)
     }
 
     /// The same swap, but the owner empties the old session's composer
@@ -160,6 +162,84 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         XCTAssertNil(successor.notice)
         XCTAssertTrue(try journal.load().isEmpty)
         XCTAssertNil(successor.postTask, "the cleared text was posted")
+    }
+
+    /// The owner empties the old session's composer during the Mac's
+    /// connect while the new session's own post of "hi" is still unanswered;
+    /// that post gets its 404 only after `finish` (review round 5, item 1):
+    /// the text stays gone, with no notice of either kind and nothing in
+    /// the journal.
+    func testTextClearedOnTheOldSessionStaysGoneWhenTheNewPostFailsAfterTheSwap() async throws {
+        let (session, store) = try makeSession()
+        let (successor, newPut) = try await swapWithTheNewPostInFlight(session, store: store) {
+            session.setDraft("")
+        }
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        newPut.answer(status: 404, body: notFound)
+        await until("the new session handled its 404") { successor.postTask == nil }
+
+        XCTAssertEqual(successor.draft, "", "the cleared text came back")
+        XCTAssertNil(successor.notice, "a notice offers the cleared text")
+        XCTAssertTrue(try journal.load().isEmpty, "the cleared entry is back in the journal")
+        XCTAssertTrue(successor.posts.isEmpty, "the new session holds the cleared entry")
+    }
+
+    /// The same, but the owner sends "hi" from the old session instead
+    /// (review round 5, item 1): after the new post's late 404 the text is
+    /// not offered again, the journal holds only the sent message, and
+    /// maxd received that message once. The new session was still on A,
+    /// so it leaves A with the plain notice, which offers no text.
+    func testTextSentFromTheOldSessionStaysSentWhenTheNewPostFailsAfterTheSwap() async throws {
+        let (session, store) = try makeSession()
+        let (successor, newPut) = try await swapWithTheNewPostInFlight(session, store: store) {
+            let sending = Task { await session.send(spoken: false, language: "en") }
+            try await self.held("POST /v1/conversations").answer(HeldEngine.conversationJSON("N"))
+            await self.settle(sending, "the old session's send ended")
+        }
+        let journal = try XCTUnwrap(session.pendingStore)
+
+        newPut.answer(status: 404, body: notFound)
+        try await held("GET /v1/conversations").answer("[]")
+        await until("the new session handled its 404") { successor.postTask == nil }
+
+        XCTAssertEqual(successor.draft, "", "the sent text came back")
+        XCTAssertEqual(successor.notice, .chatDeletedElsewhere, "a notice offers the sent text")
+        XCTAssertNil(successor.openConversationID)
+        XCTAssertEqual(try journal.load().map(\.conversationID), ["N"], "the sent entry is back in the journal")
+        XCTAssertTrue(successor.posts.isEmpty, "the new session holds an entry to post")
+        let sent = try XCTUnwrap(journal.load().first)
+        XCTAssertEqual(sent.text, "hi")
+        try await assertPostedOnce(sent, from: session)
+    }
+
+    /// The old session could not save the recovered mark of "hi", so the
+    /// new session loads it unmarked; the owner empties the old composer
+    /// during the Mac's connect (review round 5, item 2): the new session
+    /// never posts the entry, and the text stays gone.
+    func testAnUnmarkedEntryClearedDuringTheMacConnectIsNotPosted() async throws {
+        let (session, store) = try makeSession()
+        let (post, put) = try await sendHeld("hi", from: session)
+        let journal = try XCTUnwrap(session.pendingStore)
+        try lockJournal(journal)
+        put.answer(status: 404, body: notFound)
+        await until("the session recovered the text") { session.draft == "hi" && session.postTask == nil }
+        try unlockJournal(journal)
+        XCTAssertEqual(try journal.load().map(\.isRecovered), [false])
+        answerEveryVersionCheck()
+
+        let successor = try await replaceAsMac(session, store: store) { successor in
+            await self.until("the start read the journal") { successor.posts.contains { $0.id == post.id } }
+            session.dismissNotice()
+            session.setDraft("")
+        }
+        successor.setForegroundActive(true)
+
+        XCTAssertNil(successor.postTask, "the cleared entry was posted")
+        XCTAssertFalse(successor.posts.contains { $0.id == post.id }, "the new session holds the cleared entry")
+        XCTAssertTrue(try journal.load().isEmpty)
+        XCTAssertEqual(successor.draft, "")
+        XCTAssertNil(successor.notice)
     }
 
     /// The Mac's swap where the old session's post of "hi" and then the new
@@ -184,6 +264,41 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
             session.dismissNotice()
             try await ownerActs()
         }
+    }
+
+    /// The Mac's swap where the old session's post of "hi" gets the 404 and
+    /// recovers it while the new session's post of it is still unanswered;
+    /// the old session's notice is dismissed, then `ownerActs` runs on it
+    /// before the connect returns. Returns the new session and its post.
+    private func swapWithTheNewPostInFlight(
+        _ session: ChatSession, store: ChatCacheStore, ownerActs: @escaping () async throws -> Void
+    ) async throws -> (ChatSession, HeldRequest) {
+        let (post, put) = try await sendHeld("hi", from: session)
+        answerEveryVersionCheck()
+        var newPut: HeldRequest?
+        let successor = try await replaceAsMac(session, store: store) { successor in
+            try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
+            try await self.answerMessages("A")
+            await self.until("the new session opened A") { successor.openConversationID == "A" }
+            put.answer(status: 404, body: self.notFound)
+            await self.until("the old session recovered the text") { session.draft == "hi" }
+            newPut = try await self.held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+            session.dismissNotice()
+            try await ownerActs()
+        }
+        let journal = try XCTUnwrap(session.pendingStore)
+        XCTAssertEqual(successor.draft, "", "before the new session's 404")
+        XCTAssertEqual(try journal.load().map(\.id).contains(post.id), false, "before the new session's 404")
+        return (successor, try XCTUnwrap(newPut))
+    }
+
+    /// maxd received this entry's post once, from the old session that
+    /// sent it, and no second post of it is waiting.
+    private func assertPostedOnce(_ entry: PendingChatSend, from session: ChatSession) async throws {
+        let key = "PUT /v1/conversations/\(entry.conversationID)/messages/\(entry.id.uuidString)"
+        _ = try await held(key)
+        XCTAssertNotNil(session.postTask, "the post maxd received is not the old session's")
+        XCTAssertFalse(requests.hasArrived(key), "the sent message was posted twice")
     }
 
     // MARK: - Helpers

@@ -171,7 +171,6 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
         try await assertCache(store, holds: "A", texts: ["from A"], after: session)
     }
 
-
     /// The owner empties the new session's still empty composer while the
     /// replacement starts on iOS (review round 4, item 4): the handed-over
     /// text keeps its journal entry, so a kill after the start still finds
