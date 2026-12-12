@@ -1,0 +1,10 @@
+{
+  "name": "browser_screenshot",
+  "description": "Take a PNG of the run's tab as it looks now, to show the owner or to see a chart, canvas or image the page text does not describe. It gives no refs: read and act on pages with browser_look.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "title": "_NoArguments",
+    "type": "object"
+  }
+}

@@ -1,6 +1,6 @@
 """Small CDP helpers for the browser live view.
 
-The hub in ``maxd.live.browser`` owns capture; these are the raw calls
+``maxd.live.browser_capture`` owns capture; these are the raw calls
 behind its screencast start, stop and teardown.
 """
 

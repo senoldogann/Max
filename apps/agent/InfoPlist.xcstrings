@@ -33,6 +33,38 @@
         }
       }
     },
+    "NSCalendarsFullAccessUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max reads your calendar when you ask about your schedule."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programını sorduğunda Max takvimini okur."
+          }
+        }
+      }
+    },
+    "NSRemindersFullAccessUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max reads your reminders when you ask what is still open."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hâlâ açık olanları sorduğunda Max hatırlatıcılarını okur."
+          }
+        }
+      }
+    },
     "NSScreenCaptureUsageDescription" : {
       "localizations" : {
         "en" : {

@@ -2,8 +2,9 @@
 
 - **Desktop:** accessibility snapshot with stable refs, a full view capped at 8,500 characters on every look,
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks. A locked screen or sleeping display
-  fails desktop runs fast with that reason; browser-only runs continue. A skeleton view for dense windows and diffs
-  between looks are **planned**: their pure functions are in `desktop/view/`, but `desktop_look` does not use them.
+  fails desktop runs fast with that reason; browser-only runs continue. The skeleton view for dense windows exists
+  in `desktop/view/skeleton.py`, the diff between looks in `desktop/view/diff.py` and a search of the view in
+  `desktop/view/render.py`, but no tool uses them yet.
 
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view, by accessibility actions and

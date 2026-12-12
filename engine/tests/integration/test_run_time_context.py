@@ -18,6 +18,7 @@ import pytest
 from maxd.api.run_execute import owner_prompt
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
@@ -60,6 +61,7 @@ def _launcher(settings: Settings, provider: _RecordingProvider) -> RunLauncher:
         RUN_LIMITS,
         partial(datetime.fromisoformat, _NOW.isoformat()),
         None,
+        disabled_keep_awake(),
     )
 
 

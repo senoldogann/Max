@@ -44,7 +44,7 @@ struct ScheduleEditorSheet: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .accessibilityAddTraits(.isHeader)
                     promptCard
-                    ScheduleTimingCard(draft: $draft)
+                    ScheduleTimingCard(draft: $draft, timeZone: timeZone)
                     notes
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -70,6 +70,14 @@ struct ScheduleEditorSheet: View {
 
     private var title: LocalizedStringResource {
         schedule == nil ? localized("New schedule") : localized("Edit schedule")
+    }
+
+    /// The zone this schedule's times are read and written in: its own for a
+    /// stored one, so the row and the editor name the same hour, and this
+    /// device's for a new one (task 306). A stored zone this build cannot
+    /// read falls back to this device's.
+    private var timeZone: TimeZone {
+        schedule.flatMap(scheduleTimeZone) ?? .current
     }
 
     @ToolbarContentBuilder
@@ -139,13 +147,13 @@ struct ScheduleEditorSheet: View {
     /// A new schedule needs a complete draft; an edit also needs a change.
     private var canSave: Bool {
         if let schedule {
-            return draft.patch(for: schedule, now: .now, timeZone: .current) != nil
+            return draft.patch(for: schedule, now: .now, timeZone: timeZone) != nil
         }
-        return draft.spec(now: .now, timeZone: .current) != nil
+        return draft.spec(now: .now, timeZone: timeZone) != nil
     }
 
     private func save() {
-        let zone = TimeZone.current
+        let zone = timeZone
         if let schedule {
             guard let patch = draft.patch(for: schedule, now: .now, timeZone: zone) else { return }
             run { await session.update(schedule, patch: patch) }

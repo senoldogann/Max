@@ -23,6 +23,7 @@ from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RUN_LIMITS, RunKind, RunLimits, timed_out_message
 from maxd.api.text_job import TextJob
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
@@ -106,6 +107,7 @@ def _launcher(
         limits,
         SystemClock().now,
         tabs,
+        disabled_keep_awake(),
     )
 
 

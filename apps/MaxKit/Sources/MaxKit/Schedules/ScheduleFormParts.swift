@@ -62,13 +62,33 @@ struct ScheduleFormDivider: View {
     }
 }
 
-/// The seven weekdays as equal chips in the calendar's week order; each
-/// one toggles, and a chosen one is filled with the ink of the owner's
-/// bubble. An unchosen chip sits inset in the card's page color,
+/// How the weekday chips lay out for a text size: one row of short names
+/// at the default sizes, and wrapped full names at the accessibility
+/// sizes, where a short name no longer fits a chip and read as "…"
+/// (task 306). The rule is pure so a test can pin it without a screen.
+public enum ScheduleWeekdayChipLayout: Equatable, Sendable {
+    /// One row of short names, the editor's default.
+    case singleRow
+    /// One full name per line, down the card.
+    case verticalList
+
+    public static func forTextSize(_ size: DynamicTypeSize) -> ScheduleWeekdayChipLayout {
+        size.isAccessibilitySize ? .verticalList : .singleRow
+    }
+}
+
+/// The seven weekdays as chips in the calendar's week order; each one
+/// toggles, and a chosen one is filled with the ink of the owner's bubble.
+/// An unchosen chip sits inset in the card's page color,
 /// `groupedBackground`: `surfaceMuted` is the card's own color in dark
 /// mode, so a chip filled with it would vanish there.
+///
+/// At the accessibility text sizes the chips go down the card one per
+/// line with the full day names, so every day stays readable and tappable
+/// where a single row of short names truncated to "…".
 struct WeekdayChips: View {
     @Binding var selection: Set<Int>
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The chip's fill: the owner's ink when chosen, else the page color.
     static func fill(chosen: Bool) -> MaxTheme.ColorToken {
@@ -76,30 +96,56 @@ struct WeekdayChips: View {
     }
 
     var body: some View {
-        HStack(spacing: ScheduleFormMetrics.chipSpacing) {
-            ForEach(scheduleWeekdays(calendar: .current, locale: .current)) { day in
-                let chosen = selection.contains(day.cronValue)
-                Button {
-                    if chosen {
-                        selection.remove(day.cronValue)
-                    } else {
-                        selection.insert(day.cronValue)
-                    }
-                } label: {
-                    MaxTheme.verbatim(day.shortName, style: .namePill, color: chosen ? .background : .textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-                        .background(
-                            Self.fill(chosen: chosen).color,
-                            in: Capsule()
-                        )
-                        .contentShape(Capsule())
+        switch ScheduleWeekdayChipLayout.forTextSize(dynamicTypeSize) {
+        case .singleRow:
+            HStack(spacing: ScheduleFormMetrics.chipSpacing) {
+                ForEach(days) { day in
+                    chip(day, name: day.shortName, wraps: false)
                 }
-                .buttonStyle(MaxPressedOpacityStyle())
-                .accessibilityAddTraits(chosen ? [.isSelected] : [])
+            }
+        case .verticalList:
+            VStack(alignment: .leading, spacing: ScheduleFormMetrics.chipSpacing) {
+                ForEach(days) { day in
+                    chip(day, name: day.fullName, wraps: true)
+                }
             }
         }
+    }
+
+    private var days: [ScheduleWeekday] {
+        scheduleWeekdays(calendar: .current, locale: .current)
+    }
+
+    /// One chip. In the single row a name never wraps and shrinks a little
+    /// if it must; in the vertical list the full name may take two lines
+    /// and the chip grows with it, so nothing is cut.
+    private func chip(_ day: ScheduleWeekday, name: String, wraps: Bool) -> some View {
+        let chosen = selection.contains(day.cronValue)
+        return Button {
+            if chosen {
+                selection.remove(day.cronValue)
+            } else {
+                selection.insert(day.cronValue)
+            }
+        } label: {
+            MaxTheme.verbatim(name, style: .namePill, color: chosen ? .background : .textPrimary)
+                .lineLimit(wraps ? nil : 1)
+                .minimumScaleFactor(wraps ? 1 : 0.8)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, wraps ? MaxTheme.Spacing.screenMargin : 0)
+                .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
+                .background(
+                    Self.fill(chosen: chosen).color,
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(MaxPressedOpacityStyle())
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+        // The day's number rather than its word, so a test or a screenshot
+        // in another language still names the same chip.
+        .accessibilityIdentifier("weekday-chip-\(day.cronValue)")
     }
 }
 

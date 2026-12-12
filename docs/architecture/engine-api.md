@@ -249,7 +249,8 @@ docs/              architecture.md, architecture/, design.md, research/
 Ported (adapted, split into files under 400 lines): browser snapshot pipeline (`snapshot.py`, 778), the parts of
 `driver.py` and `session.py` that launch, act, settle and screencast, cookie import (`chrome_import.py`, 355;
 not wired, see Browser), payment guard (`payment_guard.py`, 358), desktop accessibility, views, input, screen
-state and live (`ax.py`, `views.py`, `input.py`, `screen.py`, `live.py`), the Claude Code stream adapter (the
+state and live (`ax.py`, `views.py`, `input.py`, `screen.py`, `live.py`; the skeleton, diff and search views are
+not wired, see Desktop), the Claude Code stream adapter (the
 core of `claude_code/run.py`), APNs (`notify/apns.py`). Expected total about 9,000 lines before splitting.
 Left behind: roadmap and item machinery, the web UI, Tauri, other providers and
 runtimes, campaign and bot systems, custom merge and test tooling.

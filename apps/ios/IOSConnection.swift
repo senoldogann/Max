@@ -179,6 +179,23 @@ enum IOSConnection {
     }
 }
 
+extension IOSConnection {
+    /// The connection as the key a sheet follows, from MaxKit: a live one
+    /// with its token, one that is only away, or one only the owner can
+    /// bring back. A reconnect to the same engine still reads as a change
+    /// once it was away.
+    var key: ConnectionKey {
+        switch self {
+        case .connected(_, let token):
+            return ConnectionKey(phase: .connected, token: token)
+        case .offline:
+            return ConnectionKey(phase: .offline, token: nil)
+        case .unpaired, .unavailable:
+            return ConnectionKey(phase: .closed, token: nil)
+        }
+    }
+}
+
 /// A button under the unavailable message: its title, whether its attempt
 /// is running, and what it does.
 struct IOSUnavailableButton {

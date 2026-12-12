@@ -54,7 +54,10 @@ public struct SchedulesScreen: View {
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await session.load() }
-        .task { await session.loadIfStale(now: .now) }
+        // Keyed on the session, so a reconnect's fresh session loads its
+        // rows instead of leaving the empty state until a pull to refresh
+        // (task 304). An unchanged session still loads once.
+        .task(id: ObjectIdentifier(session)) { await session.loadIfStale(now: .now) }
         .sheet(item: $editor, onDismiss: session.clearSheetFailure) { target in
             ScheduleEditorSheet(session: session, schedule: target.schedule)
         }

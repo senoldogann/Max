@@ -7012,6 +7012,22 @@
           }
         }
       }
+    },
+    "Scroll to the latest message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to the latest message"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son mesaja git"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

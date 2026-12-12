@@ -11,6 +11,7 @@ from typing import cast
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RunLimits
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.json_types import JsonObject
 from maxd.notify.notifier import drain
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
@@ -137,6 +138,7 @@ def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
             ),
             lambda: DUE,
             None,
+            disabled_keep_awake(),
         )
         schedule = fixture.schedules.create(
             ScheduleSpec(prompt=PROMPT, kind="once", run_at=DUE, approval_mode="full_auto"),

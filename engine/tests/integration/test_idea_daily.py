@@ -13,6 +13,7 @@ import pytest
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.ideas.routine import morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -55,7 +56,17 @@ def _generation(settings: Settings, provider: _Provider, zone: str) -> IdeaGener
         IdeaStore(settings.data_dir / "ideas.json"),
         files,
         GoalStore(settings.database_path),
-        RunLauncher(settings, provider, _ready, None, broker, RUN_LIMITS, SystemClock().now, None),
+        RunLauncher(
+            settings,
+            provider,
+            _ready,
+            None,
+            broker,
+            RUN_LIMITS,
+            SystemClock().now,
+            None,
+            disabled_keep_awake(),
+        ),
         SystemClock(),
         partial(str, zone),
         partial(str, "tr-TR"),

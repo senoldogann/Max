@@ -25,6 +25,8 @@
   while the owner held control) are refused with `error [view_before_release]` until the run looks again; a
   `browser_screenshot` counts as a look. The state is per run, in
   memory, and dropped when the run ends; it does not stop another run from using the desktop.
+  The engine accepts these control messages, but neither app sends them yet: MaxKit's `LiveControlMessage` has
+  no control case, so there is no take-control button on the phone or the Mac.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
