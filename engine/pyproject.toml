@@ -53,10 +53,23 @@ allowed-confusables = ["ı", "’"]
 [tool.basedpyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
-include = ["src", "tests"]
+include = [
+    "src",
+    "tests",
+    # The upgrade smoke's seed scripts (task 364): standard library only,
+    # run under the installed engine's Python against the old build too.
+    "scripts/seed_upgrade_data.py",
+    "scripts/upgrade_checks.py",
+    "scripts/upgrade_client.py",
+    "scripts/upgrade_data.py",
+    "scripts/upgrade_ideas.py",
+    "scripts/upgrade_json.py",
+    "scripts/upgrade_manifest.py",
+]
 # src is listed because setting extraPaths drops its implicit default; tests/ lets tests
-# import shared doubles as `support.<module>` (pytest pythonpath below).
-extraPaths = ["src", "tests"]
+# import shared doubles as `support.<module>` (pytest pythonpath below); scripts/ lets the
+# seed scripts import each other by bare name, as they run.
+extraPaths = ["src", "tests", "scripts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
