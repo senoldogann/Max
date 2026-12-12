@@ -252,7 +252,10 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
-  "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. A cookie
+  "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. Max's
+  Chrome uses the real macOS Keychain key (`Chrome Safe Storage`): the launch drops Playwright's default
+  `--use-mock-keychain` and `--password-store=basic` switches, so the profile's cookies are not encrypted
+  with the public mock key and copied owner cookies decrypt under the shared key. A cookie
   import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
   Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
   does not attach to the owner's running Chrome: runs stay in Max's own profile, one tab per run under the
