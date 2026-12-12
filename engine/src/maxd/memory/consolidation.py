@@ -79,21 +79,20 @@ def tidy_event(event: StreamEvent) -> StreamEvent | None:
     return event
 
 
-def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -> Path | None:
+def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -> None:
     """Keep a private copy of one file's ``snapshot``; only the latest
     ``BACKUP_LIMIT`` copies of that file stay.
 
     A snapshot equal to the newest copy is not copied again, so repeated
     writes cannot rotate distinct older copies out with duplicates. Two
     copies in the same microsecond take the next free name, so a quick second
-    write is never refused for its backup's name. Returns the copy written,
-    or None when the newest copy already held the snapshot.
+    write is never refused for its backup's name.
     """
     directory.mkdir(mode=0o700, exist_ok=True)
     stem = _BACKUP_STEM[file]
     existing = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
     if existing and existing[-1].read_bytes() == snapshot:
-        return None
+        return
     stamp = now.astimezone(UTC)
     while True:
         destination = directory / f"{stem}-{stamp.strftime('%Y%m%dT%H%M%S.%fZ')}.md"
@@ -113,7 +112,6 @@ def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -
     backups = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
     for old in backups[:-BACKUP_LIMIT]:
         old.unlink()
-    return destination
 
 
 class MemoryConsolidation:
@@ -133,7 +131,7 @@ class MemoryConsolidation:
         self._snapshot: bytes | None = None
         self._active: asyncio.Task[None] | None = None
         self._launch: Launch | None = None
-        self._refuse: Callable[[], None] | None = None
+        self._refuse: Callable[[], None] = lambda: None  # replaced by start_with
         self._last_finished: datetime | None = None
         self._wrote = False
         self._recheck: asyncio.TimerHandle | None = None
@@ -142,7 +140,7 @@ class MemoryConsolidation:
         self,
         launch: Launch,
         last_finished: datetime | None,
-        refuse: Callable[[], None] | None = None,
+        refuse: Callable[[], None],
     ) -> None:
         self._last_finished = last_finished
         self._launch = launch
@@ -190,17 +188,15 @@ class MemoryConsolidation:
             remaining = (self._last_finished + self._cooldown - now).total_seconds()
             self._arm_recheck(remaining)
             return
-        backup: Path | None = None
         try:
             # The launcher's refusal comes before the backup, so a tidy
             # refused during shutdown leaves no copy behind (and rotates
             # no older copy out for one).
-            if self._refuse is not None:
-                self._refuse()
+            self._refuse()
             snapshot = self._files.snapshot("memory").data
             if len(snapshot) <= MEMORY_BUDGET_BYTES:
                 return
-            backup = back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
+            back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
             self._snapshot = snapshot
             self._wrote = False
             task = launch(snapshot.decode("utf-8"))
@@ -208,9 +204,6 @@ class MemoryConsolidation:
             task.add_done_callback(self._finished)
         except EngineClosing:
             # Shutdown has begun: nothing started, and nothing to recheck.
-            # A backup written before the refusal landed goes away again.
-            if backup is not None:
-                backup.unlink(missing_ok=True)
             self._snapshot = None
             _LOG.info("memory_consolidation_skipped_closing")
         except Exception:

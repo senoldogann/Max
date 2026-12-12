@@ -10,7 +10,6 @@ Real SQLite; the failing claim is the real one behind a counter.
 import asyncio
 import logging
 import sqlite3
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -19,12 +18,10 @@ from pytest import MonkeyPatch
 from maxd.api import run_launch
 from maxd.api.run_limits import RunLimits
 from maxd.providers.base import Error
-from maxd.schedules.due import DueSlot
-from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
-from maxd.store import ConversationStore, Message, Run, RunStore
+from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import accept_chat_message
-from maxd.store.goals import ScheduleStore
+from support.queue_errors import LogEvent
 from support.run_stop import (
     HeldProvider,
     run_events,
@@ -72,21 +69,6 @@ class FlakyChatClaim:
             return original(path, claimed)
 
         monkeypatch.setattr(run_launch, "claim_next_chat_message", flaky)
-
-
-class LogEvent(logging.Handler):
-    """Sets an event when a record with ``message`` is logged."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(level=logging.DEBUG)
-        self._message = message
-        self.seen = asyncio.Event()
-        self.records: list[logging.LogRecord] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        if record.getMessage() == self._message:
-            self.records.append(record)
-            self.seen.set()
 
 
 def _terminal_count(settings: Settings, run_id: str) -> int:
@@ -189,7 +171,7 @@ def test_a_stop_whose_advance_fails_still_reports_stopped(
     asyncio.run(scenario())
 
 
-def _limits(retries: tuple[float, ...], scheduled_concurrency: int = 2) -> RunLimits:
+def _limits(retries: tuple[float, ...], scheduled_concurrency: int) -> RunLimits:
     return RunLimits(
         chat_seconds=60,
         scheduled_seconds=60,
@@ -206,7 +188,7 @@ def test_an_advance_that_keeps_failing_gives_up_once_the_schedule_is_used(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         provider = HeldProvider({"first"}, False, False)
-        launcher = stop_launcher(settings, provider, _limits((0.0, 0.0)), None)
+        launcher = stop_launcher(settings, provider, _limits((0.0, 0.0), 2), None)
         # Every claim after the two admissions fails: the done callback's
         # and both retries.
         claims = FlakyClaim(monkeypatch, frozenset({3, 4, 5}))
@@ -244,7 +226,7 @@ def test_close_cancels_a_pending_advance_retry(tmp_path: Path, monkeypatch: Monk
         settings = stop_settings(tmp_path)
         provider = HeldProvider({"first"}, False, False)
         # The retry is an hour out, so only close can end it.
-        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         retried = LogEvent("chat_advance_retry")
         logger = logging.getLogger("maxd.api.chat_advance")
         logger.addHandler(retried)
@@ -277,7 +259,7 @@ def test_stop_all_drops_the_pending_retry_of_a_chat_it_could_not_stop(
         settings = stop_settings(tmp_path)
         provider = HeldProvider({"waiting"}, False, False)
         # The retry is an hour out, so only stop-all can end it.
-        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         waiting = accept_chat_message(
             settings.database_path, chat.id, "waiting", settings.provider, None
@@ -316,7 +298,7 @@ def test_a_defect_in_the_advance_is_raised_not_retried(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         provider = HeldProvider(set(), False, False)
-        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         waiting = accept_chat_message(
             settings.database_path, chat.id, "waiting", settings.provider, None
@@ -332,184 +314,6 @@ def test_a_defect_in_the_advance_is_raised_not_retried(
                 launcher.resume_queue()
             assert launcher.advances.retrying() == frozenset()
         finally:
-            await launcher.close()
-
-    asyncio.run(scenario())
-
-
-class FlakyInterrupt:
-    """Makes the first ``failures`` end writes of one run raise ``database is locked``."""
-
-    def __init__(self, monkeypatch: MonkeyPatch, run_id: str, failures: int) -> None:
-        self.calls = 0
-        self._run_id = run_id
-        self._failures = failures
-        original = RunStore.try_interrupt_run
-
-        def flaky(store: RunStore, ended: str, message: str) -> bool:
-            if ended == self._run_id:
-                self.calls += 1
-                if self.calls <= self._failures:
-                    raise sqlite3.OperationalError("database is locked")
-            return original(store, ended, message)
-
-        monkeypatch.setattr(RunStore, "try_interrupt_run", flaky)
-
-
-def _break_first_history_read(monkeypatch: MonkeyPatch) -> None:
-    """The first claimed start fails reading its history, as in task 411's review."""
-    original = ConversationStore.list_messages
-
-    def broken(store: ConversationStore, conversation_id: str) -> list[Message]:
-        monkeypatch.setattr(ConversationStore, "list_messages", original)
-        raise sqlite3.OperationalError("cannot read after claim")
-
-    monkeypatch.setattr(ConversationStore, "list_messages", broken)
-
-
-def test_a_failed_start_whose_end_write_fails_is_ended_by_a_retry(
-    tmp_path: Path, monkeypatch: MonkeyPatch
-) -> None:
-    """Task 471 item 1: the end write is retried, so the chat is not stuck."""
-
-    async def scenario() -> None:
-        settings = stop_settings(tmp_path)
-        provider = HeldProvider(set(), False, False)
-        chat = ConversationStore(settings.database_path).create_conversation("chat")
-        first = accept_chat_message(
-            settings.database_path, chat.id, "first", settings.provider, None
-        )
-        second = accept_chat_message(
-            settings.database_path, chat.id, "second", settings.provider, None
-        )
-        assert first is not None and second is not None
-        launcher = stop_launcher(settings, provider, _limits((0.0, 0.0, 0.0)), None)
-        _break_first_history_read(monkeypatch)
-        interrupt = FlakyInterrupt(monkeypatch, first, failures=2)
-        try:
-            launcher.resume_queue()
-            await asyncio.wait_for(provider.completed("second").wait(), HANG_GUARD_SECONDS)
-            await asyncio.gather(*launcher.tasks, return_exceptions=True)
-            assert interrupt.calls == 3
-            assert _status(settings, first) == "error"
-            assert run_events(settings, first) == [("error", "interrupted")]
-            assert _terminal_count(settings, first) == 1
-            assert run_events(settings, second)[-1] == ("done", None)
-            assert provider.prompts == ["second"]
-        finally:
-            provider.release_all()
-            await launcher.close()
-
-    asyncio.run(scenario())
-
-
-def test_a_failed_start_that_cannot_be_ended_is_logged_once_with_its_run_id(
-    tmp_path: Path, monkeypatch: MonkeyPatch
-) -> None:
-    """Task 471 item 1: the bounded schedule gives up with one error log."""
-
-    async def scenario() -> None:
-        settings = stop_settings(tmp_path)
-        provider = HeldProvider(set(), False, False)
-        chat = ConversationStore(settings.database_path).create_conversation("chat")
-        first = accept_chat_message(
-            settings.database_path, chat.id, "first", settings.provider, None
-        )
-        second = accept_chat_message(
-            settings.database_path, chat.id, "second", settings.provider, None
-        )
-        assert first is not None and second is not None
-        launcher = stop_launcher(settings, provider, _limits((0.0, 0.0)), None)
-        _break_first_history_read(monkeypatch)
-        interrupt = FlakyInterrupt(monkeypatch, first, failures=99)
-        failed = LogEvent("chat_failed_start_end_failed")
-        logger = logging.getLogger("maxd.api.chat_advance")
-        logger.addHandler(failed)
-        try:
-            launcher.resume_queue()
-            await asyncio.wait_for(failed.seen.wait(), HANG_GUARD_SECONDS)
-            # The first write plus both retries of the bounded schedule.
-            assert interrupt.calls == 3
-            assert len(failed.records) == 1
-            assert failed.records[0].__dict__["run_id"] == first
-            assert _status(settings, first) == "running"
-            assert _status(settings, second) == "queued"
-            assert provider.prompts == []
-        finally:
-            logger.removeHandler(failed)
-            provider.release_all()
-            await launcher.close()
-
-    asyncio.run(scenario())
-
-
-def test_a_waiting_chats_error_still_drains_the_scheduled_queue_and_retries(
-    tmp_path: Path, monkeypatch: MonkeyPatch
-) -> None:
-    """Task 471 item 2: ``waiting_chats`` failing skips neither drain nor chat."""
-
-    async def scenario() -> None:
-        settings = stop_settings(tmp_path)
-        provider = HeldProvider({"scheduled one"}, False, False)
-        launcher = stop_launcher(settings, provider, _limits((0.0, 0.0, 0.0), 1), None)
-        now = datetime.now(UTC)
-        due = now + timedelta(minutes=5)
-        schedules = ScheduleStore(settings.database_path)
-        one = schedules.create(
-            ScheduleSpec(
-                prompt="scheduled one", kind="once", run_at=due, approval_mode="full_auto"
-            ),
-            now,
-        )
-        two = schedules.create(
-            ScheduleSpec(
-                prompt="scheduled two", kind="once", run_at=due, approval_mode="full_auto"
-            ),
-            now,
-        )
-        waiting_calls = 0
-        original_waiting = run_launch.waiting_chats
-
-        def flaky_waiting(path: Path) -> list[str]:
-            nonlocal waiting_calls
-            waiting_calls += 1
-            if waiting_calls % 2 == 1:
-                raise sqlite3.OperationalError("database is locked")
-            return original_waiting(path)
-
-        monkeypatch.setattr(run_launch, "waiting_chats", flaky_waiting)
-        try:
-            launcher.scheduled(DueSlot(one, due))
-            await asyncio.wait_for(provider.started("scheduled one").wait(), HANG_GUARD_SECONDS)
-            # The one scheduled place is taken, so this slot waits its turn.
-            launcher.scheduled(DueSlot(two, due))
-            chat = ConversationStore(settings.database_path).create_conversation("chat")
-            queued = accept_chat_message(
-                settings.database_path, chat.id, "queued", settings.provider, None
-            )
-            assert queued is not None
-            in_flight = [run.id for run in RunStore(settings.database_path).list_in_flight()]
-            # Stop everything ends the scheduled run while the queue is
-            # paused, so only its resume can drain the waiting slot; the
-            # waiting-chats read of that resume fails once.
-            stopped = await launcher.stop_all()
-            assert stopped == in_flight
-            await asyncio.wait_for(provider.completed("scheduled two").wait(), HANG_GUARD_SECONDS)
-            await asyncio.gather(*launcher.tasks, return_exceptions=True)
-            assert waiting_calls == 2
-            # The same read failing in a plain resume is retried too, and
-            # the waiting chat then starts with no outside event.
-            later = accept_chat_message(
-                settings.database_path, chat.id, "later", settings.provider, None
-            )
-            assert later is not None
-            launcher.resume_queue()
-            await asyncio.wait_for(provider.completed("later").wait(), HANG_GUARD_SECONDS)
-            await asyncio.gather(*launcher.tasks, return_exceptions=True)
-            assert waiting_calls == 4
-            assert run_events(settings, later)[-1] == ("done", None)
-        finally:
-            provider.release_all()
             await launcher.close()
 
     asyncio.run(scenario())

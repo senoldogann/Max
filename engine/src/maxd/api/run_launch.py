@@ -56,10 +56,6 @@ logger = logging.getLogger(__name__)
 class QueuedStartFailed(Exception):
     """A claim failed to spawn; its run is interrupted or that write is retrying."""
 
-    def __init__(self, end_pending: bool) -> None:
-        super().__init__("the claimed run could not start")
-        self.end_pending = end_pending
-
 
 class StopAllIncomplete(Exception):
     """Stop-all stopped every run it could; these runs' stops failed."""
@@ -245,7 +241,7 @@ class RunLauncher:
             held = frozenset(run.conversation_id for run, _ in failed)
             for conversation_id in held:
                 self.advances.cancel(conversation_id)
-            self._resume_queue_except(held)
+            self._resume_queue_except(held, 1)
         if failed:
             raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped
@@ -410,10 +406,9 @@ class RunLauncher:
                     "chat_run_start_failed",
                     extra={"run_id": run.id, "error_type": type(error.__cause__).__name__},
                 )
-                if error.end_pending:
-                    # The row is still ``running`` until the retried end
-                    # write lands; that retry advances the chat then.
-                    return
+                # While the end write is still retrying the row stays
+                # ``running``, so the next claim refuses and the loop
+                # ends; the retry that ends the row advances the chat.
                 continue
             return
 
@@ -421,11 +416,11 @@ class RunLauncher:
         try:
             self._start_queued_chat(run)
         except Exception as error:
-            ended = self.advances.end_failed_start(run.id, run.conversation_id)
-            raise QueuedStartFailed(end_pending=not ended) from error
+            self.advances.end_failed_start(run.id, run.conversation_id)
+            raise QueuedStartFailed from error
 
-    def _end_failed_start(self, run_id: str) -> bool:
-        return RunStore(self.settings.database_path).try_interrupt_run(
+    def _end_failed_start(self, run_id: str) -> None:
+        _ = RunStore(self.settings.database_path).try_interrupt_run(
             run_id, "maxd could not start this reply"
         )
 
@@ -453,9 +448,9 @@ class RunLauncher:
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
-        self._resume_queue_except(frozenset())
+        self._resume_queue_except(frozenset(), 1)
 
-    def _resume_queue_except(self, held: frozenset[str], attempt: int = 1) -> None:
+    def _resume_queue_except(self, held: frozenset[str], attempt: int) -> None:
         """Advance every waiting chat not in ``held``, then drain the scheduled queue.
 
         A store error listing the waiting chats retries the chat part on

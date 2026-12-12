@@ -127,7 +127,11 @@ def test_callers_treat_a_closing_engine_as_not_started(tmp_path: Path) -> None:
         access = RunToolAccess(
             "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
         )
-        consolidation.start_with(lambda snapshot: launcher.consolidate(access, snapshot), None)
+        consolidation.start_with(
+            lambda snapshot: launcher.consolidate(access, snapshot),
+            None,
+            launcher.refuse_when_closing,
+        )
         records = _Records()
         root = logging.getLogger("maxd")
         root.addHandler(records)

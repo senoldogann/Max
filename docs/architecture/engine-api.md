@@ -178,17 +178,24 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
   If one run cannot be stopped, every other run is still stopped, the request answers 500, and that run's
-  chat starts none of its waiting messages by itself: they wait until that run is stopped, the owner sends
-  that chat another message (the oldest waiting message starts first) or maxd restarts. A stop-everything
+  chat starts none of its waiting messages by itself. While that run is still running, a message the owner
+  sends that chat queues behind it; the waiting messages move when that run is stopped or maxd restarts.
+  If the run that could not be stopped is itself a waiting message, the owner's next message to that chat
+  starts the oldest waiting message first. A stop-everything
   request is cancelled only when maxd shuts down while it runs (requests still running two seconds into a
   shutdown are cancelled; a client that disconnects or times out cancels nothing, and the clients do not
   retry it). Its remaining stops then finish before the shutdown does, as if it had not been cancelled: no
   waiting message of a chat in its snapshot starts, then or after the restart. Only the answer is lost, and
   a stop that fails is logged. A queue advance that
   fails on a transient store error (locked, busy, I/O) is tried again after 1, 5 and 15 seconds, then logged
-  as `chat_advance_failed`; the same schedule retries ending a claimed run whose start failed (logged as
-  `chat_failed_start_end_failed` with its run id when it still cannot be ended) and listing the waiting chats
-  when the queue resumes, and that resume drains the scheduled queue whatever its chat part did.
+  as `chat_advance_failed`; the same schedule retries ending a claimed run whose start failed and listing
+  the waiting chats when the queue resumes, and that resume drains the scheduled queue whatever its chat
+  part did, with a chat held back by a failed stop everything staying held across resume retries. If stop
+  everything held a chat whose failed start's end write is still retrying, that retry still ends the row
+  but starts none of the chat's waiting messages: they then wait for the owner's next message (the oldest
+  waiting message first), a stop or a restart. A claimed run that still cannot be ended is logged as
+  `chat_failed_start_end_failed` with its run id; its chat then moves only when the owner stops that run
+  by hand or maxd restarts, because a next message queues behind the still-running row.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a

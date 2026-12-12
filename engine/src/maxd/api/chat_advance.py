@@ -7,8 +7,6 @@ from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-type _StoreError = sqlite3.OperationalError | OSError
-
 
 class ChatAdvances:
     """Runs queue advances for the callers no client retries for.
@@ -27,8 +25,12 @@ class ChatAdvances:
     The same schedule retries two neighbours of an advance. Ending a
     claimed run whose start failed (``end_failed_start``): the row stays
     ``running`` with no task behind it until the end write lands, and the
-    claim cannot pass it, so a retry that ends it advances the chat; a
-    row that still cannot be ended is logged once as
+    claim cannot pass it, so a retry that ends it advances the chat,
+    unless stop everything has since held the chat back (``cancel``):
+    the retry still ends the row, because cancelling it would leave the
+    row ``running`` with no task and no way for the next message to
+    start anything, but it does not advance the held chat. A row that
+    still cannot be ended is logged once as
     ``chat_failed_start_end_failed`` with its run id. And listing the
     waiting chats in ``resume_queue`` (``resume_failed``): the retry
     re-runs the resume with the chats the first call held back, so a
@@ -36,11 +38,13 @@ class ChatAdvances:
 
     At most one retry is pending per conversation, per failed start and
     for the resume; a later advance failure while one is pending leaves
-    it in place. A retry while the launcher is paused starts nothing,
-    because ``advance`` checks the pause itself; ``cancel`` drops one
-    chat's pending retries and holds it back from a pending resume
-    (stop everything uses it for a chat whose stop failed) and ``close``
-    cancels every pending retry.
+    it in place, and a later resume failure replaces the pending resume
+    retry while keeping every chat either failure held back. A retry
+    while the launcher is paused starts nothing, because ``advance``
+    checks the pause itself; ``cancel`` drops one chat's pending advance
+    retry, holds it back from a pending resume and marks its pending
+    end retry held (stop everything uses it for a chat whose stop
+    failed) and ``close`` cancels every pending retry.
 
     Only a transient store error is retried: ``sqlite3.OperationalError``
     (locked, busy, disk) and ``OSError``. Any other error is a defect and
@@ -51,13 +55,14 @@ class ChatAdvances:
         self,
         advance: Callable[[str], None],
         delays: tuple[float, ...],
-        end_failed_start: Callable[[str], bool],
+        end_failed_start: Callable[[str], None],
     ) -> None:
         self._advance = advance
         self._delays = delays
         self._end_failed_start = end_failed_start
         self._pending: dict[str, asyncio.TimerHandle] = {}
-        self._end_pending: dict[str, tuple[str, asyncio.TimerHandle]] = {}
+        # run id -> (conversation id, timer, advance the chat once ended)
+        self._end_pending: dict[str, tuple[str, asyncio.TimerHandle, bool]] = {}
         self._resume_pending: asyncio.TimerHandle | None = None
         self._resume_held: frozenset[str] = frozenset()
         self._resume: Callable[[frozenset[str], int], None] | None = None
@@ -67,33 +72,37 @@ class ChatAdvances:
         if conversation_id not in self._pending:
             self._attempt(conversation_id, 1)
 
-    def end_failed_start(self, run_id: str, conversation_id: str) -> bool:
-        """End a claimed run that never started; False while a retry is pending.
+    def end_failed_start(self, run_id: str, conversation_id: str) -> None:
+        """End a claimed run that never started, retrying a store error.
 
         The first write happens now, so the common case ends the row
         before the caller moves on. A transient failure schedules the
         write again on the bounded schedule instead of leaving the row
-        ``running`` for a restart to recover.
+        ``running`` for a restart to recover; while it is pending the
+        row is still ``running``, so the claim cannot pass it and the
+        chat's waiting messages stay queued behind it.
         """
-        return self._attempt_end(run_id, conversation_id, 1)
+        _ = self._attempt_end(run_id, conversation_id, 1, True)
 
     def resume_failed(
         self,
         held: frozenset[str],
         resume: Callable[[frozenset[str], int], None],
         attempt: int,
-        error: _StoreError,
+        error: sqlite3.OperationalError | OSError,
     ) -> None:
         """Schedule ``resume`` again after its waiting-chats read failed.
 
         The caller still drains the scheduled queue for this attempt;
         only the chat part waits for the retry. A resume that fails
-        while an earlier retry is pending replaces it: its ``held`` set
-        is the latest word on which chats must not start.
+        while an earlier retry is pending replaces it, but a chat either
+        failure held back stays held: a later plain resume must not
+        un-hold a chat stop everything could not stop.
         """
         if self._resume_pending is not None:
             self._resume_pending.cancel()
             self._resume_pending = None
+            held = held | self._resume_held
         fields = {"attempt": attempt, "error_type": type(error).__name__}
         delay = self._delay(attempt)
         if delay is None:
@@ -117,14 +126,21 @@ class ChatAdvances:
         return frozenset(self._pending)
 
     def cancel(self, conversation_id: str) -> None:
-        """Drop the pending retries of ``conversation_id``, if there are any."""
+        """Hold ``conversation_id`` back: its waiting messages start none
+        by themselves.
+
+        The pending advance retry is dropped and the chat joins a
+        pending resume retry's held set. A pending end retry is kept,
+        because it is the only thing that will end its ``running`` row
+        short of a hand stop or a restart, but it is marked held so
+        ending the row does not advance the chat.
+        """
         handle = self._pending.pop(conversation_id, None)
         if handle is not None:
             handle.cancel()
-        for run_id, (chat, end_handle) in list(self._end_pending.items()):
+        for run_id, (chat, end_handle, _advance) in list(self._end_pending.items()):
             if chat == conversation_id:
-                end_handle.cancel()
-                del self._end_pending[run_id]
+                self._end_pending[run_id] = (chat, end_handle, False)
         if self._resume_pending is not None:
             self._resume_held = self._resume_held | {conversation_id}
 
@@ -133,7 +149,7 @@ class ChatAdvances:
         for handle in self._pending.values():
             handle.cancel()
         self._pending.clear()
-        for _chat, handle in self._end_pending.values():
+        for _chat, handle, _advance in self._end_pending.values():
             handle.cancel()
         self._end_pending.clear()
         self.resume_succeeded()
@@ -154,7 +170,9 @@ class ChatAdvances:
         except (sqlite3.OperationalError, OSError) as error:
             self._failed(conversation_id, attempt, error)
 
-    def _failed(self, conversation_id: str, attempt: int, error: _StoreError) -> None:
+    def _failed(
+        self, conversation_id: str, attempt: int, error: sqlite3.OperationalError | OSError
+    ) -> None:
         fields = {
             "conversation_id": conversation_id,
             "attempt": attempt,
@@ -170,15 +188,23 @@ class ChatAdvances:
         )
 
     def _retry_end(self, run_id: str, conversation_id: str, attempt: int) -> None:
-        del self._end_pending[run_id]
-        if self._attempt_end(run_id, conversation_id, attempt):
-            # The row is ended (or a stop ended it first); the next
-            # waiting message may claim the chat now.
+        _chat, _handle, advance = self._end_pending.pop(run_id)
+        if self._attempt_end(run_id, conversation_id, attempt, advance) and advance:
+            # The row is ended (or a stop ended it first) and the chat
+            # is not held, so the next waiting message may claim it now.
+            # A held chat's waiting messages start none by themselves:
+            # they wait for the owner's next message, a stop or a restart.
             self.advance(conversation_id)
 
-    def _attempt_end(self, run_id: str, conversation_id: str, attempt: int) -> bool:
+    def _attempt_end(self, run_id: str, conversation_id: str, attempt: int, advance: bool) -> bool:
+        """Try the end write once; False only while a retry is pending.
+
+        True covers both the write landing and the schedule running
+        out: either way no retry is left, and on exhaustion the row
+        stays ``running`` for a hand stop of that run or a restart.
+        """
         try:
-            _ = self._end_failed_start(run_id)
+            self._end_failed_start(run_id)
         except (sqlite3.OperationalError, OSError) as error:
             fields = {
                 "run_id": run_id,
@@ -194,7 +220,7 @@ class ChatAdvances:
             handle = asyncio.get_running_loop().call_later(
                 delay, self._retry_end, run_id, conversation_id, attempt + 1
             )
-            self._end_pending[run_id] = (conversation_id, handle)
+            self._end_pending[run_id] = (conversation_id, handle, advance)
             return False
         return True
 
