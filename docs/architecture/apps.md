@@ -27,8 +27,13 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   (`Install refused: engine schema N is older than database schema M` in `engine-install.log`), the running
   engine is left alone, and later launches of the same app re-check that receipt without preparing again.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
-  database version with the old engine stopped) and removes it once the health verdict is in. Restarting
-  Max resumes verification after an interrupted switch, and discards a marker whose switch never happened.
+  database version with the old engine stopped, and the backup's name) and removes it once the health verdict
+  is in. A failed verdict first rewrites the marker as rolling back; then, with MaxAgent stopped, the database
+  goes back and must report the recorded version, the previous tree goes back (or a failed first install is
+  taken away), and the marker is removed last. Each step is judged from what is on disk, so a rollback cut off
+  at any point is finished at the next launch before anything else; a failed or unverified restore is shown
+  to the owner and keeps the marker and the backup. Restarting Max resumes verification after an interrupted
+  switch, and discards a marker whose switch never happened.
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is

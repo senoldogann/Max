@@ -60,6 +60,31 @@ final class EngineInstallLayoutTests: XCTestCase {
         XCTAssertNil(layout.build)
     }
 
+    /// Task 347: a second rollback after the first had finished swapped the failed tree back in,
+    /// so a rollback cut off after the tree step could not simply be repeated.
+    func testRepeatingARollbackLeavesThePreviousTreeInPlace() throws {
+        let layout = try makeLayout()
+        try layout.activate(stage(layout, build: "1"))
+        try layout.finish()
+        try layout.activate(stage(layout, build: "2"))
+
+        XCTAssertTrue(try layout.rollback())
+        XCTAssertTrue(try EngineInstallLayout(root: layout.root).rollback())
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertFalse(layout.isPending)
+    }
+
+    func testRepeatingAFirstInstallRollbackLeavesNothingBehind() throws {
+        let layout = try makeLayout()
+        try layout.activate(stage(layout, build: "1"))
+
+        XCTAssertFalse(try layout.rollback())
+        XCTAssertFalse(try layout.rollback())
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: layout.root.path)
+            .filter { $0.hasPrefix(".engine-discard-") || $0 == "engine" }
+        XCTAssertEqual(leftovers, [])
+    }
+
     func testDanglingDevelopmentSymlinkIsNeverReplaced() throws {
         let layout = try makeLayout()
         let target = layout.root.appendingPathComponent("missing-checkout")

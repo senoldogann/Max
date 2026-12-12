@@ -27,11 +27,19 @@ public struct EngineInstallLayout: Sendable {
     public var build: String? { build(in: engine) }
     public var isPending: Bool { FileManager.default.fileExists(atPath: pending(in: engine).path) }
 
-    public var databaseBackup: URL? {
+    public var databaseBackup: URL? { databaseBackupName.flatMap(databaseBackup(named:)) }
+
+    /// The backup file name the installed tree's receipt records, when it is one the updater writes.
+    public var databaseBackupName: String? {
         guard let name = try? String(contentsOf: backupReceipt(in: engine), encoding: .utf8),
-              name.hasPrefix("maxd-"), name.hasSuffix(".sqlite3"),
-              !name.contains("/")
+              databaseBackup(named: name) != nil
         else { return nil }
+        return name
+    }
+
+    /// Only a name the updater writes resolves, and only inside `backups/`.
+    public func databaseBackup(named name: String) -> URL? {
+        guard name.hasPrefix("maxd-"), name.hasSuffix(".sqlite3"), !name.contains("/") else { return nil }
         return root.appendingPathComponent("backups").appendingPathComponent(name)
     }
 
@@ -83,14 +91,22 @@ public struct EngineInstallLayout: Sendable {
         try removeIfPresent(backup)
     }
 
+    /// Puts the previous tree back in place of the pending one, or takes a pending first
+    /// install away. Only a pending tree is touched, so repeating it after an interruption, or
+    /// after it finished, changes nothing. Returns whether an engine tree is in place.
     public func rollback() throws -> Bool {
         try recoverBackup()
-        if FileManager.default.fileExists(atPath: backup.path) {
-            try exchangeEngineDirectories(backup, engine)
-            return true
+        if isPending {
+            if FileManager.default.fileExists(atPath: backup.path) {
+                try exchangeEngineDirectories(backup, engine)
+            } else {
+                // One rename takes the tree away; a partly deleted tree is never left at `engine`.
+                let discarded = root.appendingPathComponent(".engine-discard-" + UUID().uuidString)
+                try FileManager.default.moveItem(at: engine, to: discarded)
+                try FileManager.default.removeItem(at: discarded)
+            }
         }
-        try removeIfPresent(engine)
-        return false
+        return FileManager.default.fileExists(atPath: engine.path)
     }
 
     private func build(in directory: URL) -> String? {

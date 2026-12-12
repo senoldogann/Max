@@ -35,7 +35,9 @@ public struct EngineDatabaseRestore: Sendable {
                 atPath: live.path + suffix, toPath: replaced.appendingPathComponent(live.lastPathComponent + suffix).path
             )
         }
-        for suffix in present {
+        // The main file goes last: while it is missing the restore reads as not done and runs
+        // again from the backup, so an interruption never leaves its WAL behind in the stage.
+        for suffix in present.reversed() {
             try files.moveItem(
                 atPath: stage.appendingPathComponent(live.lastPathComponent + suffix).path, toPath: live.path + suffix
             )
