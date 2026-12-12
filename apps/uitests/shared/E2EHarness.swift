@@ -14,44 +14,58 @@ import XCTest
 @MainActor
 enum E2EHarness {
 
-    /// Turkish labels the tests look for. Each one is the `tr` value of a
-    /// string that already ships in a String Catalog; the English key is in
-    /// the comment so a catalog rename is easy to trace.
-    enum Label {
-        /// Composer field, MaxKit "Message".
-        static let composer = "Mesaj"
-        /// Composer send button, MaxKit "Send".
-        static let send = "Gönder"
-        /// iOS tab chat destination and the chat activity rows name, "Chat".
-        static let mainChat = "Ana sohbet"
-        /// Mac sidebar chat destination, "sidebar.chat".
-        static let sidebarChat = "Sohbet"
-        /// Sidebar activity destination, "Activity".
-        static let activity = "Etkinlik"
-        /// Activity toolbar button, MaxKit "Refresh".
-        static let refresh = "Yenile"
-        /// Activity empty state title, MaxKit "No activity yet".
-        static let activityEmpty = "Henüz etkinlik yok"
-        /// Approvals panel section for pending approvals, "Waiting for you".
-        static let waitingForYou = "Seni bekliyor"
-        /// Approvals panel allow button, "Allow".
-        static let allow = "İzin ver"
-        /// Read-only history line, MaxKit "Can’t reach Max on your Mac. …".
-        static let notReachable = "Max’e ulaşılamıyor"
-        /// Composer mic button when idle, "Record a voice message".
-        static let record = "Sesli mesaj kaydet"
-        /// Approvals inspector segment (Mac) and profile segment (iOS), "Approvals".
-        static let approvals = "Onaylar"
-        /// Mac toolbar inspector toggle while the inspector is closed, "Show panel".
-        static let showPanel = "Paneli göster"
-        /// Profile button, "Open the profile".
-        static let openProfile = "Profili aç"
-        /// Profile close button, "Close the profile".
-        static let closeProfile = "Profili kapat"
-        /// Drawer button, "Open the menu".
-        static let openMenu = "Menüyü aç"
-        /// Drawer new-chat button, "Start a new chat".
-        static let startNewChat = "Yeni sohbet başlat"
+    /// Accessibility identifiers of the controls the tests drive, so a
+    /// lookup never depends on a localized label. Each one is set next to
+    /// its control in the app; the file is in the comment.
+    enum ID {
+        /// Composer field (MaxKit `Composer`).
+        static let composer = "chat-composer-field"
+        /// Composer send button (MaxKit `Composer`).
+        static let send = "chat-composer-send"
+        /// Composer mic button while idle (MaxKit `Composer`).
+        static let record = "chat-composer-record"
+        /// The read-only history line under the composer (MaxKit `ChatScreenParts`).
+        static let offlineNotice = "chat-offline-notice"
+        /// Approval card in the chat (MaxKit `ApprovalCard`).
+        static let approvalCardTitle = "approval-card-title"
+        static let approvalCardAllow = "approval-card-allow"
+        static let approvalCardDeny = "approval-card-deny"
+        /// Activity toolbar refresh, empty state and rows (MaxKit `ActivityScreen`).
+        static let activityRefresh = "activity-refresh"
+        static let activityEmpty = "activity-empty"
+        static let activityRow = "activity-row"
+        static let activityApprovalRow = "activity-row-approval"
+        /// The action of a full-area state, such as Try again (MaxKit `MaxStateView`).
+        static let stateAction = "state-action"
+        /// The sentence and the action of a one-line failure (MaxKit `MaxInlineError`).
+        static let inlineErrorMessage = "inline-error-message"
+        static let inlineErrorAction = "inline-error-action"
+        /// Mac sidebar destination rows, by `Destination` raw value (`MacSidebar`).
+        static func sidebar(_ destination: String) -> String { "sidebar-\(destination)" }
+        /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView+Columns`).
+        static let showInspector = "inspector-show"
+        /// Mac inspector Approvals segment (`MacInspector`).
+        static let inspectorApprovals = "inspector-segment-approvals"
+        /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
+        static let approvalRowSummary = "approval-row-summary"
+        static let approvalRowAllow = "approval-row-allow"
+        /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
+        static let openMenu = "chrome-open-menu"
+        static let openProfile = "chrome-context"
+        /// iOS profile: its Approvals segment and its close button.
+        static let profileApprovals = "profile-segment-approvals"
+        static let closeProfile = "profile-close"
+        /// iOS drawer: new chat, settings and the destination rows (`DrawerView`).
+        static let newChat = "drawer-new-chat"
+        static let openSettings = "drawer-open-settings"
+        static func drawerTab(_ destination: String) -> String { "drawer-tab-\(destination)" }
+        /// The ask-first switch, on the Mac inspector and the iOS profile.
+        static let askFirstSwitch = "ask-first-switch"
+    }
+
+    /// The first element anywhere in `app` with `identifier`.
+    static func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
     }
 
     /// The reply `apps/uitests/fixtures/chat-reply.json` scripts. Keep the
@@ -129,13 +143,13 @@ enum E2EHarness {
     }
 
     #if os(macOS)
-        /// Clicks a Mac sidebar destination by its Turkish title. Each row
-        /// is a plain button labelled with its title (`MacDestinationRow`).
-        static func openSidebarDestination(_ title: String, in app: XCUIApplication) {
-            let row = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        /// Clicks a Mac sidebar destination by its `Destination` raw value,
+        /// such as "ideas": each row is a plain button (`MacDestinationRow`).
+        static func openSidebarDestination(_ destination: String, in app: XCUIApplication) {
+            let row = app.buttons[ID.sidebar(destination)].firstMatch
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
-                "sidebar row '\(title)' not found. Accessibility tree:\n\(app.debugDescription)"
+                "sidebar row '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
             )
             activate(row)
         }
@@ -147,10 +161,8 @@ enum E2EHarness {
         #if os(macOS)
             app.typeKey("n", modifierFlags: .command)
         #else
-            let menu = app.buttons[Label.openMenu].firstMatch
-            XCTAssertTrue(menu.waitForExistence(timeout: 20), "no menu button")
-            activate(menu)
-            let newChat = app.buttons[Label.startNewChat].firstMatch
+            openDrawer(in: app)
+            let newChat = app.buttons[ID.newChat].firstMatch
             XCTAssertTrue(newChat.waitForExistence(timeout: 10), "no new chat button")
             activate(newChat)
         #endif
@@ -164,16 +176,17 @@ enum E2EHarness {
     static func turnOnAskFirst(in app: XCUIApplication) {
         startNewChat(in: app)
         #if os(macOS)
-            let opener = app.buttons[Label.showPanel].firstMatch
+            let opener = app.buttons[ID.showInspector].firstMatch
+            let segment = app.buttons[ID.inspectorApprovals].firstMatch
         #else
-            let opener = app.buttons[Label.openProfile].firstMatch
+            let opener = app.buttons[ID.openProfile].firstMatch
+            let segment = app.buttons[ID.profileApprovals].firstMatch
         #endif
         XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         activate(opener)
-        let segment = app.buttons[Label.approvals].firstMatch
         XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
         activate(segment)
-        let toggle = app.descendants(matching: .any)["ask-first-switch"].firstMatch
+        let toggle = element(ID.askFirstSwitch, in: app)
         XCTAssertTrue(
             toggle.waitForExistence(timeout: 10),
             "no ask-first switch. Accessibility tree:\n\(app.debugDescription)"
@@ -192,16 +205,16 @@ enum E2EHarness {
             "ask-first switch did not turn on. Accessibility tree:\n\(app.debugDescription)"
         )
         #if os(iOS)
-            activate(app.buttons[Label.closeProfile].firstMatch)
+            activate(app.buttons[ID.closeProfile].firstMatch)
         #endif
     }
 
     /// The composer field. A vertical-axis `TextField` surfaces as a text
-    /// field or a text view depending on platform, so match either by label.
+    /// field or a text view depending on platform, so match either.
     static func composer(in app: XCUIApplication) -> XCUIElement {
         let predicate = NSPredicate(
-            format: "label == %@ AND (elementType == %d OR elementType == %d)",
-            Label.composer,
+            format: "identifier == %@ AND (elementType == %d OR elementType == %d)",
+            ID.composer,
             Int(XCUIElement.ElementType.textField.rawValue),
             Int(XCUIElement.ElementType.textView.rawValue)
         )
@@ -210,11 +223,12 @@ enum E2EHarness {
 
     /// The text typed into the composer. An empty iOS text field reports
     /// its placeholder as its value (CI run of the recover test on the
-    /// iOS Simulator), so a value equal to the placeholder reads as empty.
+    /// iOS Simulator), so a value equal to the placeholder, or to the
+    /// field's own label, which is its placeholder text, reads as empty.
     static func composerText(in app: XCUIApplication) -> String {
         let field = composer(in: app)
         let value = field.value as? String ?? ""
-        return value == field.placeholderValue || value == Label.composer ? "" : value
+        return value == field.placeholderValue || value == field.label ? "" : value
     }
 
     /// The first element whose accessibility label contains `text`.
@@ -244,19 +258,30 @@ enum E2EHarness {
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
-    /// The cached-history line under the composer. The Mac caption carries
-    /// its text as the value and the iOS one as the label (Simulator run
-    /// of the recover test), so match either; no sidebar row in this
-    /// phase can hold it.
+    /// The cached-history line under the composer.
     static func notReachableElement(in app: XCUIApplication) -> XCUIElement {
-        app.staticTexts
-            .matching(
-                NSPredicate(
-                    format: "label CONTAINS %@ OR value CONTAINS %@",
-                    Label.notReachable, Label.notReachable
-                )
-            ).firstMatch
+        element(ID.offlineNotice, in: app)
     }
+
+    #if os(iOS)
+        /// Opens the drawer from the chrome's menu button.
+        static func openDrawer(in app: XCUIApplication) {
+            let menu = app.buttons[ID.openMenu].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 20), "no menu button")
+            activate(menu)
+        }
+
+        /// Opens Settings from the drawer's settings button.
+        static func openSettingsFromDrawer(in app: XCUIApplication) {
+            openDrawer(in: app)
+            let settings = app.buttons[ID.openSettings].firstMatch
+            XCTAssertTrue(
+                settings.waitForExistence(timeout: 10),
+                "the drawer has no settings button. Accessibility tree:\n\(app.debugDescription)"
+            )
+            activate(settings)
+        }
+    #endif
 
     /// POSTs one signal to the script's listener: run-ui-tests.sh serves
     /// POST /signal/<name> on 127.0.0.1:8772 and writes the signal file
@@ -301,14 +326,14 @@ enum E2EHarness {
         let composer = composer(in: app)
         XCTAssertTrue(
             composer.waitForExistence(timeout: 20),
-            "composer '\(Label.composer)' did not appear; is maxd running on the "
+            "composer '\(ID.composer)' did not appear; is maxd running on the "
                 + "MAX_DATA_DIR the runner passed?"
         )
         activate(composer)
         composer.typeText(outgoingText)
 
-        let send = app.buttons[Label.send]
-        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button '\(Label.send)' missing")
+        let send = app.buttons[ID.send]
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button '\(ID.send)' missing")
         activate(send)
 
         let reply = element(containingLabel: expectedReplyText, in: app)

@@ -9,9 +9,6 @@ import XCTest
 /// so no phase of its own is needed. See `apps/uitests/README.md`.
 final class MaxIOSReportUITests: XCTestCase {
 
-    /// The drawer's settings button, the `tr` value of "Open settings".
-    private static let openSettings = "Ayarları aç"
-
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -24,7 +21,7 @@ final class MaxIOSReportUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
-        openSettingsFromDrawer(in: app)
+        E2EHarness.openSettingsFromDrawer(in: app)
 
         let row = app.descendants(matching: .any)["settings-row-report-problem"]
             .firstMatch
@@ -76,20 +73,5 @@ final class MaxIOSReportUITests: XCTestCase {
             XCTWaiter.wait(for: [dismissed], timeout: 10), .completed,
             "the report sheet stayed up after Send"
         )
-    }
-
-    /// Opens the drawer and its settings button.
-    @MainActor
-    private func openSettingsFromDrawer(in app: XCUIApplication) {
-        let menu = app.buttons[E2EHarness.Label.openMenu].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "no drawer button")
-        E2EHarness.activate(menu)
-        let settings = app.buttons[Self.openSettings].firstMatch
-        XCTAssertTrue(
-            settings.waitForExistence(timeout: 10),
-            "the drawer has no settings button. "
-                + "Accessibility tree:\n\(app.debugDescription)"
-        )
-        E2EHarness.activate(settings)
     }
 }

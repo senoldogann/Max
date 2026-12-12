@@ -1,17 +1,15 @@
 import XCTest
 
 /// Mac problem-report flow (task 170) against a real local maxd:
-/// Help → Sorun Bildir…, type a note, Send, and the test maxd
+/// Help → Report a Problem…, type a note, Send, and the test maxd
 /// stores it. The stored note is asserted through the shared
 /// `ReportStore` helper, the same one the iPhone report test uses.
 /// Runs in the shared chat phase: the note is unique per run, so
 /// no phase of its own is needed. See `apps/uitests/README.md`.
 final class MaxMacReportUITests: XCTestCase {
 
-    /// The system Help menu's Turkish title, and the `tr` value of
-    /// "Report a Problem…" in the Mac String Catalog.
-    private static let helpMenu = "Yardım"
-    private static let reportItem = "Sorun Bildir…"
+    /// The Help menu's "Report a Problem…" item (`ReportProblemMenuItem`).
+    private static let reportItem = "help-report-problem"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -26,10 +24,14 @@ final class MaxMacReportUITests: XCTestCase {
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
 
-        let help = app.menuBars.menuBarItems[Self.helpMenu].firstMatch
+        // The Help menu bar item has no identifier of its own: it is the
+        // one whose menu holds the report item.
+        let help = app.menuBarItems
+            .containing(.menuItem, identifier: Self.reportItem)
+            .firstMatch
         XCTAssertTrue(
             help.waitForExistence(timeout: 10),
-            "no Help menu. Accessibility tree:\n\(app.debugDescription)"
+            "no menu bar item holds '\(Self.reportItem)'. Accessibility tree:\n\(app.debugDescription)"
         )
         E2EHarness.activate(help)
         let item = app.menuItems[Self.reportItem].firstMatch

@@ -13,28 +13,23 @@ import XCTest
 /// The fixture's batch is the minimum the engine accepts (three ideas):
 /// one chat idea, one schedule idea and one chat idea to hide. Keep
 /// the titles and whys below in step with the fixture. Unlike Mac, an
-/// iOS row offers "Gizle" on a long press instead of a right click.
+/// iOS row offers "Hide" on a long press instead of a right click.
 final class MaxIOSIdeasUITests: XCTestCase {
 
-    /// Turkish labels, each the `tr` value of a shipped string; the
-    /// English key is in the comment so a catalog rename is easy to trace.
-    private enum Label {
-        /// Tab bar chat destination, "Chat".
-        static let chat = "Ana sohbet"
-        /// Tab bar ideas destination, "Ideas".
-        static let ideas = "Fikirler"
-        /// Tab bar feed destination, "Feed".
-        static let feed = "Akış"
+    /// Identifiers of the controls these flows use (`IdeasScreen`,
+    /// `FeedScreen`); the destinations go by `Destination` raw value.
+    private enum ID {
+        static let chat = "chat"
+        static let ideas = "ideas"
+        static let feed = "feed"
         /// Ideas header button, "New ideas".
-        static let newIdeas = "Yeni fikirler"
-        /// Failure retry button, "Try again".
-        static let tryAgain = "Tekrar dene"
-        /// Ideas empty state title, "No ideas yet".
-        static let ideasEmpty = "Henüz fikir yok"
-        /// Feed empty state title, "Nothing finished yet".
-        static let feedEmpty = "Henüz biten iş yok"
+        static let newIdeas = "ideas-new"
+        /// Ideas empty state, "No ideas yet".
+        static let ideasEmpty = "ideas-empty"
+        /// Feed empty state, "Nothing finished yet".
+        static let feedEmpty = "feed-empty"
         /// Idea row context menu item, "Hide".
-        static let hide = "Gizle"
+        static let hide = "idea-hide"
     }
 
     /// Fixture idea titles and the words the flows look for.
@@ -71,36 +66,36 @@ final class MaxIOSIdeasUITests: XCTestCase {
         )
         E2EHarness.startNewChat(in: app)
 
-        openTab(Label.ideas, in: app)
-        assertTextExists(Label.ideasEmpty, in: app)
+        openTab(ID.ideas, in: app)
+        E2EHarness.assertExists(ID.ideasEmpty, in: app)
 
         // Failure path first, while the list is still empty: the failed
         // run shows as one line under the title with Try again, above the
         // empty state. Try again reloads the list; a new generation run is
-        // "Yeni fikirler".
-        activateButton(Label.newIdeas, in: app)
-        assertTextExists(Fixture.refreshError, in: app)
+        // "New ideas".
+        activateButton(ID.newIdeas, in: app)
+        E2EHarness.assertInlineError(Fixture.refreshError, in: app)
         XCTAssertTrue(
-            app.buttons[Label.tryAgain].waitForExistence(timeout: 15),
-            "error state has no '\(Label.tryAgain)' button"
+            app.buttons[E2EHarness.ID.inlineErrorAction].waitForExistence(timeout: 15),
+            "the refresh error has no Try again button"
         )
 
-        activateButton(Label.newIdeas, in: app)
+        activateButton(ID.newIdeas, in: app)
         for title in [Fixture.chatTitle, Fixture.scheduleTitle, Fixture.dismissedTitle] {
             assertTextExists(title, in: app)
         }
 
-        // A long press offers "Gizle", which hides the idea.
+        // A long press offers "Hide", which hides the idea.
         ideaRow(Fixture.dismissedTitle, in: app).press(forDuration: 1.0)
-        activateButton(Label.hide, in: app)
+        activateButton(ID.hide, in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
 
-        openTab(Label.chat, in: app)
+        openTab(ID.chat, in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 10),
-            "composer did not return with Ana sohbet"
+            "composer did not return with the chat"
         )
-        openTab(Label.ideas, in: app)
+        openTab(ID.ideas, in: app)
         assertTextExists(Fixture.chatTitle, in: app)
         assertTextExists(Fixture.scheduleTitle, in: app)
         XCTAssertFalse(
@@ -120,7 +115,7 @@ final class MaxIOSIdeasUITests: XCTestCase {
         E2EHarness.activate(ideaRow(Fixture.chatTitle, in: app))
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
-            "tapping the chat idea did not open Ana sohbet"
+            "tapping the chat idea did not open the chat"
         )
         assertComposerContains(Fixture.chatTitle + "\n" + Fixture.chatWhy, in: app)
         XCTAssertFalse(
@@ -129,7 +124,7 @@ final class MaxIOSIdeasUITests: XCTestCase {
         )
 
         // The taken idea is gone; a second idea joins the draft on a new line.
-        openTab(Label.ideas, in: app)
+        openTab(ID.ideas, in: app)
         assertTextGone(Fixture.chatTitle, in: app)
         E2EHarness.activate(ideaRow(Fixture.scheduleTitle, in: app))
         assertComposerContains(Fixture.chatWhy + "\n" + Fixture.scheduleTitle, in: app)
@@ -146,8 +141,8 @@ final class MaxIOSIdeasUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        openTab(Label.feed, in: app)
-        assertTextExists(Label.feedEmpty, in: app)
+        openTab(ID.feed, in: app)
+        E2EHarness.assertExists(ID.feedEmpty, in: app)
     }
 
     // MARK: - Helpers
@@ -164,18 +159,17 @@ final class MaxIOSIdeasUITests: XCTestCase {
         return try E2EHarness.requireDataDirectory()
     }
 
-    /// Taps a tab by its Turkish title. The tabs are icon-only with the
-    /// title kept as the accessibility label.
+    /// Opens a destination by its `Destination` raw value through the
+    /// drawer's row for it: the tab bar's buttons take no identifier.
     @MainActor
-    private func openTab(_ title: String, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons[title].firstMatch
-        if tab.waitForExistence(timeout: 10) {
-            E2EHarness.activate(tab)
-            return
-        }
-        let button = app.buttons[title].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "tab '\(title)' not found")
-        E2EHarness.activate(button)
+    private func openTab(_ destination: String, in app: XCUIApplication) {
+        E2EHarness.openDrawer(in: app)
+        let row = app.buttons[E2EHarness.ID.drawerTab(destination)].firstMatch
+        XCTAssertTrue(
+            row.waitForExistence(timeout: 10),
+            "the drawer has no '\(destination)' row. Accessibility tree:\n\(app.debugDescription)"
+        )
+        E2EHarness.activate(row)
     }
 
     /// The first element whose label or value contains `text`.
@@ -230,9 +224,9 @@ final class MaxIOSIdeasUITests: XCTestCase {
     }
 
     @MainActor
-    private func activateButton(_ label: String, in app: XCUIApplication) {
-        let button = app.buttons[label].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 15), "button '\(label)' not found")
+    private func activateButton(_ identifier: String, in app: XCUIApplication) {
+        let button = app.buttons[identifier].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "button '\(identifier)' not found")
         E2EHarness.activate(button)
     }
 

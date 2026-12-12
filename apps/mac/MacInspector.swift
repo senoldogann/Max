@@ -106,5 +106,6 @@ struct MacInspectorSegments: View {
         .help(panel.title)
         .accessibilityLabel(panel.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("inspector-segment-\(panel.rawValue)")
     }
 }

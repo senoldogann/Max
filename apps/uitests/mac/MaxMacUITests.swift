@@ -43,16 +43,16 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        E2EHarness.openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openSidebarDestination("activity", in: app)
         assertActivityLoaded(in: app)
 
-        E2EHarness.openSidebarDestination(E2EHarness.Label.sidebarChat, in: app)
+        E2EHarness.openSidebarDestination("chat", in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 10),
             "composer did not return with Sohbet"
         )
 
-        E2EHarness.openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openSidebarDestination("activity", in: app)
         assertActivityLoaded(in: app)
     }
 
@@ -75,29 +75,23 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        E2EHarness.openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openSidebarDestination("activity", in: app)
         assertActivityLoaded(in: app)
 
-        // The row shows the localized waiting detail ("Onayınızı
-        // bekliyor: …", MaxKit "Waiting for your approval: %@"); its
-        // accessibility label contains it, and the row is a button that
-        // opens the approval.
-        let row = app.buttons
-            .matching(NSPredicate(format: "label CONTAINS %@", "Onayını bekliyor"))
-            .firstMatch
+        // A row that carries an approval ("Waiting for your approval: …")
+        // is a button that opens the approval.
+        let row = app.buttons[E2EHarness.ID.activityApprovalRow].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "waiting activity row not found")
         E2EHarness.activate(row)
 
-        // The Onaylar inspector opens on the chat: its pending section and
-        // the allow button are the proof, not the toolbar button (which is
-        // present whether the panel is open or not).
-        let waiting = E2EHarness.element(
-            containingLabel: E2EHarness.Label.waitingForYou, in: app
-        )
-        XCTAssertTrue(waiting.waitForExistence(timeout: 15), "Onaylar panel did not open")
+        // The Approvals inspector opens on the chat: its pending row and
+        // the row's allow button are the proof, not the toolbar button
+        // (which is present whether the panel is open or not).
+        let waiting = E2EHarness.element(E2EHarness.ID.approvalRowSummary, in: app)
+        XCTAssertTrue(waiting.waitForExistence(timeout: 15), "Approvals panel did not open")
         XCTAssertTrue(
-            app.buttons[E2EHarness.Label.allow].waitForExistence(timeout: 5),
-            "pending approval row has no '\(E2EHarness.Label.allow)' button"
+            app.buttons[E2EHarness.ID.approvalRowAllow].waitForExistence(timeout: 5),
+            "pending approval row has no Allow button"
         )
     }
 
@@ -106,22 +100,20 @@ final class MaxMacUITests: XCTestCase {
     /// Activity has loaded when its refresh button is up and the column
     /// shows the empty state or at least one row. A failed load shows an
     /// error line instead of either, so this fails rather than passing on
-    /// the toolbar alone. Every row carries the `activity-row` identifier,
-    /// so a row counts whatever its words say (the main chat is no longer
-    /// named on its rows).
+    /// the toolbar alone. Every row carries an `activity-row` identifier,
+    /// so a row counts whatever its words say.
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
         XCTAssertTrue(
-            app.buttons[E2EHarness.Label.refresh].waitForExistence(timeout: 15),
-            "Etkinlik toolbar '\(E2EHarness.Label.refresh)' did not appear"
+            app.buttons[E2EHarness.ID.activityRefresh].waitForExistence(timeout: 15),
+            "Activity toolbar refresh button did not appear"
         )
-        // On macOS a plain SwiftUI Text exposes its string as the
-        // accessibility value, not the label.
         let predicate = NSPredicate(
-            format: "label == %@ OR value == %@ OR identifier == %@",
-            E2EHarness.Label.activityEmpty,
-            E2EHarness.Label.activityEmpty,
-            "activity-row"
+            format: "identifier IN %@",
+            [
+                E2EHarness.ID.activityEmpty, E2EHarness.ID.activityRow,
+                E2EHarness.ID.activityApprovalRow,
+            ]
         )
         let loaded = app.descendants(matching: .any).matching(predicate).firstMatch
         if !loaded.waitForExistence(timeout: 15) {

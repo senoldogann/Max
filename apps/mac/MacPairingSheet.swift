@@ -34,6 +34,7 @@ struct MacPairingSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("pairing-sheet-done")
             }
         }
         .padding(24)
@@ -80,6 +81,7 @@ struct MacPairingSheet: View {
         VStack(spacing: 12) {
             MaxTheme.text("Pairing needs Tailscale on this Mac.", style: .rowSubtitle)
                 .multilineTextAlignment(.center)
+                .accessibilityIdentifier("pairing-needs-tailscale")
             if let url = Self.tailscaleDownload {
                 Button("Get Tailscale") {
                     openURL(url)

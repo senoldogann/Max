@@ -19,15 +19,8 @@ import XCTest
 /// test skips.
 final class MaxMacStoppedUITests: XCTestCase {
 
-    /// Turkish labels, each the `tr` value of a shipped Mac string;
-    /// the English key is in the comment so a catalog rename is easy
-    /// to trace.
-    private enum Label {
-        /// Stopped screen title, "Max isn’t running".
-        static let notRunning = "Max çalışmıyor"
-        /// Retry button, "Try again".
-        static let tryAgain = "Tekrar dene"
-    }
+    /// The stopped screen ("Max is not running", `MacNotRunningScreen`).
+    private static let stoppedScreen = "engine-not-running"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -52,7 +45,7 @@ final class MaxMacStoppedUITests: XCTestCase {
         try await Task.sleep(nanoseconds: 2_000_000_000)
         assertStoppedScreen(in: app)
         XCTAssertTrue(
-            app.buttons[Label.tryAgain].isEnabled,
+            tryAgainButton(in: app).isEnabled,
             "Try again stayed disabled after a failed attempt"
         )
 
@@ -93,26 +86,26 @@ final class MaxMacStoppedUITests: XCTestCase {
         return try E2EHarness.requireDataDirectory()
     }
 
-    /// The stopped title. On macOS a plain SwiftUI Text exposes its
-    /// string as the accessibility value, not the label (the offline
-    /// caption in task 102 sits in value), so match either; no other
-    /// element in this phase can carry the sentence.
+    /// The stopped screen's state view.
     @MainActor
     private func stoppedTitle(in app: XCUIApplication) -> XCUIElement {
-        let predicate = NSPredicate(
-            format: "label == %@ OR value == %@", Label.notRunning, Label.notRunning
-        )
-        return app.staticTexts.matching(predicate).firstMatch
+        E2EHarness.element(Self.stoppedScreen, in: app)
     }
 
-    /// The stopped screen is up: its title and an enabled Try again.
+    /// The stopped screen's Try again, inside its state view.
+    @MainActor
+    private func tryAgainButton(in app: XCUIApplication) -> XCUIElement {
+        stoppedTitle(in: app).buttons[E2EHarness.ID.stateAction].firstMatch
+    }
+
+    /// The stopped screen is up: its state view and an enabled Try again.
     @MainActor
     private func assertStoppedScreen(in app: XCUIApplication) {
         XCTAssertTrue(
             stoppedTitle(in: app).waitForExistence(timeout: 25),
-            "'\(Label.notRunning)' did not appear. Accessibility tree:\n\(app.debugDescription)"
+            "'\(Self.stoppedScreen)' did not appear. Accessibility tree:\n\(app.debugDescription)"
         )
-        let button = app.buttons[Label.tryAgain]
+        let button = tryAgainButton(in: app)
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no Try again button")
         XCTAssertTrue(button.isEnabled, "Try again is disabled on the stopped screen")
     }
@@ -121,7 +114,7 @@ final class MaxMacStoppedUITests: XCTestCase {
     /// still be settling when the button first exists.
     @MainActor
     private func pressTryAgain(in app: XCUIApplication) {
-        let button = app.buttons[Label.tryAgain]
+        let button = tryAgainButton(in: app)
         let hittable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"),
             object: button

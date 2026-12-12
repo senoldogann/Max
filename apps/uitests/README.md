@@ -119,8 +119,9 @@ must match `E2EHarness.defaultReplyText`; override it per run with
 
 Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 
-- `testChatSendAndScriptedReply` — types in the composer (Turkish label
-  "Mesaj"), taps "Gönder", and waits for the scripted reply bubble.
+- `testChatSendAndScriptedReply` — types in the composer
+  (`chat-composer-field`), taps send (`chat-composer-send`), and waits for
+  the scripted reply bubble.
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, the
   app's own appearance choice, and reaches the composer. It does not
   screenshot-verify the palette.
@@ -163,8 +164,8 @@ Mac stopped screen (`MaxMacStoppedUITests`, task 112, guarded by
 `MAX_E2E_STOPPED=1`):
 
 - `testStoppedScreenTryAgainRecoversWhenMaxdStarts` — with no maxd and
-  an empty data directory the launch stops on "Max çalışmıyor" with
-  "Tekrar dene"; pressing it while maxd is still down
+  an empty data directory the launch stops on "Max is not running"
+  (`engine-not-running`) with Try again; pressing it while maxd is still down
   keeps the stopped screen and the button re-enables; the test then
   POSTs `stopped-ready` to the script's signal listener, the script
   starts maxd on the same data directory, and pressing Try again in
@@ -189,9 +190,9 @@ Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
 - `testIdeasRefreshHideAndCompose` — one sequential flow against
   `fixtures/ideas.json`: a refresh whose scripted run errors shows the
-  error state with "Tekrar dene"; the next refresh shows the batch (one
+  one-line error with Try again; the next refresh shows the batch (one
   chat idea, one schedule idea, one to hide — the engine's minimum
-  batch of three); hiding one idea from its context menu ("Gizle")
+  batch of three); hiding one idea from its context menu (Hide)
   survives an app relaunch; clicking the chat idea opens Chat with its
   title and why in the composer, focused and not sent, and the idea
   leaves the list (the app dismisses it in maxd, which only removes it
@@ -278,13 +279,17 @@ report test) polls the test maxd's `maxd.sqlite3` until the
 shared chat phase and the unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
-the same two tests as Mac, with iOS differences — "Gizle" is in a row's
-long-press menu, a tapped idea opens Ana sohbet, and hide persistence is
-checked by leaving and returning to Fikirler (the screen reloads on
-appear).
+the same two tests as Mac, with iOS differences — Hide is in a row's
+long-press menu, a tapped idea opens the chat, destinations open through
+the drawer's rows, and hide persistence is checked by leaving and
+returning to Ideas (the screen reloads on appear).
 
 All tests launch in Turkish (`-AppleLanguages (tr)`, `-AppleLocale
-tr_TR`) and look for the shipped Turkish labels. The Mac launch also
+tr_TR`) and find every control by its accessibility identifier, never by
+a localized label (`E2EHarness.ID` lists them with the file that sets
+each one). Text lookups are left only for what the scripted provider and
+the fixtures write: replies, idea titles and the approval's control and
+site. The Mac launch also
 passes `-onboardingDismissed YES` so the first-launch window stays closed.
 
 ## Known limits

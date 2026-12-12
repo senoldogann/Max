@@ -14,16 +14,15 @@ import XCTest
 /// `apps/uitests/README.md`.
 final class MaxIOSApprovalUITests: XCTestCase {
 
-    /// Turkish labels, each the `tr` value of a shipped MaxKit string.
-    private enum Label {
-        /// Approval card title: the browser_use_control question for the
-        /// fixture, worded by MaxKit in Turkish.
-        static let cardTitle = "Max, “Send reply” kontrolünü mail.example üzerinde kullansın mı?"
-        /// Approval card allow button, "Allow".
-        static let allow = "İzin ver"
-        /// Approval card deny button, "Deny".
-        static let deny = "Reddet"
+    /// The card's buttons.
+    private enum Card {
+        static let allow = E2EHarness.ID.approvalCardAllow
+        static let deny = E2EHarness.ID.approvalCardDeny
     }
+
+    /// What the fixture's browser_use_control question names: the control
+    /// and the site, the arguments the card title is worded from.
+    private static let cardTitleParts = ["Send reply", "mail.example"]
 
     /// The fixture's allowed text; the denied text is its counterpart.
     private static let allowedText = "İzin verildi, devam ediyorum."
@@ -40,7 +39,7 @@ final class MaxIOSApprovalUITests: XCTestCase {
         requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        E2EHarness.activate(app.buttons[Label.allow])
+        E2EHarness.activate(app.buttons[Card.allow])
         assertText(Self.allowedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app).exists,
@@ -55,7 +54,7 @@ final class MaxIOSApprovalUITests: XCTestCase {
         requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        E2EHarness.activate(app.buttons[Label.deny])
+        E2EHarness.activate(app.buttons[Card.deny])
         assertText(Self.deniedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app).exists,
@@ -73,8 +72,8 @@ final class MaxIOSApprovalUITests: XCTestCase {
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
         assertText(Self.deniedText, in: app, timeout: 25)
-        XCTAssertFalse(app.buttons[Label.allow].exists, "card still offers Allow after expiry")
-        XCTAssertFalse(app.buttons[Label.deny].exists, "card still offers Deny after expiry")
+        XCTAssertFalse(app.buttons[Card.allow].exists, "card still offers Allow after expiry")
+        XCTAssertFalse(app.buttons[Card.deny].exists, "card still offers Deny after expiry")
     }
 
     // MARK: - Phase, API and UI helpers
@@ -142,7 +141,7 @@ final class MaxIOSApprovalUITests: XCTestCase {
         let composer = E2EHarness.composer(in: app)
         E2EHarness.activate(composer)
         composer.typeText(text)
-        let send = app.buttons[E2EHarness.Label.send]
+        let send = app.buttons[E2EHarness.ID.send]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
     }
@@ -150,9 +149,9 @@ final class MaxIOSApprovalUITests: XCTestCase {
     /// The approval card the fixture's approval step raises.
     @MainActor
     private func awaitApprovalCard(in app: XCUIApplication) {
-        assertText(Label.cardTitle, in: app, timeout: 15)
-        XCTAssertTrue(app.buttons[Label.allow].waitForExistence(timeout: 5), "no Allow button")
-        XCTAssertTrue(app.buttons[Label.deny].waitForExistence(timeout: 5), "no Deny button")
+        E2EHarness.assertApprovalCardTitle(naming: Self.cardTitleParts, in: app)
+        XCTAssertTrue(app.buttons[Card.allow].waitForExistence(timeout: 5), "no Allow button")
+        XCTAssertTrue(app.buttons[Card.deny].waitForExistence(timeout: 5), "no Deny button")
     }
 
     /// An element whose label contains `text` appears within `timeout`.
