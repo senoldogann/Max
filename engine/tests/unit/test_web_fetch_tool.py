@@ -17,7 +17,9 @@ from maxd.store.policy import Choice, PolicyStore
 from support.gates import FullAutoGate
 
 _RUN = RunContext("current-run", "full_auto", None)
-_LIMITS = FetchLimits(timeout_seconds=15.0, max_bytes=5 * 1024 * 1024, max_redirects=3)
+_LIMITS = FetchLimits(
+    timeout_seconds=15.0, total_timeout_seconds=30.0, max_bytes=5 * 1024 * 1024, max_redirects=3
+)
 
 
 class _Fetcher:
@@ -57,9 +59,14 @@ def _real_gate(
     return ApprovalGate(broker, tokens, policy), run
 
 
+async def _pdf_text(data: bytes, url: str) -> str:
+    """The stand-in PDF reader: the tool awaits it, as it awaits the real worker."""
+    return "PDF metni"
+
+
 def _tools(document: Fetched | None, error: str, gate: object) -> tuple[WebFetchTools, _Fetcher]:
     fetcher = _Fetcher(document, error)
-    return WebFetchTools(gate, fetcher, lambda data, url: "PDF metni"), fetcher  # type: ignore[arg-type]
+    return WebFetchTools(gate, fetcher, _pdf_text), fetcher  # type: ignore[arg-type]
 
 
 def _document(body: bytes, media_type: str) -> Fetched:
@@ -168,7 +175,7 @@ def test_a_page_cannot_close_its_own_fence() -> None:
     assert "<\\/web nonce=x>" in result.text
 
 
-def test_the_page_title_goes_inside_the_fence() -> None:
+def test_the_page_title_and_final_address_go_inside_the_fence() -> None:
     page = b"<html><head><title>Sayfa basligi</title></head><body><p>Metin</p></body></html>"
     tools, _ = _tools(_document(page, "text/html"), "", FullAutoGate())
     result = _call(tools, {"url": "https://example.com/", "mode": "text"})
@@ -176,7 +183,7 @@ def test_the_page_title_goes_inside_the_fence() -> None:
     opening = result.text.index("<web nonce=")
     closing = result.text.index("</web nonce=")
     assert opening < result.text.index("Sayfa basligi") < closing
-    assert result.text.index("https://example.com/") < opening
+    assert opening < result.text.index("https://example.com/") < closing
 
 
 def test_a_title_cannot_close_the_fence() -> None:
@@ -209,6 +216,17 @@ def test_a_long_address_is_cut_so_the_fence_keeps_its_room() -> None:
     assert "a" * (MAX_HEADER_CHARS + 10) not in result.text
 
 
+def test_an_error_text_carries_a_capped_address() -> None:
+    """The final address is up to 300 characters the server chose (task 325 round 2)."""
+    url = "https://example.com/" + "a" * 2000
+    document = Fetched(url, 200, "text/html", "utf-8", b"   ", False, ())
+    tools, _ = _tools(document, "", FullAutoGate())
+    result = _call(tools, {"url": url, "mode": "text"})
+    assert result.is_error
+    assert len(result.text) <= MAX_HEADER_CHARS + 40
+    assert "a" * (MAX_HEADER_CHARS + 10) not in result.text
+
+
 def test_a_long_page_is_cut_to_the_budget() -> None:
     tools, _ = _tools(
         _document(("<p>" + "a" * 200 + "</p>" * 1).encode() * 1000, "text/html"),
@@ -221,7 +239,7 @@ def test_a_long_page_is_cut_to_the_budget() -> None:
 
 
 def test_the_product_fetcher_refuses_a_loopback_address() -> None:
-    tool = WebFetchTools(FullAutoGate(), WebFetcher(frozenset(), _LIMITS), lambda data, url: "")
+    tool = WebFetchTools(FullAutoGate(), WebFetcher(frozenset(), _LIMITS), _pdf_text)
     result = asyncio.run(tool.fetch(_RUN, {"url": "http://127.0.0.1:8000/", "mode": "text"}))
     # The wording of the refusal is the network layer's; the tool passes it on.
     assert result.is_error

@@ -5,6 +5,10 @@ fetch does with them: one lookup per hop, the socket on the answer that was
 checked, the page's own name in ``Host`` and in TLS, the default port only,
 no https to http redirect, one deadline for the whole call, and the one
 refusal text that tells the model nothing about this network.
+
+The last group pins the body: one gzip or deflate coding, decoded under the
+size cap, and a nested, unknown or truncated body refused rather than
+expanded. Task 325 round 2.
 """
 
 # The point of these tests is the private shape of one hop: the address the
@@ -17,6 +21,7 @@ import logging
 import os
 import threading
 import unittest
+import zlib
 from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +34,7 @@ from maxd.net.fetch import (
     MAX_REDIRECTS,
     REFUSED_TEXT,
     TIMEOUT_SECONDS,
+    TOTAL_TIMEOUT_SECONDS,
     Fetched,
     FetchError,
     FetchLimits,
@@ -40,9 +46,24 @@ from maxd.net.fetch import (
 )
 
 _LIMITS = FetchLimits(
-    timeout_seconds=TIMEOUT_SECONDS, max_bytes=MAX_BYTES, max_redirects=MAX_REDIRECTS
+    timeout_seconds=TIMEOUT_SECONDS,
+    total_timeout_seconds=TOTAL_TIMEOUT_SECONDS,
+    max_bytes=MAX_BYTES,
+    max_redirects=MAX_REDIRECTS,
 )
-_SHORT = FetchLimits(timeout_seconds=0.3, max_bytes=MAX_BYTES, max_redirects=MAX_REDIRECTS)
+_SHORT = FetchLimits(
+    timeout_seconds=0.3,
+    total_timeout_seconds=TOTAL_TIMEOUT_SECONDS,
+    max_bytes=MAX_BYTES,
+    max_redirects=MAX_REDIRECTS,
+)
+#: One whole slow call, shorter than the hop that would otherwise time out first.
+_ONE_DEADLINE = FetchLimits(
+    timeout_seconds=TIMEOUT_SECONDS,
+    total_timeout_seconds=0.15,
+    max_bytes=MAX_BYTES,
+    max_redirects=MAX_REDIRECTS,
+)
 _PUBLIC = "93.184.216.34"
 _LOCAL = "127.0.0.1"
 
@@ -52,23 +73,45 @@ class _Site:
     url: str
     host: str
     seen: list[str]
+    accepts: list[str]
 
 
 class _Handler(BaseHTTPRequestHandler):
-    """A page, a gzip bomb, a drip, a redirect chain and an echo of the request."""
+    """A page, coded bodies, a drip, a redirect chain and an echo of the request."""
 
     requests: ClassVar[list[str]] = []
+    encodings: ClassVar[list[str]] = []
+
+    def _body(self, body: bytes, coding: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Encoding", coding)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self) -> None:
         type(self).requests.append(f"{self.path} host={self.headers.get('Host')}")
+        type(self).encodings.append(self.headers.get("Accept-Encoding", ""))
         if self.path == "/gzip":
-            body = gzip.compress(b"\0" * (MAX_BYTES + 1024))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain")
-            self.send_header("Content-Encoding", "gzip")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._body(gzip.compress(b"\0" * (MAX_BYTES + 1024)), "gzip")
+            return
+        if self.path == "/nested":
+            self._body(gzip.compress(gzip.compress(b"\0" * (MAX_BYTES + 1024))), "gzip, gzip")
+            return
+        if self.path == "/deflate":
+            self._body(zlib.compress(b"merhaba deflate"), "deflate")
+            return
+        if self.path == "/brotli":
+            self._body(b"not really brotli", "br")
+            return
+        if self.path == "/truncated":
+            packed = gzip.compress(b"\0" * 4096)
+            self._body(packed[: len(packed) - 8], "gzip")
+            return
+        if self.path == "/members":
+            packed = gzip.compress(b"bir") + gzip.compress(b"iki")
+            self._body(packed, "gzip")
             return
         if self.path == "/slow":
             self.send_response(200)
@@ -110,12 +153,13 @@ def _field(record: logging.LogRecord, name: str) -> str:
 def _serve() -> Generator[_Site]:
     """A local server on a free port, which only the test allowlist reaches."""
     _Handler.requests = []
+    _Handler.encodings = []
     server = ThreadingHTTPServer((_LOCAL, 0), _Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         host, port = cast(tuple[str, int], server.server_address)
-        yield _Site(f"http://{host}:{port}", host, _Handler.requests)
+        yield _Site(f"http://{host}:{port}", host, _Handler.requests, _Handler.encodings)
     finally:
         server.shutdown()
         server.server_close()
@@ -213,7 +257,7 @@ class PinnedAddressTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AddressShapeTests(unittest.TestCase):
-    """The usual port only, and no credentials in the address."""
+    """The usual port only, the one refusal for a local target, and the ASCII host."""
 
     def test_the_usual_port_is_filled_in(self) -> None:
         self.assertEqual(_target("http://example.com/").port, 80)
@@ -223,10 +267,39 @@ class AddressShapeTests(unittest.TestCase):
     def test_the_path_keeps_its_query(self) -> None:
         self.assertEqual(_target("https://example.com/a/b?c=1").path, "/a/b?c=1")
 
-    def test_another_port_is_refused_with_the_browser_hint(self) -> None:
-        with self.assertRaises(FetchError) as caught:
+    def test_a_local_target_gets_the_one_refusal_whatever_its_port(self) -> None:
+        for url in (
+            "http://192.168.1.1:8080/",
+            "http://127.0.0.1:631/",
+            "http://[::1]:5000/",
+            "http://10.0.0.5:8080/router",
+        ):
+            with self.subTest(url=url), self.assertRaises(FetchError) as caught:
+                asyncio.run(WebFetcher(frozenset(), _LIMITS)._approved(url))
+            self.assertEqual(str(caught.exception), REFUSED_TEXT)
+            self.assertNotIn("browser", str(caught.exception))
+
+    def test_a_public_host_on_another_port_gets_the_browser_hint(self) -> None:
+        calls: list[str] = []
+        lookup = _resolver({1: (_PUBLIC,)}, calls)
+        with patch.object(fetch_module, "_lookup", lookup), self.assertRaises(FetchError) as caught:
             asyncio.run(WebFetcher(frozenset(), _LIMITS)._approved("http://example.com:8080/"))
         self.assertIn("use the browser", str(caught.exception))
+        self.assertEqual(calls, ["example.com"])
+
+    def test_an_internationalised_name_is_used_in_its_ascii_form(self) -> None:
+        calls: list[str] = []
+        lookup = _resolver({1: (_PUBLIC,)}, calls)
+        with patch.object(fetch_module, "_lookup", lookup):
+            target = asyncio.run(WebFetcher(frozenset(), _LIMITS)._approved("http://münchen.de/x"))
+        self.assertEqual(target.host, "xn--mnchen-3ya.de")
+        self.assertEqual(calls, ["xn--mnchen-3ya.de"])
+        self.assertEqual(_host_header(target), "xn--mnchen-3ya.de")
+
+    def test_a_name_that_cannot_be_converted_is_refused(self) -> None:
+        with self.assertRaises(FetchError) as caught:
+            _target("http://a..de/")
+        self.assertEqual(str(caught.exception), "That address is not a valid URL.")
 
     def test_credentials_in_the_address_are_refused(self) -> None:
         with self.assertRaises(FetchError):
@@ -266,10 +339,39 @@ class FetchBehaviourTests(_FetchCase):
         port = self.site.url.rsplit(":", 1)[-1]
         self.assertEqual(self.site.seen, [f"/page host={self.site.host}:{port}"])
 
+    async def test_the_request_asks_for_one_gzip_or_deflate_layer(self) -> None:
+        await self.fetcher(_LIMITS).get(f"{self.site.url}/page")
+        self.assertEqual(self.site.accepts, ["gzip, deflate"])
+
     async def test_a_gzip_body_is_cut_at_the_size_limit(self) -> None:
         fetched: Fetched = await self.fetcher(_LIMITS).get(f"{self.site.url}/gzip")
         self.assertTrue(fetched.truncated)
         self.assertLessEqual(len(fetched.body), MAX_BYTES)
+
+    async def test_a_nested_gzip_body_is_refused(self) -> None:
+        with self.assertRaises(FetchError) as caught:
+            await self.fetcher(_LIMITS).get(f"{self.site.url}/nested")
+        self.assertEqual(str(caught.exception), fetch_module._BODY_TEXT)
+
+    async def test_a_brotli_body_is_refused(self) -> None:
+        with self.assertRaises(FetchError) as caught:
+            await self.fetcher(_LIMITS).get(f"{self.site.url}/brotli")
+        self.assertEqual(str(caught.exception), fetch_module._BODY_TEXT)
+
+    async def test_a_truncated_gzip_body_is_refused(self) -> None:
+        with self.assertRaises(FetchError) as caught:
+            await self.fetcher(_LIMITS).get(f"{self.site.url}/truncated")
+        self.assertEqual(str(caught.exception), fetch_module._BODY_TEXT)
+
+    async def test_a_gzip_body_of_two_members_is_read(self) -> None:
+        """A member is not a coding, so both members arrive, under the same cap."""
+        fetched: Fetched = await self.fetcher(_LIMITS).get(f"{self.site.url}/members")
+        self.assertEqual(fetched.body, b"biriki")
+
+    async def test_one_deflate_layer_is_read(self) -> None:
+        fetched: Fetched = await self.fetcher(_LIMITS).get(f"{self.site.url}/deflate")
+        self.assertEqual(fetched.body, b"merhaba deflate")
+        self.assertFalse(fetched.truncated)
 
     async def test_a_slow_body_gives_up_on_the_hop_budget(self) -> None:
         with self.assertRaises(FetchError) as caught:
@@ -277,11 +379,8 @@ class FetchBehaviourTests(_FetchCase):
         self.assertIn("did not answer within", str(caught.exception))
 
     async def test_the_whole_call_has_one_deadline(self) -> None:
-        with (
-            patch.object(fetch_module, "TOTAL_TIMEOUT_SECONDS", 0.15),
-            self.assertRaises(FetchError) as caught,
-        ):
-            await self.fetcher(_SHORT).get(f"{self.site.url}/slow")
+        with self.assertRaises(FetchError) as caught:
+            await self.fetcher(_ONE_DEADLINE).get(f"{self.site.url}/slow")
         self.assertIn("took longer than", str(caught.exception))
 
     async def test_a_proxy_in_the_environment_is_ignored(self) -> None:
@@ -294,9 +393,8 @@ class FetchBehaviourTests(_FetchCase):
     async def test_a_local_server_is_never_reached_without_the_allowlist(self) -> None:
         with self.assertRaises(FetchError) as caught:
             await WebFetcher(frozenset(), _LIMITS).get(f"{self.site.url}/page")
-        # A fixture server sits on a free port, so its port is refused first;
-        # either refusal keeps the request off this Mac.
-        self.assertIn("usual port", str(caught.exception))
+        # A local target gets the one refusal, whatever port it names.
+        self.assertEqual(str(caught.exception), REFUSED_TEXT)
         self.assertEqual(self.site.seen, [])
 
     async def test_a_request_keeps_the_path_and_query_it_was_given(self) -> None:

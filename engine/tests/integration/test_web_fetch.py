@@ -25,6 +25,7 @@ from maxd.net.fetch import (
     MAX_REDIRECTS,
     REFUSED_TEXT,
     TIMEOUT_SECONDS,
+    TOTAL_TIMEOUT_SECONDS,
     FetchLimits,
     WebFetcher,
 )
@@ -32,7 +33,10 @@ from support.gates import FullAutoGate
 
 _RUN = RunContext("current-run", "full_auto", None)
 _LIMITS = FetchLimits(
-    timeout_seconds=TIMEOUT_SECONDS, max_bytes=MAX_BYTES, max_redirects=MAX_REDIRECTS
+    timeout_seconds=TIMEOUT_SECONDS,
+    total_timeout_seconds=TOTAL_TIMEOUT_SECONDS,
+    max_bytes=MAX_BYTES,
+    max_redirects=MAX_REDIRECTS,
 )
 _PAGE = (
     b"<!doctype html><html><head><title>Kahve Rehberi</title></head><body>"
@@ -94,7 +98,11 @@ def site() -> Iterator[_Site]:
 
 
 def _tools(allow: frozenset[str], pdf_text: str) -> WebFetchTools:
-    return WebFetchTools(FullAutoGate(), WebFetcher(allow, _LIMITS), lambda data, url: pdf_text)
+    async def read(data: bytes, url: str) -> str:
+        """The stand-in PDF reader: awaited, as the real worker is."""
+        return pdf_text
+
+    return WebFetchTools(FullAutoGate(), WebFetcher(allow, _LIMITS), read)
 
 
 def _fetch(tools: WebFetchTools, url: str, mode: str) -> ToolResult:
@@ -161,6 +169,6 @@ def test_a_binary_file_is_refused(site: _Site) -> None:
 def test_the_guard_refuses_the_loopback_server_without_the_test_allowlist(site: _Site) -> None:
     result = _fetch(_tools(frozenset(), ""), f"{site.url}/page", "text")
     assert result.is_error
-    # The fixture sits on a free port, so the port rule answers first; the
-    # address rules refuse the loopback host on the usual port.
-    assert "usual port" in result.text or result.text == REFUSED_TEXT
+    # A local target gets the one refusal, whatever port the fixture sits on.
+    assert result.text == REFUSED_TEXT
+    assert "browser" not in result.text

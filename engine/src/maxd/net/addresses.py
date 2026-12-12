@@ -114,8 +114,31 @@ def _is_literal(name: str) -> bool:
 
 
 def _looks_numeric(name: str) -> bool:
-    """Whether ``name`` is written like an address: ``2130706433``, ``0177.0.0.1``."""
-    return name.rsplit(".", 1)[-1].isdigit() or name.startswith("0x")
+    """Whether ``name`` is written as the lookup reads an address: ``0177.0.0.1``, ``127.0x1``.
+
+    ``inet_aton`` accepts one to four labels, each decimal, octal (a leading
+    zero) or hexadecimal (``0x``). A name it would read as an address is
+    refused here as one that was written to be read that way; a name such as
+    ``0xide.com`` has a label that is not a number, so it stays a name.
+    """
+    labels: list[str] = name.split(".")
+    if not 1 <= len(labels) <= 4:
+        return False
+    return all(_numeric_label(label) for label in labels)
+
+
+def _numeric_label(label: str) -> bool:
+    """Whether one address label is decimal, octal or hexadecimal, and not empty."""
+    if label.startswith(("0x", "0X")):
+        return _is_digits(label[2:], "0123456789abcdefABCDEF")
+    if label.startswith("0") and len(label) > 1:
+        return _is_digits(label[1:], "01234567")
+    return _is_digits(label, "0123456789")
+
+
+def _is_digits(text: str, allowed: str) -> bool:
+    """Whether ``text`` is not empty and holds only characters from ``allowed``."""
+    return bool(text) and all(character in allowed for character in text)
 
 
 def host_problem(host: str) -> str | None:

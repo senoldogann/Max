@@ -94,6 +94,7 @@ REFUSED_NAMES = (
     "2130706433",  # 127.0.0.1 in one number
     "0177.0.0.1",  # octal spelling
     "127.1",  # short spelling
+    "127.0x1",  # hexadecimal inside a dotted spelling
     "0x7f000001",  # hexadecimal spelling
 )
 
@@ -104,7 +105,15 @@ def test_a_local_or_odd_name_is_refused_without_a_lookup(host: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "host", ("example.com", "sub.example.co.uk", "8.8.8.8", "[2606:4700::1111]")
+    "host",
+    (
+        "example.com",
+        "sub.example.co.uk",
+        "0xide.com",
+        "8.8.8.8",
+        "[2606:4700::1111]",
+        "1.2.3.4.5",
+    ),
 )
 def test_an_ordinary_name_is_left_to_the_resolver(host: str) -> None:
     assert host_name_problem(host) is None

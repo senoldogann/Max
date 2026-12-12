@@ -10,8 +10,16 @@ its answer between the check and the connect therefore reaches nothing.
 
 By rule, before any lookup: ``localhost``, a single-label name, a name under
 ``.local``, ``.internal``, ``.home.arpa`` or ``.localhost``, a name with a
-zone id and a name with a trailing dot are refused. So is any port other than
-the scheme's own, and a redirect that leaves http(s) or drops https for http.
+zone id and a name with a trailing dot are refused. An internationalised name
+is converted once to its ASCII form, which is then the name the rules, the
+lookup, ``Host`` and TLS all use. A redirect that leaves http(s) or drops
+https for http is refused.
+
+The order of the rules is the order of what is known: the address's own shape,
+then the named local rules and the literal address check, then the lookup, and
+the port last. So the local network and this Mac always get the one refusal
+text, whatever port they name, and the hint to use the browser appears only
+for a host that resolved to public addresses.
 
 ``allow_hosts`` exists for the tests: a local HTTP server is reachable only
 if the fixture names its host, and no product code passes a host at all. A
@@ -20,6 +28,10 @@ named host skips the port rule too, so a fixture server on a free port works.
 A refusal never says why: the model asked for one address and learns only
 that it is not public, never whether a guessed name exists on this network.
 The reason goes to the log, as fields, without the query string or the page.
+
+The body is read raw and decoded here (see :mod:`maxd.net.bodies`): one gzip
+or deflate layer at most, each chunk bounded by the room left under the cap,
+so a nested or single-layer bomb is refused or cut rather than expanded.
 """
 
 import asyncio
@@ -31,6 +43,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from maxd.net.addresses import host_name_problem, host_problem, public_address_problem
+from maxd.net.bodies import BodyDecoder, BodyEncodingError
 
 TIMEOUT_SECONDS = 15.0
 #: The whole call, all hops and the wait for the body together.
@@ -43,6 +56,10 @@ _SCHEMES: frozenset[str] = frozenset({"http", "https"})
 _DEFAULT_PORTS: dict[str, int] = {"http": 80, "https": 443}
 #: What every refused address answers. One text, so a guessed name hides.
 REFUSED_TEXT = "This is not a public web address."
+#: What this fetch decodes; the page may answer with one of them or with nothing.
+ACCEPTED_ENCODINGS = "gzip, deflate"
+#: What a body this fetch will not decode answers. One text, no cause for the page to learn.
+_BODY_TEXT = "That address answered with a body this fetch cannot read."
 _HEADERS: dict[str, str] = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Max/1.0",
     "Accept": (
@@ -50,6 +67,7 @@ _HEADERS: dict[str, str] = {
         "application/pdf;q=0.8,text/plain;q=0.7,*/*;q=0.5"
     ),
     "Accept-Language": "en-US,en;q=0.9,tr;q=0.8",
+    "Accept-Encoding": ACCEPTED_ENCODINGS,
 }
 _LOG = logging.getLogger(__name__)
 
@@ -60,9 +78,10 @@ class FetchError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class FetchLimits:
-    """How long one fetch may take and how much it may read."""
+    """How long one hop and one whole fetch may take, and how much it may read."""
 
     timeout_seconds: float
+    total_timeout_seconds: float
     max_bytes: int
     max_redirects: int
 
@@ -102,6 +121,14 @@ def _media_type(value: str) -> tuple[str, str | None]:
     return media_type.strip().lower(), charset
 
 
+def _ascii_host(host: str) -> str:
+    """``host`` in its ASCII (punycode) form, the one name every later step uses."""
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError as error:
+        raise FetchError("That address is not a valid URL.") from error
+
+
 def _target(url: str) -> _Target:
     """The hop ``url`` names, refused unless it is an http(s) address with no credentials."""
     try:
@@ -110,15 +137,16 @@ def _target(url: str) -> _Target:
     except ValueError as error:
         raise FetchError("That address is not a valid URL.") from error
     if split.scheme not in _SCHEMES:
-        raise FetchError("web_fetch reads http and https addresses only.")
+        raise FetchError("This address is not http or https.")
     if not split.hostname:
         raise FetchError("That address names no host.")
     if split.username is not None or split.password is not None:
-        raise FetchError("web_fetch does not read addresses that carry a password.")
+        raise FetchError("This address carries a password, so it was not read.")
     path: str = split.path or "/"
     if split.query:
         path = f"{path}?{split.query}"
-    return _Target(split.scheme, split.hostname, port or _DEFAULT_PORTS[split.scheme], path, "")
+    host: str = _ascii_host(split.hostname)
+    return _Target(split.scheme, host, port or _DEFAULT_PORTS[split.scheme], path, "")
 
 
 async def _lookup(host: str, port: int) -> tuple[str, ...] | None:
@@ -133,8 +161,12 @@ async def _lookup(host: str, port: int) -> tuple[str, ...] | None:
     return tuple(dict.fromkeys(str(info[4][0]) for info in infos))
 
 
-async def _resolve_public(host: str, port: int) -> tuple[str | None, str]:
-    """One address to connect for ``host`` and the reason it has none."""
+async def resolve_public_address(host: str, port: int) -> tuple[str | None, str]:
+    """One address to connect for ``host`` and the reason it has none.
+
+    Public, so a caller that streams a body to disk (task 273) checks, and
+    connects to, the same answer this fetch does.
+    """
     addresses: tuple[str, ...] | None = await _lookup(host, port)
     if addresses is None:
         return None, "the lookup failed"
@@ -175,7 +207,7 @@ def _next_url(current: str, location: str) -> str:
     except ValueError as error:
         raise FetchError("That address redirects to something that is not a URL.") from error
     if after not in _SCHEMES:
-        raise FetchError("That address redirects to something web_fetch cannot read.")
+        raise FetchError("That address redirects to something this fetch cannot read.")
     if before == "https" and after == "http":
         raise FetchError("That address redirects from https to http, so it was not read.")
     return following
@@ -191,12 +223,12 @@ class WebFetcher:
     async def get(self, url: str) -> Fetched:
         """The document at ``url``, its redirects followed and checked."""
         try:
-            async with asyncio.timeout(TOTAL_TIMEOUT_SECONDS):
+            async with asyncio.timeout(self._limits.total_timeout_seconds):
                 return await self._follow(url)
         except TimeoutError as error:
             raise FetchError(
                 "Reading that address took longer than "
-                f"{TOTAL_TIMEOUT_SECONDS:g} seconds, so it was not read."
+                f"{self._limits.total_timeout_seconds:g} seconds, so it was not read."
             ) from error
 
     async def _follow(self, url: str) -> Fetched:
@@ -222,17 +254,17 @@ class WebFetcher:
         target: _Target = _target(url)
         if target.host in self._allow_hosts:
             return replace(target, address=target.host)
-        if target.port != _DEFAULT_PORTS[target.scheme]:
-            raise FetchError(
-                f"web_fetch reads only the usual port of {target.scheme} "
-                f"({_DEFAULT_PORTS[target.scheme]}); use the browser for that address."
-            )
         rule: str | None = host_name_problem(target.host) or host_problem(target.host)
         if rule is not None:
             raise _refuse(target.host, rule)
-        address, reason = await _resolve_public(target.host, target.port)
+        address, reason = await resolve_public_address(target.host, target.port)
         if address is None:
             raise _refuse(target.host, reason)
+        if target.port != _DEFAULT_PORTS[target.scheme]:
+            raise FetchError(
+                f"Only the usual port of {target.scheme} "
+                f"({_DEFAULT_PORTS[target.scheme]}) is read; use the browser for that address."
+            )
         return replace(target, address=address)
 
     async def _once(self, target: _Target) -> tuple[int, str | None, str, str | None, bytes, bool]:
@@ -276,14 +308,28 @@ class WebFetcher:
             raise FetchError(f"That address could not be read ({type(error).__name__}).") from error
 
     async def _read(self, response: httpx.Response) -> tuple[bytes, bool]:
-        """The body up to the size limit, and whether more would have followed."""
+        """The decoded body up to the size limit, and whether more would have followed."""
+        try:
+            decoder = BodyDecoder(response.headers.get("content-encoding"))
+        except BodyEncodingError as error:
+            raise FetchError(_BODY_TEXT) from error
         chunks: list[bytes] = []
         size: int = 0
-        async for piece in response.aiter_bytes():
-            chunks.append(piece)
-            size += len(piece)
-            if size > self._limits.max_bytes:
-                return b"".join(chunks)[: self._limits.max_bytes], True
+        try:
+            async for piece in response.aiter_raw():
+                maximum: int = self._limits.max_bytes - size + 1
+                decoded: bytes = await asyncio.to_thread(decoder.decode, piece, maximum)
+                chunks.append(decoded)
+                size += len(decoded)
+                if size > self._limits.max_bytes:
+                    return b"".join(chunks)[: self._limits.max_bytes], True
+            tail: bytes = await asyncio.to_thread(decoder.finish)
+        except BodyEncodingError as error:
+            raise FetchError(_BODY_TEXT) from error
+        chunks.append(tail)
+        size += len(tail)
+        if size > self._limits.max_bytes:
+            return b"".join(chunks)[: self._limits.max_bytes], True
         return b"".join(chunks), False
 
 
