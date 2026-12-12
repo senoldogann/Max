@@ -9,7 +9,8 @@ import SwiftUI
 /// Simulator shares the Mac's loopback and filesystem, so without a pairing
 /// a Simulator build reads the same local device token file the Mac app
 /// reads and connects to maxd on loopback; the lead passes the data
-/// directory with `SIMCTL_CHILD_MAX_DATA_DIR`. That code is compiled only
+/// directory with `SIMCTL_CHILD_MAX_DATA_DIR`, and the UI tests a test
+/// maxd's port with `MAX_PORT` (`LocalEngine`). That code is compiled only
 /// for the Simulator, so a device build has no path to the token file.
 enum IOSConnection {
     /// The client and the device token it holds, kept so a reconnect can
@@ -49,9 +50,7 @@ enum IOSConnection {
             )
         }
         #if targetEnvironment(simulator)
-            guard let engineURL = URL(string: "http://127.0.0.1:8770") else {
-                preconditionFailure("the engine URL literal is invalid")
-            }
+            let engineURL = LocalEngine.baseURL(environment: ProcessInfo.processInfo.environment)
             do {
                 let token = try LocalDeviceToken.read(
                     dataDirectory: LocalDeviceToken.defaultDataDirectory()

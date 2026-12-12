@@ -18,6 +18,7 @@ from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
@@ -25,6 +26,7 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -126,13 +128,17 @@ async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None
         await _serve(settings, create_app(settings, provider))
 
 
-def _tool_registry(
+def tool_registry(
     settings: Settings,
     browser: BrowserService,
     desktop: DesktopService,
-    gate: ApprovalGate,
+    gate: Gate,
     memory_tools: MemoryTools,
 ) -> ToolRegistry:
+    """Every tool a claude-subscription run is served, as the model sees them.
+
+    Public so the eval harness renders the same tools the daemon serves.
+    """
     return (
         controlled_tools(browser, desktop, gate, home=Path.home())
         .combined(
@@ -143,7 +149,7 @@ def _tool_registry(
                 # Only claude-subscription reaches this registry:
                 # provider_config (above) sends opencode-go and
                 # scripted to their own runners, and _run_claude is
-                # the sole _tool_registry caller. A schedule created
+                # the sole tool_registry caller. A schedule created
                 # here is pinned to that provider.
                 provider="claude-subscription",
                 owner_zone=system_zone,
@@ -153,6 +159,7 @@ def _tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
     )
 
@@ -170,7 +177,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
-        registry = _tool_registry(settings, browser, desktop, gate, memory_tools)
+        registry = tool_registry(settings, browser, desktop, gate, memory_tools)
         mcp = LocalMcp(browser, registry, tokens)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,

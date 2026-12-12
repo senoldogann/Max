@@ -123,6 +123,7 @@ public struct MaxInlineError: View {
             MaxTheme.verbatim(message, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("inline-error-message")
             Button(action: action.perform) {
                 ZStack {
                     MaxTheme.text(action.title, style: .namePill, color: .textPrimary)
@@ -136,13 +137,16 @@ public struct MaxInlineError: View {
             }
             .buttonStyle(.plain)
             .disabled(action.isRunning)
+            .accessibilityIdentifier("inline-error-action")
         }
         .padding(.horizontal, 14)
         .background(
             fill.color,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
-        .accessibilityElement(children: .combine)
+        // Contain, not combine: on the Mac a combined row becomes one button
+        // labelled with the message, and "Try again" disappears.
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -168,6 +172,7 @@ struct MaxStateButton: View {
         }
         .buttonStyle(MaxPressedOpacityStyle())
         .disabled(action.isRunning)
+        .accessibilityIdentifier("state-action")
     }
 }
 
