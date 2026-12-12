@@ -23,6 +23,7 @@ from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.net.fetch import (
     MAX_BYTES,
     MAX_REDIRECTS,
+    REFUSED_TEXT,
     TIMEOUT_SECONDS,
     FetchLimits,
     WebFetcher,
@@ -142,8 +143,7 @@ def test_a_redirect_is_followed_and_named(site: _Site) -> None:
 def test_a_redirect_to_a_private_address_stops_the_fetch(site: _Site) -> None:
     result = _fetch(_tools(frozenset({"127.0.0.1"}), ""), f"{site.url}/away", "text")
     assert result.is_error
-    assert "10.255.255.1" in result.text
-    assert "private" in result.text
+    assert result.text == REFUSED_TEXT
 
 
 def test_a_missing_page_reports_its_status(site: _Site) -> None:
@@ -161,5 +161,6 @@ def test_a_binary_file_is_refused(site: _Site) -> None:
 def test_the_guard_refuses_the_loopback_server_without_the_test_allowlist(site: _Site) -> None:
     result = _fetch(_tools(frozenset(), ""), f"{site.url}/page", "text")
     assert result.is_error
-    assert "127.0.0.1" in result.text
-    assert "loopback" in result.text
+    # The fixture sits on a free port, so the port rule answers first; the
+    # address rules refuse the loopback host on the usual port.
+    assert "usual port" in result.text or result.text == REFUSED_TEXT

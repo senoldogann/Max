@@ -90,6 +90,7 @@ _UNUSABLE_LINKS: tuple[str, ...] = (
 _LINK_SCHEMES: frozenset[str] = frozenset({"http", "https"})
 _MAX_LINK_CHARS = 500
 _MAX_DESCRIPTION_CHARS = 400
+_MAX_TITLE_CHARS = 300
 _MIN_MAIN_CHARS = 500
 _MIN_MAIN_SHARE = 0.2
 _SPACES: re.Pattern[str] = re.compile(r"\s+")
@@ -271,7 +272,9 @@ class _Reader(HTMLParser):
 
     def page(self) -> ReadablePage:
         self._flush(tight=False)
-        title = " ".join("".join(self._title).split())
+        # A title is the page's own words, so it is capped where it is built:
+        # a hostile page cannot hand the model a paragraph as a heading.
+        title = _SPACES.sub(" ", "".join(self._title)).strip()[:_MAX_TITLE_CHARS]
         return ReadablePage(
             title=title,
             description=self._description,

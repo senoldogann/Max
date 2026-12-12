@@ -1,31 +1,48 @@
 """The plain fetch behind ``web_fetch``: one GET per hop, no browser, public addresses only.
 
-Every hop is checked before a byte is sent: the host is resolved, and every
-address it answers with has to be public (see :mod:`maxd.net.addresses`).
-The connection then follows the name, so a resolver that changes its answer
-between the check and the connect can still reach a private address; a
-fetch that binds its socket to the checked address belongs with the shared
-guard of task 273, and this fetch does not do it yet.
+Every hop is checked before a byte is sent, and the connection goes to the
+address that was checked, never to a name a resolver could answer again: the
+name is resolved once per hop, every answer has to be public (see
+:mod:`maxd.net.addresses`), and the request is then made to that address with
+the page's own ``Host`` header and its own name for TLS, so the certificate
+is still verified for the name the owner asked for. A resolver that changes
+its answer between the check and the connect therefore reaches nothing.
+
+By rule, before any lookup: ``localhost``, a single-label name, a name under
+``.local``, ``.internal``, ``.home.arpa`` or ``.localhost``, a name with a
+zone id and a name with a trailing dot are refused. So is any port other than
+the scheme's own, and a redirect that leaves http(s) or drops https for http.
 
 ``allow_hosts`` exists for the tests: a local HTTP server is reachable only
-if the fixture names its host, and no product code passes a host at all.
+if the fixture names its host, and no product code passes a host at all. A
+named host skips the port rule too, so a fixture server on a free port works.
+
+A refusal never says why: the model asked for one address and learns only
+that it is not public, never whether a guessed name exists on this network.
+The reason goes to the log, as fields, without the query string or the page.
 """
 
 import asyncio
+import logging
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from maxd.net.addresses import host_problem, public_address_problem
+from maxd.net.addresses import host_name_problem, host_problem, public_address_problem
 
 TIMEOUT_SECONDS = 15.0
+#: The whole call, all hops and the wait for the body together.
+TOTAL_TIMEOUT_SECONDS = 30.0
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
 _RESOLVE_SECONDS = 5.0
 _REDIRECT_STATUS: frozenset[int] = frozenset({301, 302, 303, 307, 308})
 _SCHEMES: frozenset[str] = frozenset({"http", "https"})
+_DEFAULT_PORTS: dict[str, int] = {"http": 80, "https": 443}
+#: What every refused address answers. One text, so a guessed name hides.
+REFUSED_TEXT = "This is not a public web address."
 _HEADERS: dict[str, str] = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Max/1.0",
     "Accept": (
@@ -34,6 +51,7 @@ _HEADERS: dict[str, str] = {
     ),
     "Accept-Language": "en-US,en;q=0.9,tr;q=0.8",
 }
+_LOG = logging.getLogger(__name__)
 
 
 class FetchError(Exception):
@@ -62,6 +80,17 @@ class Fetched:
     redirects: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _Target:
+    """One hop: the page's own name and path, and the checked address to connect."""
+
+    scheme: str
+    host: str
+    port: int
+    path: str
+    address: str
+
+
 def _media_type(value: str) -> tuple[str, str | None]:
     """Media type and charset of a ``Content-Type`` header."""
     media_type, _, parameters = value.partition(";")
@@ -73,11 +102,11 @@ def _media_type(value: str) -> tuple[str, str | None]:
     return media_type.strip().lower(), charset
 
 
-def _host_port(url: str) -> tuple[str, int]:
-    """Host and port of ``url``, refused unless it is an http(s) address with no credentials."""
+def _target(url: str) -> _Target:
+    """The hop ``url`` names, refused unless it is an http(s) address with no credentials."""
     try:
         split = urlsplit(url)
-        port = split.port
+        port: int | None = split.port
     except ValueError as error:
         raise FetchError("That address is not a valid URL.") from error
     if split.scheme not in _SCHEMES:
@@ -86,30 +115,70 @@ def _host_port(url: str) -> tuple[str, int]:
         raise FetchError("That address names no host.")
     if split.username is not None or split.password is not None:
         raise FetchError("web_fetch does not read addresses that carry a password.")
-    return split.hostname, port or (443 if split.scheme == "https" else 80)
+    path: str = split.path or "/"
+    if split.query:
+        path = f"{path}?{split.query}"
+    return _Target(split.scheme, split.hostname, port or _DEFAULT_PORTS[split.scheme], path, "")
 
 
-async def _address_problem(host: str, port: int) -> str | None:
-    """Why ``host`` may not be reached, or ``None`` when every address it has is public."""
-    literal: str | None = host_problem(host)
-    if literal is not None:
-        return literal
+async def _lookup(host: str, port: int) -> tuple[str, ...] | None:
+    """Every address ``host`` answers with, or ``None`` when the lookup fails."""
     try:
         async with asyncio.timeout(_RESOLVE_SECONDS):
             infos = await asyncio.get_running_loop().getaddrinfo(
                 host, port, type=socket.SOCK_STREAM
             )
-    except (socket.gaierror, UnicodeError):
-        return "does not resolve"
-    except TimeoutError:
-        return "took too long to resolve"
-    addresses: tuple[str, ...] = tuple(dict.fromkeys(str(info[4][0]) for info in infos))
+    except (socket.gaierror, UnicodeError, TimeoutError):
+        return None
+    return tuple(dict.fromkeys(str(info[4][0]) for info in infos))
+
+
+async def _resolve_public(host: str, port: int) -> tuple[str | None, str]:
+    """One address to connect for ``host`` and the reason it has none."""
+    addresses: tuple[str, ...] | None = await _lookup(host, port)
+    if addresses is None:
+        return None, "the lookup failed"
     if not addresses:
-        return "resolves to no address"
-    return next(
-        (problem for address in addresses if (problem := public_address_problem(address))),
-        None,
-    )
+        return None, "resolves to no address"
+    for address in addresses:
+        problem: str | None = public_address_problem(address)
+        if problem is not None:
+            return None, f"answers {address}, which {problem}"
+    return addresses[0], ""
+
+
+def _refuse(host: str, reason: str) -> FetchError:
+    """The one refusal, with the reason kept for the log and not for the model."""
+    _LOG.warning("web_fetch_address_refused", extra={"host": host, "reason": reason})
+    return FetchError(REFUSED_TEXT)
+
+
+def _request_url(target: _Target) -> str:
+    """The address the socket connects to: the checked one, never the name."""
+    host: str = f"[{target.address}]" if ":" in target.address else target.address
+    port: str = "" if target.port == _DEFAULT_PORTS[target.scheme] else f":{target.port}"
+    return f"{target.scheme}://{host}{port}{target.path}"
+
+
+def _host_header(target: _Target) -> str:
+    """The ``Host`` header: the page's own name, so a virtual host answers its page."""
+    port: str = "" if target.port == _DEFAULT_PORTS[target.scheme] else f":{target.port}"
+    return f"{target.host}{port}"
+
+
+def _next_url(current: str, location: str) -> str:
+    """Where ``location`` sends ``current``, refused when that leaves http(s) or drops https."""
+    try:
+        following: str = urljoin(current, location)
+        before: str = urlsplit(current).scheme
+        after: str = urlsplit(following).scheme
+    except ValueError as error:
+        raise FetchError("That address redirects to something that is not a URL.") from error
+    if after not in _SCHEMES:
+        raise FetchError("That address redirects to something web_fetch cannot read.")
+    if before == "https" and after == "http":
+        raise FetchError("That address redirects from https to http, so it was not read.")
+    return following
 
 
 class WebFetcher:
@@ -121,32 +190,52 @@ class WebFetcher:
 
     async def get(self, url: str) -> Fetched:
         """The document at ``url``, its redirects followed and checked."""
+        try:
+            async with asyncio.timeout(TOTAL_TIMEOUT_SECONDS):
+                return await self._follow(url)
+        except TimeoutError as error:
+            raise FetchError(
+                "Reading that address took longer than "
+                f"{TOTAL_TIMEOUT_SECONDS:g} seconds, so it was not read."
+            ) from error
+
+    async def _follow(self, url: str) -> Fetched:
+        """The hops from ``url``, each one checked before its request."""
         redirects: list[str] = []
         current: str = url
         for _ in range(self._limits.max_redirects + 1):
-            await self._check(current)
-            status, location, media_type, charset, body, truncated = await self._once(current)
-            if location is not None:
-                redirects.append(current)
-                current = urljoin(current, location)
-                continue
-            return Fetched(current, status, media_type, charset, body, truncated, tuple(redirects))
+            target: _Target = await self._approved(current)
+            status, location, media_type, charset, body, truncated = await self._once(target)
+            if location is None:
+                return Fetched(
+                    current, status, media_type, charset, body, truncated, tuple(redirects)
+                )
+            redirects.append(current)
+            current = _next_url(current, location)
         raise FetchError(
             "That address redirects more than "
             f"{self._limits.max_redirects} times, so it was not read."
         )
 
-    async def _check(self, url: str) -> None:
-        host, port = _host_port(url)
-        if host in self._allow_hosts:
-            return
-        problem: str | None = await _address_problem(host, port)
-        if problem is not None:
+    async def _approved(self, url: str) -> _Target:
+        """The hop to connect for ``url``, with the address every answer was checked against."""
+        target: _Target = _target(url)
+        if target.host in self._allow_hosts:
+            return replace(target, address=target.host)
+        if target.port != _DEFAULT_PORTS[target.scheme]:
             raise FetchError(
-                f"{host} {problem}, so it was not read; web_fetch reads the public internet only."
+                f"web_fetch reads only the usual port of {target.scheme} "
+                f"({_DEFAULT_PORTS[target.scheme]}); use the browser for that address."
             )
+        rule: str | None = host_name_problem(target.host) or host_problem(target.host)
+        if rule is not None:
+            raise _refuse(target.host, rule)
+        address, reason = await _resolve_public(target.host, target.port)
+        if address is None:
+            raise _refuse(target.host, reason)
+        return replace(target, address=address)
 
-    async def _once(self, url: str) -> tuple[int, str | None, str, str | None, bytes, bool]:
+    async def _once(self, target: _Target) -> tuple[int, str | None, str, str | None, bytes, bool]:
         """One hop: status, redirect target, media type, charset, body and whether more followed."""
         timeout = httpx.Timeout(self._limits.timeout_seconds)
         try:
@@ -155,7 +244,12 @@ class WebFetcher:
                     httpx.AsyncClient(
                         timeout=timeout, follow_redirects=False, trust_env=False
                     ) as client,
-                    client.stream("GET", url, headers=_HEADERS) as response,
+                    client.stream(
+                        "GET",
+                        _request_url(target),
+                        headers={**_HEADERS, "Host": _host_header(target)},
+                        extensions=_tls_name(target),
+                    ) as response,
                 ):
                     media_type, charset = _media_type(response.headers.get("content-type", ""))
                     location: str | None = (
@@ -191,3 +285,10 @@ class WebFetcher:
             if size > self._limits.max_bytes:
                 return b"".join(chunks)[: self._limits.max_bytes], True
         return b"".join(chunks), False
+
+
+def _tls_name(target: _Target) -> dict[str, str]:
+    """The name TLS verifies, which is the page's own and never the checked address."""
+    if target.scheme != "https":
+        return {}
+    return {"sni_hostname": target.host}

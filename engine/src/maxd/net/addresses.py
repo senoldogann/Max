@@ -15,6 +15,8 @@ and the unspecified address are all refused.
 
 import ipaddress
 
+#: Names that are local by their ending, whatever they resolve to.
+_LOCAL_SUFFIXES: tuple[str, ...] = (".local", ".internal", ".home.arpa", ".localhost")
 _NAT64: ipaddress.IPv6Network = ipaddress.IPv6Network("64:ff9b::/96")
 _IPV4_COMPATIBLE: ipaddress.IPv6Network = ipaddress.IPv6Network("::/96")
 _CGNAT: ipaddress.IPv4Network = ipaddress.IPv4Network("100.64.0.0/10")
@@ -69,6 +71,51 @@ def public_address_problem(text: str) -> str | None:
 def is_public_address(text: str) -> bool:
     """Whether ``text`` is a globally routable unicast address."""
     return public_address_problem(text) is None
+
+
+def host_name_problem(host: str) -> str | None:
+    """Why a host may not be reached, by rule, without a lookup.
+
+    A local name is refused by what it is called: ``localhost``, a name under
+    ``.local``, ``.internal``, ``.home.arpa`` or ``.localhost``, and a
+    single-label name, which is resolved through the local search domains.
+    A name with a zone id or a trailing dot is refused too: both are ways to
+    write an address that the lookup would read differently. A host that is
+    an address answers ``None``; :func:`host_problem` judges it.
+    """
+    name: str = host.strip().lower()
+    if not name:
+        return "names no host"
+    if "%" in name:
+        return "carries a zone id"
+    if _is_literal(name):
+        return None
+    name = name.strip("[]")
+    if name.endswith("."):
+        return "ends with a dot"
+    if name == "localhost":
+        return "names this Mac"
+    if name.endswith(_LOCAL_SUFFIXES):
+        return "is a local name"
+    if _looks_numeric(name):
+        return "is written as an address but is not one"
+    if "." not in name:
+        return "is a single-label name"
+    return None
+
+
+def _is_literal(name: str) -> bool:
+    """Whether ``name`` is an IPv4 or IPv6 address as written."""
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
+def _looks_numeric(name: str) -> bool:
+    """Whether ``name`` is written like an address: ``2130706433``, ``0177.0.0.1``."""
+    return name.rsplit(".", 1)[-1].isdigit() or name.startswith("0x")
 
 
 def host_problem(host: str) -> str | None:

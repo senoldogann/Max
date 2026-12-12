@@ -32,12 +32,14 @@ from maxd.net.fetch import (
 )
 from maxd.web.documents import decode_body, document_kind
 from maxd.web.pdf import PdfUnavailable, pdf_to_text
-from maxd.web.text import main_region, readable_text
+from maxd.web.text import ReadablePage, main_region, readable_text
 
 #: The whole result, fence included, stays within this many characters.
 MAX_RESULT_CHARS = 60_000
 #: How long reading a PDF's text layer may take.
 PDF_TIMEOUT_SECONDS = 30.0
+#: The longest header line the answer keeps, so the fence always has room.
+MAX_HEADER_CHARS = 300
 
 
 class PdfReader(Protocol):
@@ -58,10 +60,22 @@ def _fenced(body: str, budget: int) -> str:
     # Break every closing web tag in the body, whatever its case, so only the
     # fence's own end closes it.
     safe = re.sub(r"</(?=web)", r"<\\/", body, flags=re.IGNORECASE)
-    room = budget - len(opening) - len(closing)
+    room = max(0, budget - len(opening) - len(closing))
     if len(safe) > room:
-        safe = safe[: room - 1].rstrip() + "…"
+        safe = safe[: room - 1].rstrip() + "…" if room > 1 else ""
     return f"{opening}{safe}{closing}"
+
+
+def _header_line(line: str) -> str:
+    """``line`` cut to :data:`MAX_HEADER_CHARS`, so a hostile address cannot crowd out the fence."""
+    if len(line) <= MAX_HEADER_CHARS:
+        return line
+    return line[: MAX_HEADER_CHARS - 1] + "…"
+
+
+def _readable_page(body: bytes, charset: str | None, url: str) -> ReadablePage:
+    """The page's text; it runs off the event loop, since a page can be megabytes of HTML."""
+    return readable_text(decode_body(body, charset), url)
 
 
 class WebFetchTools:
@@ -136,7 +150,9 @@ class WebFetchTools:
             body = found
             heading = ""
         elif kind == "html":
-            page = readable_text(decode_body(fetched.body, fetched.charset), fetched.url)
+            page = await asyncio.to_thread(
+                _readable_page, fetched.body, fetched.charset, fetched.url
+            )
             body = main_region(page) if mode == "extract" else page.text
             heading = page.title
         else:
@@ -147,16 +163,19 @@ class WebFetchTools:
         return ToolResult(self._result(heading, fetched, body), False)
 
     def _result(self, heading: str, fetched: Fetched, body: str) -> str:
-        """The answer's header lines, the notes about its read, and the fenced text."""
-        lines: list[str] = []
-        if heading:
-            lines.append(heading)
-        lines.append(fetched.url)
+        """The address line and the notes about the read, then the fenced text.
+
+        The title goes inside the fence with the text: a page's title is the
+        page's own words, so it is data like the words under it. Every header
+        line is capped, so the fence always has room inside the budget.
+        """
+        lines = [_header_line(fetched.url)]
         if fetched.redirects:
-            lines.append(f"Redirected from {fetched.redirects[0]}.")
+            lines.append(_header_line(f"Redirected from {fetched.redirects[0]}."))
         if fetched.truncated:
             lines.append(
                 f"The page was cut at {MAX_BYTES // (1024 * 1024)} MB; only the start is here."
             )
-        prefix = "\n".join(lines) + "\n\n" if lines else ""
-        return prefix + _fenced(body, MAX_RESULT_CHARS - len(prefix))
+        prefix = "\n".join(lines) + "\n\n"
+        inside = f"# {heading}\n\n{body}" if heading else body
+        return prefix + _fenced(inside, MAX_RESULT_CHARS - len(prefix))
