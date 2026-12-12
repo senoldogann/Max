@@ -107,45 +107,31 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(items.count, 1)
     }
 
-    func testAnUnknownKindFailsWithAClearError() {
+    func testAnUnknownKindDecodesAsUnknown() throws {
         let json = Self.oneRowJSON.replacingOccurrences(
             of: "\"kind\": \"failed\"", with: "\"kind\": \"memory\""
         )
-        XCTAssertThrowsError(
-            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
-        ) { error in
-            XCTAssertEqual(error as? ActivityMappingError, .unknownKind("memory"))
-            XCTAssertEqual(
-                (error as? ActivityMappingError)?.errorDescription,
-                String(localized: "the activity feed returned an unknown kind: \("memory")", bundle: .module)
-            )
-        }
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(try XCTUnwrap(items.first).kind, .unknown("memory"))
     }
 
-    func testAnUnknownIconFailsWithAClearError() {
+    func testAnUnknownIconDecodesAsUnknown() throws {
         let json = Self.oneRowJSON.replacingOccurrences(
             of: "\"icon\": \"alert\"", with: "\"icon\": \"sparkles\""
         )
-        XCTAssertThrowsError(
-            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
-        ) { error in
-            XCTAssertEqual(error as? ActivityMappingError, .unknownIcon("sparkles"))
-        }
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(try XCTUnwrap(items.first).icon, .unknown("sparkles"))
     }
 
-    func testAnUnknownStateFailsWithAClearError() {
+    func testAnUnknownStateDecodesAsUnknown() throws {
         let json = Self.oneRowJSON.replacingOccurrences(
             of: "\"state\": \"failed\"", with: "\"state\": \"running\""
         )
-        XCTAssertThrowsError(
-            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
-        ) { error in
-            XCTAssertEqual(error as? ActivityMappingError, .unknownState("running"))
-            XCTAssertEqual(
-                (error as? ActivityMappingError)?.errorDescription,
-                String(localized: "the activity feed returned an unknown state: \("running")", bundle: .module)
-            )
-        }
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(try XCTUnwrap(items.first).state, .unknown("running"))
     }
 
     func testAnUnreadableTimeFailsWithAClearError() {

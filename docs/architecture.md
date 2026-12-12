@@ -124,7 +124,7 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   They are read-time hints, not stored fields. The apps localize them without changing raw
   `text` or `preview`, and do not infer them from later messages or literal chats. The tidy prompt
   shows a short label rather than internal instructions; neither that label nor the history contains
-  memory contents. A new hint the app does not know fails decoding, while an omitted hint leaves
+  memory contents. A new hint the app does not know reads as unknown, while an omitted hint leaves
   the literal text alone.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/conversations/{conversation_id}`
@@ -246,8 +246,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
   restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
   their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
-  A row without its `title_kind`, or with one the apps do not know, fails to decode instead of falling
-  back to English.
+  A row without its `title_kind` still fails to decode; a `title_kind` the
+  apps do not know reads as unknown and shows the row's title as it arrived
+  (see Versions).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
@@ -439,8 +440,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
   earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's
   prompt or the engine's own fallback when no prompt is left; the apps format the fallback from their catalog,
-  and `title` keeps the English text for older clients. A row without its `title_kind`, or with one the apps
-  do not know, fails to decode instead of falling back to English. The Claude CLI stream puts a blank line
+  and `title` keeps the English text for older clients. A row without its `title_kind` still fails to decode;
+  a `title_kind` the apps do not know reads as unknown and shows the row's title as it arrived (see Versions). The Claude CLI stream puts a blank line
   between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
   recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
@@ -522,6 +523,22 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `{"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}`
   and closes with code 4426 before reading any token. Conversation responses carry
   `title_kind`. A mismatch is handled before loading conversation data.
+  Open enums: the engine may grow an enum without the apps shipping a new
+  build, so every enum the engine owns decodes an unknown raw value into an
+  `unknown` case instead of failing the whole response, and the apps show a
+  neutral localized fallback for it: `ConversationOrigin`, `ChatRunState`,
+  `ApprovalResolution`, `ApprovalStatus`, `ConversationTitleKind`,
+  `EngineMessageKind`, `ActiveRun.Status`, `FeedStatus`, `FeedTitleKind`,
+  `IdeaKind`, `GoalStatus`, `ScheduleKind`, `ApprovalMode`, `ProviderName`,
+  `DeviceKind`, `PermissionState`, `ActivityKind`, `ActivityIcon`,
+  `ActivityState`, `ActivityTitleKind`, `ActivityActionKind`,
+  `ApprovalIcon` and `ApprovalTitleKey`. An `unknown` value is never sent
+  back to the engine as the literal string "unknown": an enum that is also
+  encoded for requests encodes its original raw value back, and a value
+  the apps never send (such as an approval mode the chat did not set)
+  stays unset. Run error codes were already open (`RunErrorCode` keeps any
+  raw string), and approval categories and permission-policy ids already
+  decoded unknown values instead of failing.
   Database migrations add tables, columns or indexes and keep existing data. A migration that must change a
   constraint rebuilds its table in SQLite's documented order and copies every row (the approvals rebuild for
   permission categories is the only one so far). An older maxd refuses a newer `user_version` (see Store), so

@@ -68,6 +68,11 @@ public struct ScheduleDraft: Equatable, Sendable {
                 draft.repeats = .custom
                 draft.customCron = schedule.cron
             }
+        case .unknown:
+            // A kind from a newer engine: the editor cannot express it, so
+            // it reads as custom and only the prompt can change.
+            draft.repeats = .custom
+            draft.customCron = schedule.cron
         }
         return draft
     }

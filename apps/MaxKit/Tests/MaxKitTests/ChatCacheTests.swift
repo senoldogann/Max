@@ -132,10 +132,10 @@ final class ChatCacheTests: XCTestCase {
 
     func testCacheWithAnUnmappableMessageShowsThatError() {
         var cache = sampleCache()
-        cache.messages[0].role = "system"
+        cache.messages[0].id = "not-a-message-id"
         XCTAssertEqual(
             resolveChatStart(connection: .unreachable("Connection refused"), cache: .cache(cache)),
-            .failed(error: String(localized: "Unknown message role: \("system").", bundle: .module))
+            .failed(error: String(localized: "Invalid message id: \("not-a-message-id").", bundle: .module))
         )
     }
 

@@ -52,7 +52,9 @@ public func showsLiveBrowserCard(_ transcript: ChatTranscript) -> Bool {
 /// One action kind in words, in the present tense, for the live status line
 /// and the browser card. `host` names the page for `browsedWeb`; nil when
 /// the run has not navigated. Nil for `replied`: a reply in progress is
-/// not an action, and the typing dots already say Max is writing.
+/// not an action, and the typing dots already say Max is writing. Nil for
+/// an unknown kind too: the line stays empty rather than showing a word
+/// the owner cannot act on.
 public func liveActionText(for kind: ActivityActionKind, host: String?, locale: Locale) -> String? {
     func word(_ key: String.LocalizationValue) -> String {
         String(
@@ -69,6 +71,7 @@ public func liveActionText(for kind: ActivityActionKind, host: String?, locale: 
     case .readMemory: return word("Looking at past chats")
     case .updatedMemory: return word("Updating its memory")
     case .replied: return nil
+    case .unknown: return nil
     }
 }
 

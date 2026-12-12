@@ -9,7 +9,7 @@ import Foundation
 /// category from a newer engine never drops the whole approvals list over
 /// REST or breaks the live SSE stream. The card shows an unknown category
 /// as a neutral card with only Deny enabled.
-public enum ApprovalCategory: Codable, Equatable, Sendable {
+public enum ApprovalCategory: OpenEnum {
     case webBrowsing
     case desktopControl
     case memory
@@ -72,15 +72,5 @@ public enum ApprovalCategory: Codable, Equatable, Sendable {
         case .unknown: key = "Unknown"
         }
         return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        self.init(rawValue: try container.decode(String.self))
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
     }
 }

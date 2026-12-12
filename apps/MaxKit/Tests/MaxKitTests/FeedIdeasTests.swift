@@ -32,30 +32,22 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(item.conversationID, "chat-1")
     }
 
-    func testAnUnknownFeedStatusFailsWithAClearError() {
+    func testAnUnknownFeedStatusDecodesAsUnknown() throws {
         let json = Self.feedJSON.replacingOccurrences(
             of: "\"done\"", with: "\"skipped\""
         )
-        XCTAssertThrowsError(
-            try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8))
-        ) { error in
-            XCTAssertEqual(error as? FeedMappingError, .unknownStatus("skipped"))
-        }
+        let items = try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(try XCTUnwrap(items.first).status, .unknown("skipped"))
     }
 
-    func testAnUnknownFeedTitleKindFailsWithAClearError() {
+    func testAnUnknownFeedTitleKindDecodesAsUnknown() throws {
         let json = Self.feedJSON.replacingOccurrences(
             of: "\"title_kind\": \"prompt\"", with: "\"title_kind\": \"named\""
         )
-        XCTAssertThrowsError(
-            try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8))
-        ) { error in
-            XCTAssertEqual(error as? FeedMappingError, .unknownTitleKind("named"))
-            XCTAssertEqual(
-                (error as? FeedMappingError)?.errorDescription,
-                String(localized: "the feed returned an unknown title kind: \("named")", bundle: .module)
-            )
-        }
+        let items = try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(try XCTUnwrap(items.first).titleKind, .unknown("named"))
     }
 
     func testAFeedRowWithoutItsTitleKindFailsToDecode() {
@@ -164,15 +156,12 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(idea.cron, "0 17 * * 5")
     }
 
-    func testAnUnknownIdeaKindFailsWithAClearError() {
+    func testAnUnknownIdeaKindDecodesAsUnknown() throws {
         let json = Self.chatIdeaJSON.replacingOccurrences(
             of: "\"chat\"", with: "\"goal\""
         )
-        XCTAssertThrowsError(
-            try JSONDecoder().decode([Idea].self, from: Data(json.utf8))
-        ) { error in
-            XCTAssertEqual(error as? IdeaMappingError, .unknownKind("goal"))
-        }
+        let ideas = try JSONDecoder().decode([Idea].self, from: Data(json.utf8))
+        XCTAssertEqual(try XCTUnwrap(ideas.first).kind, .unknown("goal"))
     }
 
     // MARK: - Idea row model
