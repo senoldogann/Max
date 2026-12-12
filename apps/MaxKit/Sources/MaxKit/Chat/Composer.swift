@@ -90,7 +90,10 @@ public struct Composer: View {
                 .font(MaxTheme.TextStyle.body.font)
                 .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
                 .onSubmit { send() }
-                .disabled(isRecording)
+                // A covered field is disabled as well as hidden: SwiftUI resigns
+                // the keyboard of a disabled field, and a field that is only
+                // hidden in the same update kept the keyboard up.
+                .disabled(isRecording || coveredByDrawer)
                 .focused($isFocused)
                 .accessibilityLabel(Text(localized("Message")))
                 // The field is hidden on its own, not only with the capsule around it:
@@ -107,10 +110,13 @@ public struct Composer: View {
         .onChange(of: focusRequested) { takeFocusIfRequested() }
         .onChange(of: coveredByDrawer) { _, covered in
             // A covered field gives the keyboard back, so it leaves the tree with
-            // the rest of the screen behind the drawer.
+            // the rest of the screen behind the drawer. This alone did not close
+            // the keyboard: a focus set while the field is being hidden is
+            // dropped, so the drawer also resigns it before it opens.
             guard !DrawerCoveredControl.keepsComposerFocus(drawerOpen: covered) else { return }
             isFocused = false
         }
+        .allowsHitTesting(!coveredByDrawer)
     }
 
     /// Focuses the field when asked to. A field that just appeared, as on a
