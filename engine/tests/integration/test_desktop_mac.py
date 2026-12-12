@@ -138,16 +138,17 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
 def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> None:
     """Task 226: a SOUL.md in the data dir refuses desktop_act type.
 
-    The same typing into a normal temp document still works, so the
-    refusal is the protected document, not TextEdit itself.
+    test_textedit_look_type_and_read types into a normal document with the
+    same driver, so the refusal is the protected document, not TextEdit.
+    Run right after that test, TextEdit's relaunch can put its open panel
+    in front of the document and this test skips (task 296); run alone, it
+    checks the refusal live.
     """
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     soul = data_dir / "SOUL.md"
     marker = "max" + tmp_path.name[-10:]
     soul.write_text(marker, encoding="utf-8")
-    normal = tmp_path / "max-desktop-normal.txt"
-    normal.write_text(marker, encoding="utf-8")
 
     async def type_into() -> tuple[bool, str]:
         service = DesktopService(MacDriver(data_dir))
@@ -171,10 +172,3 @@ def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> N
     assert is_error, text
     assert PROTECTED_INPUT_DENIED in text
     assert soul.read_text(encoding="utf-8") == marker
-
-    pid = _open_own_textedit(normal)
-    try:
-        is_error, text = asyncio.run(type_into())
-        assert not is_error, text
-    finally:
-        _end_textedit(pid)
