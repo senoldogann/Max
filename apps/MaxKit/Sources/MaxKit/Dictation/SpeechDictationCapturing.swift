@@ -84,7 +84,7 @@ final class SpeechDictationCaptureSession: DictationCaptureSession {
         if let lastTime = try await analysisTask.value {
             try await analyzer.finalizeAndFinish(through: lastTime)
         } else {
-            try await analyzer.cancelAndFinishNow()
+            await analyzer.cancelAndFinishNow()
         }
     }
 

@@ -121,7 +121,8 @@ public final class ChatSession {
 
     public var avatarState: AvatarState {
         var snapshot = avatarSnapshot(of: transcript, isConnected: isConnected)
-        snapshot.isVoiceActive = isSpeakingReply
+        // voice_live covers a recording dictation as well as a spoken reply (docs/avatar-motion.md).
+        snapshot.isVoiceActive = isSpeakingReply || dictation.state == .recording
         return resolveAvatarState(snapshot)
     }
 
