@@ -4,6 +4,7 @@
 # engine without the owner's daemon, data, launchd job or a real provider.
 # Sourced, not run. The caller sets $repo and $scratch, calls smoke_setup,
 # and owns cleanup; $pid is the running engine, if any.
+# shellcheck disable=SC2154 # $repo and $scratch are set by the caller.
 
 smoke_setup() {
     home="$scratch/test home"
@@ -48,8 +49,8 @@ stop_engine() {
     # The port must be free before the next start, or its health check
     # could be answered by the engine that is still shutting down.
     if [[ -n "${port:-}" ]]; then
-        local attempt
-        for attempt in $(seq 1 40); do
+        local _
+        for _ in $(seq 1 40); do
             curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$port/v1/health" \
                 >/dev/null 2>&1 || break
             sleep 0.25
@@ -114,8 +115,8 @@ PY
 }
 
 wait_health() {
-    local attempt
-    for attempt in $(seq 1 60); do
+    local _
+    for _ in $(seq 1 60); do
         if kill -0 "$pid" 2>/dev/null && [[ -s "$root/local-device-token" ]] \
             && curl --noproxy '*' -fsS --max-time 1 "$endpoint/v1/health" >/dev/null 2>&1; then
             return 0
