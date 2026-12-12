@@ -17,9 +17,10 @@ then press Enter. It expects, in order:
 
 1. TextEdit frontmost: identify and look report com.apple.TextEdit.
 2. Max frontmost: identify reports Max (live, not the frozen TextEdit),
-   and clicking the TextEdit reference from step 1 is refused with the
-   self-control denial, not sent behind Max.
-3. TextEdit frontmost again: a fresh look, and the click goes through.
+   clicking the TextEdit reference from step 1 brings TextEdit forward
+   and goes through (task 208), and the focus restore puts Max back.
+3. TextEdit frontmost again: a fresh look, and the click goes through
+   without activating anything.
 
 The only native input is a click in the TextEdit text area, which just
 places the cursor. Exit code 0 and a final PASS line mean all three
@@ -29,10 +30,12 @@ held; anything else prints FAIL with what was seen instead.
 import asyncio
 import re
 import sys
+from pathlib import Path
+from tempfile import gettempdir
 
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
-from maxd.desktop.service import MAX_BUNDLE_IDS, DesktopError, DesktopService
+from maxd.desktop.service import MAX_BUNDLE_IDS, DesktopService
 
 _TEXTEDIT = "com.apple.TextEdit"
 
@@ -61,7 +64,7 @@ async def _look_at_textedit(service: DesktopService) -> Step:
 
 
 async def check() -> None:
-    service = DesktopService(MacDriver())
+    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"))
     try:
         await _prompt("Bring TextEdit forward (document with text open), then press Enter. ")
         step = await _look_at_textedit(service)
@@ -74,14 +77,11 @@ async def check() -> None:
             raise SystemExit(
                 f"FAIL: Max is frontmost but identify said {front}; the reading is stale."
             )
-        try:
-            await service.apply(target, step)
-        except DesktopError as error:
-            if "cannot control itself" not in str(error):
-                raise SystemExit(f"FAIL: expected the self-control refusal, got: {error}") from None
-            print(f"click refused as expected: {error}")
-        else:
-            raise SystemExit("FAIL: the click went through while Max was frontmost.")
+        await service.apply(target, step)
+        restored = await service.restore_focus()
+        if restored != front:
+            raise SystemExit(f"FAIL: expected {front} back in front, restore said {restored}.")
+        print(f"click went through in TextEdit; {restored} is in front again.")
 
         await _prompt("Bring TextEdit forward again, then press Enter. ")
         step = await _look_at_textedit(service)
@@ -89,7 +89,7 @@ async def check() -> None:
         print("click went through in TextEdit.")
     finally:
         await service.close()
-    print("PASS: frontmost reading is live and the self-control guard follows it.")
+    print("PASS: frontmost reading is live and input works while Max is in front.")
 
 
 def main() -> None:

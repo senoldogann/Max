@@ -3,10 +3,15 @@
 Pure decisions, so the owner's focus rule is unit-tested without a Mac.
 Clicking, typing, pressing and scrolling use accessibility actions and
 pid-targeted events, which reach background windows: no app comes forward
-for them. Only an explicit ``focus`` step activates an app, and then the
-app the owner had in front is put back in front after the batch.
+for them. An explicit ``focus`` step activates an app, and so does input
+while Max itself is in front (task 208); either way the app the owner had
+in front is put back in front after the batch.
+
+Activation is asynchronous on macOS and the system may decline it, so a
+focus step only counts once the target is really the front app.
 """
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 
@@ -50,3 +55,48 @@ def restore_needed(restore_to: str | None, activated: str | None, front: str | N
     if front is None:
         return False
     return front == activated and front != restore_to
+
+
+def max_pids(apps: Sequence[tuple[str | None, int]], max_bundles: Sequence[str]) -> frozenset[int]:
+    """Process ids of the apps whose bundle id is one of Max's."""
+    return frozenset(pid for bundle, pid in apps if bundle in max_bundles)
+
+
+def targets_max(
+    bundle: str | None, pid: int, max_bundles: Sequence[str], own_pids: frozenset[int]
+) -> bool:
+    """Whether input would reach Max itself, by bundle id or by process id."""
+    return bundle in max_bundles or pid in own_pids
+
+
+def bring_forward_needed(front: str | None, target: str, max_bundles: Sequence[str]) -> bool:
+    """Whether the target must come forward before input (task 208).
+
+    Only while Max itself is in front: the owner is typing to Max, so its
+    window may cover the target's controls. Any other front app stays put,
+    because pid-targeted input reaches a background app (task 138).
+    """
+    return front != target and front in max_bundles
+
+
+def wait_for_front(
+    target: str,
+    read_front: Callable[[], str | None],
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+    timeout_s: float,
+    interval_s: float,
+) -> bool:
+    """Whether ``target`` became the front app within ``timeout_s``.
+
+    ``read_front`` gives the bundle in front right now. It is read at least
+    once and again every ``interval_s`` until the deadline, so an activation
+    the system has not shown yet is never taken for one that happened.
+    """
+    deadline = clock() + timeout_s
+    while True:
+        if read_front() == target:
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(interval_s)

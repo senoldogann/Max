@@ -7,9 +7,10 @@ enum ChatTimelineRow: Identifiable, Equatable {
     enum ID: Hashable {
         case message(UUID)
         case approval(String)
-        /// The rows under the last message share the scroll targets'
-        /// identity type, so the scroll position can anchor on any row.
+        /// The items under the last message share the scroll targets'
+        /// identity type, so the scroll position can anchor on any of them.
         case typingIndicator
+        case runFailure
         case liveBrowserCard
     }
 
@@ -41,9 +42,21 @@ func isChatReplyVisible(_ message: ChatMessage, in transcript: ChatTranscript) -
     message.id != transcript.collectingReplyID
 }
 
-/// The last message the owner can see, for scrolling to a bubble as it pops in.
-func lastVisibleChatMessageID(_ transcript: ChatTranscript) -> UUID? {
-    transcript.messages.last { isChatReplyVisible($0, in: transcript) }?.id
+/// The last item the owner can see, in the order the chat stack draws
+/// them: the rows, the typing dots, the run's failure, then the live
+/// browser card. Every scroll to the bottom aims here, so a bubble that
+/// pops in above the card never pushes the card off screen.
+func chatScrollTarget(_ transcript: ChatTranscript) -> ChatTimelineRow.ID? {
+    if showsLiveBrowserCard(transcript) { return .liveBrowserCard }
+    if transcript.failure != nil { return .runFailure }
+    if showsChatTypingRow(transcript) { return .typingIndicator }
+    return chatTimelineRows(transcript).last?.id
+}
+
+/// Whether the typing dots have their own row under the last message:
+/// while they show, unless the live browser card already says Max is at work.
+func showsChatTypingRow(_ transcript: ChatTranscript) -> Bool {
+    showsChatTypingIndicator(transcript) && !showsLiveBrowserCard(transcript)
 }
 
 /// The typing dots stand in for the whole run — while Max works and while a

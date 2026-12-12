@@ -100,7 +100,7 @@ def test_write_and_append_replace_files_without_temp_leftovers(tmp_path: Path) -
     assert files.write("soul", "New soul") == len("New soul\n")
     assert stat.S_IMODE((data_dir / "SOUL.md").stat().st_mode) == 0o600
     assert (data_dir / "SOUL.md").read_text(encoding="utf-8") == "New soul\n"
-    byte_count = files.append_memory("Likes tea.")
+    byte_count = len(files.append_memory("Likes tea.").data)
     assert byte_count == len("template memory\n- Likes tea.\n")
     assert files.read().memory == "template memory\n- Likes tea.\n"
     assert sorted(path.name for path in data_dir.iterdir()) == ["MEMORY.md", "SOUL.md"]

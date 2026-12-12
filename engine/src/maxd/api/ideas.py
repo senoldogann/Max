@@ -7,9 +7,11 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import AwareDatetime, BaseModel, ValidationError
 
+from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.responses import CreatedRun
 from maxd.ideas.models import StoredIdea
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName as EngineProviderName
@@ -98,6 +100,7 @@ def _accept(
                 prompt=spec.prompt,
                 kind="cron",
                 cron=spec.cron,
+                timezone=idea.timezone,
                 provider=provider,
                 approval_mode="ask_risky",
                 enabled=False,
@@ -123,7 +126,7 @@ def register_ideas(
     router: APIRouter, ideas: IdeaGeneration, schedules: ScheduleStore, changed: asyncio.Event
 ) -> None:
     async def take(idea_id: str) -> StoredIdea:
-        idea = await _off_loop(lambda: ideas.store.take(idea_id))
+        idea = await _off_loop(lambda: ideas.store.take(idea_id, MORNING_SUMMARY_VARIANTS))
         if idea is None:
             raise HTTPException(404, detail="Idea not found.")
         return idea
@@ -138,13 +141,16 @@ def register_ideas(
             run_id = await ideas.refresh(ideas.clock.now())
         except (OSError, ValidationError):
             raise HTTPException(503, detail="Ideas are unavailable.") from None
+        except LocalTimeUnavailable as error:
+            raise HTTPException(503, detail=str(error)) from None
         if run_id is None:
             raise HTTPException(503, detail="No provider is available.")
         return CreatedRun(run_id=run_id)
 
     @router.post("/v1/ideas/{idea_id}/dismiss", status_code=204)
     async def dismiss_idea(idea_id: str) -> Response:
-        _ = await take(idea_id)
+        if await _off_loop(lambda: ideas.store.dismiss(idea_id)) is None:
+            raise HTTPException(404, detail="Idea not found.")
         return Response(status_code=204)
 
     @router.post("/v1/ideas/{idea_id}/accept")

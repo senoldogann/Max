@@ -1,7 +1,8 @@
 # Max
 
-Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the contract) and `docs/design.md`
-(the design language) before any change. Setup, test, lint and run commands are added here as each part lands.
+Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` and the
+`docs/architecture/` files it links (the contract) and `docs/design.md` (the design language) before
+any change. Setup, test, lint and run commands are added here as each part lands.
 
 ## Workflow
 
@@ -22,7 +23,8 @@ Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the c
   install; change them only in a PR that says why.
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
-- Speed budgets in `docs/architecture.md` are acceptance criteria for browser and desktop PRs.
+- Speed budgets in `docs/architecture/browser.md` and `docs/architecture/desktop.md` are acceptance
+  criteria for browser and desktop PRs.
 
 ## Engine
 
@@ -32,6 +34,10 @@ From `engine/`:
 - Test: `uv run pytest`
 - Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
 - Type check: `uv run basedpyright`
+- OpenAPI contract: `engine/openapi.json` is committed; after a wire change run
+  `uv run python scripts/generate_openapi.py` and commit the result. A breaking removal (path, field or
+  enum value) also needs a line in `engine/accepted-breaking-changes.md` (`- removed … — reason`);
+  regenerating alone does not accept it, and the tests fail otherwise.
 - Run: on the Mac, maxd runs under MaxAgent, the LaunchAgent Max.app registers
   (`dev.senoldogan.max.agent`); restart it with
   `launchctl kickstart -k gui/$UID/dev.senoldogan.max.agent`. MaxAgent starts exactly
@@ -50,7 +56,16 @@ From `engine/`:
     `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`), but macOS then attaches the
     grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
+  - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
+    empty the vault is unavailable, with no fallback and no cached values.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
+- Every fix comes with a regression test that fails before the fix.
+- The test docstring says where the bug was found.
+- UI tests assert on accessibility identifiers and state, never on visible words, because the apps
+  are localized.
+- Tests never bind a port, close the socket and let a server bind the number again (hand the bound socket
+  over), and never assert an upper bound on real time: wait on events under `support.waits.HANG_GUARD_SECONDS`,
+  and check bounds on `support.virtual_clock`.
 
 ## Apps
 
@@ -71,6 +86,8 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   `~/Library/Logs/Max/engine-install.log`; daemon output remains in `agent.log`.
   The private uv cache under Application Support is kept to speed up future updates. After an unsuccessful
   update, Max will not retry that version on every launch; use Try again to retry it.
+  Max never installs an engine that knows fewer migrations (`maxd --schema-version`) than the database's
+  `PRAGMA user_version`; the refusal is logged in `engine-install.log` and the running engine stays.
   After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
   engine without starting the owner's daemon or using a real provider.
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.

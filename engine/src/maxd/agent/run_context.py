@@ -1,8 +1,46 @@
 """Authorization data fixed when a run starts."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from threading import Lock
 
+from maxd.rich_items import CardsItem
 from maxd.schedules.models import ApprovalMode
+
+
+@dataclass
+class RunActivity:
+    """What a run has done so far, shared by every tool call it makes.
+
+    Two facts live here, and both need a lock: the cards a typed tool
+    presented (written once, at the end of the run, with the reply) and how
+    many tool calls are running at this moment. MCP calls for one run arrive
+    on separate requests, so "another tool call is in flight" is a count, not
+    a flag. Counting is what the drawn-too-early rule reads: a card presented
+    in the same model step as another tool call is refused, because its
+    results are not back yet.
+    """
+
+    presented: list[CardsItem] = field(default_factory=list)
+    _in_flight: int = 0
+    _lock: Lock = field(default_factory=Lock)
+
+    def begin(self) -> bool:
+        """Count one tool call and report whether another was already running."""
+        with self._lock:
+            self._in_flight += 1
+            return self._in_flight > 1
+
+    def end(self) -> None:
+        with self._lock:
+            self._in_flight = max(0, self._in_flight - 1)
+
+    def add(self, item: CardsItem) -> None:
+        with self._lock:
+            self.presented.append(item)
+
+    def items(self) -> tuple[CardsItem, ...]:
+        with self._lock:
+            return tuple(self.presented)
 
 
 @dataclass(frozen=True, slots=True)
@@ -10,3 +48,6 @@ class RunContext:
     run_id: str
     approval_mode: ApprovalMode
     schedule_id: str | None
+    #: The run's ledger (cards presented, calls in flight). It is state, not
+    #: identity, so two contexts for the same run compare equal.
+    activity: RunActivity = field(default_factory=RunActivity, compare=False)

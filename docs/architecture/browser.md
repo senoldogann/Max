@@ -1,0 +1,42 @@
+# Max architecture: browser
+
+- **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
+  "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. Max's
+  Chrome uses the real macOS Keychain key (`Chrome Safe Storage`): the launch drops Playwright's default
+  `--use-mock-keychain` and `--password-store=basic` switches, so the profile's cookies are not encrypted
+  with the public mock key and copied owner cookies decrypt under the shared key. A cookie
+  import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
+  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
+  does not attach to the owner's running Chrome: runs stay in Max's own profile, one tab per run under the
+  one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
+  past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
+  through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
+  the settled diff. `browser_check` finds a human check (checkbox, Press & Hold, Turnstile, hCaptcha, reCAPTCHA),
+  presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
+  unfinished; an unfinished check leaves the tab open (up to ten minutes past the run's end) and returns a cropped image
+  for the owner. The document title is labeled separately from visible headings, inside the same untrusted
+  view and budget. Two browser tools return an image: `browser_check`'s cropped JPEG of an unfinished
+  check, and `browser_screenshot`, a PNG of the run's tab's viewport, read through the gate like a look
+  and saved as `<data_dir>/runs/<run_id>/screenshots/screenshot-<n>.png`. A download a run's tab starts
+  (a click, or an address that serves a file) is copied to `<data_dir>/runs/<run_id>/downloads` under a
+  safe, unique name, and the next result names it with its size; it is never opened. Chrome's download
+  progress cancels one past 200 MB mid-transfer, and nothing of it is kept. Actions and navigations wait
+  up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
+  the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
+  current tab. Files from the run's own downloads folder go as web browsing; any other file is a Send,
+  one absolute path per call, shown in full on the approval card. Chat attachments do not exist in the
+  engine yet. The tools and live view share one session and profile, but every run
+  owns its own tab: it opens on the run's first browser action, every tool acts only on that
+  tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
+  disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
+  are invalid; an interrupted action is not replayed. Each run's browser tools take that run's own lock, so a run
+  waiting on a long `browser_check` never holds another run's tools; launching and closing the browser stay on
+  one profile lock. A tab the run's own `browser_act` opens (`target=_blank`, `window.open`) becomes the run's tab, and the tab that opened it stays until the run ends, so the run falls
+  back to it when the new tab closes; a tab a page opens by itself stays in the background and closes with the
+  run. Dialogs are answered at once: dismissed, except that a `confirm()` raised by a step the gate passed as a
+  commit (pay, send, delete, settings) is accepted. Each new tab and dialog is a notice, fenced as page text, at
+  the top of the run's next view. No page gets clipboard access: long text is inserted as one input event.
+  Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
+  the address it was served from) is System settings in the gate; a click or redirect that lands there is not
+  read until a gated look. maxd's own ports are never opened.

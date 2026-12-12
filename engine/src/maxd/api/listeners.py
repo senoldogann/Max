@@ -94,7 +94,21 @@ def _attach_restart(local: ASGIApp, server: uvicorn.Server) -> None:
 
 
 async def serve_listeners(settings: Settings, local: ASGIApp, tailnet: ASGIApp) -> None:
-    app = Listeners(local, tailnet, settings.tailnet_port)
+    with ExitStack() as stack:
+        sockets: list[socket.socket] = []
+        for port in (settings.port, settings.tailnet_port):
+            listener = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((DEFAULT_HOST, port))
+            sockets.append(listener)
+        await serve_sockets(sockets, settings.tailnet_port, local, tailnet)
+
+
+async def serve_sockets(
+    sockets: list[socket.socket], tailnet_port: int, local: ASGIApp, tailnet: ASGIApp
+) -> None:
+    """Serve both apps on sockets that are already bound; ``tailnet_port`` picks the phone's."""
+    app = Listeners(local, tailnet, tailnet_port)
     # The proxy identity does not rewrite ASGI client/server addresses.
     config = uvicorn.Config(
         app,
@@ -109,11 +123,4 @@ async def serve_listeners(settings: Settings, local: ASGIApp, tailnet: ASGIApp) 
     )
     server = uvicorn.Server(config)
     _attach_restart(local, server)
-    with ExitStack() as stack:
-        sockets: list[socket.socket] = []
-        for port in (settings.port, settings.tailnet_port):
-            listener = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            listener.bind((DEFAULT_HOST, port))
-            sockets.append(listener)
-        await server.serve(sockets=sockets)
+    await server.serve(sockets=sockets)

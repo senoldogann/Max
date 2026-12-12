@@ -16,6 +16,13 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from maxd.schedules.models import (
+    ScheduleSpec,
+    schedule_create_canonical_spec,
+    schedule_create_proof_target,
+    schedule_edit_canonical_spec,
+    schedule_edit_proof_target,
+)
 from maxd.store import DeviceTokenStore, connect
 from maxd.store.device_proof import (
     DeviceProof,
@@ -76,6 +83,98 @@ def test_canonical_mode_bytes_match_the_agreed_vectors() -> None:
         b"device-proof/v1\n7\nschedule:9\nask_risky\nfull_auto\nnone\nschedule_mode\n"
         b"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n"
     )
+
+
+def test_schedule_create_canonical_spec_matches_the_shared_vector() -> None:
+    """The vector MaxKit pins in DeviceProofFlowTests (task 215).
+
+    Sorted-key JSON of prompt, cron, timezone and approval_mode; the
+    target is its sha256. Trimming and cron whitespace collapse are
+    part of the form, and a one-off's cron is null.
+    """
+    canonical = schedule_create_canonical_spec(
+        '  Plan "x" ä  ', "0  9 * * 1-5", "Europe/Helsinki", "full_auto"
+    )
+    assert canonical == (
+        '{"approval_mode":"full_auto","cron":"0 9 * * 1-5",'
+        '"prompt":"Plan \\"x\\" ä","timezone":"Europe/Helsinki"}'
+    )
+    assert (
+        schedule_create_proof_target('Plan "x" ä', "0 9 * * 1-5", "Europe/Helsinki", "full_auto")
+        == "schedule:new:3184f0e95a50a1aece9fa8a3f7ab7324581eeae39e65ae973ff59464fe015c80"
+    )
+    assert schedule_create_canonical_spec("Plan", None, "Europe/Helsinki", "full_auto") == (
+        '{"approval_mode":"full_auto","cron":null,"prompt":"Plan","timezone":"Europe/Helsinki"}'
+    )
+
+
+def test_schedule_edit_canonical_spec_matches_the_shared_vector() -> None:
+    """The vector MaxKit pins in DeviceProofFlowTests (task 278).
+
+    Like the create spec, plus kind and run_at (whole epoch seconds,
+    null for cron), so an edit signature binds when it runs too.
+    """
+    assert schedule_edit_canonical_spec(
+        '  Plan "x" ä  ', "cron", "0  9 * * 1-5", None, "Europe/Helsinki", "full_auto"
+    ) == (
+        '{"approval_mode":"full_auto","cron":"0 9 * * 1-5","kind":"cron",'
+        '"prompt":"Plan \\"x\\" ä","run_at":null,"timezone":"Europe/Helsinki"}'
+    )
+    spec = ScheduleSpec(
+        prompt='Plan "x" ä',
+        kind="cron",
+        cron="0 9 * * 1-5",
+        timezone="Europe/Helsinki",
+        approval_mode="full_auto",
+    )
+    assert schedule_edit_proof_target("9", spec) == (
+        "schedule:9:6e279949f89cfdbfc423499778fc2c32484748dec93377a88e890a7f2181361b"
+    )
+    run_at = datetime(2027, 1, 1, 9, 0, tzinfo=UTC)
+    assert schedule_edit_canonical_spec(
+        "Plan", "once", None, run_at, "Europe/Helsinki", "full_auto"
+    ) == (
+        '{"approval_mode":"full_auto","cron":null,"kind":"once","prompt":"Plan",'
+        '"run_at":1798794000,"timezone":"Europe/Helsinki"}'
+    )
+
+
+def test_schedule_create_canonical_spec_escapes_like_maxkit() -> None:
+    """The second vector MaxKit pins (task 215).
+
+    Unicode White_Space is trimmed (what ``strip_whitespace`` trims), but
+    U+001F is not, unlike ``str.strip()``; controls escape as lowercase
+    ``\\u00xx``; slash, non-ASCII and astral scalars stay raw UTF-8.
+    """
+    prompt = '\u3000\x1fTab\tq"\\/é😀\x01\n'
+    assert schedule_create_canonical_spec(prompt, None, "Europe/Istanbul", "full_auto") == (
+        '{"approval_mode":"full_auto","cron":null,'
+        '"prompt":"\\u001fTab\\tq\\"\\\\/é😀\\u0001","timezone":"Europe/Istanbul"}'
+    )
+    assert (
+        schedule_create_proof_target(prompt, None, "Europe/Istanbul", "full_auto")
+        == "schedule:new:684fbd7ad0ad1f0cdb71aef06b92a4c0aae92cbc30264a1bf98b7cd3e815472f"
+    )
+    # The cron collapses like ``str.split()``, U+001F included; MaxKit
+    # pins the same line.
+    assert schedule_create_canonical_spec(
+        "Plan", "\x1f0\xa0 9\t*\n* *\u3000", "Etc/UTC", "full_auto"
+    ) == ('{"approval_mode":"full_auto","cron":"0 9 * * *","prompt":"Plan","timezone":"Etc/UTC"}')
+
+
+def test_canonical_prompt_is_the_stored_prompt() -> None:
+    """A prompt the store keeps with U+001F signs with U+001F (task 215).
+
+    ``strip_whitespace`` keeps U+001C..U+001F, so the canonical spec must
+    too, or one signature would match two different stored prompts.
+    """
+    spec = ScheduleSpec.model_validate(
+        {"prompt": "\u00a0\x1fPlan\x1f\u2028", "kind": "cron", "cron": "0  9 * * *"}
+    )
+    assert spec.prompt == "\x1fPlan\x1f"
+    assert spec.cron == "0 9 * * *"
+    canonical = schedule_create_canonical_spec(spec.prompt, spec.cron, "Etc/UTC", "full_auto")
+    assert '"prompt":"\\u001fPlan\\u001f"' in canonical
 
 
 def test_a_generated_key_signs_and_verifies() -> None:

@@ -7,6 +7,8 @@ sentence becomes the headline. Nothing the model wrote becomes a label:
 element names and field names arrive already resolved by the browser or
 desktop layer and are cleaned and bounded here, typed text is masked to
 its length, and form fields contribute their names only, never their values.
+A memory write is the exception: the owner approves the text itself, so its
+card shows that text, or a short diff for a rewrite, bounded.
 """
 
 from dataclasses import dataclass
@@ -23,6 +25,7 @@ from maxd.approvals.types import (
     title_key_of,
 )
 from maxd.json_types import JsonObject, JsonValue
+from maxd.memory.diff import LineChange, LineCounts, change_counts
 
 _MAIL_HOSTS = frozenset(
     {"mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com"}
@@ -38,6 +41,8 @@ _CATEGORY_LABELS = {
     "delete": "Delete",
     "system_settings": "System settings",
 }
+#: Stored rows are read back cut to 300 characters, so a card row stays under it.
+_EXCERPT_LIMIT = 280
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +102,22 @@ def _browser(
     )
 
 
+def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """Giving a page's file chooser files: the card names every file in full."""
+    host = punycode_host(target.url)
+    return ApprovalPresentation(
+        "browser_use_control",
+        ApprovalTitleArgs(site=host),
+        _site_icon(host),
+        _rows(
+            _row("Site", host),
+            _row("Action", "upload"),
+            _row("Files", _excerpt(target.name or "")),
+            _category(category),
+        ),
+    )
+
+
 def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> ApprovalPresentation:
     bundle = clean_label(target.app_bundle_id, 160)
     name = clean_label(target.name, 100)
@@ -124,6 +145,40 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
     )
 
 
+def _excerpt(text: str) -> str:
+    """Text for a card row, cleaned and cut to ``_EXCERPT_LIMIT`` with an ellipsis."""
+    flat = clean_label(text, _EXCERPT_LIMIT + 1)
+    return flat if len(flat) <= _EXCERPT_LIMIT else flat[: _EXCERPT_LIMIT - 1] + "…"
+
+
+def _joined(lines: tuple[str, ...]) -> str:
+    return " / ".join(lines)
+
+
+def change_fits_card(change: LineChange | LineCounts) -> bool:
+    """True when the card shows every added and removed line in full, uncut."""
+    if isinstance(change, LineCounts):
+        return False
+    return all(
+        len(clean_label(_joined(lines), _EXCERPT_LIMIT + 1)) <= _EXCERPT_LIMIT
+        for lines in (change.added, change.removed)
+    )
+
+
+def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
+    """What the owner approves: the appended text, or a short diff of a rewrite."""
+    change = target.change
+    if change is None:
+        return (_row("Text", _excerpt(target.text)),) if target.text is not None else ()
+    if isinstance(change, LineCounts):
+        return (_row("Change", change_counts(change)),)
+    return (
+        _row("Change", change_counts(change)),
+        _row("Adds", _excerpt(_joined(change.added))),
+        _row("Removes", _excerpt(_joined(change.removed))),
+    )
+
+
 def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     file = "SOUL.md" if target.name == "soul" else "MEMORY.md"
     key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
@@ -134,6 +189,7 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         _rows(
             _row("File", file),
             _row("Action", clean_label(target.action, 32)),
+            *_memory_text(target),
             _category(category),
         ),
     )
@@ -179,8 +235,10 @@ def approval_presentation(
     match tool:
         case "browser_navigate":
             return _browser(category, target, "browser_open_site")
-        case "browser_look" | "browser_find":
+        case "browser_look" | "browser_find" | "browser_screenshot":
             return _browser(category, target, "browser_read_site")
+        case "browser_upload":
+            return _upload(category, target)
         case "browser_act":
             # Acting on a form's fields submits it; any other act uses the
             # resolved control. The detail rows name the action either way.
@@ -194,11 +252,11 @@ def approval_presentation(
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
-        case "memory_write" | "memory_append":
+        case "memory_recall" | "memory_write" | "memory_append":
             return _memory(category, target)
-        case "goal_list":
+        case "goal_list" | "schedule_list":
             return _goal(category, target, update=False)
-        case "goal_update_progress":
+        case "goal_create" | "goal_update_progress" | "schedule_create":
             return _goal(category, target, update=True)
         case _:
             return _generic(category, target)

@@ -33,8 +33,8 @@ struct IOSRootView: View {
     @State var drawerSearchText = ""
     @State var isDrawerPresented = false
     /// The profile sheet while it is shown, keyed by the segment it opens on: activity, or
-    /// schedules after an accepted schedule idea. The sheet reads the segment from the item,
-    /// so it never opens on a stale one.
+    /// the one a tapped push names. The sheet reads the segment from the item, so it never
+    /// opens on a stale one.
     @State var profileSheetSegment: ProfileSegmentedBar.Segment?
     @State var isSettingsPresented = false
     /// Problem reports: the outbox, the shake setting and the sheet.
@@ -144,6 +144,7 @@ struct IOSRootView: View {
             .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.size.width }, action: { width in
                 containerWidth = width
             })
+            .environment(\.maxIsBehindDrawer, isDrawerPresented)
             .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
@@ -183,9 +184,10 @@ struct IOSRootView: View {
         .tabBarMinimizeBehavior(.never)
     }
 
-    /// The tab's icon, with its title kept for VoiceOver.
+    /// The tab's icon, read by VoiceOver as its title: the icon image is
+    /// decorative by default, so the tab item takes a labelled one.
     private func tabLabel(for destination: Destination) -> some View {
-        destination.icon.image
+        destination.icon.image(label: Text(destination.title))
             .accessibilityLabel(destination.title)
     }
 
@@ -253,7 +255,7 @@ struct IOSRootView: View {
             }
         case .ideas:
             if let ideasSession {
-                IdeasScreen(session: ideasSession, onAccepted: openAcceptedIdea)
+                IdeasScreen(session: ideasSession, onCompose: composeInChat)
             } else {
                 unavailableView
             }
@@ -272,7 +274,8 @@ struct IOSRootView: View {
 
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run the Feed tab, a blocked
-    /// run the profile sheet on Activity.
+    /// or failed run the profile sheet on Activity, and a schedule that
+    /// switched itself off the profile sheet on Schedules.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
@@ -286,26 +289,24 @@ struct IOSRootView: View {
         case .activity:
             isSettingsPresented = false
             profileSheetSegment = .activity
+        case .schedules:
+            isSettingsPresented = false
+            profileSheetSegment = .schedules
         }
     }
 
-    /// Opens one conversation in the Chat tab, from a feed row or an
-    /// accepted chat idea.
+    /// Opens one conversation in the Chat tab, from a feed row.
     private func openConversation(_ id: String) {
         selection = .chat
         Task { await chatSession?.open(conversationID: id) }
     }
 
-    /// Switches to what an accepted idea created: its chat, or Schedules
-    /// in the profile sheet, where the saved schedule waits paused for
-    /// review.
-    private func openAcceptedIdea(_ accepted: AcceptedIdea) {
-        switch accepted {
-        case .chat(let conversationID, _):
-            openConversation(conversationID)
-        case .schedule:
-            profileSheetSegment = .schedules
-        }
+    /// Switches to the chat with `text` in the composer for the owner to
+    /// edit and send, from a tapped idea.
+    private func composeInChat(_ text: String) {
+        closeDrawer()
+        selection = .chat
+        chatSession?.insertIntoComposer(text)
     }
 }
 

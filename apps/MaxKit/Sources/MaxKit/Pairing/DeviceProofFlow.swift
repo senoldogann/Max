@@ -1,5 +1,13 @@
 import Foundation
 
+/// The biometric prompt's reason for approving (task 215). Only an
+/// allow ever prompts: denying tightens and needs no proof.
+public func approvalDecisionReason() -> String {
+    String(
+        localized: LocalizedStringResource("Approve this action", bundle: .module)
+    )
+}
+
 /// Whether switching an approval mode loosens it: only Ask Risky to
 /// Full Auto does (`docs/device-proof.md` section 4). Tightening, and a
 /// mode that stays, never need a proof.
@@ -87,6 +95,42 @@ public struct DeviceProofFlow: Sendable {
         }
     }
 
+    /// Decides one approval, signing an allow only when maxd asks.
+    /// Denying tightens and never needs proof, so it sends once with
+    /// none and never prompts. An allow from a device with no enrolled
+    /// key also decides by bearer alone, so its first send carries no
+    /// proof and no prompt; a 403 `needs_device_proof` means this
+    /// device has a key, and the allow is signed and resent through
+    /// `loosening` (task 215). A 403 `needs_device_key` means this device
+    /// has no key while another of the owner's devices has one, so it
+    /// cannot allow at all: that throws `DeviceProofFailure.needsDeviceKey`
+    /// without a prompt (task 279).
+    public func deciding<T>(
+        approvalID: String,
+        allow: Bool,
+        reason: String,
+        send: @Sendable (DeviceProof?) async throws -> T
+    ) async throws -> T {
+        guard allow else { return try await send(nil) }
+        do {
+            return try await send(nil)
+        } catch let error as MaxClientError {
+            if Self.refusalReason(error) == .needsDeviceKey {
+                throw DeviceProofFailure.needsDeviceKey
+            }
+            guard Self.isNeedsDeviceProof(error) else { throw error }
+        }
+        return try await loosening(
+            target: .approval(id: approvalID),
+            purpose: .approvalDecision,
+            old: "pending",
+            new: "allowed",
+            revision: nil,
+            reason: reason,
+            send: { proof in try await send(proof) }
+        )
+    }
+
     /// One challenge, one prompt, one send.
     private func attempt<T>(
         target: DeviceProofTarget,
@@ -115,20 +159,25 @@ public struct DeviceProofFlow: Sendable {
     }
 
     /// Whether the engine refused for want of a valid proof, the one
-    /// refusal a fresh challenge can cure. The policy route's refusal
-    /// arrives already typed as `.policy`; the chat and schedule routes
-    /// answer the raw HTTP error.
+    /// refusal a fresh challenge can cure.
     static func isNeedsDeviceProof(_ error: MaxClientError) -> Bool {
+        refusalReason(error) == .needsDeviceProof
+    }
+
+    /// The engine's typed reason behind a 403, or nil for any other
+    /// answer. The policy route's refusal arrives already typed; the
+    /// chat, schedule and approval routes answer the raw HTTP error.
+    static func refusalReason(_ error: MaxClientError) -> PolicyFailure.Reason? {
         switch error {
         case .policy(let refusal):
-            return refusal.statusCode == 403 && refusal.reason == .needsDeviceProof
+            return refusal.statusCode == 403 ? refusal.reason : nil
         case .http(let statusCode, let body):
             guard statusCode == 403,
                 let failure = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))
-            else { return false }
-            return failure.reason == .needsDeviceProof
+            else { return nil }
+            return failure.reason
         default:
-            return false
+            return nil
         }
     }
 

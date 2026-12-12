@@ -20,8 +20,14 @@ PASSIVE_ACTIONS = frozenset(
         "snapshot",
         "wait",
         "wait for",
+        # A file the run downloaded itself goes back to a page without asking.
+        "upload run file",
     }
 )
+# Giving a page any other file hands the owner's data to the site: a send.
+UPLOAD_ACTIONS = frozenset({"upload"})
+# Browser actions that open or read a page (browser_find reads as "look").
+PAGE_VISIT_ACTIONS = frozenset({"navigate", "look"})
 TYPING_ACTIONS = frozenset({"type", "fill", "set value", "setvalue"})
 SUBMIT_ACTIONS = frozenset({"submit", "press enter", "pressenter", "enter"})
 SUBMIT_KEYS = frozenset({"enter", "return"})

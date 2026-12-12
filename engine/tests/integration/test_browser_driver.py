@@ -26,6 +26,9 @@ RUN = "run-driver"
 PAGE = """<!doctype html>
 <html><head><title>Fixture</title></head><body>
 <label>Name <input id="name" type="text"></label>
+<label>Password <input id="password" type="password"></label>
+<label>Code <input id="code" type="text" autocomplete="one-time-code"></label>
+<iframe src="/frame" title="Frame"></iframe>
 <label>Color
   <select id="color">
     <option value="blue">Blue</option>
@@ -33,7 +36,9 @@ PAGE = """<!doctype html>
   </select>
 </label>
 <button id="go" onclick="document.getElementById('out').textContent =
-  'Hello ' + document.getElementById('name').value">Go</button>
+  'Hello ' + document.getElementById('name').value +
+  ' pw=' + document.getElementById('password').value.length +
+  ' code=' + document.getElementById('code').value.length">Go</button>
 <div id="out"></div>
 <div id="picked"></div>
 <script>
@@ -42,6 +47,16 @@ PAGE = """<!doctype html>
       'Color: ' + event.target.selectedOptions[0].label;
   });
 </script>
+</body></html>
+"""
+
+
+FRAME_PAGE = """<!doctype html>
+<html><head><title>Frame</title></head><body>
+<label>Frame password <input id="frame-password" type="password"></label>
+<button id="check" onclick="document.getElementById('frame-out').textContent =
+  'frame-pw=' + document.getElementById('frame-password').value.length">Check</button>
+<div id="frame-out"></div>
 </body></html>
 """
 
@@ -75,7 +90,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/slow":
             time.sleep(2)
-        body = (CANVAS_PAGE if self.path == "/canvas" else PAGE).encode()
+        if self.path == "/canvas":
+            body = CANVAS_PAGE
+        elif self.path == "/frame":
+            body = FRAME_PAGE
+        else:
+            body = PAGE
+        body = body.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -99,7 +120,9 @@ def serve_page() -> Generator[str]:
 
 
 def config(profile_dir: Path) -> BrowserConfig:
-    return BrowserConfig(profile_dir=profile_dir, channel=None, headless=True)
+    return BrowserConfig(
+        profile_dir=profile_dir, runs_dir=profile_dir.parent / "runs", channel=None, headless=True
+    )
 
 
 def ref_for(snapshot_text: str, role: str, name: str) -> str:
@@ -171,6 +194,101 @@ def test_long_text_paste_and_select(tmp_path: Path) -> None:
         asyncio.run(run(url))
 
 
+def test_type_into_secret_field_is_refused(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        async with ChromeSession(config(tmp_path / "profile")) as session:
+            await session.navigate(RUN, url)
+            snapshot = await session.snapshot(RUN)
+            for name, secret in (
+                ("Password", "hunter2"),
+                ("Code", "123456"),
+                ("Frame password", "hunter2"),
+            ):
+                result = await session.act(
+                    RUN,
+                    [
+                        Step(
+                            action="type",
+                            ref=ref_for(snapshot.text, "textbox", name),
+                            text=secret,
+                        )
+                    ],
+                )
+                assert len(result.results) == 1
+                assert not result.results[0].ok
+                assert result.results[0].error_code == "secret_field"
+                assert result.results[0].error is not None
+                assert secret not in result.results[0].error
+            # A normal text field still types, and the refused fields
+            # stayed empty: Go reports their lengths as zero.
+            result = await session.act(
+                RUN,
+                [
+                    Step(
+                        action="type",
+                        ref=ref_for(snapshot.text, "textbox", "Name"),
+                        text="Ada",
+                    ),
+                    Step(action="click", ref=ref_for(snapshot.text, "button", "Go")),
+                    Step(action="wait_for", text="Hello Ada pw=0 code=0"),
+                    Step(action="click", ref=ref_for(snapshot.text, "button", "Check")),
+                ],
+            )
+            assert [step.ok for step in result.results] == [True] * 4, result.results
+            # wait_for reads the main frame only, so the frame's own
+            # counter is checked in the snapshot, which includes frames.
+            after = await session.snapshot(RUN)
+            assert "frame-pw=0" in after.text
+
+    with serve_page() as url:
+        asyncio.run(run(url))
+
+
+def test_press_into_secret_field_is_refused(tmp_path: Path) -> None:
+    async def run(url: str) -> None:
+        async with ChromeSession(config(tmp_path / "profile")) as session:
+            await session.navigate(RUN, url)
+            snapshot = await session.snapshot(RUN)
+            password_ref = ref_for(snapshot.text, "textbox", "Password")
+            go_ref = ref_for(snapshot.text, "button", "Go")
+            # Pressing one key at a time is the same typing as a type
+            # step, so it gets the same refusal, with a ref and without.
+            result = await session.act(
+                RUN,
+                [
+                    Step(action="press", ref=password_ref, key="a"),
+                ],
+            )
+            assert len(result.results) == 1
+            assert not result.results[0].ok
+            assert result.results[0].error_code == "secret_field"
+            # Click the field to focus it, then press with no ref: the
+            # focused element is the password field, so it is refused.
+            result = await session.act(
+                RUN,
+                [
+                    Step(action="click", ref=password_ref),
+                    Step(action="press", key="a"),
+                ],
+            )
+            assert [step.ok for step in result.results] == [True, False]
+            assert result.results[1].error_code == "secret_field"
+            # Enter on the same field is still allowed: it produces no
+            # text. Go then reports the password field stayed empty.
+            result = await session.act(
+                RUN,
+                [
+                    Step(action="press", key="Enter"),
+                    Step(action="click", ref=go_ref),
+                    Step(action="wait_for", text="Hello  pw=0 code=0"),
+                ],
+            )
+            assert [step.ok for step in result.results] == [True] * 3, result.results
+
+    with serve_page() as url:
+        asyncio.run(run(url))
+
+
 def test_stale_ref_and_step_limit(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         async with ChromeSession(config(tmp_path / "profile")) as session:
@@ -192,6 +310,7 @@ def test_navigation_timeout(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         slow = BrowserConfig(
             profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
             channel=None,
             headless=True,
             navigation_timeout_ms=300,

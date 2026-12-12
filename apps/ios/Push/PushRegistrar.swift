@@ -13,6 +13,8 @@ enum PushDestination {
     case feed
     /// The profile sheet on its Activity segment.
     case activity
+    /// The profile sheet on its Schedules segment.
+    case schedules
 }
 
 /// Push registration and notification answers for the iOS app.
@@ -51,6 +53,11 @@ final class PushRegistrar: NSObject {
     private static let categoryID = "APPROVAL"
     private static let allowActionID = "APPROVAL_ALLOW"
     private static let denyActionID = "APPROVAL_DENY"
+    /// The categories maxd puts in `aps.category` for a finished and a
+    /// blocked run. Neither has actions: their placeholder hides the
+    /// reply and the usage message on the lock screen.
+    private static let finishedCategoryID = "RUN_FINISHED"
+    private static let blockedCategoryID = "RUN_BLOCKED"
     /// Set once the owner has answered the explanation row either way, so
     /// it never nags. The system's own answer stands after that.
     private static let askedKey = "pushPermissionAsked"
@@ -63,7 +70,10 @@ final class PushRegistrar: NSObject {
         let allow = UNNotificationAction(
             identifier: Self.allowActionID,
             title: String(localized: "Allow"),
-            options: [.authenticationRequired]
+            // Allow opens Max: with an enrolled proof key, maxd asks for
+            // Face ID before it allows (docs/device-proof.md section 4),
+            // and proof prompts come only from the foreground app.
+            options: [.authenticationRequired, .foreground]
         )
         let deny = UNNotificationAction(
             identifier: Self.denyActionID,
@@ -76,7 +86,25 @@ final class PushRegistrar: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let finishedCategory = UNNotificationCategory(
+            identifier: Self.finishedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(
+                localized: "Max finished a task for you"
+            ),
+            options: []
+        )
+        let blockedCategory = UNNotificationCategory(
+            identifier: Self.blockedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(
+                localized: "Max can’t start right now"
+            ),
+            options: []
+        )
+        center.setNotificationCategories([category, finishedCategory, blockedCategory])
     }
 
     /// The connection to decide approvals and store the token through.
@@ -196,13 +224,33 @@ final class PushRegistrar: NSObject {
     /// Sends a decision made from a notification's Allow or Deny action.
     /// A 409 (already decided, run ended) is final; anything else is
     /// logged, never retried blindly against a possibly decided approval.
+    /// An allow from a device with a proof key asks for Face ID when maxd
+    /// answers 403 `needs_device_proof`; a deny never does. A failed or
+    /// cancelled proof, or a 403 `needs_device_key` (this phone has no key
+    /// while another device has one), leaves the approval pending and opens
+    /// Approvals, where allowing again shows the hint.
     private func decide(id: String, allow: Bool) async {
         guard let client else {
             queuedDecisions.append((id: id, allow: allow))
             return
         }
+        let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
-            _ = try await client.decideApproval(id: id, allow: allow)
+            _ = try await flow.deciding(
+                approvalID: id,
+                allow: allow,
+                reason: approvalDecisionReason(),
+                send: { [client] proof in
+                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                }
+            )
+        } catch let failure as DeviceProofFailure {
+            // The approval stays pending: Face ID was cancelled or the key
+            // is unusable. Open Approvals so the owner can decide there.
+            logger.warning(
+                "allowing approval \(id) from a push needs a proof that failed: \(String(describing: failure))"
+            )
+            open(.approvals)
         } catch {
             logger.warning(
                 "deciding approval \(id) from a push failed: \(error.localizedDescription)"
@@ -258,8 +306,10 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                     self.open(.approvals)
                 case .runFinished:
                     self.open(.feed)
-                case .runBlocked:
+                case .runBlocked, .runFailed:
                     self.open(.activity)
+                case .scheduleDisabled:
+                    self.open(.schedules)
                 case nil:
                     break
                 }

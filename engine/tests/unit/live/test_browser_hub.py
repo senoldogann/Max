@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import logging
-import time
 from collections.abc import Callable
 from typing import cast
 
@@ -17,10 +16,13 @@ from maxd.live import (
     BrowserLiveHub,
     LiveSubscription,
     LiveSubscriptionClosed,
+    browser_cdp,
     decode_frame,
 )
 from maxd.live import browser as live_browser
 from maxd.live.browser import next_send_time
+from support.virtual_clock import run_on_virtual_clock
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _frame_bytes(item: bytes | BrowserIdle) -> bytes:
@@ -37,11 +39,11 @@ class FakeCdp:
         self.commands: list[tuple[str, dict[str, object]]] = []
         self.detached = False
         self.dead = False
-        self._handler: Callable[[dict[str, object]], None] | None = None
+        self._handlers: dict[str, Callable[[dict[str, object]], None]] = {}
 
     def on(self, event: str, handler: Callable[[dict[str, object]], None]) -> None:
-        assert event == "Page.screencastFrame"
-        self._handler = handler
+        assert event in ("Page.screencastFrame", "Page.frameNavigated")
+        self._handlers[event] = handler
 
     async def send(
         self, method: str, params: dict[str, object] | None = None
@@ -49,19 +51,17 @@ class FakeCdp:
         if self.dead:
             raise PlaywrightError("Target page, context or browser has been closed")
         self.commands.append((method, params or {}))
-        if method == "Page.getNavigationHistory":
-            return {
-                "currentIndex": 0,
-                "entries": [{"id": 1, "url": self.url, "title": "", "transitionType": "link"}],
-            }
+        if method == "Page.getFrameTree":
+            return {"frameTree": {"frame": {"url": self.url}}}
         return None
 
     async def detach(self) -> None:
         self.detached = True
 
     def emit(self, session_id: int) -> None:
-        assert self._handler is not None
-        self._handler(
+        handler = self._handlers.get("Page.screencastFrame")
+        assert handler is not None
+        handler(
             {
                 "data": base64.b64encode(b"\xff\xd8frame\xff\xd9").decode(),
                 "metadata": {"deviceWidth": 640, "deviceHeight": 400, "timestamp": 1.5},
@@ -69,14 +69,30 @@ class FakeCdp:
             }
         )
 
+    def emit_frame_navigated(self, url: str | None = None) -> None:
+        """A main-frame navigation to ``url`` (the fake's URL by default)."""
+        handler = self._handlers.get("Page.frameNavigated")
+        assert handler is not None
+        handler({"frame": {"id": "main", "url": url if url is not None else self.url}})
+
+    def emit_subframe_navigated(self, url: str) -> None:
+        """A subframe navigation: not the page the screencast shows."""
+        handler = self._handlers.get("Page.frameNavigated")
+        assert handler is not None
+        handler({"frame": {"id": "child", "parentId": "main", "url": url}})
+
 
 class FakeSession:
     """The slice of ChromeSession the hub uses."""
 
     def __init__(self, cdp: FakeCdp) -> None:
         self.cdp = cdp
+        self.page = object()
 
-    async def new_cdp_session(self, run_id: str | None = None) -> CDPSession:
+    def live_page(self, run_id: str | None) -> object:
+        return self.page
+
+    async def new_cdp_session(self, run_id: str | None) -> CDPSession:
         return cast(CDPSession, self.cdp)
 
 
@@ -89,9 +105,11 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         assert hub.is_capturing
         assert cdp.commands == [
+            ("Page.enable", {}),
+            ("Page.getFrameTree", {}),
             (
                 "Page.startScreencast",
                 {
@@ -102,7 +120,6 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
                     "everyNthFrame": 1,
                 },
             ),
-            ("Page.getNavigationHistory", {}),
         ]
         cdp.emit(1)
         cdp.emit(2)
@@ -134,12 +151,13 @@ def test_subscription_keeps_only_the_newest_frame() -> None:
     assert asyncio.run(run()) == b"new"
 
 
-def test_blank_page_reports_idle_and_holds_frames(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_blank_page_reports_idle_and_holds_frames() -> None:
     """A blank page sends an idle state instead of white frames, and a
-    navigation back to a real page ends idle and resumes frames."""
-    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+    navigation back to a real page ends idle and resumes frames. The
+    blankness is seeded once at capture start from the frame tree, so a
+    watcher joining a fresh browser on about:blank hears idle at once,
+    with no navigation event; later changes still come from
+    frameNavigated."""
 
     async def run() -> None:
         cdp = FakeCdp(url="about:blank")
@@ -149,16 +167,49 @@ def test_blank_page_reports_idle_and_holds_frames(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
-        assert await asyncio.wait_for(subscription.get(), timeout=1) == BrowserIdle(True)
+        subscription = await hub.subscribe(640, 400, None)
+        assert [method for method, _ in cdp.commands] == [
+            "Page.enable",
+            "Page.getFrameTree",
+            "Page.startScreencast",
+        ]
+        # Idle at once, with no navigation event fired.
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
         cdp.emit(1)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(subscription.get(), timeout=0.2)
         cdp.url = "https://example.test/"
-        assert await asyncio.wait_for(subscription.get(), timeout=2) == BrowserIdle(False)
+        cdp.emit_frame_navigated()
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(False)
         cdp.emit(2)
-        frame = decode_frame(cast(bytes, await asyncio.wait_for(subscription.get(), timeout=1)))
+        frame = decode_frame(
+            cast(bytes, await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS))
+        )
         assert frame.sequence == 1
+        await hub.unsubscribe(subscription)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_subframe_navigation_keeps_idle() -> None:
+    """A subframe navigating to a real page leaves the idle state alone:
+    only the main frame is the page the screencast shows."""
+
+    async def run() -> None:
+        cdp = FakeCdp(url="about:blank")
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        subscription = await hub.subscribe(640, 400, None)
+        cdp.emit_frame_navigated()
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
+        cdp.emit_subframe_navigated("https://example.test/")
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscription.get(), timeout=0.2)
         await hub.unsubscribe(subscription)
         await hub.close()
 
@@ -177,11 +228,13 @@ def test_active_page_sends_no_idle_state() -> None:
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(subscription.get(), timeout=0.2)
         cdp.emit(1)
-        frame = decode_frame(cast(bytes, await asyncio.wait_for(subscription.get(), timeout=1)))
+        frame = decode_frame(
+            cast(bytes, await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS))
+        )
         assert frame.sequence == 1
         await hub.unsubscribe(subscription)
         await hub.close()
@@ -189,11 +242,8 @@ def test_active_page_sends_no_idle_state() -> None:
     asyncio.run(run())
 
 
-def test_late_subscriber_learns_a_blank_browser(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_late_subscriber_learns_a_blank_browser() -> None:
     """A watcher joining after the page went blank is told at once."""
-    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
 
     async def run() -> None:
         cdp = FakeCdp()
@@ -203,11 +253,12 @@ def test_late_subscriber_learns_a_blank_browser(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        first = await hub.subscribe(640, 400)
+        first = await hub.subscribe(640, 400, None)
         cdp.url = "about:blank"
-        assert await asyncio.wait_for(first.get(), timeout=2) == BrowserIdle(True)
-        second = await hub.subscribe(640, 400)
-        assert await asyncio.wait_for(second.get(), timeout=1) == BrowserIdle(True)
+        cdp.emit_frame_navigated()
+        assert await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
+        second = await hub.subscribe(640, 400, None)
+        assert await asyncio.wait_for(second.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
         await hub.unsubscribe(first)
         await hub.unsubscribe(second)
         await hub.close()
@@ -239,7 +290,7 @@ def test_close_stops_capture_and_ends_watchers() -> None:
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         await hub.close()
         await hub.close()
         assert not hub.is_capturing
@@ -250,7 +301,7 @@ def test_close_stops_capture_and_ends_watchers() -> None:
             await subscription.get()
         assert caught.value.error is None
         with pytest.raises(RuntimeError, match="live hub is closed"):
-            await hub.subscribe(640, 400)
+            await hub.subscribe(640, 400, None)
 
     asyncio.run(run())
 
@@ -269,7 +320,7 @@ def test_stale_session_restarts_capture_for_remaining_watchers(
             return cast(ChromeSession, sessions[current])
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         # The browser closes and restarts: the old CDP session is dead and
         # the provider now hands out the new session.
         first.dead = True
@@ -281,9 +332,15 @@ def test_stale_session_restarts_capture_for_remaining_watchers(
         assert hub.is_capturing
         assert hub.watcher_count == 1
         assert first.detached
-        assert second.commands[0][0] == "Page.startScreencast"
+        assert [method for method, _ in second.commands[:3]] == [
+            "Page.enable",
+            "Page.getFrameTree",
+            "Page.startScreencast",
+        ]
         second.emit(7)
-        frame = decode_frame(_frame_bytes(await asyncio.wait_for(subscription.get(), timeout=1)))
+        frame = decode_frame(
+            _frame_bytes(await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS))
+        )
         assert frame.sequence == 1
         await hub.close()
 
@@ -306,7 +363,7 @@ def test_stale_session_that_cannot_restart_ends_watchers(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        subscription = await hub.subscribe(640, 400)
+        subscription = await hub.subscribe(640, 400, None)
         cdp.dead = True
         broken = True
         for _ in range(200):
@@ -331,9 +388,9 @@ def test_screencast_caps_large_previews_without_upscaling_smaller_ones() -> None
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        small = await hub.subscribe(640, 400)
-        large = await hub.subscribe(1280, 800)
-        bigger = await hub.subscribe(1920, 1080)
+        small = await hub.subscribe(640, 400, None)
+        large = await hub.subscribe(1280, 800, None)
+        bigger = await hub.subscribe(1920, 1080, None)
         starts = [settings for method, settings in cdp.commands if method == "Page.startScreencast"]
         assert [(settings["maxWidth"], settings["maxHeight"]) for settings in starts] == [
             (640, 400),
@@ -377,10 +434,10 @@ def test_stop_after_page_closed_logs_at_debug_not_warning(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        await hub.subscribe(640, 400)
+        await hub.subscribe(640, 400, None)
         # The run's tab closed under the screencast (task 138).
         cdp.dead = True
-        with caplog.at_level(logging.DEBUG, logger="maxd.live.browser"):
+        with caplog.at_level(logging.DEBUG, logger="maxd.live.browser_cdp"):
             await hub.close()
 
     asyncio.run(run())
@@ -392,11 +449,7 @@ def test_stop_after_page_closed_logs_at_debug_not_warning(
     assert all(r.levelno == logging.DEBUG for r in stops)
 
 
-def test_stop_capture_is_bounded_when_page_never_answers(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(live_browser, "STOP_TIMEOUT_SECONDS", 0.05)
-
+def test_stop_capture_is_bounded_when_page_never_answers() -> None:
     class HangingCdp(FakeCdp):
         async def send(
             self, method: str, params: dict[str, object] | None = None
@@ -416,9 +469,10 @@ def test_stop_capture_is_bounded_when_page_never_answers(
             return cast(ChromeSession, session)
 
         hub = BrowserLiveHub(provide_session)
-        await hub.subscribe(640, 400)
-        started = time.monotonic()
+        await hub.subscribe(640, 400, None)
+        started = asyncio.get_running_loop().time()
         await hub.close()
-        return time.monotonic() - started
+        return asyncio.get_running_loop().time() - started
 
-    assert asyncio.run(run()) < 1.0
+    # Virtual time: the stop and the detach each give up at their bound.
+    assert run_on_virtual_clock(run()) == pytest.approx(2 * browser_cdp.STOP_TIMEOUT_SECONDS)

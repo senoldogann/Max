@@ -166,19 +166,19 @@ Mac recover (`MaxMacRecoverUITests`, task 116; chat fixture, one
 
 Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
-- `testIdeasRefreshDismissAndAccept` — one sequential flow against
+- `testIdeasRefreshHideAndCompose` — one sequential flow against
   `fixtures/ideas.json`: a refresh whose scripted run errors shows the
   error state with "Tekrar dene"; the next refresh shows the batch (one
-  chat idea, one schedule idea, one to dismiss — the engine's minimum
-  batch of three); dismissing one idea survives an app relaunch;
-  accepting the schedule idea is a failure path under the scripted
-  provider (maxd answers 503, the error shows, the idea stays listed and
-  Schedules stays empty — there is no mapping to a real provider);
-  accepting the chat idea opens Chat on the new conversation with its
-  scripted reply. The schedule-accept success path (saved paused,
-  disabled, `ask_risky`) is covered by the engine integration test
-  `test_accept_dispatches_once_with_safe_permissions` in
-  `engine/tests/integration/test_ideas_api.py`.
+  chat idea, one schedule idea, one to hide — the engine's minimum
+  batch of three); hiding one idea from its context menu ("Gizle")
+  survives an app relaunch; clicking the chat idea opens Chat with its
+  title and why in the composer, focused and not sent, and the idea
+  leaves the list (the app dismisses it in maxd, which only removes it
+  and keeps it from coming back); clicking the schedule idea then adds
+  its title on a new line under that draft. Accepting an idea through
+  `POST /v1/ideas/{id}/accept` is no longer reached from the apps; the
+  engine integration tests in `engine/tests/integration/test_ideas_api.py`
+  still cover it.
 - `testFeedShowsEmptyState` — Akış shows its empty state. A finished
   scheduled run cannot be seeded under the scripted provider (schedules
   cannot run on it, and the schedule model has no "scripted"), so the
@@ -257,10 +257,10 @@ report test) polls the test maxd's `maxd.sqlite3` until the
 shared chat phase and the unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
-the same two tests as Mac, with iOS differences — a row opens the idea's
-sheet with "Gizle" and "Başlat" / "Zamanlama ekle", dismiss persistence is checked by
-leaving and returning to Fikirler (the screen reloads on appear), and
-the empty Schedules check goes through the profile sheet.
+the same two tests as Mac, with iOS differences — "Gizle" is in a row's
+long-press menu, a tapped idea opens Ana sohbet, and hide persistence is
+checked by leaving and returning to Fikirler (the screen reloads on
+appear).
 
 All tests launch in Turkish (`-AppleLanguages (tr)`, `-AppleLocale
 tr_TR`) and look for the shipped Turkish labels. The Mac launch also

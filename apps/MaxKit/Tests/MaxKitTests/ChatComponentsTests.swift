@@ -124,13 +124,13 @@ final class ChatComponentsTests: XCTestCase {
             markdownBlocks("Komut:\n```swift\nlet x = 1\n  - not a bullet\n```\n---\nSon.\n* * *"),
             [
                 .paragraph("Komut:"),
-                .code("let x = 1\n  - not a bullet"),
+                .code(language: "swift", text: "let x = 1\n  - not a bullet"),
                 .rule,
                 .paragraph("Son."),
                 .rule,
             ]
         )
-        XCTAssertEqual(markdownBlocks("```\nyarım"), [.code("yarım")])
+        XCTAssertEqual(markdownBlocks("```\nyarım"), [.code(language: nil, text: "yarım")])
     }
 
     func testBlockSpacingKeepsListsTightAndParagraphsApart() {

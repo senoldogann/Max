@@ -2,15 +2,29 @@
 
 import re
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from importlib import import_module
+from pathlib import Path
 from typing import Protocol, cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity
 from maxd.desktop.ax import AX, Walk, app_element, attribute, read_node, set_timeout
-from maxd.desktop.focus import plan_focus, restore_needed
+from maxd.desktop.focus import (
+    bring_forward_needed,
+    max_pids,
+    plan_focus,
+    restore_needed,
+    targets_max,
+    wait_for_front,
+)
 from maxd.desktop.input import Step
 from maxd.desktop.native_input import Events, click, keyboard, scroll
+from maxd.desktop.protected import (
+    PROTECTED_INPUT_DENIED,
+    app_refused,
+    input_refused,
+)
 from maxd.desktop.screen import DisplayAPI, require_ready
 from maxd.desktop.service import (
     MAX_BUNDLE_IDS,
@@ -35,6 +49,10 @@ _PROTECTED = frozenset(
         "com.apple.controlcenter",
     }
 )
+#: How long a focus step waits for the target to really be in front, and how
+#: often it looks. Activation is asynchronous and macOS may decline it.
+FOCUS_SETTLE_SECONDS = 1.0
+FOCUS_POLL_SECONDS = 0.025
 _MODAL_ROLES = frozenset({"AXSheet", "AXDialog"})
 _MODAL_SUBROLES = frozenset({"AXDialog", "AXSystemDialog", "AXFloatingWindow"})
 
@@ -113,8 +131,32 @@ class FrontmostApp:
         return self._apps.runningApplicationWithProcessIdentifier_(pid)
 
 
+def _front_bundle(frontmost: FrontmostApp) -> str | None:
+    """The bundle of the app in front right now, or ``None``."""
+    front = frontmost.frontmost_app()
+    return front.bundleIdentifier() if front is not None else None
+
+
+def _wait_frontmost(frontmost: FrontmostApp, app: str, timeout_s: float) -> bool:
+    """Whether ``app`` (a bundle id) is really the front app within ``timeout_s``.
+
+    Call it after any activation: macOS activates asynchronously and may
+    decline, so only the window server's answer counts as a focus.
+    """
+    return wait_for_front(
+        app,
+        lambda: _front_bundle(frontmost),
+        time.monotonic,
+        time.sleep,
+        timeout_s,
+        FOCUS_POLL_SECONDS,
+    )
+
+
 class MacDriver:
-    def __init__(self) -> None:
+    def __init__(self, data_dir: Path) -> None:
+        # The loaded settings' data dir (MAX_DATA_DIR already applied).
+        self._data_dir = data_dir
         self._native: tuple[AX, Events, DisplayAPI, WorkspaceClass, FrontmostApp] | None = None
         self._timeout_ready = False
         self._pid = 0
@@ -200,31 +242,71 @@ class MacDriver:
         self._next_key = walk.next_key
         return Snapshot(bundle, pid, node, walk.truncated)
 
-    def _require_not_max(self, frontmost: FrontmostApp) -> RunningApp:
-        """Hard-deny native input while Max itself is frontmost.
-
-        Fails closed when no app is frontmost: without a live front app
-        the guard cannot prove Max is not the target, so it refuses.
-        Returns the live front app so callers reuse the same reading.
-        """
+    def _live_front(self, frontmost: FrontmostApp) -> RunningApp:
+        """The live front app; fails closed when none can be read."""
         front = frontmost.frontmost_app()
         if front is None:
             raise DesktopError("There is no front Mac app.")
-        if front.bundleIdentifier() in MAX_BUNDLE_IDS:
-            raise DesktopError(SELF_CONTROL_DENIED)
         return front
 
+    def _require_not_max(self, front: RunningApp, target: RunningApp) -> None:
+        """Hard-deny input whose target is Max itself, by bundle id and by pid.
+
+        The pid check uses the live front app: when Max is in front, its pid
+        is refused whatever bundle id the target reports. Max being in front
+        is no reason to refuse otherwise: input is pid-targeted, and the
+        target is brought forward first (task 208).
+        """
+        pids = max_pids([(front.bundleIdentifier(), front.processIdentifier())], MAX_BUNDLE_IDS)
+        if targets_max(target.bundleIdentifier(), target.processIdentifier(), MAX_BUNDLE_IDS, pids):
+            raise DesktopError(SELF_CONTROL_DENIED)
+
+    def _require_not_protected(self, ax: AX, root: object, bundle: str) -> None:
+        """Hard-deny native input into a protected document or app (task 226).
+
+        Read live, right before the input: the focused window's
+        AXDocument decides, so a document opened or swapped in after
+        the look (or after an approval) is still refused. The refusal
+        is the fixed message; it echoes neither the path nor the text
+        that would have been typed.
+        """
+        window = attribute(ax, root, "AXFocusedWindow")
+        # No focused window (a menu bar extra, the Dock) means no
+        # document to protect; the app-level refusal still runs.
+        document = attribute(ax, window, "AXDocument") if window is not None else None
+        if input_refused(bundle, document, Path.home(), self._data_dir):
+            raise DesktopError(PROTECTED_INPUT_DENIED)
+
+    def _bring_forward(
+        self, frontmost: FrontmostApp, owner: RunningApp, target: RunningApp
+    ) -> None:
+        """Bring the target forward while Max is in front; Max comes back after the batch."""
+        bundle = self._bundle(target)
+        if not target.activateWithOptions_(0):
+            raise DesktopError("The Mac app could not be brought forward. Try again.")
+        # Keep the first app the owner had in front across a batch's steps, and
+        # remember it before waiting, so a late activation still gives focus back.
+        if self._restore_to is None:
+            self._restore_to = (owner, bundle)
+        if not _wait_frontmost(frontmost, bundle, FOCUS_SETTLE_SECONDS):
+            raise DesktopError(f"{bundle} did not come to the front. Try again.")
+
     def focus(self, app: str) -> None:
+        if app_refused(app):
+            raise DesktopError(PROTECTED_INPUT_DENIED)
         _, _, _, workspace, frontmost = self._interfaces()
         if app in MAX_BUNDLE_IDS:
             raise DesktopError(SELF_CONTROL_DENIED)
-        front = self._require_not_max(frontmost)
+        front = self._live_front(frontmost)
         running = self._find(workspace, frontmost, app)
         if app != self._bundle(running):
             raise DesktopError("Focus a running Mac app by its bundle ID.")
+        self._require_not_max(front, running)
         plan = plan_focus("focus", app, front.bundleIdentifier())
         if not running.activateWithOptions_(0):
             raise DesktopError("The Mac app could not be brought forward.")
+        if not _wait_frontmost(frontmost, app, FOCUS_SETTLE_SECONDS):
+            raise DesktopError(f"{app} did not come to the front. Look again before acting.")
         # Only remember the owner's app when this step really moved focus.
         self._restore_to = (front, app) if plan.restore_to is not None else None
 
@@ -232,7 +314,9 @@ class MacDriver:
         """Put the app the owner had in front back in front; its bundle or None.
 
         Only when the app this step activated is still in front: an owner
-        who moved on by hand keeps the app they chose.
+        who moved on by hand keeps the app they chose. A restore that cannot
+        activate the owner's app raises, so the caller never reports a focus
+        that did not happen.
         """
         remembered, self._restore_to = self._restore_to, None
         if remembered is None:
@@ -245,8 +329,12 @@ class MacDriver:
         ):
             return None
         bundle = owner.bundleIdentifier()
-        if not bundle or not owner.activateWithOptions_(0):
+        if not bundle:
             return None
+        if not owner.activateWithOptions_(0) or not _wait_frontmost(
+            frontmost, bundle, FOCUS_SETTLE_SECONDS
+        ):
+            raise DesktopError("The Mac app the owner had in front could not be brought back.")
         return bundle
 
     def _target_app(
@@ -295,12 +383,15 @@ class MacDriver:
 
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         ax, events, _, workspace, frontmost = self._interfaces()
-        # The owner's front app is a safety check only: Max may not drive
-        # itself. The target app may sit behind other windows, because AX
-        # actions and pid-targeted events reach background apps (task 138).
-        self._require_not_max(frontmost)
+        # Max may not drive itself. The target app may sit behind other
+        # windows, because AX actions and pid-targeted events reach
+        # background apps (task 138); only Max in front brings it forward.
+        front = self._live_front(frontmost)
         current = self._target_app(workspace, frontmost, snapshot)
-        self._bundle(current)
+        bundle = self._bundle(current)
+        self._require_not_max(front, current)
+        if app_refused(bundle):
+            raise DesktopError(PROTECTED_INPUT_DENIED)
         found = self._elements.get(key)
         if found is None:
             raise DesktopError("This Mac control is no longer available. Look again.")
@@ -309,8 +400,13 @@ class MacDriver:
         node = self._guard(ax, root, element, expected)
 
         def perform() -> None:
-            # Right before native input, whatever was approved earlier.
-            self._require_not_max(frontmost)
+            # Right before native input, whatever was approved earlier:
+            # an approval card answered in Max's window leaves Max in front.
+            owner = self._live_front(frontmost)
+            self._require_not_max(owner, current)
+            self._require_not_protected(ax, root, bundle)
+            if bring_forward_needed(owner.bundleIdentifier(), bundle, MAX_BUNDLE_IDS):
+                self._bring_forward(frontmost, owner, current)
             if step.action == "click":
                 click(ax, events, snapshot.pid, element, node)
             elif step.action == "scroll" and step.delta is not None:
@@ -318,6 +414,4 @@ class MacDriver:
             else:
                 keyboard(ax, events, snapshot.pid, root, element, node, step)
 
-        return PreparedControl(
-            ActionIdentity(self._bundle(current), node.role, label_of(node), ()), perform
-        )
+        return PreparedControl(ActionIdentity(bundle, node.role, label_of(node), ()), perform)

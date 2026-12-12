@@ -16,6 +16,14 @@ public enum EngineInstallCommand {
         ]
     }
 
+    /// The entry point of the engine tree at `engine`, staged or installed.
+    public static func maxd(in engine: URL) -> URL {
+        engine.appendingPathComponent(".venv/bin/maxd")
+    }
+
+    /// Prints the store schema the engine migrates to and exits; reads no settings or data.
+    public static let schemaVersion = ["--schema-version"]
+
     public static func environment(home: URL, root: URL) -> [String: String] {
         [
             "HOME": home.path,

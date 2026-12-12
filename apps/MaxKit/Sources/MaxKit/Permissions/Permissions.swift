@@ -1,15 +1,46 @@
 import Foundation
 
-public enum PermissionState: String, Decodable, Equatable, Sendable {
+/// The state of one macOS grant, as `GET /v1/permissions` names it.
+///
+/// An unknown state from a newer engine decodes as `.unknown` instead
+/// of failing the whole permissions list, so the row still shows.
+public enum PermissionState: OpenEnum {
     case granted
     case denied
-    case notAsked = "not_asked"
+    case notAsked
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "granted": self = .granted
+        case "denied": self = .denied
+        case "not_asked": self = .notAsked
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown state round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .granted: return "granted"
+        case .denied: return "denied"
+        case .notAsked: return "not_asked"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a state this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 
     public var label: String {
         switch self {
         case .granted: return String(localized: "Granted", bundle: .module)
         case .denied: return String(localized: "Not granted", bundle: .module)
         case .notAsked: return String(localized: "Not asked", bundle: .module)
+        case .unknown: return String(localized: "Unknown", bundle: .module)
         }
     }
 }
@@ -144,6 +175,10 @@ public func permissionStatusPresentation(
     case .notAsked:
         return PermissionStatusPresentation(
             text: String(localized: "Not asked", bundle: .module), dot: nil
+        )
+    case .unknown:
+        return PermissionStatusPresentation(
+            text: String(localized: "Unknown", bundle: .module), dot: nil
         )
     }
 }

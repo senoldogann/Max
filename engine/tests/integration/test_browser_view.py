@@ -19,10 +19,11 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
 from maxd.agent.tools.targets import classifier_target
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
 from support.gates import ApprovingAskRiskyGate, FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 _RUN = RunContext("fixture", "full_auto", None)
 
@@ -128,7 +129,12 @@ def ref_in_view(view: str, role: str, name: str) -> str:
 
 def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
     async def run(url: str) -> None:
-        config = BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+        config = BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        )
         async with ChromeSession(config) as session:
             view = BrowserView(session, _RUN.run_id)
             full = await view.navigate(url)
@@ -167,7 +173,11 @@ def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
 
 def test_reading_shows_visible_prose_and_does_not_invent_a_heading(tmp_path: Path) -> None:
     async def run(url: str) -> None:
-        service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        service = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+            None,
+            HANDOFF_KEEP_SECONDS,
+        )
         tools = BrowserTools(service, FullAutoGate())
         try:
             page = await tools.navigate(_RUN, {"url": url + "second"})
@@ -193,7 +203,12 @@ def test_reading_shows_visible_prose_and_does_not_invent_a_heading(tmp_path: Pat
 
 def test_a_stale_ref_returns_one_actionable_line(tmp_path: Path) -> None:
     async def run(url: str) -> None:
-        config = BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+        config = BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        )
         async with ChromeSession(config) as session:
             view = BrowserView(session, _RUN.run_id)
             await view.navigate(url)
@@ -218,7 +233,7 @@ class _DuringGate(FullAutoGate):
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         if tool == "browser_act":
-            async with asyncio.timeout(8 if self.mode == "session_restart" else 3):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 if self.mode == "tool_navigation":
                     result = await BrowserTools(self.browser, FullAutoGate()).navigate(
                         _RUN, {"url": self.url + "second"}
@@ -251,7 +266,11 @@ def test_a_target_changed_during_gate_does_not_click(
     during: str,
 ) -> None:
     async def run(url: str) -> None:
-        service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        service = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+            None,
+            HANDOFF_KEEP_SECONDS,
+        )
         tools = BrowserTools(service, _DuringGate(service, during, url))
         try:
             original = await tools.navigate(_RUN, {"url": url})
@@ -276,7 +295,11 @@ def test_a_target_changed_during_gate_does_not_click(
 
 def test_live_form_fields_put_risky_browser_steps_in_their_own_call(tmp_path: Path) -> None:
     async def run(url: str) -> None:
-        service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        service = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+            None,
+            HANDOFF_KEEP_SECONDS,
+        )
         tools = BrowserTools(service, ApprovingAskRiskyGate())
         try:
             page = await tools.navigate(_RUN, {"url": url + "pay"})
@@ -310,7 +333,11 @@ class _ClassifyingGate(ApprovingAskRiskyGate):
 
 def test_a_pixel_on_a_flagged_button_is_asked_about_not_pressed(tmp_path: Path) -> None:
     async def run(url: str) -> None:
-        service = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        service = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+            None,
+            HANDOFF_KEEP_SECONDS,
+        )
         gate = _ClassifyingGate()
         tools = BrowserTools(service, gate)
         try:
@@ -375,8 +402,13 @@ def test_a_pixel_on_a_flagged_button_is_asked_about_not_pressed(tmp_path: Path) 
 
 def test_the_tools_close_a_runs_tab_at_run_end_and_keep_the_others(tmp_path: Path) -> None:
     async def run(url: str) -> None:
-        config = BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
-        service = BrowserService(config)
+        config = BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        )
+        service = BrowserService(config, None, HANDOFF_KEEP_SECONDS)
         tools = BrowserTools(service, FullAutoGate())
         try:
             assert not (await tools.navigate(_RUN, {"url": url})).is_error

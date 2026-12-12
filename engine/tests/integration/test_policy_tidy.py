@@ -25,7 +25,7 @@ from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
@@ -35,6 +35,8 @@ from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
+from support.mcp_client import mcp_http_client
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _TidyProvider:
@@ -48,9 +50,7 @@ class _TidyProvider:
     ) -> AsyncGenerator[StreamEvent]:
         assert mcp is not None
         async with (
-            httpx.AsyncClient(
-                headers={"Authorization": f"Bearer {mcp.token}"}, trust_env=False
-            ) as authorized,
+            mcp_http_client(mcp.token) as authorized,
             streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
             ClientSession(read, write) as session,
         ):
@@ -73,8 +73,10 @@ class _Setup:
         self.policy = PolicyStore(self.settings.database_path)
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
-        self.memory = MemoryTools(self.files, FullAutoGate())
-        browser = BrowserService(BrowserConfig.from_settings(self.settings))
+        self.memory = MemoryTools(self.files, FullAutoGate(), tmp_path / "memory-backups")
+        browser = BrowserService(
+            BrowserConfig.from_settings(self.settings), None, HANDOFF_KEEP_SECONDS
+        )
         self.broker = ApprovalBroker(ApprovalStore(self.settings.database_path), timeout)
         self.consolidation = MemoryConsolidation(tmp_path, self.files, self.policy, COOLDOWN)
         self.memory.on_memory_change(self.consolidation.changed)
@@ -100,7 +102,7 @@ class _Setup:
         server = uvicorn.Server(uvicorn.Config(self.app, log_config=None, access_log=False))
         task = asyncio.create_task(server.serve(sockets=[self.listener]))
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 while not server.started:
                     await asyncio.sleep(0.01)
             yield
@@ -118,7 +120,11 @@ class _Setup:
 
         result = await self.memory.memory_write(
             RunContext("owner", "full_auto", None),
-            {"file": "memory", "content": "a" * (MEMORY_BUDGET_BYTES + 100)},
+            {
+                "file": "memory",
+                "revision": self.files.snapshot("memory").revision,
+                "content": "a" * (MEMORY_BUDGET_BYTES + 100),
+            },
         )
         assert not result.is_error
 
@@ -131,7 +137,9 @@ def test_memory_block_skips_the_tidy_before_backup_or_dispatch(tmp_path: Path) -
             await setup.write_over_budget()
             await asyncio.sleep(0.1)
             assert not setup.app.state.run_tasks
-            assert not (tmp_path / "memory-backups").exists()
+            # Only the agent write's own copy: the tidy never backed up.
+            [backup] = (tmp_path / "memory-backups").glob("MEMORY-*.md")
+            assert len(backup.read_bytes()) <= MEMORY_BUDGET_BYTES
             assert len((tmp_path / "MEMORY.md").read_bytes()) > MEMORY_BUDGET_BYTES
 
     asyncio.run(scenario())
@@ -144,7 +152,7 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
         async with setup.serve():
             await setup.write_over_budget()
             before = (tmp_path / "MEMORY.md").read_bytes()
-            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), 10)
+            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_bytes() == before
             [result] = setup.provider.results
             assert result.isError
@@ -152,7 +160,9 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
             assert expired.category == "memory"
             assert expired.categories == ("memory",)
             async with httpx.AsyncClient(
-                base_url=f"http://127.0.0.1:{setup.port}", trust_env=False
+                base_url=f"http://127.0.0.1:{setup.port}",
+                timeout=HANG_GUARD_SECONDS,
+                trust_env=False,
             ) as client:
                 response = await client.get(
                     "/v1/activity", headers=setup.headers, params={"limit": 10}
@@ -185,8 +195,8 @@ def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
             devices = DeviceTokenStore(setup.settings.database_path)
             device_id = devices.device_id(devices.create_device_token("mac"))
             assert device_id is not None
-            assert setup.broker.decide(card.id, True, device_id) is not None
-            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), 10)
+            assert setup.broker.decide(card.id, True, device_id, None) is not None
+            await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidy fact\n"
             [result] = setup.provider.results
             assert not result.isError

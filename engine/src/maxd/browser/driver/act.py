@@ -11,6 +11,11 @@ from playwright.async_api import Locator, Page
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity, matches_identity
 from maxd.browser.driver.identity import focused, form_fields, point_identity
+from maxd.browser.driver.secret_guard import (
+    key_produces_text,
+    refuse_secret_field,
+    refuse_secret_press,
+)
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
 from maxd.browser.driver.types import (
     ActResult,
@@ -27,8 +32,10 @@ MAX_STEPS = 10
 # Intermediate moves in a drag, so a slider or drag widget sees a path,
 # not a teleport from press to release.
 DRAG_MOVES = 10
-# Text longer than this goes in as one clipboard paste, not key by key.
-PASTE_OVER_CHARS = 40
+# Text longer than this goes in as one input event, not key by key. It
+# never passes through the system clipboard: that would overwrite the
+# owner's clipboard and leave the text for the next page to read.
+INSERT_OVER_CHARS = 40
 
 # Refs come from model output: never splice free text into a selector.
 _REF_FORMAT: re.Pattern[str] = re.compile(r"^(f\d+)?e\d+$")
@@ -37,8 +44,6 @@ _REF_LINE: re.Pattern[str] = re.compile(
     r'^\s*-\s+(?P<role>[A-Za-z]+)(?:\s+"(?P<name>(?:[^"\\]|\\.)*)")?[^\n]*?'
     r"\[ref=(?P<ref>(?:f\d+)?e\d+)\]"
 )
-
-_CLIPBOARD_WRITE = "async (text) => { await navigator.clipboard.writeText(text); }"
 
 
 def parse_snapshot_refs(raw: str) -> dict[str, ElementRef]:
@@ -115,18 +120,31 @@ async def run_steps(
     action_timeout_ms: int,
     approved: Sequence[ActionIdentity] | None,
     live: Sequence[Callable[[], bool] | None] | None,
+    commits: Sequence[bool] | None,
+    allow_confirm: Callable[[bool], None],
 ) -> ActResult:
-    """Run steps in order, settling after each; stop at the first failure."""
+    """Run steps in order, settling after each; stop at the first failure.
+
+    ``commits`` marks the steps the gate passed as a commit (pay, send,
+    delete, settings): only while such a step runs and settles may a
+    ``confirm()`` it raises be accepted, through ``allow_confirm``.
+    """
     validate_steps(steps)
     if approved is not None and len(approved) != len(steps):
         raise ValueError("Each step must have a resolved target.")
+    if commits is not None and len(commits) != len(steps):
+        raise ValueError("Each step must say whether it commits.")
     results: list[StepResult] = []
     for index, step in enumerate(steps):
         identity = approved[index] if approved is not None else None
         is_live = live[index] if live is not None else None
-        result = await _run_step(
-            page, index, step, issued_refs, action_timeout_ms, identity, is_live
-        )
+        allow_confirm(commits is not None and commits[index])
+        try:
+            result = await _run_step(
+                page, index, step, issued_refs, action_timeout_ms, identity, is_live
+            )
+        finally:
+            allow_confirm(False)
         results.append(result)
         if not result.ok:
             break
@@ -241,6 +259,8 @@ async def _execute(page: Page, step: Step, locator: Locator | None, timeout_ms: 
             await _type_text(page, locator, _require(step.text, "type needs text"), timeout_ms)
         case "press":
             key = _require(step.key, "press needs a key")
+            if key_produces_text(key):
+                await refuse_secret_press(page, locator, timeout_ms)
             if locator is None:
                 await page.keyboard.press(key)
             else:
@@ -319,24 +339,18 @@ async def _resolve(
 
 
 async def _type_text(page: Page, locator: Locator, text: str, action_timeout_ms: int) -> None:
+    await refuse_secret_field(locator, action_timeout_ms)
     await locator.focus(timeout=action_timeout_ms)
-    if len(text) <= PASTE_OVER_CHARS:
+    if len(text) <= INSERT_OVER_CHARS:
         await locator.press_sequentially(text, timeout=action_timeout_ms)
         return
-    try:
-        await page.evaluate(_CLIPBOARD_WRITE, text)
-    except PlaywrightError:
-        # A non-secure origin has no clipboard API; insert the text as one
-        # input event instead of typing it key by key.
-        await page.keyboard.insert_text(text)
-        return
-    await page.keyboard.press("ControlOrMeta+V")
+    await page.keyboard.insert_text(text)
 
 
 __all__ = [
     "DRAG_MOVES",
+    "INSERT_OVER_CHARS",
     "MAX_STEPS",
-    "PASTE_OVER_CHARS",
     "parse_snapshot_refs",
     "run_steps",
     "validate_steps",

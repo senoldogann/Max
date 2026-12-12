@@ -3,8 +3,11 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from functools import partial
 
+from maxd.agent.local_time import system_zone
+from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -13,9 +16,8 @@ from maxd.api.run_execute import (
     finish_existing_run,
     interrupt_crashed_run,
     keep_event,
-    owner_system_prompt,
-    tidy_system_prompt,
-    tool_free_owner_prompt,
+    owner_prompt,
+    record_schedule_outcome,
 )
 from maxd.api.run_execute import (
     RunToolAccess as RunToolAccess,
@@ -27,11 +29,12 @@ from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
 from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import KeepAwake
 from maxd.desktop.service import DesktopError
-from maxd.memory.consolidation import PROMPT, TITLE, tidy_event, tidy_history
-from maxd.providers.base import ChatMessage, Error, Provider
+from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
+from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
-from maxd.schedules.due import DueSlot
+from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ScheduleOut
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
@@ -41,7 +44,7 @@ from maxd.store.chat_queue import (
     finish_chat_message,
     waiting_chats,
 )
-from maxd.store.run_queue import MessageRun, enqueue
+from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
 logger = logging.getLogger(__name__)
 
@@ -63,16 +66,20 @@ class RunLauncher:
         access: RunToolAccess | None,
         broker: ApprovalBroker,
         limits: RunLimits,
-        tabs: RunTabs | None = None,
+        now: Callable[[], datetime],
+        tabs: RunTabs | None,
+        keep_awake: KeepAwake,
     ) -> None:
         self.settings = settings
         self.provider = provider
+        self._now = now
         self.tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
         self._broker = broker
         self._tabs = RunTabCloser(tabs)
+        self._keep_awake = keep_awake
         self._watchdogs = RunWatchdogs(limits, self._end)
         self._scheduled = ScheduledQueue(
             limits.scheduled_concurrency, self._launch_scheduled, self._paused
@@ -95,10 +102,16 @@ class RunLauncher:
                 interrupt_crashed_run(self.settings.database_path, run.id)
         finally:
             # Whatever the store did above, the tab closes and the queues move.
-            self._tabs.close(run.id)
-            self._scheduled.ended(run.id)
-            if not task.cancelled():
-                self._advance(run.conversation_id)
+            # The keep-awake count drops last, after the queues may have
+            # started the next run, so the assertion does not churn between
+            # back-to-back runs. This covers done, failed and cancelled.
+            try:
+                self._tabs.close(run.id)
+                self._scheduled.ended(run.id)
+                if not task.cancelled():
+                    self._advance(run.conversation_id)
+            finally:
+                self._keep_awake.run_ended()
 
     async def stop(self, run_id: str) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
@@ -130,8 +143,31 @@ class RunLauncher:
             self._tabs.close(run_id)
         if await asyncio.to_thread(run_store.try_end_run, run_id, event):
             self._advance(run.conversation_id)
+            if event.code == "timed_out" and run.schedule_id is not None:
+                await self._timed_out_schedule(run, event)
             return "stopped"
         return "finished"
+
+    async def _timed_out_schedule(self, run: Run, event: Error) -> None:
+        """Feed a scheduled run's timeout to its failure streak and push.
+
+        The watchdog ends the run here, outside ``execute_run``, so
+        without this a timed-out scheduled run would neither count
+        toward the failure rule nor push. The cancelled run task
+        cannot finalize, so nothing counts twice. An owner stop
+        (``interrupted``) never reaches here.
+        """
+        schedule_failures = await asyncio.to_thread(
+            record_schedule_outcome, self.settings.database_path, run, event, False
+        )
+        notify = self._broker.notify
+        if notify is not None:
+            try:
+                await notify.run_ended(run, event, "", True, schedule_failures)
+            except Exception as error:
+                logger.warning(
+                    "push_hook_failed", extra={"error": type(error).__name__}, exc_info=True
+                )
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run and return the stopped ids, oldest first.
@@ -176,6 +212,9 @@ class RunLauncher:
         self._run_tasks[run.id] = task
         task.add_done_callback(partial(self._task_done, run))
         self._watchdogs.arm(run.id, kind)
+        # The task body has not run yet, so the assertion is requested
+        # before the run does any work.
+        self._keep_awake.run_started()
         return task
 
     def _start(
@@ -213,14 +252,19 @@ class RunLauncher:
             )
             raise
 
-    def _chat_plan(self, history: list[ChatMessage]) -> RunPlan:
+    def _chat_plan(
+        self, zone: Callable[[], str], history: list[ChatMessage], scheduled: bool = False
+    ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
-        prompt = (
-            partial(tool_free_owner_prompt, self.settings.data_dir)
+        base = (
+            TOOL_FREE_BASE_PROMPT
             if self._access is None
-            else partial(owner_system_prompt, self.settings.data_dir, self.settings.provider)
+            else base_system_prompt(self.settings.provider)
         )
-        return RunPlan(history, prompt, self._access, keep_event)
+        prompt = partial(
+            owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
+        )
+        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.
@@ -236,7 +280,7 @@ class RunLauncher:
             message,
             None,
             lambda _history: RunPlan(
-                tidy_history(snapshot), tidy_system_prompt, access, tidy_event
+                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT), access, tidy_event
             ),
             False,
             "tidy",
@@ -257,9 +301,7 @@ class RunLauncher:
         started = self._start(
             message,
             None,
-            lambda _history: RunPlan(
-                [ChatMessage("user", job.data)], job.instructions, None, reply.keep, reply.finish
-            ),
+            lambda _history: RunPlan(job.prompt, None, reply.keep, reply.finish),
             False,
             "text_job",
         )
@@ -321,7 +363,8 @@ class RunLauncher:
                 False,
             )
         )
-        self._spawn(run, self._chat_plan(history), failure, True, finish_chat_message, "chat")
+        plan = self._chat_plan(system_zone, history)
+        self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
         if not self._paused():
@@ -370,11 +413,24 @@ class RunLauncher:
 
     def _launch_scheduled(self, due: DueSlot) -> str | None:
         schedule = due.schedule
+        if slot_too_late(schedule.kind, due.at, self._now()):
+            # A cron slot this late is dropped (due_slots already
+            # filters it; a slot that waited in the queue past the
+            # limit lands here). A one-off records its skip, so the
+            # Activity feed shows it, instead of launching.
+            if schedule.kind == "once":
+                recorded = record_skipped_schedule(self.settings.database_path, due)
+                logger.info(
+                    "schedule_skipped_too_late",
+                    extra={"schedule_id": schedule.id, "recorded": recorded},
+                )
+            return None
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        # A scheduled run is one the owner can open, so its pushes go out.
-        started = self._start(
-            message, self._scheduled_failure(due), self._chat_plan, True, "scheduled"
-        )
+        # The owner can open a scheduled run, so its pushes go out. Its context
+        # block reads the time in the schedule's zone, the one its cron uses,
+        # and its provider prompt carries the firing frame.
+        plan = partial(self._chat_plan, partial(str, schedule.timezone), scheduled=True)
+        started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
         if started is None:
             # Edited or deleted between the scheduler's snapshot and the
             # claim; the slot is not consumed and the next tick retries.
@@ -389,3 +445,7 @@ class RunLauncher:
             task.cancel()
         await asyncio.gather(*active, return_exceptions=True)
         await self._tabs.drain()
+        # Done callbacks may not have run yet; release the assertion here
+        # so engine shutdown never leaves it held. Their later run_ended
+        # calls are ignored once keep-awake is closed.
+        await asyncio.to_thread(self._keep_awake.close)

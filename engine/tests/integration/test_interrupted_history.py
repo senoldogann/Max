@@ -21,6 +21,7 @@ from maxd.json_types import JsonObject
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 class FakeProvider:
@@ -40,11 +41,13 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    client = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False)
-    deadline = time.monotonic() + 10
+    client = httpx.Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=HANG_GUARD_SECONDS, trust_env=False
+    )
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while True:
         try:
-            if client.get("/v1/health", timeout=1).status_code == 200:
+            if client.get("/v1/health", timeout=HANG_GUARD_SECONDS).status_code == 200:
                 return client, server, thread
         except httpx.TransportError:
             pass
@@ -56,14 +59,14 @@ def _start_server(app: FastAPI) -> tuple[httpx.Client, uvicorn.Server, threading
 def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading.Thread) -> None:
     client.close()
     server.should_exit = True
-    thread.join(timeout=10)
+    thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def _messages(
     client: httpx.Client, headers: dict[str, str], conversation_id: str
 ) -> list[JsonObject]:
     response = client.get(
-        f"/v1/conversations/{conversation_id}/messages", headers=headers, timeout=5
+        f"/v1/conversations/{conversation_id}/messages", headers=headers, timeout=HANG_GUARD_SECONDS
     )
     assert response.status_code == 200
     return cast("list[JsonObject]", response.json())
@@ -109,19 +112,21 @@ def test_a_replied_run_leaves_the_message_without_a_failure(tmp_path: Path) -> N
     client, server, thread = _start_server(create_app(settings, FakeProvider()))
     try:
         headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
-        created = client.post("/v1/conversations", json={}, headers=headers, timeout=5)
+        created = client.post(
+            "/v1/conversations", json={}, headers=headers, timeout=HANG_GUARD_SECONDS
+        )
         assert created.status_code == 201
         conversation_id = str(created.json()["id"])
         posted = client.post(
             f"/v1/conversations/{conversation_id}/messages",
             json={"text": "hi"},
             headers=headers,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert posted.status_code == 201
         run_id = str(posted.json()["run_id"])
         with client.stream(
-            "GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=10
+            "GET", f"/v1/runs/{run_id}/events", headers=headers, timeout=HANG_GUARD_SECONDS
         ) as response:
             assert response.status_code == 200
             for _line in response.iter_lines():

@@ -40,6 +40,7 @@ ErrorCode = Literal[
     "unavailable",
     "interrupted",
     "timed_out",
+    "too_late",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -52,6 +53,7 @@ ERROR_CODES: tuple[str, ...] = (
     "unavailable",
     "interrupted",
     "timed_out",
+    "too_late",
 )
 
 
@@ -61,6 +63,14 @@ class ChatMessage:
 
     role: str
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderPrompt:
+    """What one provider call receives: the conversation and the system prompt."""
+
+    history: list[ChatMessage]
+    system: str
 
 
 @dataclass(frozen=True, slots=True)

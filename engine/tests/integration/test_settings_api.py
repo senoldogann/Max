@@ -12,11 +12,12 @@ import httpx
 from fastapi import FastAPI
 
 from maxd.api import create_app
-from maxd.api.listeners import serve_listeners
+from maxd.api.listeners import serve_sockets
 from maxd.api.settings import RestartSignal
 from maxd.settings import FILE_KEYS, Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.local_token import ensure_local_token
+from support.waits import HANG_GUARD_SECONDS
 
 FILE = "settings.json"
 FULL: dict[str, object] = {
@@ -48,32 +49,42 @@ def _restarts(app: FastAPI) -> list[bool]:
     return calls
 
 
-def _free_port() -> int:
-    sock = socket.socket()
+def _bound() -> socket.socket:
+    """A loopback listener on a free port, kept open and handed to the server:
+    closing it and binding the number again would race with other tests."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
-    port = cast(tuple[str, int], sock.getsockname())[1]
-    sock.close()
-    return port
+    return sock
+
+
+def _port(sock: socket.socket) -> int:
+    return cast(tuple[str, int], sock.getsockname())[1]
 
 
 def test_put_stops_the_server_so_launchd_starts_it_again(tmp_path: Path) -> None:
-    local_port, phone_port = _free_port(), _free_port()
-    while phone_port == local_port:
-        phone_port = _free_port()
-    settings = Settings(data_dir=tmp_path, port=local_port, tailnet_port=phone_port)
+    with _bound() as local, _bound() as phone:
+        _put_restarts(tmp_path, local, phone)
+
+
+def _put_restarts(tmp_path: Path, local: socket.socket, phone: socket.socket) -> None:
+    local_port = _port(local)
+    settings = Settings(data_dir=tmp_path, port=local_port, tailnet_port=_port(phone))
     app = create_app(settings, None)
     tail = cast(FastAPI, app.state.tailnet_app)
     token = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
     server = threading.Thread(
-        target=lambda: asyncio.run(serve_listeners(settings, app, tail)), daemon=True
+        target=lambda: asyncio.run(serve_sockets([local, phone], settings.tailnet_port, app, tail)),
+        daemon=True,
     )
     server.start()
-    client = httpx.Client(base_url=f"http://127.0.0.1:{local_port}", trust_env=False)
+    client = httpx.Client(
+        base_url=f"http://127.0.0.1:{local_port}", timeout=HANG_GUARD_SECONDS, trust_env=False
+    )
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             try:
-                if client.get("/v1/health", timeout=1).status_code == 200:
+                if client.get("/v1/health", timeout=HANG_GUARD_SECONDS).status_code == 200:
                     break
             except httpx.TransportError:
                 pass
@@ -83,13 +94,13 @@ def test_put_stops_the_server_so_launchd_starts_it_again(tmp_path: Path) -> None
             "/v1/settings",
             headers={"X-Max-API": "3", "Authorization": f"Bearer {token.read_text().strip()}"},
             json={"apns_topic": "prod.max.engine"},
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert response.status_code == 200
         assert response.json()["restart_follows"] is True
     finally:
         client.close()
-    server.join(timeout=10)
+    server.join(timeout=HANG_GUARD_SECONDS)
     assert not server.is_alive()
 
 

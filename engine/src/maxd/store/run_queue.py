@@ -1,5 +1,6 @@
 """Atomically record a user message and the ordinary run that answers it."""
 
+import json
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
-from maxd.schedules.due import DueSlot
+from maxd.schedules.due import TOO_LATE_CODE, TOO_LATE_MESSAGE, DueSlot
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -148,3 +149,42 @@ def latest_tidy_finish(path: Path) -> datetime | None:
         )
     stamp = row[0] if row is not None else None
     return datetime.fromisoformat(stamp) if stamp is not None else None
+
+
+def record_skipped_schedule(path: Path, due: DueSlot) -> bool:
+    """Record a one-off skipped as too late, consuming its slot once.
+
+    The claim, the chat, the prompt and a terminal error run commit
+    together, like ``enqueue``: the Activity feed derives its row
+    from that run, so the owner sees the skip and why. False when
+    the schedule moved on after the snapshot, so the next tick
+    offers the fresh one and the skip records then.
+    """
+    stamp = datetime.now(UTC).isoformat()
+    schedule = due.schedule
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        conversation_id = _claim_schedule(db, due, stamp, schedule.approval_mode)
+        if conversation_id is None:
+            return False
+        run = _insert_message_and_run(
+            db,
+            MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due),
+            conversation_id,
+            schedule.approval_mode,
+            schedule.id,
+            stamp,
+        )
+        db.execute(
+            "UPDATE runs SET status = 'error', finished_at = ? WHERE id = ?",
+            (stamp, run.id),
+        )
+        db.execute(
+            "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, 'error', ?, ?)",
+            (
+                run.id,
+                json.dumps({"type": "error", "code": TOO_LATE_CODE, "message": TOO_LATE_MESSAGE}),
+                stamp,
+            ),
+        )
+    return True

@@ -239,7 +239,8 @@ public struct PermissionPolicyScreen: View {
                 notice = policyLooseningFootnote(availability: availability, locale: locale)
                     ?? deviceProofFailureText(.challengeInvalid, locale: locale)
             }
-        case .unknownCategory, .unknownChoice, .preconditionRequired, .unexpected:
+        case .unknownCategory, .unknownChoice, .preconditionRequired, .needsDeviceKey,
+            .unexpected:
             notice = failureText(for: error)
         }
     }

@@ -1,0 +1,67 @@
+"""PROMPT_VERSION moves with the prompt text: a text change without a bump fails here."""
+
+from datetime import UTC, datetime
+from hashlib import sha256
+from typing import get_args
+
+from maxd.agent.prompt import (
+    PROMPT_VERSION,
+    SCHEDULED_FIRING_FRAME,
+    TOOL_FREE_BASE_PROMPT,
+    base_system_prompt,
+    build_system_prompt,
+    context_block,
+    current_time_line,
+)
+from maxd.memory import MemoryContents
+from maxd.settings import ProviderName
+
+#: The SHA-256 of the template text of every prompt version, oldest first.
+#: Add the next version here in the change that bumps PROMPT_VERSION; never
+#: edit a recorded one.
+_FINGERPRINTS: dict[int, str] = {
+    1: "6a326270bd06dcd4aad915efccf9711a0ec325adbccdc5595dc18a649796bc4a",
+    2: "19b7e707bea5a869fb303060b5262f3064dc3e5e858f6db92df0b44bb12c8a82",
+    3: "5a7ff52656042e5571cfb4fad66ad5b91d98b38b2b026f15f8b3d4360f53a053",
+    4: "d5ba748f5fd5f260dac329a068489b35dd28e24934c8307a82a54f338c0256a6",
+    5: "30ddad74c8ac0d53f922cbb3c64dced05542e0af5adb3f5668a3dbf3cde8c4b9",
+}
+
+
+def _template_text() -> str:
+    """Every prompt this module can build, on fixed inputs: each provider's base
+    prompt, the tool-free one, the soul and memory fences, the context block,
+    the current-time line and the scheduled-run frame."""
+    moment = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    contents = MemoryContents("soul", "memory", "00000000000000aa", "00000000000000bb")
+    context = context_block(moment, "Europe/Istanbul", "tr-TR")
+    bases = [base_system_prompt(name) for name in get_args(ProviderName.__value__)]
+    prompts = [build_system_prompt(base, contents, context) for base in bases]
+    prompts.append(build_system_prompt(TOOL_FREE_BASE_PROMPT, contents, context))
+    prompts.append(current_time_line(moment, "Europe/Istanbul"))
+    prompts.append(SCHEDULED_FIRING_FRAME)
+    return "\0".join(prompts)
+
+
+def test_prompt_text_changes_only_with_a_new_prompt_version() -> None:
+    fingerprint = sha256(_template_text().encode("utf-8")).hexdigest()
+    recorded = _FINGERPRINTS.get(PROMPT_VERSION)
+    assert recorded is not None, (
+        f"PROMPT_VERSION is {PROMPT_VERSION} but tests/unit/test_prompt_version.py has no "
+        f'fingerprint for it. Add {PROMPT_VERSION}: "{fingerprint}" to _FINGERPRINTS.'
+    )
+    assert fingerprint == recorded, (
+        "The system prompt text in maxd/agent/prompt.py changed but PROMPT_VERSION is still "
+        f"{PROMPT_VERSION}. Bump PROMPT_VERSION to {PROMPT_VERSION + 1} and add "
+        f'{PROMPT_VERSION + 1}: "{fingerprint}" to _FINGERPRINTS in this test.'
+    )
+
+
+def test_prompt_versions_are_recorded_in_order_and_each_text_is_new() -> None:
+    assert max(_FINGERPRINTS) == PROMPT_VERSION, (
+        "PROMPT_VERSION must be the newest version in _FINGERPRINTS."
+    )
+    assert sorted(_FINGERPRINTS) == list(range(1, PROMPT_VERSION + 1))
+    assert len(set(_FINGERPRINTS.values())) == len(_FINGERPRINTS), (
+        "Two prompt versions have the same text: a version bump needs a text change."
+    )

@@ -24,7 +24,7 @@ public func approvalTitleText(
         return desktopTitleText(key ?? .generic, args: args, locale: locale)
     case .memoryAppend, .memoryEdit, .goalRead, .goalUpdate:
         return memoryGoalTitleText(key ?? .generic, args: args, locale: locale)
-    case .generic:
+    case .generic, .unknown:
         return genericTitleText(category: category, locale: locale)
     }
 }

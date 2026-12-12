@@ -38,6 +38,9 @@ public struct PolicyFailure: Error, Equatable, Sendable {
     public enum Reason: String, Equatable, Sendable {
         case staleRevision = "stale_revision"
         case needsDeviceProof = "needs_device_proof"
+        /// An allow from a device with no proof key, refused because
+        /// another device of the owner has one (task 279).
+        case needsDeviceKey = "needs_device_key"
         case unknownCategory = "unknown_category"
         case unknownChoice = "unknown_choice"
         case preconditionRequired = "precondition_required"

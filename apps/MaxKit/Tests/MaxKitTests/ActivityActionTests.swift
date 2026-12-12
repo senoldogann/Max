@@ -4,7 +4,8 @@ import XCTest
 
 /// What an activity row says Max did: the engine's `actions` names a closed
 /// set of kinds, and the row shows them in words on its second line, under
-/// what was asked. A kind this app does not know fails decoding.
+/// what was asked. A kind this app does not know decodes as unknown and
+/// reads as "Unknown" instead of failing the whole list.
 final class ActivityActionTests: XCTestCase {
 
     // MARK: - Decoding
@@ -17,22 +18,11 @@ final class ActivityActionTests: XCTestCase {
         XCTAssertEqual(item.actions, [.browsedWeb, .readGoals])
     }
 
-    func testAnUnknownActionFailsWithAClearError() {
+    func testAnUnknownActionDecodesAsUnknown() throws {
         let json = Self.oneRowJSON.replacingOccurrences(of: "\"browsed_web\"", with: "\"teleport\"")
-        XCTAssertThrowsError(try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))) {
-            error in
-            XCTAssertEqual(error as? ActivityMappingError, .unknownAction("teleport"))
-            XCTAssertEqual(
-                (error as? ActivityMappingError)?.errorDescription,
-                String(
-                    localized: LocalizedStringResource(
-                        "the activity feed returned an unknown action: \("teleport")",
-                        table: activityActionsTable,
-                        bundle: .module
-                    )
-                )
-            )
-        }
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(item.actions, [.unknown("teleport"), .readGoals])
     }
 
     func testARowFromAnOlderEngineWithoutActionsDecodesToNone() throws {
@@ -64,8 +54,10 @@ final class ActivityActionTests: XCTestCase {
             (.usedMac, "Used your Mac", "Mac’ini kullandı"),
             (.readGoals, "Looked at your goals", "Hedeflerine baktı"),
             (.updatedGoals, "Updated your goals", "Hedeflerini güncelledi"),
+            (.readMemory, "Looked at past chats", "Geçmiş sohbetlere baktı"),
             (.updatedMemory, "Updated its memory", "Hafızasını güncelledi"),
             (.replied, "Replied", "Yanıtladı"),
+            (.unknown("teleport"), "Unknown", "Bilinmiyor"),
         ]
         for (kind, englishText, turkishText) in expected {
             XCTAssertEqual(activityActionText(for: kind, locale: english), englishText)

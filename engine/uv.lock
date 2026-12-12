@@ -458,6 +458,7 @@ dependencies = [
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-coremedia", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-eventkit", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-screencapturekit", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-videotoolbox", marker = "sys_platform == 'darwin'" },
@@ -484,6 +485,7 @@ requires-dist = [
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'", specifier = ">=11.1" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'", specifier = ">=11.1" },
     { name = "pyobjc-framework-coremedia", marker = "sys_platform == 'darwin'", specifier = ">=11.1" },
+    { name = "pyobjc-framework-eventkit", marker = "sys_platform == 'darwin'", specifier = ">=11.1" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'", specifier = ">=11.1" },
     { name = "pyobjc-framework-screencapturekit", marker = "sys_platform == 'darwin'", specifier = ">=11.1" },
     { name = "pyobjc-framework-videotoolbox", marker = "sys_platform == 'darwin'", specifier = ">=11.1" },
@@ -827,6 +829,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b4/6f/83a7799e7317164160319cb8148fd6b0134bd43859ed2c93729191431d86/pyobjc_framework_coretext-13.1-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:1756608c410924189465f8ed6224f86ae7c9a44179d4bdb22f3ba80da2c0601f", size = 31720, upload-time = "2026-11-24T20:16:59.068Z" },
     { url = "https://files.pythonhosted.org/packages/e0/d6/2187d4dbc62211cfc51bd41086823b8591018b95204f720d0cfdc6e13103/pyobjc_framework_coretext-13.1-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:9b44cae229c03e70c995fb589bedc16b5711864259ef7d90870eefd6091be28a", size = 31208, upload-time = "2026-11-24T20:16:59.846Z" },
     { url = "https://files.pythonhosted.org/packages/e7/7a/501ae50000ca7267604b343a485634e000a9c524a322ebd650374cdb9ac2/pyobjc_framework_coretext-13.1-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:2e370692b50d2dfe4f6e0cee0bc2cc5ca5b84cc71a3db4e3df786af23d61253f", size = 31744, upload-time = "2026-11-24T20:17:00.657Z" },
+]
+
+[[package]]
+name = "pyobjc-framework-eventkit"
+version = "13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7f/f9/e783d5e1586aaf4c89941170a55a0225c80fb83251534ddd4688079f9add/pyobjc_framework_eventkit-13.1.tar.gz", hash = "sha256:7d4f726e2db8bc992dc2990176fb16d23a48a94a479cd95db17a791b641026ea", size = 33578, upload-time = "2026-11-24T20:25:28.844Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/03/94/fd94c937503e21061a9c2f74ddb5543335b49916ff2d9d3bce0f09effa55/pyobjc_framework_eventkit-13.1-py2.py3-none-any.whl", hash = "sha256:79faf103e40b7ad5b503fe6c488e1c3c5a07dccf5a5ac24877182b7266754d55", size = 6925, upload-time = "2026-11-24T20:17:27.296Z" },
 ]
 
 [[package]]

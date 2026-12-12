@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from pydantic import UUID4, BaseModel, Field
 
 from maxd import __version__
+from maxd.agent.local_time import system_zone
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
@@ -154,12 +155,17 @@ def register_routes(
     _register_message_route(protected, parts.launcher)
     register_run_events(protected, parts.run_store, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
-    register_live_route(app, parts.sessions, parts.live_hub, parts.desktop)
-    register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop)
+    register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
+    register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_approvals(protected, parts.approval_broker)
     register_goals(protected, parts.goals)
     register_schedules(
-        protected, parts.schedules, parts.schedules_changed, parts.clock, settings.provider
+        protected,
+        parts.schedules,
+        parts.schedules_changed,
+        parts.clock,
+        settings.provider,
+        system_zone,
     )
     register_activity(protected, ActivityStore(settings.database_path))
     register_feed(protected, settings.database_path)

@@ -31,6 +31,7 @@ mkdir -p "$root" "$scratch/logs"
 # Products and the smoke run exactly the same Swift command builder, layout and decision.
 kit="$repo/apps/MaxKit/Sources/MaxKit/Agent"
 swiftc "$kit/EngineInstallCommand.swift" "$kit/EngineInstallLayout.swift" "$kit/EngineBuild.swift" \
+    "$kit/EngineSchemaGuard.swift" "$kit/EngineDatabaseSchema.swift" \
     "$repo/apps/scripts/EngineInstallSmoke.swift" -o "$scratch/install"
 "$uv" --version
 
@@ -129,3 +130,28 @@ expect_install "$changed" installed "$second"
 [[ "$(installed_build)" == "$second" ]] || { echo "error: installed maxd does not report $second" >&2; exit 1; }
 expect_install "$changed" current "$second"
 echo "Changed engine replaced the installed one; reinstalling the same bundle was a no-op."
+
+# A bundle whose engine knows fewer migrations than the database is refused before the switch:
+# the database moves one schema past the installed engine, and an otherwise newer bundle with
+# that engine's migrations must leave the installed tree and its receipt alone.
+schema="$(env -i HOME="$home" PATH="/usr/bin:/bin" "$engine/.venv/bin/maxd" --schema-version)"
+[[ "$schema" =~ ^[0-9]+$ ]] || { echo "error: maxd --schema-version printed '$schema'" >&2; exit 1; }
+"$python" -I - "$root/maxd.sqlite3" "$((schema + 1))" <<'PY'
+import sqlite3
+import sys
+from contextlib import closing
+with closing(sqlite3.connect(sys.argv[1])) as connection:
+    connection.execute(f"PRAGMA user_version = {int(sys.argv[2])}")
+PY
+older="$scratch/older engine"
+cp -R "$changed" "$older"
+printf '\n# install-smoke: engine older than the database\n' >> "$older/src/maxd/__init__.py"
+third="$(/bin/bash "$repo/apps/scripts/engine_build_id.sh" "$older")"
+printf '%s\n' "$third" > "$older/src/maxd/build-id"
+tree="$(stat -f %i "$engine")"
+output="$("$scratch/install" "$uv" "$older" "$home" "$root")"
+[[ "$output" == "refused $third $schema $((schema + 1))" ]] \
+    || { echo "error: expected a refusal of $third, got '$output'" >&2; exit 1; }
+[[ "$(stat -f %i "$engine")" == "$tree" && "$(cat "$engine/.max-version")" == "$second" ]] \
+    || { echo "error: a refused bundle replaced the engine" >&2; exit 1; }
+echo "Updater decision: $output; an engine older than the database was not installed."

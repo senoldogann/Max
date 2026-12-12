@@ -20,6 +20,8 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.recovery import recover_interrupted_runs
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
+from support.turns import owner_text
+from support.waits import HANG_GUARD_SECONDS
 
 
 class FakeProvider:
@@ -28,7 +30,7 @@ class FakeProvider:
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        if messages[-1].text == "browse the news":
+        if owner_text(messages[-1]) == "browse the news":
             yield ToolCall(id="call-1", name="browser_navigate")
             yield ToolCall(id="call-2", name="browser_navigate")
             yield Done()
@@ -58,7 +60,7 @@ def _post_run(client: httpx.Client, text: str) -> str:
 
 def _wait_finished(settings: Settings, run_id: str) -> None:
     store = RunStore(settings.database_path)
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         run = store.get_run(run_id)
         if run is not None and run.status in ("done", "error"):

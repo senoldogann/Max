@@ -3,20 +3,24 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import partial
+from zoneinfo import ZoneInfo
 
-from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION
+from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION, context_block
 from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
 from maxd.ideas.models import parse_ideas
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import MemoryFiles, default_memory_text
 from maxd.schedules.models import GoalOut
 from maxd.schedules.scheduler import Clock
 from maxd.store import RunStore
-from maxd.store.goals import GoalStore
+from maxd.store.goals import GoalStore, ScheduleStore
 
 _LOG = logging.getLogger(__name__)
 _SYSTEM = f"""Suggest three to five distinct, practical tasks for Max's owner.
@@ -28,9 +32,10 @@ that language too.
 Return only a JSON array, without Markdown. Every item has a one-line title
 (at most 60 characters), a one-sentence why (at most 200), kind, and a prompt.
 Use kind "chat" for a one-off prompt. For recurring ideas use kind "schedule"
-and include cron, as a five-field numeric expression, in UTC. Do not output
-any other fields. Do not execute anything."""
-_DAILY_HOUR_UTC = 9
+and include cron, as a five-field numeric expression, in the owner's local time
+zone named in <context>. Do not output any other fields. Do not execute anything."""
+#: The daily ideas run starts at this hour in the owner's local zone.
+_DAILY_HOUR = 9
 
 
 def _input(goals: list[GoalOut], memory: str) -> str:
@@ -53,8 +58,18 @@ class IdeaGeneration:
     goals: GoalStore
     launcher: RunLauncher
     clock: Clock
+    #: The owner's IANA zone and locale, read on every check: the daily slot
+    #: follows the Mac when it moves to another zone.
+    zone: Callable[[], str]
+    locale: Callable[[], str]
     current_run: str | None = None
+    #: The last local day the daily slot was taken.
     checked_day: date | None = None
+    #: The last local day the built-in morning summary starter was considered.
+    routine_day: date | None = None
+    #: The last UTC day a failed daily check was logged; the scheduler
+    #: ticks every minute, and a failure that repeats is logged once a day.
+    warned_day: date | None = None
 
     def _active_run(self) -> str | None:
         key = self.current_run
@@ -64,8 +79,8 @@ class IdeaGeneration:
                 return key
         return None
 
-    def _save(self, text: str) -> str:
-        self.store.add(parse_ideas(text), self.clock.now())
+    def _save(self, zone: str, text: str) -> str:
+        self.store.add(parse_ideas(text), self.clock.now(), zone)
         return IDEAS_READY
 
     def _memory(self) -> str:
@@ -79,20 +94,42 @@ class IdeaGeneration:
         except FileNotFoundError:
             return ""
 
-    def _job(self, manual: bool) -> TextJob | None:
+    async def offer_routine(self, now: datetime, zone: str) -> bool:
+        """Offer the morning summary starter once per local day, unless the owner
+        already has a similar schedule or has seen it (open or dismissed).
+
+        It needs no provider, goals or memory: a new owner gets it too.
+        Returns whether it was published.
+        """
+        day = now.astimezone(ZoneInfo(zone)).date()
+        if self.routine_day is not None and day <= self.routine_day:
+            return False
+        self.routine_day = day
+        schedules = ScheduleStore(self.launcher.settings.database_path).list(None)
+        if has_morning_summary(schedules):
+            return False
+        idea = morning_summary_idea(self.locale())
+        # The write fsyncs; keep it off the event loop, under the store lock.
+        return await asyncio.to_thread(self.store.offer, idea, MORNING_SUMMARY_VARIANTS, now, zone)
+
+    def _job(self, manual: bool, now: datetime, zone: str) -> TextJob | None:
         memory = self._memory()
         goals = [goal for goal in self.goals.list() if goal.status == "active"]
         if not manual and not goals:
             template = default_memory_text("memory")
             if not memory.strip() or memory.strip() == template.strip():
                 return None
-        return TextJob(IDEAS_PROMPT, "ideas", _SYSTEM, _input(goals, memory), self._save)
+        system = f"{_SYSTEM}\n\n{context_block(now, zone, self.locale())}\n"
+        return TextJob(
+            IDEAS_PROMPT, "ideas", system, _input(goals, memory), partial(self._save, zone)
+        )
 
-    def start(self, now: datetime, manual: bool) -> str | None:
-        now = now.astimezone(UTC)
-        day = now.date()
+    async def start(self, now: datetime, manual: bool) -> str | None:
+        zone = self.zone()
+        local = now.astimezone(ZoneInfo(zone))
+        day = local.date()
         if not manual and (
-            now.hour < _DAILY_HOUR_UTC or (self.checked_day is not None and day <= self.checked_day)
+            local.hour < _DAILY_HOUR or (self.checked_day is not None and day <= self.checked_day)
         ):
             return None
         active = self._active_run()
@@ -106,15 +143,20 @@ class IdeaGeneration:
         previous_day = self.checked_day
         if not manual:
             self.checked_day = max(self.checked_day or day, day)
-        job = self._job(manual)
+        job = self._job(manual, now, zone)
         if job is None:
             # Nothing to suggest yet is not a failure: give the day back, so
             # an owner who writes memory later still gets today's ideas.
             self.checked_day = previous_day
             return None
-        reserved = self.store.reserve(day, manual)
+        # The slot write fsyncs; keep it off the event loop, under the store lock.
+        reserved = await asyncio.to_thread(self.store.reserve, day, manual)
         if not reserved:
             return None
+        # A manual refresh may have started a job while the slot was written.
+        active = self._active_run()
+        if active is not None:
+            return active
         self.current_run = self.launcher.text_job(job)
         return self.current_run
 
@@ -124,10 +166,12 @@ class IdeaGeneration:
         active = self._active_run()
         if active is not None or self.launcher.provider is None:
             return active
-        job = self._job(True)
+        zone = self.zone()
+        job = self._job(True, now, zone)
         if job is None:
             return None
-        _ = await asyncio.to_thread(self.store.reserve, now.astimezone(UTC).date(), True)
+        day = now.astimezone(ZoneInfo(zone)).date()
+        _ = await asyncio.to_thread(self.store.reserve, day, True)
         # Another refresh or the daily check may have started a job meanwhile.
         active = self._active_run()
         if active is not None:
@@ -135,14 +179,37 @@ class IdeaGeneration:
         self.current_run = self.launcher.text_job(job)
         return self.current_run
 
-    def daily(self, now: datetime) -> None:
-        """Check the internal daily slot on the existing scheduler heartbeat."""
+    async def daily(self, now: datetime) -> None:
+        """Check the internal daily slot and the morning summary starter on the
+        existing scheduler heartbeat. The starter goes first and on its own, so
+        neither one's failure holds the other back. It runs as its own task:
+        awaiting its write first would let the owner's goals or memory change
+        under the daily decision, which ``start`` takes before it suspends."""
+        routine = asyncio.create_task(self._daily_routine(now))
         try:
-            self.start(now, False)
+            await self.start(now, False)
         except Exception as error:
-            # exc_info keeps the failing path in the traceback.
+            # UTC, because an unreadable zone is one of the failures.
+            day = now.astimezone(UTC).date()
+            if self.warned_day != day:
+                self.warned_day = day
+                # exc_info keeps the failing path in the traceback.
+                _LOG.warning(
+                    "idea_daily_unavailable",
+                    extra={"error": type(error).__name__},
+                    exc_info=True,
+                )
+        finally:
+            await routine
+
+    async def _daily_routine(self, now: datetime) -> None:
+        """Offer the starter; a failure is logged with its cause, at most once a
+        local day because the day is taken before the store is read."""
+        try:
+            _ = await self.offer_routine(now, self.zone())
+        except Exception as error:
             _LOG.warning(
-                "idea_daily_unavailable",
+                "idea_routine_unavailable",
                 extra={"error": type(error).__name__},
                 exc_info=True,
             )

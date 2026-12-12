@@ -167,7 +167,9 @@ public enum MaxTheme {
         public static let listRowVertical: CGFloat = 14
         public static let sectionGap: CGFloat = 32
         public static let avatarSize: CGFloat = 80
-        public static let namePillOverlap: CGFloat = 12
+        /// How far the name pill tucks under the avatar's square: below the elf's feet
+        /// (`AvatarFraming`), so the pill never covers the elf.
+        public static let namePillOverlap: CGFloat = 4
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
         /// The circle in the top corners of every main screen, at the touch target size.
@@ -206,8 +208,10 @@ public enum MaxTheme {
         public static let drawerOpacity: Double = 0.12
         public static let drawerRadius: CGFloat = 16
         public static let drawerX: CGFloat = 6
-        /// The light dimming over the live screen while the drawer is open.
-        public static let scrimOpacity: Double = 0.16
+        /// The black dim over the live screen while the drawer is open, per appearance: dark
+        /// mode needs more, or the dim is lost on the black chat (`DrawerLayout.scrimOpacity`).
+        public static let scrimOpacityLight: Double = 0.16
+        public static let scrimOpacityDark: Double = 0.5
     }
 
     public enum Radius {

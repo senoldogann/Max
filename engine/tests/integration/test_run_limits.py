@@ -23,15 +23,20 @@ from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RUN_LIMITS, RunKind, RunLimits, timed_out_message
 from maxd.api.text_job import TextJob
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.policy import PolicyStore
+from support.turns import owner_text
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -76,7 +81,7 @@ class _Provider:
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
-        prompt = messages[-1].text
+        prompt = owner_text(messages[-1])
         self.started.append(prompt)
         yield TextDelta("working")
         if prompt.startswith("wait"):
@@ -92,16 +97,23 @@ def _launcher(
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         ApprovalBroker(ApprovalStore(settings.database_path), 60),
         limits,
+        SystemClock().now,
         tabs,
+        disabled_keep_awake(),
     )
 
 
 async def _finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -110,7 +122,7 @@ async def _finished(settings: Settings, run_id: str) -> Run:
 
 
 async def _until(check: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while not check():
             await asyncio.sleep(0.01)
 
@@ -137,7 +149,14 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
     finishes: list[str] = []
     attempts: list[str] = []
 
-    def broken_finish(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
+    def broken_finish(
+        path: Path,
+        run: Run,
+        event: Error | Done,
+        reply: str,
+        items_json: str | None = None,
+        items_schema: int | None = None,
+    ) -> bool:
         finishes.append(run.id)
         if len(finishes) == 1:
             raise sqlite3.OperationalError("disk I/O error")
@@ -213,7 +232,12 @@ def _start(launcher: RunLauncher, settings: Settings, kind: RunKind) -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
             run_id = launcher.interactive(chat.id, "wait for the page", None)
         case "tidy":
-            access = RunToolAccess("http://127.0.0.1:1/memory-mcp", RunTokens(), web_search=False)
+            access = RunToolAccess(
+                "http://127.0.0.1:1/memory-mcp",
+                RunTokens(),
+                web_search=False,
+                policy=PolicyStore(settings.database_path),
+            )
             _ = launcher.consolidate(access, "a long memory")
             run_id = _only_run(settings)
         case "text_job":

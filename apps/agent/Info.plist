@@ -26,6 +26,10 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Max reads and controls other apps for you when you ask it to.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Max reads your calendar when you ask about your schedule.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Max reads your reminders when you ask what is still open.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Max uses this application for you when you ask it to.</string>
 	<key>NSScreenCaptureUsageDescription</key>

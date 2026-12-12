@@ -25,9 +25,10 @@ from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools
+from maxd.agent.tools.recall import RecallTools
 from maxd.api.app import create_app_with_approvals
 from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import BrowserService
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
 from maxd.desktop.view import AxNode
@@ -35,7 +36,9 @@ from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.store import DeviceTokenStore
 from maxd.store.policy import CategoryId
+from support.mcp_client import mcp_http_client
 from support.policy_fixture import PolicyFixture
+from support.waits import HANG_GUARD_SECONDS
 
 _SEND = ToolTarget("https://mail.example/", "click", "button", "Send reply")
 
@@ -99,7 +102,7 @@ def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
         [pending] = fixture.store.list(["pending"], 10)
         assert pending.category == "send"
         assert pending.categories == ("web_browsing", "send")
-        assert fixture.broker.decide(pending.id, True, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
         assert (await task).allowed
 
         fixture.set_policy("send", "block")
@@ -124,7 +127,7 @@ def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
         [pending] = fixture.store.list(["pending"], 10)
         assert pending.categories == ("desktop_control", "send")
         assert pending.category == "send"
-        assert fixture.broker.decide(pending.id, False, fixture.device_id) is not None
+        assert fixture.broker.decide(pending.id, False, fixture.device_id, None) is not None
         assert not (await task).allowed
 
         # A Desktop Block refuses without a card, even while Send asks.
@@ -143,12 +146,32 @@ def test_blocked_memory_write_leaves_the_file_unchanged(tmp_path: Path) -> None:
         files.ensure_seeded()
         before = (tmp_path / "MEMORY.md").read_bytes()
         fixture.set_policy("memory", "block")
-        tools = MemoryTools(files, fixture.gate).registry()
+        tools = MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry()
+        revision = files.snapshot("memory").revision
         result = await tools.call(
-            fixture.run("full_auto"), "memory_write", {"file": "memory", "content": "new\n"}
+            fixture.run("full_auto"),
+            "memory_write",
+            {"file": "memory", "revision": revision, "content": "new\n"},
         )
         assert result.is_error and "Blocked by permissions: memory" in result.text
         assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+    asyncio.run(scenario())
+
+
+def test_memory_recall_never_asks_but_a_memory_block_refuses_it(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        tools = RecallTools(fixture.settings.database_path, fixture.gate).registry()
+        run = fixture.run("full_auto")
+        fixture.set_policy("memory", "ask")
+        asked = await tools.call(run, "memory_recall", {"query": "tea"})
+        assert not asked.is_error
+        assert fixture.store.list(["pending"], 10) == []
+        fixture.set_policy("memory", "block")
+        refused = await tools.call(run, "memory_recall", {"query": "tea"})
+        assert refused.is_error and "Blocked by permissions: memory" in refused.text
+        assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())
 
@@ -204,9 +227,11 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         fixture = PolicyFixture(tmp_path, 30)
         fixture.set_policy("send", "ask")
         # The app first: startup recovery would expire a card made before it.
-        browser = BrowserService(BrowserConfig(tmp_path / "profile"))
+        browser = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        )
         registry = MemoryTools(
-            MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate
+            MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate, tmp_path / "memory-backups"
         ).registry()
         mcp = LocalMcp(browser, registry, fixture.tokens)
         app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)
@@ -235,7 +260,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 },
             )
             assert patched.status_code == 200
-        decision = await asyncio.wait_for(task, 2)
+        decision = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
         assert not decision.allowed
         assert "Blocked by permissions: send" in decision.reason
         [expired] = fixture.store.list(["expired"], 10)
@@ -254,7 +279,7 @@ async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
     server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
     task = asyncio.create_task(server.serve(sockets=[listener]))
     try:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not server.started:
                 await asyncio.sleep(0.01)
         yield
@@ -267,7 +292,7 @@ def _text(result: types.CallToolResult) -> str:
     return "\n".join(item.text for item in result.content if isinstance(item, types.TextContent))
 
 
-async def _blocked_calls(session: ClientSession, port: int) -> None:
+async def _blocked_calls(session: ClientSession, port: int, revision: str) -> None:
     navigated = await session.call_tool(
         "browser_navigate", {"url": f"http://127.0.0.1:{port}/fixture"}
     )
@@ -276,7 +301,9 @@ async def _blocked_calls(session: ClientSession, port: int) -> None:
         "desktop_act", {"steps": [{"action": "focus", "app": "test.editor"}]}
     )
     assert acted.isError and "desktop_control" in _text(acted)
-    wrote = await session.call_tool("memory_write", {"file": "memory", "content": "new\n"})
+    wrote = await session.call_tool(
+        "memory_write", {"file": "memory", "revision": revision, "content": "new\n"}
+    )
     assert wrote.isError and "memory" in _text(wrote)
 
 
@@ -294,12 +321,16 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         before = (tmp_path / "MEMORY.md").read_bytes()
         driver = _Driver()
         service = DesktopService(driver)
-        browser = BrowserService(BrowserConfig(tmp_path / "profile", channel=None, headless=True))
+        browser = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+            None,
+            HANDOFF_KEEP_SECONDS,
+        )
         registry = (
             BrowserTools(browser, fixture.gate)
             .registry()
             .combined(DesktopTools(service, fixture.gate).registry())
-            .combined(MemoryTools(files, fixture.gate).registry())
+            .combined(MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry())
         )
         mcp = LocalMcp(browser, registry, fixture.tokens)
         app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)
@@ -316,17 +347,14 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
             port = listener.getsockname()[1]
             async with (
                 _serve(listener, app),
-                httpx.AsyncClient(
-                    headers={"Authorization": f"Bearer {fixture.token_for(run)}"},
-                    trust_env=False,
-                ) as authorized,
+                mcp_http_client(fixture.token_for(run)) as authorized,
                 streamable_http_client(
                     f"http://127.0.0.1:{port}{MCP_PATH}", http_client=authorized
                 ) as (read, write, _),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
-                await _blocked_calls(session, port)
+                await _blocked_calls(session, port, files.snapshot("memory").revision)
         assert hits == []
         assert driver.applied == []
         assert (tmp_path / "MEMORY.md").read_bytes() == before

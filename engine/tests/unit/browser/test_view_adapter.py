@@ -20,14 +20,26 @@ _SHOP_URL = "https://shop.example/"
 _BANK_URL = "https://bank.example/"
 
 
+class _NoDownloads:
+    """The run's files when no step started a download."""
+
+    async def finish(self, run_id: str, timeout_s: float) -> None:
+        return None
+
+
 class _FakeSession:
     """Each run's own page, as the per-run ChromeSession keeps them."""
 
     def __init__(self, pages: dict[str, tuple[str, str]]) -> None:
         self.pages = pages
+        self.engine_ports = frozenset({8770})
+        self.files = _NoDownloads()
 
     def generation(self, run_id: str) -> int:
         return 0
+
+    def notices(self, run_id: str) -> tuple[str, ...]:
+        return ()
 
     async def snapshot(self, run_id: str) -> RawSnapshot:
         url, text = self.pages[run_id]
@@ -47,6 +59,7 @@ class _FakeSession:
         steps: Sequence[Step],
         approved: Sequence[ActionIdentity] | None,
         live: Sequence[Callable[[], bool] | None] | None,
+        commits: Sequence[bool] | None,
     ) -> ActResult:
         return ActResult(
             results=tuple(

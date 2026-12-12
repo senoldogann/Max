@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, BoundedSemaphore
 
 from maxd.live.desktop_lifetime import EncodeSlot, SampleHealth
+from support.waits import HANG_GUARD_SECONDS
 
 
 def test_no_native_callbacks_after_a_frame_becomes_stale() -> None:
@@ -23,12 +24,15 @@ def test_return_error_and_completion_racing_release_encoder_slot_once() -> None:
     both = Barrier(2)
 
     def complete() -> bool:
-        both.wait(timeout=2)
+        both.wait(timeout=HANG_GUARD_SECONDS)
         return slot.finish()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = [pool.submit(complete), pool.submit(complete)]
-        assert sorted(result.result(timeout=3) for result in results) == [False, True]
+        assert sorted(result.result(timeout=HANG_GUARD_SECONDS) for result in results) == [
+            False,
+            True,
+        ]
     assert available.acquire(blocking=False)
     assert not available.acquire(blocking=False)
 

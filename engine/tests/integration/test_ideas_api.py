@@ -11,12 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.ideas.store import IdeaStore
+from maxd.json_types import JsonObject
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.goals import GoalStore
+from support.waits import HANG_GUARD_SECONDS
 
 _BATCH = [
     {"kind": "chat", "title": "Plan tea", "why": "You host tea.", "prompt": "Make a shopping list"},
@@ -42,6 +45,14 @@ class FakeIdeas:
         self.calls.append((messages, system_prompt, mcp))
         yield TextDelta(self.reply)
         yield Done()
+
+
+def _model_ideas(client: httpx.Client) -> list[JsonObject]:
+    """The open ideas without the built-in morning summary starter, which the
+    app's scheduler may offer at any tick (tests/integration/test_idea_routine.py)."""
+    starters = {variant.prompt for variant in MORNING_SUMMARY_VARIANTS}
+    ideas = cast(list[JsonObject], client.get("/v1/ideas").json())
+    return [idea for idea in ideas if idea["prompt"] not in starters]
 
 
 def _finish(client: httpx.Client, key: str, status: str) -> None:
@@ -70,12 +81,14 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
             ).status_code
             == 401
         )
-        assert client.get("/v1/ideas").json() == []
+        assert _model_ideas(client) == []
         started = client.post("/v1/ideas/refresh")
         assert started.status_code == 202
         key = cast(str, started.json()["run_id"])
         _finish(client, key, "done")
-        first = client.get("/v1/ideas").json()
+        # An ideas run has its own prompt, not Max's versioned system prompt.
+        assert RunStore(settings.database_path).prompt_version(key) is None
+        first = _model_ideas(client)
         assert [idea["title"] for idea in first] == ["Plan tea", "Check the plan", "Çay 🫖"]
         assert fake.calls[0][2] is None
         assert "Active for the test" in fake.calls[0][0][0].text
@@ -101,7 +114,7 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         fake.reply = "BAD " + fake.reply
         bad = cast(str, client.post("/v1/ideas/refresh").json()["run_id"])
         _finish(client, bad, "error")
-        assert client.get("/v1/ideas").json() == first
+        assert _model_ideas(client) == first
         assert RunStore(settings.database_path).terminal_error(bad) is not None
         failed = client.get("/v1/conversations").json()[0]
         assert failed["preview_kind"] == "ideas_prompt"
@@ -114,10 +127,18 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         dismiss = f"/v1/ideas/{first[0]['id']}/dismiss"
         assert client.post(dismiss).status_code == 204
         assert client.post(dismiss).status_code == 404
-        assert client.get("/v1/ideas").json() == first[1:]
+        assert _model_ideas(client) == first[1:]
+
+        # The next batch proposes the dismissed idea again: it stays away.
+        fake.reply = json.dumps(_BATCH)
+        _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
+        assert _model_ideas(client) == first[1:]
 
 
-def test_accept_dispatches_once_with_safe_permissions(tmp_path: Path) -> None:
+def test_accept_dispatches_once_with_safe_permissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
     settings = Settings(data_dir=tmp_path)
     fake = FakeIdeas()
     app = create_app(settings, fake)
@@ -128,7 +149,7 @@ def test_accept_dispatches_once_with_safe_permissions(tmp_path: Path) -> None:
     )
     with client:
         _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
-        first, second, _ = client.get("/v1/ideas").json()
+        first, second, _ = _model_ideas(client)
         unauthorized = {"X-Max-API": "3", "Authorization": "Bearer invalid"}
         first_path = f"/v1/ideas/{first['id']}/accept"
         assert client.post(first_path, headers=unauthorized).status_code == 401
@@ -148,11 +169,33 @@ def test_accept_dispatches_once_with_safe_permissions(tmp_path: Path) -> None:
         assert accepted.status_code == 200 and accepted.json()["kind"] == "schedule"
         schedule = client.get(f"/v1/schedules/{accepted.json()['schedule_id']}").json()
         assert schedule["cron"] == second["cron"]
+        # The cron was asked for in the owner's zone, and is saved in it.
+        assert "Time zone: Asia/Tokyo (UTC+09:00)" in fake.calls[0][1]
+        assert schedule["timezone"] == "Asia/Tokyo"
         assert schedule["prompt"] == second["prompt"]
         assert schedule["enabled"] is False
         assert schedule["approval_mode"] == "ask_risky"
         assert client.post(second_path).status_code == 404
-        assert len(client.get("/v1/ideas").json()) == 1
+        assert len(_model_ideas(client)) == 1
+
+
+def test_refresh_with_an_unreadable_zone_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Mars/Olympus")
+    settings = Settings(data_dir=tmp_path)
+    fake = FakeIdeas()
+    app = create_app(settings, fake)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        refused = client.post("/v1/ideas/refresh")
+        assert refused.status_code == 503
+        assert "Mars/Olympus" in refused.json()["detail"]
+    assert fake.calls == []
 
 
 def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Path) -> None:
@@ -182,7 +225,7 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
         ) as client:
             start = await client.post("/v1/ideas/refresh")
             assert start.status_code == 202
-            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
             again = await client.post("/v1/ideas/refresh")
             assert again.json() == start.json()
             key = start.json()["run_id"]
@@ -237,11 +280,11 @@ def test_idea_routes_write_the_idea_file_off_the_event_loop(
     )
     with client:
         _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
-        first, second, _ = client.get("/v1/ideas").json()
+        first, second, _ = _model_ideas(client)
         assert client.post(f"/v1/ideas/{first['id']}/dismiss").status_code == 204
         monkeypatch.setattr("maxd.api.ideas._accept", _failed_accept)
         assert client.post(f"/v1/ideas/{second['id']}/accept").status_code == 500
-        assert second["id"] in [idea["id"] for idea in client.get("/v1/ideas").json()]
+        assert second["id"] in [idea["id"] for idea in _model_ideas(client)]
 
     assert {name for name, _ in seen} == {"reserve", "take", "restore", "list_open"}
     assert [entry for entry in seen if entry[1]] == []
