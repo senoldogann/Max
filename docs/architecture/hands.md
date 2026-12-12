@@ -114,8 +114,8 @@ string must not be what the refusals run on. A bundle ID resolves through
 `NSWorkspace.URLsForApplicationsWithBundleIdentifier_` (every installed copy), a name through a scan of
 the allowed folders with `fullPathForApplication_` for a localized name. The bundle's real
 `CFBundleIdentifier` and type come from its Info.plist. Only regular apps (not background agents or
-UI-element helpers) in `/Applications`, `/System/Applications`, `/System/Library/CoreServices` or
-`~/Applications` may open; a copy elsewhere (a DerivedData debug build, say) is refused with where it
+UI-element helpers) in `/Applications`, `/System/Applications` or `~/Applications` may open (Finder alone at
+its exact `/System/Library/CoreServices/Finder.app` path); a copy elsewhere (a DerivedData debug build, say) is refused with where it
 was found, and a name matching several apps lists their bundle IDs. Every refusal — Max itself, the
 password managers, the screen saver and the other system agents — and the permission gate run on the
 resolved ID, case-folded, before the launch.

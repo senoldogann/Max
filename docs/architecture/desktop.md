@@ -17,7 +17,9 @@
   installed copies, a name through the allowed app folders — and the refusals (Max itself, the password
   managers, the screen saver and the other system agents) and the permission gate run on the resolved
   bundle ID, case-folded, before anything starts; only a regular app in `/Applications`,
-  `/System/Applications`, `/System/Library/CoreServices` or `~/Applications` may open, by its exact path
+  `/System/Applications` or `~/Applications` may open (Finder alone at its exact
+  `/System/Library/CoreServices/Finder.app` path; the rest of CoreServices — setup, erase,
+  installer apps — never opens), by its exact path
   through `/usr/bin/open -g`, and it comes forward by `AXFrontmost` and `AXRaise`, then Launch Services
   reopening that path while the pid still runs, verified by the window server's front pid (task 323).
   `activateWithOptions_` is never used.

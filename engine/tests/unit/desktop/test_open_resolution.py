@@ -319,7 +319,9 @@ def test_the_gate_sees_the_resolved_bundle_id_for_a_name(
             await service.close()
 
     asyncio.run(scenario())
-    assert gate.targets == [ToolTarget("", "open", app_bundle_id="com.apple.TextEdit")]
+    assert gate.targets == [
+        ToolTarget("", "open", name="TextEdit", app_bundle_id="com.apple.TextEdit")
+    ]
 
 
 def test_a_running_copy_outside_the_allowed_folders_is_not_activated(

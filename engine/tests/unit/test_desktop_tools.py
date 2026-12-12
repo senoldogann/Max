@@ -7,7 +7,13 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopError, DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import (
+    DesktopError,
+    DesktopService,
+    PreparedControl,
+    ResolvedApp,
+    Snapshot,
+)
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
@@ -32,8 +38,9 @@ class Driver:
     def identify(self, app: str | None) -> str:
         return app or "test.editor"
 
-    def resolve_open(self, app: str) -> str:
-        return self.opens_as.get(app, app)
+    def resolve_open(self, app: str) -> ResolvedApp:
+        bundle = self.opens_as.get(app, app)
+        return ResolvedApp(bundle, bundle)
 
     def read(self, app: str | None) -> Snapshot:
         self.reads.append(app)
@@ -284,7 +291,11 @@ def test_an_open_step_looks_at_the_bundle_it_opened() -> None:
             assert driver.applied == ["open", "restore_focus"]
             assert driver.reads == ["com.apple.TextEdit"]
             # Gated on the resolved bundle ID, never the raw name (task 323).
-            assert gate.targets == [ToolTarget("", "open", app_bundle_id="com.apple.TextEdit")]
+            assert gate.targets == [
+                ToolTarget(
+                    "", "open", name="com.apple.TextEdit", app_bundle_id="com.apple.TextEdit"
+                )
+            ]
         finally:
             await service.close()
 

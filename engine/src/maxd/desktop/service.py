@@ -48,12 +48,23 @@ class Snapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedApp:
+    """The installed app an open selector resolved to: ID and shown name."""
+
+    bundle_id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class Target:
     app: str
     action: str
     node: ViewNode | None
     snapshot: Snapshot | None
     epoch: int
+    #: The resolved app's name for an open step, so the approval card
+    #: shows the name beside the bundle ID (task 323 round 2).
+    name: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +75,7 @@ class PreparedControl:
 
 class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
-    def resolve_open(self, app: str) -> str: ...
+    def resolve_open(self, app: str) -> ResolvedApp: ...
     def read(self, app: str | None) -> Snapshot: ...
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
     def focus(self, app: str) -> str: ...
@@ -103,12 +114,12 @@ class DesktopService:
     async def identify(self, app: str | None) -> str:
         return await self._call(lambda: self._driver.identify(app))
 
-    async def resolve_open(self, app: str) -> str:
-        """The bundle ID an open step's selector resolves to, launching nothing.
+    async def resolve_open(self, app: str) -> ResolvedApp:
+        """The app an open step's selector resolves to, launching nothing.
 
         The permission gate runs on this resolved ID, never on the raw
         selector Launch Services would resolve case-insensitively or by
-        name (task 323).
+        name (task 323); the name rides along for the approval card.
         """
         return await self._call(lambda: self._driver.resolve_open(app))
 
@@ -131,7 +142,7 @@ class DesktopService:
 
     def resolve(self, step: Step) -> Target:
         if step.action in APP_STEPS and step.app is not None:
-            return Target(step.app, step.action, None, None, self._epoch)
+            return Target(step.app, step.action, None, None, self._epoch, None)
         snapshot, view = self._snapshot, self._view
         if snapshot is None or view is None:
             raise DesktopError("Look at the app before using a desktop reference.")
@@ -141,7 +152,7 @@ class DesktopService:
             if f"a{node.ref}" == step.ref:
                 if node.secure() or not node.enabled:
                     raise DesktopError("This desktop control cannot be operated.")
-                return Target(snapshot.app, step.action, node, snapshot, self._epoch)
+                return Target(snapshot.app, step.action, node, snapshot, self._epoch, None)
         raise DesktopError("Look again and use a reference from the latest desktop view.")
 
     async def restore_focus(self) -> str | None:

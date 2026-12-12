@@ -117,7 +117,7 @@ class FakeMac:
             found = [app for app in self._known() if app.matches_name(selector)]
         return [app.installed() for app in found]
 
-    def launch(self, path: str, background: bool) -> None:
+    def launch(self, path: str, background: bool, bundle_id: str) -> None:
         self.launches.append((background, path))
         for app in self._known():
             if app.bundle_path != path:

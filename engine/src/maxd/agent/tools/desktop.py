@@ -52,7 +52,8 @@ class DesktopTools:
                         "desktop_act",
                         "Act on Mac refs from desktop_look. Batch up to 25 steps. "
                         "open starts an app by bundle ID or name; focus brings a running one "
-                        "forward. Send a risky step, open or focus on its own.",
+                        "forward. Send a risky step, open or focus on its own. Max itself, "
+                        "password managers and system agents are refused.",
                         _Act,
                     ),
                     self.act,
@@ -96,7 +97,7 @@ class DesktopTools:
             "",
             step.action,
             node.role if node else None,
-            node.label if node else None,
+            node.label if node else target.name,
             app_bundle_id=target.app,
             key=step.key,
             text=step.text,
@@ -171,11 +172,13 @@ class DesktopTools:
             for step in steps:
                 target = self._desktop.resolve(step)
                 if step.action == "open" and step.app is not None:
-                    bundle = await self._desktop.resolve_open(step.app)
-                    target = Target(bundle, target.action, None, None, target.epoch)
+                    resolved = await self._desktop.resolve_open(step.app)
+                    target = Target(
+                        resolved.bundle_id, target.action, None, None, target.epoch, resolved.name
+                    )
                 elif step.action == "focus" and step.app is not None:
                     bundle = await self._desktop.identify(step.app)
-                    target = Target(bundle, target.action, None, None, target.epoch)
+                    target = Target(bundle, target.action, None, None, target.epoch, None)
                 targets.append(target)
         return targets
 

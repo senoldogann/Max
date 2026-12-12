@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from maxd.action_identity import ActionIdentity
 from maxd.desktop.input import Step
-from maxd.desktop.service import PreparedControl, Snapshot
+from maxd.desktop.service import PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 
 
@@ -22,8 +22,8 @@ class StoppingDriver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
-    def resolve_open(self, app: str) -> str:
-        return app
+    def resolve_open(self, app: str) -> ResolvedApp:
+        return ResolvedApp(app, app)
 
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)

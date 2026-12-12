@@ -302,7 +302,7 @@ class _Vanishing:
     def installed(self, selector: str) -> list[InstalledApp]:
         return []
 
-    def launch(self, path: str, background: bool) -> None:
+    def launch(self, path: str, background: bool, bundle_id: str) -> None:
         raise AssertionError("not launched in this test")
 
     def raise_app(self, pid: int) -> None:
@@ -341,14 +341,17 @@ def test_a_failed_open_and_a_failed_lsappinfo_are_logged(
     )
     with caplog.at_level(logging.WARNING):
         with pytest.raises(DesktopError, match="could not be opened"):
-            services.launch("/Applications/Editor.app", True)
+            services.launch("/Applications/Editor.app", True, "test.editor")
         with pytest.raises(DesktopError, match="could not be read"):
             services.running()
     assert "desktop_open_failed" in caplog.text
     assert "desktop_lsappinfo_failed" in caplog.text
-    # Structured fields, never interpolated into the message.
+    # Structured fields, never interpolated into the message; the bundle
+    # ID and its allowed root, never the path (task 323 round 2).
     records = [record for record in caplog.records if record.msg == "desktop_open_failed"]
-    assert records and records[0].__dict__["path"] == "/Applications/Editor.app"
+    assert records and records[0].__dict__["bundle_id"] == "test.editor"
+    assert records[0].__dict__["root"] == "/Applications"
+    assert "path" not in records[0].__dict__
 
 
 class _NoWorkspace:

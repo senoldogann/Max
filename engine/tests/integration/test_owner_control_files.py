@@ -16,7 +16,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from support.gates import FullAutoGate
 
 RUN = RunContext("fixture", "full_auto", None)
@@ -35,7 +35,7 @@ class _NoDesktop:
     def identify(self, app: str | None) -> str:
         raise AssertionError("desktop not used")
 
-    def resolve_open(self, app: str) -> str:
+    def resolve_open(self, app: str) -> ResolvedApp:
         raise AssertionError("desktop not used")
 
     def read(self, app: str | None) -> Snapshot:

@@ -22,10 +22,12 @@ from typing import Protocol, cast
 from maxd.desktop.app_id import is_bundle_id
 from maxd.desktop.apps import (
     ALLOWED_APP_ROOTS,
+    FINDER_PATH,
     Activation,
     AppInfo,
     InstalledApp,
     OpenResult,
+    allowed_root_name,
     bring_to_front,
     find_running,
     is_running,
@@ -96,7 +98,7 @@ def _truthy(value: object) -> bool:
     return isinstance(value, str) and value.casefold() in {"1", "true", "yes"}
 
 
-def _installed_at(path: str) -> InstalledApp | None:
+def installed_at(path: str) -> InstalledApp | None:
     """The installed app at ``path``, from its Info.plist; ``None`` unreadable.
 
     The path is resolved first, so a bundle symlinked into an allowed
@@ -107,15 +109,12 @@ def _installed_at(path: str) -> InstalledApp | None:
         with (Path(path) / "Contents" / "Info.plist").open("rb") as plist_file:
             info: object = plistlib.load(plist_file)
     except (OSError, plistlib.InvalidFileException):
-        _LOG.warning("desktop_app_plist_unreadable", extra={"path": path})
         return None
     if not isinstance(info, dict):
-        _LOG.warning("desktop_app_plist_unreadable", extra={"path": path})
         return None
     values = cast(dict[str, object], info)
     bundle_id = values.get("CFBundleIdentifier")
     if not isinstance(bundle_id, str) or not bundle_id:
-        _LOG.warning("desktop_app_plist_unreadable", extra={"path": path})
         return None
     name = values.get("CFBundleDisplayName") or values.get("CFBundleName")
     regular = not _truthy(values.get("LSUIElement")) and not _truthy(values.get("LSBackgroundOnly"))
@@ -125,6 +124,19 @@ def _installed_at(path: str) -> InstalledApp | None:
         name if isinstance(name, str) and name else Path(path).stem,
         regular,
     )
+
+
+def _log_unreadable(paths: Sequence[str], home: Path) -> None:
+    """One line per scan for bundles whose Info.plist could not be read.
+
+    The root and the count, never a path: a bundle under ``~/Applications``
+    carries the owner's user name in its full path (task 323 round 2).
+    """
+    if paths:
+        _LOG.warning(
+            "desktop_app_plist_unreadable",
+            extra={"root": allowed_root_name(paths[0], home), "count": len(paths)},
+        )
 
 
 class LaunchServices:
@@ -149,15 +161,20 @@ class LaunchServices:
             urls = self._workspace.sharedWorkspace().URLsForApplicationsWithBundleIdentifier_(
                 selector
             )
-            paths = [url.path() for url in urls or ()]
-            found = [_installed_at(path) for path in paths if path]
+            paths = [path for path in (url.path() for url in urls or ()) if path]
+            found = [installed_at(path) for path in paths]
+            _log_unreadable(
+                [path for path, app in zip(paths, found, strict=True) if app is None], self._home
+            )
             return tuple(app for app in found if app is not None)
         found = self._named(selector)
         if found:
             return found
         # A localized name the folder scan cannot see; Launch Services can.
         path = self._workspace.sharedWorkspace().fullPathForApplication_(selector)
-        app = _installed_at(path) if path else None
+        app = installed_at(path) if path else None
+        if path and app is None:
+            _log_unreadable([path], self._home)
         return (app,) if app is not None else ()
 
     def _named(self, name: str) -> tuple[InstalledApp, ...]:
@@ -169,28 +186,40 @@ class LaunchServices:
         """
         wanted = name.casefold()
         matches: list[InstalledApp] = []
+        unreadable: list[str] = []
+        bundles: list[Path] = []
         for root in ALLOWED_APP_ROOTS:
             folder = self._home / "Applications" if root.startswith("~/") else Path(root)
-            for bundle in _bundles_in(folder):
-                app = _installed_at(str(bundle))
-                if app is None:
-                    continue
-                names = {bundle.stem.casefold(), app.name.casefold()}
-                if wanted in names:
-                    matches.append(app)
+            bundles.extend(_bundles_in(folder))
+        # Finder by name too, at its one allowed path; the rest of
+        # CoreServices is never scanned (task 323 round 2).
+        if Path(FINDER_PATH).is_dir():
+            bundles.append(Path(FINDER_PATH))
+        for bundle in bundles:
+            app = installed_at(str(bundle))
+            if app is None:
+                unreadable.append(str(bundle))
+                continue
+            names = {bundle.stem.casefold(), app.name.casefold()}
+            if wanted in names:
+                matches.append(app)
+        _log_unreadable(unreadable, self._home)
         return tuple(matches)
 
-    def launch(self, path: str, background: bool) -> None:
+    def launch(self, path: str, background: bool, bundle_id: str) -> None:
         """``open [-g] <path>`` for the exact resolved bundle, retried while it quits."""
         arguments = launch_arguments(path, background)
 
         def run_open() -> OpenResult:
             done = _run([_OPEN, *arguments], OPEN_TIMEOUT_SECONDS)
             if done.returncode != 0:
+                # The bundle ID and its allowed root, never the path,
+                # which carries the owner's user name (task 323 round 2).
                 _LOG.warning(
                     "desktop_open_failed",
                     extra={
-                        "path": path,
+                        "bundle_id": bundle_id,
+                        "root": allowed_root_name(path, self._home),
                         "background": background,
                         "returncode": done.returncode,
                     },
@@ -239,7 +268,7 @@ class Apps(Protocol):
 
     def running(self) -> Sequence[AppInfo]: ...
     def installed(self, selector: str) -> Sequence[InstalledApp]: ...
-    def launch(self, path: str, background: bool) -> None: ...
+    def launch(self, path: str, background: bool, bundle_id: str) -> None: ...
     def raise_app(self, pid: int) -> None: ...
 
 
@@ -257,6 +286,7 @@ def activate(
     settle_s: float,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
+    home: Path,
 ) -> bool:
     """Bring ``app`` forward by AX, then Launch Services; never activateWithOptions_.
 
@@ -279,9 +309,13 @@ def activate(
             return False
         _LOG.warning(
             "desktop_activation_fell_back",
-            extra={"pid": app.pid, "bundle_id": app.bundle_id, "path": current.path},
+            extra={
+                "pid": app.pid,
+                "bundle_id": app.bundle_id,
+                "root": allowed_root_name(current.path, home),
+            },
         )
-        apps.launch(current.path, False)
+        apps.launch(current.path, False, app.bundle_id or "")
         return True
 
     effects = Activation(frontmost.front_pid, lambda: apps.raise_app(app.pid), reopen, wait)
@@ -321,6 +355,7 @@ def give_focus_back(
     settle_s: float,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
+    home: Path,
 ) -> str | None:
     """After a failed open, put the owner's front app back; a note if not.
 
@@ -342,7 +377,7 @@ def give_focus_back(
             extra={"pid": owner.pid, "bundle_id": owner.bundle_id, "reason": "not_running"},
         )
         return " The app you had in front is no longer running, so it was left closed."
-    if activate(apps, frontmost, owner, settle_s, clock, sleep):
+    if activate(apps, frontmost, owner, settle_s, clock, sleep, home):
         return None
     _LOG.warning("desktop_restore_failed", extra={"pid": owner.pid, "bundle_id": owner.bundle_id})
     return " The app you had in front could not be brought back."

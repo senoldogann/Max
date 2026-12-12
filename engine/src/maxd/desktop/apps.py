@@ -27,14 +27,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from maxd.desktop.app_id import is_bundle_id
-from maxd.desktop.protected import app_refused
+from maxd.desktop.protected import refused_app
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED, DesktopError
 
 _HEADER = re.compile(r'^\s*\d+\)\s+"(?P<name>.*)"\s+ASN:', re.MULTILINE)
 _BUNDLE_ID = re.compile(r'^\s*bundleID="(?P<value>[^"]*)"', re.MULTILINE)
 _BUNDLE_PATH = re.compile(r'^\s*bundle path="(?P<value>[^"]*)"', re.MULTILINE)
 _PID = re.compile(r"^\s*pid = (?P<pid>\d+)\b", re.MULTILINE)
-_TYPE = re.compile(r'^\s*pid = \d+ type="(?P<value>[^"]*)"', re.MULTILINE)
+# lsappinfo may put state flags (!signalled, !cgsConnection) between the
+# pid and the type; a Foreground app in that state is still regular.
+_TYPE = re.compile(r'^\s*pid = \d+(?:\s+!\w+)*\s+type="(?P<value>[^"]*)"', re.MULTILINE)
 #: Launch Services' procNotFound: the app is still quitting, so try again.
 LAUNCH_SERVICES_BUSY = "-600"
 #: Max's own app names. A name is refused before anything starts; the bundle
@@ -46,27 +48,12 @@ MAX_APP_NAMES = frozenset({"max", "maxagent"})
 ALLOWED_APP_ROOTS = (
     "/Applications",
     "/System/Applications",
-    "/System/Library/CoreServices",
     "~/Applications",
 )
-#: System apps desktop control never reaches, whatever they show: the
-#: password managers are in ``maxd.desktop.protected``, Max itself in
-#: ``maxd.desktop.service``; these are the login, authorization and
-#: screen-saver agents and the menu-bar system apps.
-SYSTEM_REFUSED_BUNDLE_IDS = frozenset(
-    {
-        "com.apple.SecurityAgent",
-        "com.apple.CoreServicesUIAgent",
-        "com.apple.authorizationhost",
-        "com.apple.loginwindow",
-        "com.apple.ScreenSaver.Engine",
-        "com.apple.LocalAuthentication.UIAgent",
-        "com.apple.UserNotificationCenter",
-        "com.apple.systemuiserver",
-        "com.apple.controlcenter",
-    }
-)
-_SYSTEM_REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in SYSTEM_REFUSED_BUNDLE_IDS)
+#: Finder alone may be opened from CoreServices, by this exact path: the
+#: rest of that folder is setup, erase and installer apps desktop control
+#: must never launch (task 323 round 2).
+FINDER_PATH = "/System/Library/CoreServices/Finder.app"
 _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 
 
@@ -158,17 +145,12 @@ def refusal_message(bundle_id: str) -> str | None:
     folded = bundle_id.casefold()
     if folded in _MAX_FOLDED:
         return SELF_CONTROL_DENIED
-    if app_refused(bundle_id) or folded in _SYSTEM_REFUSED_FOLDED:
+    if refused_app(bundle_id):
         return (
             f"{bundle_id} is a refused app and cannot be opened. "
             "Do not retry this or an equivalent action."
         )
     return None
-
-
-def system_refused(bundle_id: str | None) -> bool:
-    """Whether ``bundle_id`` is one of the refused system agents."""
-    return bundle_id is not None and bundle_id.casefold() in _SYSTEM_REFUSED_FOLDED
 
 
 def _root_parts(root: str, home: Path) -> tuple[str, ...]:
@@ -177,15 +159,29 @@ def _root_parts(root: str, home: Path) -> tuple[str, ...]:
 
 
 def _root_index(path: str, home: Path) -> int | None:
-    """Which allowed root ``path`` sits under, or ``None`` when outside all."""
+    """Which allowed root ``path`` sits under, or ``None`` when outside all.
+
+    Finder at its exact CoreServices path counts as one past the last
+    root, so preference order among roots never changes for it.
+    """
     parts = tuple(part.casefold() for part in Path(path).parts)
     if ".." in parts:
         return None
+    if parts == tuple(part.casefold() for part in Path(FINDER_PATH).parts):
+        return len(ALLOWED_APP_ROOTS)
     for index, root in enumerate(ALLOWED_APP_ROOTS):
         root_parts = _root_parts(root, home)
         if len(parts) > len(root_parts) and parts[: len(root_parts)] == root_parts:
             return index
     return None
+
+
+def allowed_root_name(path: str, home: Path) -> str | None:
+    """The allowed root ``path`` sits in, for logs that never carry the path."""
+    index = _root_index(path, home)
+    if index is None:
+        return None
+    return FINDER_PATH if index == len(ALLOWED_APP_ROOTS) else ALLOWED_APP_ROOTS[index]
 
 
 def in_allowed_roots(path: str, home: Path) -> bool:
@@ -218,9 +214,15 @@ def choose_installed(selector: str, candidates: Sequence[InstalledApp], home: Pa
         )
     allowed = [app for app in candidates if in_allowed_roots(app.path, home)]
     pool = allowed or list(candidates)
-    if len({app.bundle_id.casefold() for app in pool}) == 1:
-        refusal = refusal_message(pool[0].bundle_id)
-        if refusal is not None:
+    # Every distinct ID in the pool, unconditionally: a name matching a
+    # refused app and a regular one must refuse, never drop the refused
+    # copy in the regular filter and open it (task 323 round 2).
+    seen: set[str] = set()
+    for app in pool:
+        if app.bundle_id.casefold() in seen:
+            continue
+        seen.add(app.bundle_id.casefold())
+        if (refusal := refusal_message(app.bundle_id)) is not None:
             raise DesktopError(refusal)
     regular = [app for app in pool if app.regular]
     if not regular:
@@ -241,8 +243,8 @@ def choose_installed(selector: str, candidates: Sequence[InstalledApp], home: Pa
     if not in_allowed_roots(chosen.path, home):
         raise DesktopError(
             f"{chosen.bundle_id} was found at {chosen.path}, outside the folders "
-            f"Max may open apps from ({', '.join(ALLOWED_APP_ROOTS)}), "
-            "so it was not opened."
+            f"Max may open apps from ({', '.join(ALLOWED_APP_ROOTS)}; Finder alone "
+            f"at {FINDER_PATH}), so it was not opened."
         )
     return chosen
 

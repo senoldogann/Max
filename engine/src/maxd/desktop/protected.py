@@ -22,6 +22,27 @@ from urllib.parse import unquote, urlparse
 #: Apps native input into is always refused, whatever document they show
 #: (docs/vault.md): Keychain Access, and the Passwords app on macOS 15+.
 PROTECTED_APP_BUNDLE_IDS = frozenset({"com.apple.keychainaccess", "com.apple.Passwords"})
+#: System apps desktop control never reaches, whatever they show: the
+#: login, authorization and screen-saver agents and the menu-bar system
+#: apps (task 323).
+SYSTEM_REFUSED_BUNDLE_IDS = frozenset(
+    {
+        "com.apple.SecurityAgent",
+        "com.apple.CoreServicesUIAgent",
+        "com.apple.authorizationhost",
+        "com.apple.loginwindow",
+        "com.apple.ScreenSaver.Engine",
+        "com.apple.LocalAuthentication.UIAgent",
+        "com.apple.UserNotificationCenter",
+        "com.apple.systemuiserver",
+        "com.apple.controlcenter",
+    }
+)
+#: The one set of bundle IDs desktop control refuses outright, named once
+#: for the driver and the approval gate's hard denies (task 323 round 2):
+#: the password managers and the system agents. Max itself is separate
+#: (``maxd.desktop.service.MAX_BUNDLE_IDS``) with its own message.
+REFUSED_APP_BUNDLE_IDS = PROTECTED_APP_BUNDLE_IDS | SYSTEM_REFUSED_BUNDLE_IDS
 #: The fixed refusal the model sees. It never echoes the document path or
 #: the text that would have been typed.
 PROTECTED_INPUT_DENIED = (
@@ -47,6 +68,8 @@ _BROWSER_PROFILES = (
 
 
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
+_SYSTEM_FOLDED = frozenset(bundle.casefold() for bundle in SYSTEM_REFUSED_BUNDLE_IDS)
+_REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
 
 
 def app_refused(bundle_id: str | None) -> bool:
@@ -56,6 +79,16 @@ def app_refused(bundle_id: str | None) -> bool:
     so ``com.apple.passwords`` is the Passwords app (task 323).
     """
     return bundle_id is not None and bundle_id.casefold() in _PROTECTED_FOLDED
+
+
+def system_refused(bundle_id: str | None) -> bool:
+    """Whether ``bundle_id`` is one of the refused system agents."""
+    return bundle_id is not None and bundle_id.casefold() in _SYSTEM_FOLDED
+
+
+def refused_app(bundle_id: str | None) -> bool:
+    """Whether desktop control refuses ``bundle_id`` outright, case-folded."""
+    return bundle_id is not None and bundle_id.casefold() in _REFUSED_FOLDED
 
 
 def input_refused(bundle_id: str | None, document: object, home: Path, data_dir: Path) -> bool:
