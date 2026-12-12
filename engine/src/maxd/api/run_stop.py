@@ -1,0 +1,113 @@
+"""End a stopped run exactly once, independently of whoever asked."""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from functools import partial
+from pathlib import Path
+
+from maxd.api.run_watchdogs import StopOutcome
+from maxd.providers.base import Error
+from maxd.store import Run, RunStore
+
+logger = logging.getLogger(__name__)
+
+
+class RunStopper:
+    """One finalization per run, owned here rather than by a Stop request.
+
+    The first stop for a run (owner, watchdog or kill switch) starts the
+    finalization as its own task; overlapping stops join it and share its
+    outcome, so a joined caller reports ``stopped`` when the run was stopped
+    for the group, even though only the first caller's event was written.
+    A stop that arrives after the finalization has finished starts a fresh
+    one and reports ``finished`` for the already-terminal run, as before.
+
+    Callers await the finalization through a shield: cancelling a Stop
+    request (the client disconnects, the server shuts the request down)
+    abandons only that caller, never the finalization, so the run still
+    reaches exactly one durable terminal state and its queue still moves.
+    The run task is cancelled once, by the finalization, so a second stop
+    cannot land inside the run's cleanup while an event write is pending.
+    """
+
+    def __init__(
+        self,
+        database_path: Path,
+        run_task: Callable[[str], asyncio.Task[None] | None],
+        close_tab: Callable[[str], None],
+        advance: Callable[[str], None],
+        timed_out_schedule: Callable[[Run, Error], Awaitable[None]],
+    ) -> None:
+        self._database_path = database_path
+        self._run_task = run_task
+        self._close_tab = close_tab
+        self._advance = advance
+        self._timed_out_schedule = timed_out_schedule
+        self._finalizations: dict[str, asyncio.Task[StopOutcome]] = {}
+
+    async def end(self, run_id: str, event: Error) -> StopOutcome:
+        """Stop ``run_id`` with ``event``, or join the stop already running.
+
+        Registration is synchronous, before any await, so two stops that
+        arrive together cannot both start a finalization; the first
+        caller's event decides the terminal state.
+        """
+        finalization = self._finalizations.get(run_id)
+        if finalization is None:
+            finalization = asyncio.create_task(self._finalize(run_id, event))
+            self._finalizations[run_id] = finalization
+            finalization.add_done_callback(partial(self._done, run_id))
+        return await asyncio.shield(finalization)
+
+    def active(self) -> tuple[asyncio.Task[StopOutcome], ...]:
+        """Every finalization still running, for shutdown to wait on."""
+        return tuple(task for task in self._finalizations.values() if not task.done())
+
+    def finalizing(self) -> frozenset[str]:
+        """The runs whose finalization is still running."""
+        return frozenset(run_id for run_id, task in self._finalizations.items() if not task.done())
+
+    async def _finalize(self, run_id: str, event: Error) -> StopOutcome:
+        """Cancel the run task once, then end the run once with ``event``.
+
+        The run task is the only writer of natural terminal events, so
+        once the cancelled task is dead its status is final: a run that
+        finished while the stop was handled reports ``finished`` instead
+        of growing a second terminal event. Cancelling the task also ends
+        the provider stream, which kills the provider child process, and
+        the tool token is revoked as the run unwinds. A user Stop and the
+        watchdog share this path; only the terminal event differs.
+        """
+        run_store = RunStore(self._database_path)
+        run = await asyncio.to_thread(run_store.get_run, run_id)
+        if run is None:
+            return "unknown"
+        if run.status in ("done", "error"):
+            return "finished"
+        task = self._run_task(run_id)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        else:
+            # No live task to run the tab hook: close the run's tab here.
+            self._close_tab(run_id)
+        if await asyncio.to_thread(run_store.try_end_run, run_id, event):
+            self._advance(run.conversation_id)
+            if event.code == "timed_out" and run.schedule_id is not None:
+                await self._timed_out_schedule(run, event)
+            return "stopped"
+        return "finished"
+
+    def _done(self, run_id: str, finalization: asyncio.Task[StopOutcome]) -> None:
+        if self._finalizations.get(run_id) is finalization:
+            del self._finalizations[run_id]
+        if not finalization.cancelled() and (error := finalization.exception()) is not None:
+            # Every caller that was still waiting saw this failure; a caller
+            # that had already disconnected did not, so leave a record. The
+            # run stays in flight and a later stop retries the finalization.
+            logger.error(
+                "run_stop_finalization_failed",
+                extra={"run_id": run_id},
+                exc_info=error,
+            )

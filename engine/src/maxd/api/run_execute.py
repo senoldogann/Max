@@ -176,7 +176,7 @@ async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
     """
     write = asyncio.ensure_future(asyncio.to_thread(store.append_event, run_id, event))
     try:
-        await asyncio.shield(write)
+        event_id = await asyncio.shield(write)
     except asyncio.CancelledError:
         await asyncio.wait({write})
         failure = write.exception()
@@ -186,7 +186,13 @@ async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
                 extra={"run_id": run_id, "error": type(failure).__name__},
                 exc_info=failure,
             )
+        elif write.result() == 0:
+            logger.warning("run_event_dropped_after_terminal", extra={"run_id": run_id})
         raise
+    if event_id == 0:
+        # The run ended while this event was streaming; the terminal
+        # event stays last and this one is refused by the store.
+        logger.warning("run_event_dropped_after_terminal", extra={"run_id": run_id})
 
 
 async def _stream_run(
