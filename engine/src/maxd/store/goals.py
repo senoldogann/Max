@@ -180,10 +180,11 @@ def _apply_patch(
         spec.require_future_run_at(now)
     # A one-off moved to a new time (or a schedule turned into one)
     # must fire there even if an earlier slot already ran, so clear
-    # last_slot in the same UPDATE. Other patches keep it, so pausing
-    # or editing a spent one-off never resurrects it.
+    # last_slot in the same UPDATE. Other patches to a one-off keep it,
+    # so pausing or editing a spent one-off never resurrects it.
     clear_slot = rescheduled and spec.kind == "once"
-    # A cron switched on or retimed skips the slots that already passed.
+    # A cron switched on or retimed moves last_slot up to now, so the
+    # slots that already passed never run; any other cron patch keeps it.
     kept_slot = slot_after_patch(prior, spec, now)
     # Switching a schedule on is the one patch the enabled cap and the
     # failure counter both care about: it needs a free slot among the
