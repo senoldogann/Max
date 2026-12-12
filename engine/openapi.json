@@ -3214,6 +3214,14 @@
         "title": "ErrorEvent",
         "description": "The run failed; no more events follow.\n\n``resets_at`` is the epoch second a used-up usage window resets, when\nthe provider said so; only a ``quota`` error carries one."
       },
+      "EventGrant": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "denied",
+          "not_asked"
+        ]
+      },
       "ExchangeOut": {
         "properties": {
           "device_id": {
@@ -3897,13 +3905,21 @@
             },
             "type": "array",
             "title": "Automation"
+          },
+          "calendar": {
+            "$ref": "#/components/schemas/EventGrant"
+          },
+          "reminders": {
+            "$ref": "#/components/schemas/EventGrant"
           }
         },
         "type": "object",
         "required": [
           "accessibility",
           "screen_recording",
-          "automation"
+          "automation",
+          "calendar",
+          "reminders"
         ],
         "title": "Permissions"
       },

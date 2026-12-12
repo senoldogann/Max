@@ -31,6 +31,7 @@ from maxd.api.run_launch import (
 )
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalRequest
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
@@ -148,6 +149,7 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         RUN_LIMITS,
         SystemClock().now,
         None,
+        disabled_keep_awake(),
     )
     device_store = DeviceTokenStore(settings.database_path)
     device_id = device_store.device_id(device_store.create_device_token("fixture phone"))
