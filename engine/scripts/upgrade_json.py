@@ -15,8 +15,23 @@ class JsonShapeError(ValueError):
     """An engine reply or manifest did not have the shape the test expects."""
 
 
+def _masked(value: Json) -> Json:
+    """The value with every ``token`` field hidden, at any depth.
+
+    A pairing exchange reply carries the new device's token; a shape
+    error about that reply must never print it (task 364 review).
+    """
+    if isinstance(value, dict):
+        return {
+            key: "<redacted>" if key == "token" else _masked(item) for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_masked(item) for item in value]
+    return value
+
+
 def _preview(value: Json) -> str:
-    return json.dumps(value, ensure_ascii=False)[:300]
+    return json.dumps(_masked(value), ensure_ascii=False)[:300]
 
 
 def parse(raw: str) -> Json:

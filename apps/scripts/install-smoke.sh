@@ -13,12 +13,12 @@ scratch="$(mktemp -d)"
 source "$repo/apps/scripts/install-smoke-lib.sh"
 smoke_setup
 cleanup() {
-    stop_engine
+    stop_engine || true
     rm -rf "$scratch"
 }
 trap cleanup EXIT
 
-compile_install_helper
+compile_install_helper || { echo "error: compiling the install helper" >&2; exit 1; }
 "$uv" --version
 
 expect_install() {
@@ -31,7 +31,7 @@ expect_install() {
     # its health verdict; this smoke's verdict is the checks below, and
     # the next decision needs a settled tree.
     if [[ "$2" == installed ]]; then
-        finish_install
+        finish_install || { echo "error: finishing the install" >&2; exit 1; }
     fi
 }
 
@@ -47,9 +47,9 @@ expect_install "$source" installed "$first"
 "$python" --version
 test -x "$engine/.venv/bin/maxd"
 
-reserve_ports
+reserve_ports || { echo "error: reserving loopback ports" >&2; exit 1; }
 start_engine ""
-wait_health
+wait_health || { echo "error: the installed engine did not answer its health check" >&2; exit 1; }
 health="$(curl --noproxy '*' -fsS --max-time 1 "$endpoint/v1/health")"
 version="$(curl --noproxy '*' -fsS --max-time 1 \
     -H "Authorization: Bearer $(cat "$root/local-device-token")" "$endpoint/v1/version")"
@@ -69,7 +69,7 @@ PY
 cmp "$root/SOUL.md" "$engine/src/maxd/defaults/SOUL.md"
 cmp "$root/MEMORY.md" "$engine/src/maxd/defaults/MEMORY.md"
 echo "Both packaged memory templates seeded; no live provider call."
-stop_engine
+stop_engine || { echo "error: stopping the installed engine" >&2; exit 1; }
 
 # The same bundle again is a no-op: the engine directory is not replaced.
 tree="$(stat -f %i "$engine")"

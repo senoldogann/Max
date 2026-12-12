@@ -13,22 +13,13 @@ from upgrade_json import (
     JsonObject,
     as_object,
     field,
-    flag,
     integer,
     objects,
+    optional_object,
     optional_text,
     text,
 )
-from upgrade_manifest import (
-    ConversationDigest,
-    Counts,
-    Device,
-    Manifest,
-    Policy,
-    canonical_hash,
-    digest_by_id,
-    transcript,
-)
+from upgrade_manifest import Conversation, Manifest, Policy
 
 LONG_TURNS = 12
 SHORT_TURNS = 2
@@ -37,6 +28,26 @@ CHAT_REPLY = "Seed reply after the upgrade."
 POLICY_CHOICES = {"web_browsing": "ask", "payment": "block"}
 APPROVAL_STATUSES = ("allowed", "denied", "pending", "expired")
 MEMORY_FILES = ("soul", "memory")
+
+# Fields left out of the snapshot, each with its reason: everything else
+# in every API row is compared field by field after the upgrade.
+# A device's last_seen_at lives in memory and resets on every engine
+# start; current names the caller, not stored data.
+DEVICE_IGNORE = ("last_seen_at", "current")
+# A schedule's blocked is derived from the running provider, and the
+# seed and verify phases run different providers on purpose.
+SCHEDULE_IGNORE = ("blocked",)
+
+# What the smoke cannot cover, printed as skip lines by verify so the
+# output never claims more than it checked.
+SKIPS = [
+    "attachments: no attachment API yet (task 248), so none can be seeded",
+    "push tokens and push_environment: in no API reply",
+    "vault entries: not seeded; no vault API or helper in the smoke",
+    "device last_seen_at and current: in-memory and caller-relative, not stored data",
+    "schedule blocked: derived from the running provider, which differs per phase",
+    "settings from the environment or defaults: only settings.json values are compared",
+]
 
 
 def _approval_turn() -> list[Json]:
@@ -209,13 +220,19 @@ def seed_settings(client: Client) -> None:
 
 
 def pair_device(client: Client) -> str:
-    """Pair a second device and allow it; returns its token."""
+    """Pair a second device and allow it; returns its token.
+
+    The token is read first and the rest parsed without it, so a shape
+    error about the exchange reply can never print the token.
+    """
     code = text(as_object(client.post("/v1/pairing", {})), "code")
     exchanged = as_object(
         http_exchange(client, {"code": code, "device_name": "Seed second device"})
     )
-    client.post(f"/v1/pairing/pending/{integer(exchanged, 'device_id')}/decision", {"allow": True})
-    return text(exchanged, "token")
+    token = text(exchanged, "token")
+    rest = {key: value for key, value in exchanged.items() if key != "token"}
+    client.post(f"/v1/pairing/pending/{integer(rest, 'device_id')}/decision", {"allow": True})
+    return token
 
 
 def http_exchange(client: Client, body: JsonObject) -> Json:
@@ -224,58 +241,64 @@ def http_exchange(client: Client, body: JsonObject) -> Json:
     return http_json("POST", client.base_url + "/v1/pairing/exchange", body, headers)
 
 
-def file_report(client: Client) -> None:
-    client.request(
-        "PUT",
-        f"/v1/reports/{REPORT_ID}",
-        {
-            "id": REPORT_ID,
-            "created_at": "2026-01-01T00:00:00Z",
-            "note": "Seed problem report for the upgrade test.",
-            "platform": "macos",
-            "app_version": "0.0.0-seed",
-            "app_build": "seed",
-            "os_version": "seed",
-            "device_model": "seed",
-            "api_version": client.api_version,
-            "connection": "live",
-            "screen": "seed",
-            "events": [],
-            "previous_session_events": [],
-            "screenshot_jpeg": base64.b64encode(b"\xff\xd8\xff\xe0seed").decode(),
-        },
-        {},
-    )
-
-
-def snapshot(client: Client, conversation_ids: list[str]) -> Manifest:
-    conversations: list[ConversationDigest] = []
-    for conversation_id in conversation_ids:
-        rows = messages(client, conversation_id)
-        conversations.append(
-            ConversationDigest(conversation_id, len(rows), canonical_hash(transcript(rows)))
-        )
-    approvals = {
-        status: sorted(
-            text(item, "id")
-            for item in objects(client.get(f"/v1/approvals?status={status}&limit=100"))
-        )
-        for status in APPROVAL_STATUSES
+def report_body(api_version: int) -> JsonObject:
+    return {
+        "id": REPORT_ID,
+        "created_at": "2026-01-01T00:00:00Z",
+        "note": "Seed problem report for the upgrade test.",
+        "platform": "macos",
+        "app_version": "0.0.0-seed",
+        "app_build": "seed",
+        "os_version": "seed",
+        "device_model": "seed",
+        "api_version": api_version,
+        "connection": "live",
+        "screen": "seed",
+        "events": [],
+        "previous_session_events": [],
+        "screenshot_jpeg": base64.b64encode(b"\xff\xd8\xff\xe0seed").decode(),
     }
+
+
+def file_report(client: Client) -> JsonObject:
+    """File the seed report; returns the exact body, which verify PUTs
+    again: the write-only intake answers 200 for a report it already
+    holds and 201 for one it had to create, so survival is checkable."""
+    body = report_body(client.api_version)
+    client.request("PUT", f"/v1/reports/{REPORT_ID}", body, {})
+    return body
+
+
+def _without(row: JsonObject, ignored: tuple[str, ...]) -> JsonObject:
+    return {key: value for key, value in row.items() if key not in ignored}
+
+
+def snapshot(client: Client) -> Manifest:
+    """Everything the API serves about the seeded data, rows whole.
+
+    Conversations come from the list route, so a conversation lost or
+    added by the upgrade is seen, not just the seeded ids re-read.
+    Settings compare only the values settings.json holds (source
+    "file"): the phases set different environments on purpose, and a
+    PUT would restart the engine, so the shell writes the file.
+    """
+    conversations = [
+        Conversation(row=row, messages=messages(client, text(row, "id")))
+        for row in objects(client.get("/v1/conversations"))
+    ]
+    approvals = [
+        row
+        for status in APPROVAL_STATUSES
+        for row in objects(client.get(f"/v1/approvals?status={status}&limit=100"))
+    ]
     policy = as_object(client.get("/v1/policy"))
-    goals = objects(client.get("/v1/goals"))
-    schedules = objects(client.get("/v1/schedules"))
-    devices = objects(client.get("/v1/devices"))
+    settings = as_object(client.get("/v1/settings"))
+    values = as_object(field(settings, "values"))
+    sources = as_object(field(settings, "sources"))
+    problem = optional_object(settings, "file_problem")
     return Manifest(
-        version=client.version,
+        engine_version=client.version,
         conversations=conversations,
-        counts=Counts(
-            conversations=len(conversations),
-            messages=sum(item.messages for item in conversations),
-            goals=len(goals),
-            schedules=len(schedules),
-            devices=len(devices),
-        ),
         approvals=approvals,
         policy=Policy(
             revision=integer(policy, "revision"),
@@ -283,19 +306,15 @@ def snapshot(client: Client, conversation_ids: list[str]) -> Manifest:
                 text(row, "id"): text(row, "choice") for row in objects(field(policy, "categories"))
             },
         ),
-        goals_sha256=digest_by_id(goals, ("id", "title", "category", "status", "progress_note")),
-        schedules_sha256=digest_by_id(
-            schedules, ("id", "prompt", "kind", "cron", "timezone", "enabled")
-        ),
-        schedules_enabled=sorted(flag(schedule, "enabled") for schedule in schedules),
+        goals=objects(client.get("/v1/goals")),
+        schedules=[_without(row, SCHEDULE_IGNORE) for row in objects(client.get("/v1/schedules"))],
+        devices=[_without(row, DEVICE_IGNORE) for row in objects(client.get("/v1/devices"))],
+        settings_file={key: value for key, value in values.items() if sources.get(key) == "file"},
+        settings_problem=None if problem is None else optional_text(problem, "reason"),
         memory_sha256={
             name: text(as_object(client.get(f"/v1/memory/{name}")), "sha256")
             for name in MEMORY_FILES
         },
-        devices=sorted(
-            (Device(integer(row, "id"), text(row, "name"), text(row, "kind")) for row in devices),
-            key=lambda device: device.id,
-        ),
-        report_id=REPORT_ID,
-        attachments="not seeded: no attachment API yet (task 248)",
+        report_body=None,
+        skips=list(SKIPS),
     )

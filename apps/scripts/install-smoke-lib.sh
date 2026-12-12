@@ -40,22 +40,51 @@ finish_install() {
     "$install_helper" finish "$root" >/dev/null
 }
 
+# stop_engine: SIGTERM, up to 30 s to exit, then SIGKILL and a nonzero
+# return so the caller can fail the check instead of hanging or passing
+# silently. A zombie child counts as stopped (kill -0 still sees it).
 stop_engine() {
+    local stopped=1 _
     if [[ -n "$pid" ]]; then
         kill "$pid" 2>/dev/null || true
+        for _ in $(seq 1 120); do
+            kill -0 "$pid" 2>/dev/null || break
+            case "$(ps -o stat= -p "$pid" 2>/dev/null)" in
+                *Z* | "") break ;;
+            esac
+            sleep 0.25
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            case "$(ps -o stat= -p "$pid" 2>/dev/null)" in
+                *Z* | "") ;;
+                *)
+                    kill -9 "$pid" 2>/dev/null || true
+                    echo "error: engine did not stop within 30 s; killed it" >&2
+                    stopped=0
+                    ;;
+            esac
+        fi
         wait "$pid" 2>/dev/null || true
         pid=
     fi
     # The port must be free before the next start, or its health check
     # could be answered by the engine that is still shutting down.
     if [[ -n "${port:-}" ]]; then
-        local _
+        local answering=1
         for _ in $(seq 1 40); do
-            curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$port/v1/health" \
-                >/dev/null 2>&1 || break
+            if ! curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$port/v1/health" \
+                >/dev/null 2>&1; then
+                answering=0
+                break
+            fi
             sleep 0.25
         done
+        if [[ "$answering" == 1 ]]; then
+            echo "error: port $port still answers /v1/health after the engine stopped" >&2
+            stopped=0
+        fi
     fi
+    [[ "$stopped" == 1 ]]
 }
 
 reserve_ports() {
@@ -68,6 +97,7 @@ with socket.socket() as primary, socket.socket() as secondary:
     print(primary.getsockname()[1], secondary.getsockname()[1])
 PY
     )
+    [[ "$port" =~ ^[0-9]+$ && "$tailnet" =~ ^[0-9]+$ && "$port" != "$tailnet" ]] || return 1
     endpoint="http://127.0.0.1:$port"
 }
 
@@ -114,9 +144,11 @@ PY
     pid=$!
 }
 
+# The app's health verdict polls for 30 s (EngineHealthCheck.verify);
+# the smoke gives the engine the same time to come up.
 wait_health() {
     local _
-    for _ in $(seq 1 60); do
+    for _ in $(seq 1 120); do
         if kill -0 "$pid" 2>/dev/null && [[ -s "$root/local-device-token" ]] \
             && curl --noproxy '*' -fsS --max-time 1 "$endpoint/v1/health" >/dev/null 2>&1; then
             return 0

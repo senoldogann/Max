@@ -2,10 +2,12 @@
 
 Pure data and its JSON form. The seed writes it before the upgrade and the
 verify step compares a fresh snapshot of the upgraded engine with it.
+Rows are stored whole, as the API returned them, so a difference can name
+the first id and field that changed; fields a newer engine adds to a row
+are reported, not failed, because a new response field is a compatible
+change, while a changed or missing field is lost data.
 """
 
-import hashlib
-import json
 from dataclasses import dataclass
 
 from upgrade_json import (
@@ -13,7 +15,6 @@ from upgrade_json import (
     JsonObject,
     as_object,
     field,
-    flag_list,
     integer,
     objects,
     optional_object,
@@ -23,21 +24,15 @@ from upgrade_json import (
     text_map,
 )
 
-
-@dataclass(frozen=True)
-class ConversationDigest:
-    id: str
-    messages: int
-    transcript_sha256: str
+MANIFEST_VERSION = 2
 
 
 @dataclass(frozen=True)
-class Counts:
-    conversations: int
-    messages: int
-    goals: int
-    schedules: int
-    devices: int
+class Conversation:
+    """One conversation row and its message rows, in the order served."""
+
+    row: JsonObject
+    messages: list[JsonObject]
 
 
 @dataclass(frozen=True)
@@ -47,124 +42,115 @@ class Policy:
 
 
 @dataclass(frozen=True)
-class Device:
-    id: int
-    name: str
-    kind: str
-
-
-@dataclass(frozen=True)
 class Manifest:
-    version: JsonObject
-    conversations: list[ConversationDigest]
-    counts: Counts
-    approvals: dict[str, list[str]]
+    engine_version: JsonObject
+    conversations: list[Conversation]
+    approvals: list[JsonObject]
     policy: Policy
-    goals_sha256: str
-    schedules_sha256: str
-    schedules_enabled: list[bool]
+    goals: list[JsonObject]
+    schedules: list[JsonObject]
+    devices: list[JsonObject]
+    settings_file: dict[str, Json]
+    settings_problem: str | None
     memory_sha256: dict[str, str]
-    devices: list[Device]
-    report_id: str
-    attachments: str
+    report_body: JsonObject | None
+    skips: list[str]
 
 
-def canonical_hash(value: Json) -> str:
-    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(raw.encode()).hexdigest()
+def row_id(row: JsonObject) -> str:
+    value = row.get("id")
+    return str(value)
 
 
-def transcript(messages: list[JsonObject]) -> list[Json]:
-    """What a message must keep across an upgrade; ids and timestamps are left out."""
-    rows: list[Json] = []
-    for message in messages:
-        failure = optional_object(message, "failure")
-        rows.append(
-            {
-                "role": text(message, "role"),
-                "text": text(message, "text"),
-                "run_state": optional_text(message, "run_state"),
-                "failure": None if failure is None else optional_text(failure, "code"),
-            }
-        )
-    return rows
+def _short(value: Json) -> str:
+    rendered = repr(value)
+    return rendered if len(rendered) <= 80 else rendered[:77] + "..."
 
 
-def digest_by_id(rows: list[JsonObject], keys: tuple[str, ...]) -> str:
-    """Hash the given fields of every row, ordered by the row's string id."""
-    picked = sorted(({key: field(row, key) for key in keys} for row in rows), key=_row_id)
-    return canonical_hash(list[Json](picked))
+def row_differences(before: list[JsonObject], now: list[JsonObject]) -> tuple[list[str], list[str]]:
+    """Compare two row sets by id: (problems, fields only the new rows have).
 
-
-def _row_id(row: JsonObject) -> str:
-    return text(row, "id")
+    Every field of a seeded row must survive with the same value; a row
+    added or lost, a field removed or changed, is a problem naming the
+    id and field. A field only the new engine serves is listed apart.
+    """
+    problems: list[str] = []
+    added_fields: set[str] = set()
+    now_by_id = {row_id(row): row for row in now}
+    before_ids = {row_id(row) for row in before}
+    for row in before:
+        current = now_by_id.get(row_id(row))
+        if current is None:
+            problems.append(f"id {row_id(row)} is gone")
+            continue
+        for key, value in row.items():
+            if key not in current:
+                problems.append(f"id {row_id(row)}: field {key} is gone (was {_short(value)})")
+            elif current[key] != value:
+                problems.append(
+                    f"id {row_id(row)}: field {key} changed {_short(value)} -> "
+                    f"{_short(current[key])}"
+                )
+        added_fields |= set(current) - set(row)
+    for row in now:
+        if row_id(row) not in before_ids:
+            problems.append(f"id {row_id(row)} appeared")
+    return problems, sorted(added_fields)
 
 
 def manifest_to_json(manifest: Manifest) -> JsonObject:
     return {
-        "version": manifest.version,
+        "manifest_version": MANIFEST_VERSION,
+        "engine_version": manifest.engine_version,
         "conversations": [
-            {"id": item.id, "messages": item.messages, "transcript_sha256": item.transcript_sha256}
+            {"row": item.row, "messages": list[Json](item.messages)}
             for item in manifest.conversations
         ],
-        "counts": {
-            "conversations": manifest.counts.conversations,
-            "messages": manifest.counts.messages,
-            "goals": manifest.counts.goals,
-            "schedules": manifest.counts.schedules,
-            "devices": manifest.counts.devices,
-        },
-        "approvals": {key: list[Json](ids) for key, ids in manifest.approvals.items()},
+        "approvals": list[Json](manifest.approvals),
         "policy": {
             "revision": manifest.policy.revision,
             "choices": dict[str, Json](manifest.policy.choices),
         },
-        "goals_sha256": manifest.goals_sha256,
-        "schedules_sha256": manifest.schedules_sha256,
-        "schedules_enabled": list[Json](manifest.schedules_enabled),
+        "goals": list[Json](manifest.goals),
+        "schedules": list[Json](manifest.schedules),
+        "devices": list[Json](manifest.devices),
+        "settings_file": dict(manifest.settings_file),
+        "settings_problem": manifest.settings_problem,
         "memory_sha256": dict[str, Json](manifest.memory_sha256),
-        "devices": [
-            {"id": device.id, "name": device.name, "kind": device.kind}
-            for device in manifest.devices
-        ],
-        "report_id": manifest.report_id,
-        "attachments": manifest.attachments,
+        "report_body": manifest.report_body,
+        "skips": list[Json](manifest.skips),
     }
 
 
 def manifest_from_json(value: Json) -> Manifest:
     item = as_object(value)
-    counts = as_object(field(item, "counts"))
+    version = integer(item, "manifest_version")
+    if version != MANIFEST_VERSION:
+        raise ValueError(
+            f"manifest version {version} is not supported (expected {MANIFEST_VERSION}); "
+            "seed again with this script"
+        )
     policy = as_object(field(item, "policy"))
     return Manifest(
-        version=as_object(field(item, "version")),
+        engine_version=as_object(field(item, "engine_version")),
         conversations=[
-            ConversationDigest(
-                id=text(row, "id"),
-                messages=integer(row, "messages"),
-                transcript_sha256=text(row, "transcript_sha256"),
-            )
+            Conversation(row=as_object(field(row, "row")), messages=objects(field(row, "messages")))
             for row in objects(field(item, "conversations"))
         ],
-        counts=Counts(
-            conversations=integer(counts, "conversations"),
-            messages=integer(counts, "messages"),
-            goals=integer(counts, "goals"),
-            schedules=integer(counts, "schedules"),
-            devices=integer(counts, "devices"),
-        ),
-        approvals={key: text_list(ids) for key, ids in as_object(field(item, "approvals")).items()},
+        approvals=objects(field(item, "approvals")),
         policy=Policy(
             revision=integer(policy, "revision"), choices=text_map(field(policy, "choices"))
         ),
-        goals_sha256=text(item, "goals_sha256"),
-        schedules_sha256=text(item, "schedules_sha256"),
-        schedules_enabled=flag_list(field(item, "schedules_enabled")),
+        goals=objects(field(item, "goals")),
+        schedules=objects(field(item, "schedules")),
+        devices=objects(field(item, "devices")),
+        settings_file=as_object(field(item, "settings_file")),
+        settings_problem=optional_text(item, "settings_problem"),
         memory_sha256=text_map(field(item, "memory_sha256")),
-        devices=[
-            Device(id=integer(row, "id"), name=text(row, "name"), kind=text(row, "kind"))
-            for row in objects(field(item, "devices"))
-        ],
-        report_id=text(item, "report_id"),
-        attachments=text(item, "attachments"),
+        report_body=optional_object(item, "report_body"),
+        skips=text_list(field(item, "skips")),
     )
+
+
+def conversation_ids(manifest: Manifest) -> list[str]:
+    return [text(item.row, "id") for item in manifest.conversations]

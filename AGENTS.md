@@ -102,10 +102,14 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
   engine without starting the owner's daemon or using a real provider. Before a release, also run
   `apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/OLD-checkout /path/to/NEW.app` from NEW's
-  checkout, where OLD is built from the newest `stable-YYYYMMDD` tag (a build installed on the owner's Mac)
-  by the same script that built NEW, and OLD-checkout is a checkout of that tag: OLD is installed by its own
-  installer code compiled from that checkout, seeded with real-shaped data through its public API, and the
-  upgrade must lose none of it (task 364).
+  checkout. OLD is built from the newest `stable-YYYYMMDD` tag's own checkout (a build installed on the
+  owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only `stable-20261211` and
+  later are supported as OLD. OLD is installed by its own installer code compiled from that checkout, seeded
+  with real-shaped data through its public API, upgraded by NEW's installer, and every seeded row is compared
+  field by field afterwards; what the smoke cannot cover (attachments, push tokens, vault entries) prints as
+  a `skip -` line instead of passing silently. It needs Internet access (the first install downloads the
+  pinned Python and locked dependencies) and `swiftc` from Xcode. `UPGRADE_SMOKE_KEEP=1` keeps the scratch
+  directory for debugging (task 364).
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.
 
 To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.

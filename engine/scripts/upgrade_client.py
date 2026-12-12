@@ -1,8 +1,11 @@
 """The upgrade test's HTTP client for one engine (task 364).
 
 Standard library only, public HTTP API only: it runs against the OLD
-build too, so it imports nothing from maxd and speaks the API version the
-engine itself reports.
+build too, so it imports nothing from maxd. The shell passes the API
+version the matching app expects (read from that checkout's
+ApiCompatibility.swift) and connect refuses an engine that reports
+another one, the app's health verdict; without an expectation it speaks
+the version the engine reports.
 """
 
 import json
@@ -10,7 +13,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from upgrade_json import Json, JsonObject, as_object, integer, parse
+from upgrade_json import Json, JsonObject, as_object, integer, optional_text, parse
 
 TIMEOUT_SECONDS = 30.0
 
@@ -21,6 +24,13 @@ class ApiError(RuntimeError):
 
 def http_json(method: str, url: str, body: JsonObject | None, headers: dict[str, str]) -> Json:
     """One HTTP request with a JSON body and reply; an HTTP error raises ApiError."""
+    return http_status_json(method, url, body, headers)[1]
+
+
+def http_status_json(
+    method: str, url: str, body: JsonObject | None, headers: dict[str, str]
+) -> tuple[int, Json]:
+    """http_json with the status code, for replies whose code is the answer."""
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(url, data=data, method=method)
     if data is not None:
@@ -30,10 +40,11 @@ def http_json(method: str, url: str, body: JsonObject | None, headers: dict[str,
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             raw: bytes = response.read()
+            status: int = response.status
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")[:300]
         raise ApiError(f"{method} {url} -> {error.code}: {detail}") from error
-    return parse(raw.decode())
+    return status, parse(raw.decode())
 
 
 @dataclass(frozen=True)
@@ -61,10 +72,27 @@ class Client:
         return self.request("POST", path, body, {})
 
 
-def connect(base_url: str, token: str) -> Client:
-    """Ask the engine for its version first; every later request sends that API version."""
+def build_matches(version: JsonObject, expected_build: str) -> bool:
+    """The app's build-match rule (EngineBuild.swift engineReportMatches):
+    the reported build id when the engine reports one, else its version."""
+    reported = optional_text(version, "engine_build")
+    if reported is not None:
+        return reported == expected_build
+    return optional_text(version, "engine_version") == expected_build
+
+
+def connect(base_url: str, token: str, expect_api: int | None = None) -> Client:
+    """Ask the engine for its version first; every later request sends that
+    API version. With expect_api, an engine reporting another version is
+    refused here, as the app refuses it (EngineHealthCheck.verify)."""
     root = base_url.rstrip("/")
     version = as_object(
         http_json("GET", root + "/v1/version", None, {"Authorization": f"Bearer {token}"})
     )
-    return Client(root, token, integer(version, "api_version"), version)
+    api_version = integer(version, "api_version")
+    if expect_api is not None and api_version != expect_api:
+        raise ApiError(
+            f"engine reports api_version {api_version}, the app expects {expect_api}; "
+            "the app would refuse this engine and roll it back"
+        )
+    return Client(root, token, api_version, version)
