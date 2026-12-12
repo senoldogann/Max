@@ -14,8 +14,11 @@ public struct EngineDatabaseRestore: Sendable {
     }
 
     /// Copies the backup set to a stage first, so the live store is missing only between
-    /// renames on one volume. Returns the folder holding the replaced database.
-    public func restore(backup: URL, now: Date) throws -> URL {
+    /// renames on one volume. The live store moves into `replaced`, main file first; the
+    /// backup's files move in with the main file last. `replaced` may hold the files of an
+    /// earlier pass of the same restore: a cut-off restore is resumed into the same folder, and
+    /// a file is never moved over one already there.
+    public func restore(backup: URL, into replaced: URL) throws {
         let files = FileManager.default
         let present = Self.suffixes.filter { files.fileExists(atPath: backup.path + $0) }
         guard present.contains("") else { throw EngineLayoutError.invalidBackup }
@@ -28,8 +31,10 @@ public struct EngineDatabaseRestore: Sendable {
             try files.copyItem(atPath: backup.path + suffix, toPath: target.path)
             try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
         }
-        let replaced = root.appendingPathComponent("database-replaced-" + Self.stamp(now))
-        try files.createDirectory(at: replaced, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        if !files.fileExists(atPath: replaced.path) {
+            try files.createDirectory(at: replaced, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        }
+        try removeStagedSidecars(live: live, replaced: replaced)
         for suffix in Self.suffixes where files.fileExists(atPath: live.path + suffix) {
             try files.moveItem(
                 atPath: live.path + suffix, toPath: replaced.appendingPathComponent(live.lastPathComponent + suffix).path
@@ -42,7 +47,20 @@ public struct EngineDatabaseRestore: Sendable {
                 atPath: stage.appendingPathComponent(live.lastPathComponent + suffix).path, toPath: live.path + suffix
             )
         }
-        return replaced
+    }
+
+    /// A pass cut off after the backup's sidecars moved in, before its main file did: the replaced
+    /// folder already holds the live set (its main file moved first), so a live sidecar it also
+    /// holds is a copy of the backup's, which stays in `backups/`. It is removed so the copy from
+    /// this pass can take its place.
+    private func removeStagedSidecars(live: URL, replaced: URL) throws {
+        let files = FileManager.default
+        let replacedMain = replaced.appendingPathComponent(live.lastPathComponent)
+        guard !files.fileExists(atPath: live.path), files.fileExists(atPath: replacedMain.path) else { return }
+        for suffix in ["-wal", "-shm"]
+        where files.fileExists(atPath: live.path + suffix) && files.fileExists(atPath: replacedMain.path + suffix) {
+            try files.removeItem(atPath: live.path + suffix)
+        }
     }
 
     static func stamp(_ date: Date) -> String {

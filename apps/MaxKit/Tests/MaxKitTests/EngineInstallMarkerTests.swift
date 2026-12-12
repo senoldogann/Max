@@ -5,36 +5,35 @@ final class EngineInstallMarkerTests: XCTestCase {
     private let marker = EngineInstallMarker(build: "new", databaseVersion: 15)
 
     func testNothingInterruptedMeansNothingToDo() {
-        let plan = engineResumePlan(markerPresent: false, marker: nil, installedBuild: "old", treePending: false)
+        let plan = engineResumePlan(marker: nil, installedBuild: "old", treePending: false)
         XCTAssertEqual(plan, EngineResumePlan(verify: false, markerApplies: false, discardMarker: false, finishRollback: false))
     }
 
     func testAKilledInstallAfterTheSwitchIsVerifiedWithItsMarker() {
-        let plan = engineResumePlan(markerPresent: true, marker: marker, installedBuild: "new", treePending: true)
+        let plan = engineResumePlan(marker: marker, installedBuild: "new", treePending: true)
         XCTAssertEqual(plan, EngineResumePlan(verify: true, markerApplies: true, discardMarker: false, finishRollback: false))
     }
 
     func testAKilledInstallBeforeTheSwitchOnlyDropsTheMarker() {
-        let plan = engineResumePlan(markerPresent: true, marker: marker, installedBuild: "old", treePending: false)
+        let plan = engineResumePlan(marker: marker, installedBuild: "old", treePending: false)
         XCTAssertEqual(plan, EngineResumePlan(verify: false, markerApplies: false, discardMarker: true, finishRollback: false))
     }
 
     func testAMarkerThatOutlivedItsVerdictIsStale() {
         // Verified, but removing the marker failed: the tree is settled on its build.
-        let settled = engineResumePlan(markerPresent: true, marker: marker, installedBuild: "new", treePending: false)
+        let settled = engineResumePlan(marker: marker, installedBuild: "new", treePending: false)
         XCTAssertEqual(settled, EngineResumePlan(verify: false, markerApplies: false, discardMarker: true, finishRollback: false))
     }
 
     func testAPendingTreeFromAnOlderAppIsStillVerifiedWithoutAMarker() {
-        let plan = engineResumePlan(markerPresent: false, marker: nil, installedBuild: "new", treePending: true)
+        let plan = engineResumePlan(marker: nil, installedBuild: "new", treePending: true)
         XCTAssertEqual(plan, EngineResumePlan(verify: true, markerApplies: false, discardMarker: false, finishRollback: false))
     }
 
-    func testAMarkerForAnotherBuildOrUnreadableIsDiscardedButThePendingTreeIsVerified() {
-        let other = engineResumePlan(markerPresent: true, marker: marker, installedBuild: "else", treePending: true)
+    /// An unreadable marker no longer reaches the plan: reading it throws (see the layout test).
+    func testAMarkerForAnotherBuildIsDiscardedButThePendingTreeIsVerified() {
+        let other = engineResumePlan(marker: marker, installedBuild: "else", treePending: true)
         XCTAssertEqual(other, EngineResumePlan(verify: true, markerApplies: false, discardMarker: true, finishRollback: false))
-        let unreadable = engineResumePlan(markerPresent: true, marker: nil, installedBuild: "new", treePending: true)
-        XCTAssertEqual(unreadable, EngineResumePlan(verify: true, markerApplies: false, discardMarker: true, finishRollback: false))
     }
 
     /// Task 347: a marker left by a cut-off rollback was dropped as stale once the previous tree
@@ -43,12 +42,10 @@ final class EngineInstallMarkerTests: XCTestCase {
         let rolling = marker.beginningRollback(backup: "maxd-old.sqlite3")
         let expected = EngineResumePlan(verify: false, markerApplies: true, discardMarker: false, finishRollback: true)
         for (installed, pending) in [("new", true), ("old", false), ("else", true)] {
-            let plan = engineResumePlan(markerPresent: true, marker: rolling, installedBuild: installed, treePending: pending)
+            let plan = engineResumePlan(marker: rolling, installedBuild: installed, treePending: pending)
             XCTAssertEqual(plan, expected)
         }
-        XCTAssertEqual(
-            engineResumePlan(markerPresent: true, marker: rolling, installedBuild: nil, treePending: false), expected
-        )
+        XCTAssertEqual(engineResumePlan(marker: rolling, installedBuild: nil, treePending: false), expected)
     }
 
     /// Task 347: the rollback fields were added to the marker; one written by an earlier build still decodes.
@@ -63,6 +60,14 @@ final class EngineInstallMarkerTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(EngineInstallMarker.self, from: JSONEncoder().encode(rolling)), rolling)
         XCTAssertEqual(rolling.databaseVersion, 15)
         XCTAssertTrue(rolling.rollingBack)
+
+        let rollingEarlier = Data(#"{"build":"new","databaseVersion":15,"databaseBackup":"maxd-old.sqlite3","rollingBack":true}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(EngineInstallMarker.self, from: rollingEarlier), rolling)
+        let progress = rolling.restoringDatabase(into: "database-replaced-x").databaseRestoreVerified()
+        XCTAssertEqual(try JSONDecoder().decode(EngineInstallMarker.self, from: JSONEncoder().encode(progress)), progress)
+        XCTAssertEqual(progress.databaseReplaced, "database-replaced-x")
+        XCTAssertTrue(progress.databaseRestored)
+        XCTAssertEqual(progress.beginningRollback(backup: "maxd-old.sqlite3"), progress, "progress survives")
     }
 
     #if os(macOS)
@@ -71,20 +76,23 @@ final class EngineInstallMarkerTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let layout = EngineInstallLayout(root: root)
-        XCTAssertNil(layout.installMarker)
+        XCTAssertNil(try layout.readInstallMarker())
         XCTAssertFalse(layout.hasInstallMarker)
 
         try layout.writeInstallMarker(marker)
-        XCTAssertEqual(EngineInstallLayout(root: root).installMarker, marker)
+        XCTAssertEqual(try EngineInstallLayout(root: root).readInstallMarker(), marker)
         try layout.writeInstallMarker(EngineInstallMarker(build: "first", databaseVersion: nil))
-        XCTAssertEqual(layout.installMarker, EngineInstallMarker(build: "first", databaseVersion: nil))
+        XCTAssertEqual(try layout.readInstallMarker(), EngineInstallMarker(build: "first", databaseVersion: nil))
         try layout.clearInstallMarker()
         try layout.clearInstallMarker()
         XCTAssertFalse(layout.hasInstallMarker)
 
+        // Review finding 4: a marker that cannot be decoded is an error, never "no marker".
         try Data("not json".utf8).write(to: layout.installMarkerURL)
         XCTAssertTrue(layout.hasInstallMarker)
-        XCTAssertNil(layout.installMarker)
+        XCTAssertThrowsError(try layout.readInstallMarker())
+        XCTAssertTrue(layout.hasInstallMarker)
+        try layout.clearInstallMarker()
 
         try layout.recordSchemaRefusal(EngineSchemaRefusal(build: "debug", schema: 14))
         XCTAssertEqual(layout.schemaRefusal, EngineSchemaRefusal(build: "debug", schema: 14))

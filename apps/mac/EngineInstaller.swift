@@ -167,12 +167,12 @@ actor EngineInstaller {
             writeEngineInstallLog("Could not save failed-build receipt (\((error as NSError).code)).", to: log)
         }
         // Recorded before anything is undone; the marker and backup stay until the rollback is done.
-        let marker = layout.installMarker.flatMap { $0.build == installed ? $0 : nil }
-            ?? EngineInstallMarker(build: installed, databaseVersion: nil)
         do {
-            try layout.writeInstallMarker(marker.beginningRollback(backup: marker.databaseBackup ?? layout.databaseBackupName))
+            try layout.writeInstallMarker(engineRollbackMarker(
+                recorded: try layout.readInstallMarker(), failedBuild: installed, receiptBackup: layout.databaseBackupName
+            ))
         } catch {
-            writeEngineInstallLog("Rollback not started: could not record it (\((error as NSError).code)).", to: log)
+            writeEngineInstallLog("Rollback not started: could not record it (\(error)).", to: log)
             throw EngineInstallFailure.rollbackFailed(layout.databaseBackup)
         }
         try await rollBack(log: log)
@@ -189,25 +189,19 @@ actor EngineInstaller {
         try await rollBack(log: log)
     }
 
-    /// Finishes the rollback the marker records, and always ends in a failure the owner sees:
-    /// a rollback is never a successful install.
+    /// Finishes the rollback the marker records; it always ends in a failure the owner sees.
     private func rollBack(log: FileHandle) async throws -> Never {
-        let backup = layout.installMarker?.databaseBackup.flatMap(layout.databaseBackup(named:))
+        var backup: URL?
         let outcome: EngineRollbackOutcome
         do {
+            backup = try layout.readInstallMarker()?.databaseBackup.flatMap(layout.databaseBackup(named:))
             outcome = try await stopAndRestore(log: log)
         } catch {
             writeEngineInstallLog("Rollback stopped; marker and backup kept, next launch resumes (\(error)).", to: log)
             throw EngineInstallFailure.rollbackFailed(backup)
         }
-        if let replaced = outcome.replacedDatabase {
-            let line = "Restored the database backup; the migrated database is in \(replaced.lastPathComponent)."
-            writeEngineInstallLog(line, to: log)
-        }
-        guard outcome.previousEngine else { throw EngineInstallFailure.firstInstallFailed(backup) }
-        guard await kickstartAndVerify(build: layout.build, currentAPI: false, log: log)
-        else { throw EngineInstallFailure.rollbackFailed(backup) }
-        throw EngineInstallFailure.rolledBack(backup)
+        let healthy = outcome.previousEngine ? await kickstartAndVerify(build: layout.build, currentAPI: false, log: log) : false
+        throw EngineInstallFailure(engineRollbackVerdict(previousEngine: outcome.previousEngine, previousEngineHealthy: healthy), backup: backup)
     }
 
     /// Runs `maxd --schema-version` in the staged venv: the count comes from the code that would run.
@@ -252,11 +246,17 @@ actor EngineInstaller {
 
     /// A marker left by a killed installer either belongs to the pending tree that
     /// `install` verifies next (which reads it again), records a rollback to finish, or is stale.
+    /// One that cannot be read is kept and shown as a failure at every attempt, Try again included.
     private func discardStaleInstallMarker() throws -> EngineResumePlan {
-        let plan = engineResumePlan(
-            markerPresent: layout.hasInstallMarker, marker: layout.installMarker,
-            installedBuild: layout.build, treePending: layout.isPending
-        )
+        let marker: EngineInstallMarker?
+        do {
+            marker = try layout.readInstallMarker()
+        } catch {
+            // The handle closes when it is released.
+            writeEngineInstallLog("Install stopped: the install marker cannot be read; it is kept (\(error)).", to: try installLog())
+            throw EngineInstallFailure.rollbackFailed(layout.databaseBackup)
+        }
+        let plan = engineResumePlan(marker: marker, installedBuild: layout.build, treePending: layout.isPending)
         if plan.discardMarker { try layout.clearInstallMarker() }
         return plan
     }
@@ -297,7 +297,7 @@ actor EngineInstaller {
         defer { close(gate) }
         let lock = try await stopAndLockEngine(log: log)
         defer { close(lock) }
-        return try EngineRollback(layout: layout).run(now: Date())
+        return try EngineRollback(layout: layout).run(now: Date()) { writeEngineInstallLog($0, to: log) }
     }
 
     private func holdGate() async throws -> Int32 {

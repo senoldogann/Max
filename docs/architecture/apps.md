@@ -28,11 +28,15 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   engine is left alone, and later launches of the same app re-check that receipt without preparing again.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
   database version with the old engine stopped, and the backup's name) and removes it once the health verdict
-  is in. A failed verdict first rewrites the marker as rolling back; then, with MaxAgent stopped, the database
-  goes back and must report the recorded version, the previous tree goes back (or a failed first install is
-  taken away), and the marker is removed last. Each step is judged from what is on disk, so a rollback cut off
-  at any point is finished at the next launch before anything else; a failed or unverified restore is shown
-  to the owner and keeps the marker and the backup. Restarting Max resumes verification after an interrupted
+  is in. A failed verdict first rewrites the marker as rolling back; then, with MaxAgent stopped, the previous
+  tree goes back (or a failed first install is taken away), so the failed engine never runs again. Until the
+  database is back the previous engine refuses the migrated store at every start and writes nothing, and with
+  no tree MaxAgent cannot start maxd. Then the database goes back from a backup at the recorded version, must
+  report that version, and the verdict is recorded in the marker; the marker is removed last. Each step is
+  judged from what is on disk and the progress the marker records (the replaced-database folder, written
+  before the first file moves, and the verified restore), so a rollback cut off at any point is finished at
+  the next launch before anything else and a restore never runs twice. A failed or unverified restore, or a
+  marker that cannot be read, is shown to the owner and keeps the marker and the backup. Restarting Max resumes verification after an interrupted
   switch, and discards a marker whose switch never happened.
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.

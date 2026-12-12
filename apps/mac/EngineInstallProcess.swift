@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import MaxKit
 
 /// Runs away from the UI; the installer does not inherit uv settings or credentials.
 actor EngineInstallProcess {
@@ -47,4 +48,15 @@ enum EngineInstallFailure: Error, Sendable {
     case olderThanDatabase
     /// The database's schema could not be read, so the guard could not clear the install.
     case databaseUnreadable
+}
+
+extension EngineInstallFailure {
+    /// The failure the owner sees once a rollback has run; a rollback is never a successful install.
+    init(_ verdict: EngineRollbackVerdict, backup: URL?) {
+        switch verdict {
+        case .rolledBack: self = .rolledBack(backup)
+        case .firstInstallFailed: self = .firstInstallFailed(backup)
+        case .rollbackFailed: self = .rollbackFailed(backup)
+        }
+    }
 }

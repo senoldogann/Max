@@ -220,11 +220,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `backups/maxd-<previous engine build id>.sqlite3` and matching sidecar names in its data directory.
   The three latest backups are kept. If health fails, Max rolls back the engine and shows the backup path.
   It writes the live database only when the install marker shows the failed engine migrated it past the version
-  recorded before the switch (or the store is missing after a cut-off restore), which the restored engine would
-  refuse at every start: with MaxAgent stopped, the replaced store and its sidecars move to
-  `database-replaced-<UTC time>/` in the data directory and the backup is copied back, before the previous
-  engine tree, and also when there is no previous tree. The restored store must report the recorded version;
-  until it does, the marker and the backup stay and the owner sees the failure. Without a marker (a switch begun by an older app) the database is left alone and
+  recorded before the switch (or the store is missing after a cut-off restore, or cannot be read), which the
+  restored engine would refuse at every start: with MaxAgent stopped and the previous engine tree already back,
+  the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and a
+  backup at the recorded version is copied back, also when there is no previous tree. A restore cut off midway
+  resumes into the same folder. The restored store must report the recorded version; until it does, the
+  marker and the backup stay and the owner sees the failure. Without a marker (a switch begun by an older app) the database is left alone and
   restoring it remains the owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
