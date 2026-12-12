@@ -12,7 +12,10 @@
 # <data-dir>/local-device-token must succeed, so a foreign maxd already
 # listening on 8770/8771 can never be mistaken for ours. If anything already
 # listens on either port the script refuses to start at all. Logs go to
-# stderr. Run it in the background and kill it to stop maxd. The offline
+# stderr. MAX_PORT and MAX_TAILNET_PORT move both ports (default 8770 and
+# 8771; maxd honours MAX_PORT in test mode only), so the suites can run
+# beside the owner's maxd. Run it in the background and kill it to stop
+# maxd. The offline
 # phase kills the pid this script writes to <data-dir>/e2e-maxd.pid (its
 # own pid, written only after the port-refusal check above, so it can
 # never name a foreign maxd); the trap then stops maxd and keeps the
@@ -42,9 +45,11 @@ port_in_use() {
   return 1
 }
 
-for port in 8770 8771; do
-  if port_in_use "$port"; then
-    echo "refusing to start e2e maxd: something already listens on 127.0.0.1:$port" >&2
+port=${MAX_PORT:-8770}
+tailnet_port=${MAX_TAILNET_PORT:-8771}
+for listen_port in "$port" "$tailnet_port"; do
+  if port_in_use "$listen_port"; then
+    echo "refusing to start e2e maxd: something already listens on 127.0.0.1:$listen_port" >&2
     echo "stop the running maxd first; the e2e suites need both ports to themselves" >&2
     exit 1
   fi
@@ -78,6 +83,8 @@ MAX_PROVIDER=scripted \
 MAX_SCRIPTED_PROVIDER_FILE="$script_file" \
 MAX_DATA_DIR="$data_dir" \
 MAX_LOG_DIR="$data_dir/logs" \
+MAX_PORT="$port" \
+MAX_TAILNET_PORT="$tailnet_port" \
   uv run maxd >&2 &
 maxd_pid=$!
 
@@ -88,7 +95,7 @@ while [ "$attempt" -lt 100 ]; do
     if [ -n "$token" ] && curl -fsS \
       -H "Authorization: Bearer $token" \
       -H "X-Max-API: 3" \
-      http://127.0.0.1:8770/v1/conversations >/dev/null 2>&1; then
+      "http://127.0.0.1:$port/v1/conversations" >/dev/null 2>&1; then
       echo "$data_dir"
       wait "$maxd_pid"
       exit $?

@@ -19,9 +19,24 @@ import XCTest
 /// test skips.
 final class MaxMacPairingUITests: XCTestCase {
 
-    /// The device name the tests pair as, so the panel title, the row and
-    /// the revoke button all match it verbatim.
+    /// The device name the tests pair as, so the panel title and the row
+    /// name it verbatim.
     private static let deviceName = "E2E iPhone"
+
+    /// Identifiers of the pairing and Devices controls (`MacPairingSheet`,
+    /// `PairingPromptPanel`, `MacDevicesView`, `AppearanceSettingsScreen`).
+    private enum ID {
+        static let needsTailscale = "pairing-needs-tailscale"
+        static let sheetDone = "pairing-sheet-done"
+        static let pairIPhone = "devices-pair-iphone"
+        static let promptTitle = "pairing-prompt-title"
+        static let promptAllow = "pairing-prompt-allow"
+        static let promptDeny = "pairing-prompt-deny"
+        static let revoke = "device-revoke"
+        static let revokeConfirm = "device-revoke-confirm"
+        static func deviceOptions(_ deviceID: Int) -> String { "device-options-\(deviceID)" }
+        static func appearanceMode(_ mode: String) -> String { "appearance-mode-\(mode)" }
+    }
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -42,10 +57,10 @@ final class MaxMacPairingUITests: XCTestCase {
         openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
-            app.staticTexts["Önce bu Mac'te Tailscale'i kurun."].waitForExistence(timeout: 10),
+            E2EHarness.element(ID.needsTailscale, in: app).waitForExistence(timeout: 10),
             "pairing sheet did not show the Tailscale setup text"
         )
-        E2EHarness.activate(app.buttons["Bitti"])
+        E2EHarness.activate(app.buttons[ID.sheetDone])
     }
 
     /// Pair through the panel, then revoke from the Devices list: the
@@ -61,7 +76,7 @@ final class MaxMacPairingUITests: XCTestCase {
         openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
-            app.staticTexts["Önce bu Mac'te Tailscale'i kurun."].waitForExistence(timeout: 10),
+            E2EHarness.element(ID.needsTailscale, in: app).waitForExistence(timeout: 10),
             "pairing sheet did not show the Tailscale setup text"
         )
 
@@ -70,14 +85,14 @@ final class MaxMacPairingUITests: XCTestCase {
         XCTAssertEqual(status, 200, "exchange of a fresh code failed")
         answerPanel(deviceName: Self.deviceName, allow: true, in: app)
 
-        E2EHarness.activate(app.buttons["Bitti"])
+        E2EHarness.activate(app.buttons[ID.sheetDone])
         assertDeviceRow(Self.deviceName, present: true, in: app)
         let listed = try await api.devices()
-        XCTAssertTrue(
-            listed.contains { $0.name == Self.deviceName },
+        let paired = try XCTUnwrap(
+            listed.first { $0.name == Self.deviceName },
             "paired device is not in GET /v1/devices"
         )
-        revokeDevice(named: Self.deviceName, in: app)
+        revokeDevice(id: paired.id, in: app)
         assertDeviceRow(Self.deviceName, present: false, in: app)
         let remaining = try await api.devices()
         XCTAssertFalse(
@@ -139,10 +154,10 @@ final class MaxMacPairingUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
         for (choice, message) in [
-            ("Açık", "E2E açık"), ("Koyu", "E2E koyu"), ("Sistem", "E2E sistem"),
+            ("light", "E2E light"), ("dark", "E2E dark"), ("system", "E2E system"),
         ] {
             openSettings(in: app)
-            let segment = appearanceSegment(choice, in: app)
+            let segment = app.buttons[ID.appearanceMode(choice)].firstMatch
             XCTAssertTrue(
                 segment.waitForExistence(timeout: 10),
                 "appearance mode row '\(choice)' not found"
@@ -158,29 +173,31 @@ final class MaxMacPairingUITests: XCTestCase {
         }
     }
 
-    /// The app launched in English shows the English composer; relaunched
-    /// in Turkish through launch arguments, the chat still routes: a
-    /// message is sent and the scripted reply lands.
+    /// The app launched in English names its composer and its sidebar
+    /// chat row in English; relaunched in Turkish through launch arguments,
+    /// the chat still routes: a message is sent and the scripted reply
+    /// lands. The controls are found by identifier; the English words are
+    /// what this test checks, so they are read off the found controls.
     @MainActor
     func testTurkishLaunchArgumentsKeepRoutingWorking() throws {
         _ = try requirePairingPhase()
         let dataDirectory = try E2EHarness.requireDataDirectory()
         let english = launch(language: "en", locale: "en_US", dataDirectory: dataDirectory)
-        XCTAssertTrue(
-            composer(labeled: "Message", in: english).waitForExistence(timeout: 20),
-            "English composer did not appear"
-        )
-        XCTAssertTrue(
-            english.staticTexts["Chat"].waitForExistence(timeout: 5),
-            "English sidebar did not show 'Chat'"
-        )
+        let englishComposer = E2EHarness.composer(in: english)
+        XCTAssertTrue(englishComposer.waitForExistence(timeout: 20), "composer did not appear")
+        XCTAssertEqual(englishComposer.label, "Message", "the composer is not named in English")
+        let chatRow = english.buttons[E2EHarness.ID.sidebar("chat")].firstMatch
+        XCTAssertTrue(chatRow.waitForExistence(timeout: 5), "no sidebar chat row")
+        XCTAssertEqual(chatRow.label, "Chat", "the sidebar chat row is not named in English")
         english.terminate()
 
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
+        let turkishComposer = E2EHarness.composer(in: app)
         XCTAssertTrue(
-            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            turkishComposer.waitForExistence(timeout: 20),
             "Turkish composer did not appear after relaunch"
         )
+        XCTAssertEqual(turkishComposer.label, "Mesaj", "the composer is not named in Turkish")
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
@@ -233,10 +250,10 @@ final class MaxMacPairingUITests: XCTestCase {
     @MainActor
     private func openPairingSheet(in app: XCUIApplication) {
         selectSettingsSection("devices", in: app)
-        let pairButton = app.buttons["iPhone eşleştir…"]
+        let pairButton = app.buttons[ID.pairIPhone]
         XCTAssertTrue(
             pairButton.waitForExistence(timeout: 15),
-            "Settings → Devices did not show 'iPhone eşleştir…'"
+            "Settings → Devices did not show 'Pair an iPhone…'"
         )
         E2EHarness.activate(pairButton)
     }
@@ -245,45 +262,46 @@ final class MaxMacPairingUITests: XCTestCase {
     /// for the question to go away.
     @MainActor
     private func answerPanel(deviceName: String, allow: Bool, in app: XCUIApplication) {
-        let title = "“\(deviceName)” eşleştirilsin mi?"
+        let title = E2EHarness.element(ID.promptTitle, in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "pairing panel did not ask")
+        let asked = E2EHarness.displayedText(of: title)
         XCTAssertTrue(
-            app.staticTexts[title].waitForExistence(timeout: 20),
-            "pairing panel did not ask about '\(deviceName)'"
+            asked.contains(deviceName),
+            "pairing panel asked '\(asked)', not about '\(deviceName)'"
         )
-        let button = app.buttons[allow ? "Eşleştir" : "Eşleştirme"]
+        let identifier = allow ? ID.promptAllow : ID.promptDeny
+        let button = app.buttons[identifier].firstMatch
         XCTAssertTrue(
             button.waitForExistence(timeout: 5),
-            "pairing panel has no '\(allow ? "Eşleştir" : "Eşleştirme")' button"
+            "pairing panel has no '\(identifier)' button"
         )
         waitForEnabled(button, timeout: 10)
         E2EHarness.activate(button)
-        waitForDisappearance(of: app.staticTexts[title], timeout: 15)
+        waitForDisappearance(of: title, timeout: 15)
     }
 
-    /// Revokes `name` from its row's options menu and confirms the dialog.
+    /// Revokes the device `deviceID` from its row's options menu and
+    /// confirms the dialog.
     @MainActor
-    private func revokeDevice(named name: String, in app: XCUIApplication) {
-        let options = app.menuButtons["\(name) için seçenekler"]
+    private func revokeDevice(id deviceID: Int, in app: XCUIApplication) {
+        let options = app.menuButtons[ID.deviceOptions(deviceID)].firstMatch
         XCTAssertTrue(
             options.waitForExistence(timeout: 10),
-            "Devices list has no options menu for '\(name)'"
+            "Devices list has no options menu for device \(deviceID). "
+                + "Accessibility tree:\n\(app.debugDescription)"
         )
         E2EHarness.activate(options)
-        let revoke = app.menuItems["Eşleştirmeyi kaldır…"]
+        let revoke = app.menuItems[ID.revoke].firstMatch
         XCTAssertTrue(
             revoke.waitForExistence(timeout: 5),
-            "the options menu for '\(name)' has no 'Eşleştirmeyi kaldır…' item"
+            "the options menu for device \(deviceID) has no Revoke… item"
         )
         E2EHarness.activate(revoke)
-        let dialogTitle = "“\(name)” için eşleştirme kaldırılsın mı?"
+        let confirm = app.sheets.firstMatch.buttons[ID.revokeConfirm]
         XCTAssertTrue(
-            app.staticTexts[dialogTitle].waitForExistence(timeout: 10),
-            "revoke confirmation did not appear"
-        )
-        let confirm = app.sheets.firstMatch.buttons["Eşleştirmeyi kaldır"]
-        XCTAssertTrue(
-            confirm.waitForExistence(timeout: 5),
-            "revoke confirmation has no 'Eşleştirmeyi kaldır' button"
+            confirm.waitForExistence(timeout: 10),
+            "revoke confirmation did not appear with its Revoke button. "
+                + "Accessibility tree:\n\(app.debugDescription)"
         )
         E2EHarness.activate(confirm)
     }
@@ -303,21 +321,12 @@ final class MaxMacPairingUITests: XCTestCase {
         }
     }
 
-    /// The Mode row for `choice` in the Appearance section. "Sistem" also
-    /// labels the avatar-background swatch above the mode rows, so the
-    /// last matching button is the mode row.
-    @MainActor
-    private func appearanceSegment(_ choice: String, in app: XCUIApplication) -> XCUIElement {
-        let matches = app.buttons.matching(NSPredicate(format: "label == %@", choice))
-        return matches.element(boundBy: max(matches.count - 1, 0))
-    }
-
     /// Launches the app as `E2EHarness.launch` does, but in `language`:
     /// `-AppleLanguages` and `-AppleLocale` are the app-language switch.
     @MainActor
     private func launch(language: String, locale: String, dataDirectory: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        E2EHarness.pointAtTestMaxd(app, dataDirectory: dataDirectory)
         app.launchArguments += [
             "-AppleLanguages", "(\(language))",
             "-AppleLocale", locale,
@@ -325,19 +334,6 @@ final class MaxMacPairingUITests: XCTestCase {
         ]
         app.launch()
         return app
-    }
-
-    /// The composer field by its label, as `E2EHarness.composer` but for
-    /// a language other than the harness's Turkish.
-    @MainActor
-    private func composer(labeled label: String, in app: XCUIApplication) -> XCUIElement {
-        let predicate = NSPredicate(
-            format: "label == %@ AND (elementType == %d OR elementType == %d)",
-            label,
-            Int(XCUIElement.ElementType.textField.rawValue),
-            Int(XCUIElement.ElementType.textView.rawValue)
-        )
-        return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
     /// Types `message`, sends it, and waits for one more element carrying
@@ -352,7 +348,7 @@ final class MaxMacPairingUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "composer did not appear")
         E2EHarness.activate(composer)
         composer.typeText(message)
-        let send = app.buttons[E2EHarness.Label.send]
+        let send = app.buttons[E2EHarness.ID.send]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
         let deadline = Date().addingTimeInterval(20)
@@ -363,52 +359,5 @@ final class MaxMacPairingUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.5)
         }
         XCTFail("no new scripted reply appeared after sending '\(message)'")
-    }
-
-    // MARK: - Small waits
-
-    /// Polls until `element` is enabled, so the panel's one-second arm
-    /// delay cannot swallow a click meant for the previous device.
-    @MainActor
-    private func waitForEnabled(_ element: XCUIElement, timeout: TimeInterval) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if element.isEnabled {
-                return
-            }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-        XCTFail("element '\(element.label)' never became enabled")
-    }
-
-    /// Polls until the segment is the chosen one. A macOS segmented control
-    /// exposes each segment as a radio button whose value is 1 when chosen;
-    /// a plain button reports it through `isSelected`.
-    @MainActor
-    private func waitForSelected(_ element: XCUIElement, timeout: TimeInterval) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if let value = element.value as? NSNumber, element.elementType == .radioButton {
-                if value.intValue == 1 { return }
-            } else if element.isSelected {
-                return
-            }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-        XCTFail("'\(element.label)' was not selected after the tap:\n\(element.debugDescription)")
-    }
-
-    /// Polls until `element` is gone, so a panel or row that lingers fails
-    /// instead of passing on a stale query.
-    @MainActor
-    private func waitForDisappearance(of element: XCUIElement, timeout: TimeInterval) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !element.exists {
-                return
-            }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        XCTFail("element '\(element.label)' was still on screen after \(timeout)s")
     }
 }

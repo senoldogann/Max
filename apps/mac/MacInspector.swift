@@ -71,7 +71,10 @@ struct MacInspectorSegments: View {
         .padding(3)
         .background(MaxTheme.ColorToken.surface.color, in: Capsule())
         .overlay {
+            // On the Mac the outline's capsule takes every click inside it,
+            // so without this no segment could be picked.
             Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+                .allowsHitTesting(false)
         }
     }
 
@@ -103,5 +106,6 @@ struct MacInspectorSegments: View {
         .help(panel.title)
         .accessibilityLabel(panel.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("inspector-segment-\(panel.rawValue)")
     }
 }

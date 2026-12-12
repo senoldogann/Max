@@ -40,6 +40,7 @@ struct FeedScreen: View {
                 icon: .feed, title: "Nothing finished yet",
                 message: "When a schedule runs, its result shows up here.", action: nil
             )
+            .accessibilityIdentifier("feed-empty")
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(session.items) { item in

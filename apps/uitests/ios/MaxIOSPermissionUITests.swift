@@ -11,9 +11,6 @@ import XCTest
 /// this test skips. See `apps/uitests/README.md`.
 final class MaxIOSPermissionUITests: XCTestCase {
 
-    /// The drawer's settings button, the `tr` value of "Open settings".
-    private static let openSettings = "Ayarları aç"
-
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -52,7 +49,7 @@ final class MaxIOSPermissionUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
-        openSettingsFromDrawer(in: app)
+        E2EHarness.openSettingsFromDrawer(in: app)
         let row = app.descendants(matching: .any)["settings-row-permissions"].firstMatch
         XCTAssertTrue(
             row.waitForExistence(timeout: 10),
@@ -61,19 +58,5 @@ final class MaxIOSPermissionUITests: XCTestCase {
         PermissionFlow.activate(row)
         PermissionFlow.awaitScreen(in: app)
         return app
-    }
-
-    /// Opens the drawer and its settings button.
-    @MainActor
-    private func openSettingsFromDrawer(in app: XCUIApplication) {
-        let menu = app.buttons[E2EHarness.Label.openMenu].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "no drawer button")
-        PermissionFlow.activate(menu)
-        let settings = app.buttons[Self.openSettings].firstMatch
-        XCTAssertTrue(
-            settings.waitForExistence(timeout: 10),
-            "the drawer has no settings button. Accessibility tree:\n\(app.debugDescription)"
-        )
-        PermissionFlow.activate(settings)
     }
 }

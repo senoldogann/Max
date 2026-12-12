@@ -27,6 +27,14 @@ public final class DevicesSession {
     public private(set) var revokingIDs: Set<Int> = []
 
     private let client: MaxClient
+    /// Counts the loads asked for, oldest first.
+    @ObservationIgnored private var loadGeneration = 0
+    /// The load whose answer the list shows, or 0 before any.
+    @ObservationIgnored private var appliedGeneration = 0
+    /// The load whose failure `errorText` shows, or 0.
+    @ObservationIgnored private var failedGeneration = 0
+    /// The loads still waiting for maxd, so `isLoading` covers them all.
+    @ObservationIgnored private var loadsInFlight = 0
 
     public init(client: MaxClient) {
         self.client = client
@@ -35,19 +43,41 @@ public final class DevicesSession {
     /// Fetches the device list. A failure keeps the rows already shown and
     /// sets `errorText`. A load cancelled because its view went away (the
     /// pairing sheet's reload loop) is not a failure and leaves no message.
+    ///
+    /// Loads may overlap, and every one runs: the pairing sheet's Done
+    /// reloads while the sheet's own reload, started before the owner
+    /// allowed the phone, may still be on its way or being cancelled.
+    /// Dropping the newer load left the new phone off the list (Mac UI test
+    /// `testPairAndRevokeDevice`, CI run 48966734928). An answer is shown
+    /// unless a newer answer already is; a failure is shown only when it is
+    /// the newest load's and no newer answer was shown, and only a newer
+    /// answer clears it.
     public func load() async {
-        guard !isLoading else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadsInFlight += 1
         isLoading = true
+        defer {
+            loadsInFlight -= 1
+            isLoading = loadsInFlight > 0
+        }
         do {
-            devices = try await client.devices()
-            hasLoaded = true
-            errorText = nil
+            let fetched = try await client.devices()
+            if generation > appliedGeneration {
+                appliedGeneration = generation
+                devices = fetched
+                hasLoaded = true
+            }
+            if generation > failedGeneration {
+                errorText = nil
+            }
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
+            guard generation == loadGeneration, generation > appliedGeneration else { return }
+            failedGeneration = generation
             errorText = ownerFacingErrorText(for: error)
         }
-        isLoading = false
     }
 
     /// Asks maxd for a fresh pairing code, replacing any earlier one. A

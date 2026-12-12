@@ -32,7 +32,7 @@ struct PairingAPI {
 
     let codeSeconds: TimeInterval
     let confirmSeconds: TimeInterval
-    private let baseURL = URL(string: "http://127.0.0.1:8770")!
+    private let baseURL = E2EHarness.engineURL
     private let token: String
 
     @MainActor

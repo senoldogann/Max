@@ -82,6 +82,7 @@ public struct ActivityScreen: View {
                     }
                 }
                 .disabled(session.isLoading)
+                .accessibilityIdentifier("activity-refresh")
             }
         #endif
         // Reloads on every appearance, not only the first: a row left from an
@@ -109,6 +110,7 @@ public struct ActivityScreen: View {
                 icon: .list, title: localized("No activity yet"),
                 message: localized("What Max does shows up here."), action: nil
             )
+            .accessibilityIdentifier("activity-empty")
         } else {
             if let errorText = session.errorText {
                 MaxInlineError(message: errorText, action: retry)
@@ -167,7 +169,7 @@ private struct ActivityRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint(Text(localized("Opens the approval")))
-            .accessibilityIdentifier("activity-row")
+            .accessibilityIdentifier("activity-row-approval")
         } else {
             Button {
                 onOpenConversation(item.conversationID)

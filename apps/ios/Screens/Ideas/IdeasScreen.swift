@@ -21,6 +21,7 @@ struct IdeasScreen: View {
         MaxScreenScroll(refresh: { await session.load() }) {
             MaxScreenHeader(title: "Ideas") {
                 NewIdeasButton(isRefreshing: session.isRefreshing, action: refresh)
+                    .accessibilityIdentifier("ideas-new")
             }
             if let failure = session.inlineFailure {
                 MaxInlineError(message: failure, action: retry)
@@ -52,6 +53,7 @@ struct IdeasScreen: View {
                     refresh()
                 }
             )
+            .accessibilityIdentifier("ideas-empty")
         } else {
             rows
         }
@@ -126,10 +128,12 @@ struct IdeaRow: View {
         .contextMenu {
             Button(action: onHide) { Text("Hide") }
                 .disabled(isDisabled)
+                .accessibilityIdentifier("idea-hide")
         }
         .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
         .accessibilityHint(Text("Opens the chat with this idea"))
         .accessibilityAction(named: Text("Hide"), onHide)
+        .accessibilityIdentifier("idea-row")
     }
 }
 

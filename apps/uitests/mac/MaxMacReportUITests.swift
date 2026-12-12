@@ -1,17 +1,20 @@
 import XCTest
 
 /// Mac problem-report flow (task 170) against a real local maxd:
-/// Help → Sorun Bildir…, type a note, Send, and the test maxd
+/// Help → Report a Problem…, type a note, Send, and the test maxd
 /// stores it. The stored note is asserted through the shared
 /// `ReportStore` helper, the same one the iPhone report test uses.
 /// Runs in the shared chat phase: the note is unique per run, so
 /// no phase of its own is needed. See `apps/uitests/README.md`.
 final class MaxMacReportUITests: XCTestCase {
 
-    /// The system Help menu's Turkish title, and the `tr` value of
-    /// "Report a Problem…" in the Mac String Catalog.
-    private static let helpMenu = "Yardım"
-    private static let reportItem = "Sorun Bildir…"
+    /// What macOS exposes as a menu item's identifier: its action selector,
+    /// never the SwiftUI `.accessibilityIdentifier` (CI run 48937101004).
+    /// Help is the menu bar item holding AppKit's standard `showHelp:`, and
+    /// "Report a Problem…" (`ReportProblemMenuItem`) is the one SwiftUI
+    /// command in it, `menuAction:`.
+    private static let showHelpAction = "showHelp:"
+    private static let commandAction = "menuAction:"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -26,18 +29,24 @@ final class MaxMacReportUITests: XCTestCase {
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
 
-        let help = app.menuBars.menuBarItems[Self.helpMenu].firstMatch
+        let help = app.menuBarItems
+            .containing(.menuItem, identifier: Self.showHelpAction)
+            .firstMatch
         XCTAssertTrue(
             help.waitForExistence(timeout: 10),
-            "no Help menu. Accessibility tree:\n\(app.debugDescription)"
+            "no menu bar item holds '\(Self.showHelpAction)'. Accessibility tree:\n\(app.debugDescription)"
+        )
+        // Exactly one: a second custom Help item must fail here, not get
+        // clicked in place of the report item.
+        let commands = help.menuItems.matching(identifier: Self.commandAction)
+        XCTAssertEqual(
+            commands.count, 1,
+            "Help should hold exactly one custom item, Report a Problem…. "
+                + "Accessibility tree:\n\(help.debugDescription)"
         )
         E2EHarness.activate(help)
-        let item = app.menuItems[Self.reportItem].firstMatch
-        XCTAssertTrue(
-            item.waitForExistence(timeout: 10),
-            "Help has no '\(Self.reportItem)' item. "
-                + "Accessibility tree:\n\(app.debugDescription)"
-        )
+        let item = commands.firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), "the Help menu did not open")
         E2EHarness.activate(item)
 
         let noteField = app.descendants(matching: .any)["report-note-field"]

@@ -102,6 +102,7 @@ struct ProfileSheet: View {
             CircleIconButton(icon: .close, label: String(localized: "Close the profile"), diameter: 44) {
                 dismiss()
             }
+            .accessibilityIdentifier("profile-close")
             Spacer()
             avatar
             Spacer()

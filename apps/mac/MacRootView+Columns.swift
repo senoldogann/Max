@@ -101,6 +101,7 @@ extension MacRootView {
         }
         .keyboardShortcut("i", modifiers: [.command, .option])
         .help(showInspector ? "Hide panel" : "Show panel")
+        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
         .badge(approvalNotifier.pendingCount)
     }
 

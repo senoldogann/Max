@@ -9,7 +9,7 @@ import XCTest
 /// Guarded by phase: approvals run only with `MAX_E2E_APPROVALS=1` --
 /// allow and deny on a fresh maxd with a long window
 /// (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), expire on its own maxd with the
-/// short one (`12`), so a late card cannot race the expiry (task 114).
+/// short one (`30`), so a late card cannot race the expiry (task 114).
 /// Offline runs as a prime test (`MAX_E2E_OFFLINE_PRIME=1`), then
 /// run-ui-tests.sh kills maxd through its pid file and runs the read-only
 /// test (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
@@ -24,20 +24,16 @@ import XCTest
 /// phase every test here skips. See `apps/uitests/README.md`.
 final class MaxMacApprovalUITests: XCTestCase {
 
-    /// Turkish labels, each the `tr` value of a shipped MaxKit string.
-    private enum Label {
-        /// Approval card title: the browser_use_control question for the
-        /// fixture, worded by MaxKit in Turkish.
-        static let cardTitle = "Max, “Send reply” kontrolünü mail.example üzerinde kullansın mı?"
-        /// Approval card allow button, "Allow".
-        static let allow = "İzin ver"
-        /// Approval card deny button, "Deny".
-        static let deny = "Reddet"
-        /// Composer mic button when idle, "Record a voice message".
-        static let record = "Sesli mesaj kaydet"
-        /// Read-only history line, MaxKit "Can’t reach Max on your Mac. …".
-        static let notReachable = "Max’e ulaşılamıyor"
+    /// The card's buttons, so the chat card is never confused with the
+    /// Approvals inspector's row for the same approval.
+    private enum Card {
+        static let allow = E2EHarness.ID.approvalCardAllow
+        static let deny = E2EHarness.ID.approvalCardDeny
     }
+
+    /// What the fixture's browser_use_control question names: the control
+    /// and the site, the arguments the card title is worded from.
+    private static let cardTitleParts = ["Send reply", "mail.example"]
 
     /// The fixture's allowed text; the denied text is its counterpart.
     private static let allowedText = "İzin verildi, devam ediyorum."
@@ -54,7 +50,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        decide(Label.allow, in: app)
+        decide(Card.allow, in: app)
         assertText(Self.allowedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app).exists,
@@ -73,11 +69,11 @@ final class MaxMacApprovalUITests: XCTestCase {
         let queued = app.descendants(matching: .any)["chat-message-queued"].firstMatch
         XCTAssertTrue(queued.waitForExistence(timeout: 8))
         XCTAssertTrue(E2EHarness.transcriptElement(containingLabel: "Second message", in: app).exists)
-        decide(Label.allow, in: app)
+        decide(Card.allow, in: app)
         assertText(Self.allowedText, in: app, timeout: 8)
         awaitApprovalCard(in: app)
         XCTAssertTrue(queued.waitForNonExistence(timeout: 8))
-        decide(Label.deny, in: app)
+        decide(Card.deny, in: app)
         assertText(Self.deniedText, in: app, timeout: 8)
         let first = E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app)
         let second = E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app)
@@ -91,7 +87,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        decide(Label.deny, in: app)
+        decide(Card.deny, in: app)
         assertText(Self.deniedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app).exists,
@@ -99,21 +95,21 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
     }
 
-    /// Expire: nobody answers within the phase's 12 s approval timeout;
+    /// Expire: nobody answers within the phase's 30 s approval timeout;
     /// the card's buttons go away and the run ends as denied. A long
-    /// window in this phase fails the test here, not 25 s later.
+    /// window in this phase fails the test here and within a minute.
     @MainActor
     func testApprovalExpireEndsRunAsDenied() async throws {
         let app = try await launchAskRiskyChat()
         requireExpireWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        assertText(Self.deniedText, in: app, timeout: 25)
+        assertText(Self.deniedText, in: app, timeout: expiryWait())
         // The card may still be leaving when the denied text lands.
-        for label in [Label.allow, Label.deny] {
+        for button in [Card.allow, Card.deny] {
             XCTAssertTrue(
-                app.buttons[label].waitForNonExistence(timeout: 5),
-                "card still offers '\(label)' after expiry. Accessibility tree:\n\(app.debugDescription)"
+                app.buttons[button].waitForNonExistence(timeout: 5),
+                "card still offers '\(button)' after expiry. Accessibility tree:\n\(app.debugDescription)"
             )
         }
     }
@@ -129,7 +125,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         // The mic control returns only when the run ended and the cache
         // was written, so the relaunch has history to show.
         XCTAssertTrue(
-            app.buttons[Label.record].waitForExistence(timeout: 15),
+            app.buttons[E2EHarness.ID.record].waitForExistence(timeout: 15),
             "run did not finish before going offline"
         )
         app.terminate()
@@ -142,14 +138,12 @@ final class MaxMacApprovalUITests: XCTestCase {
     func testOfflineHistoryIsReadOnly() throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
-        // The not-reachable caption carries its text as the value only. No
-        // sidebar row in this phase can contain it, so the value match is safe.
-        let notReachable = app.staticTexts
-            .matching(NSPredicate(format: "value CONTAINS %@", Label.notReachable)).firstMatch
+        let notReachable = E2EHarness.notReachableElement(in: app)
         XCTAssertTrue(
             notReachable.waitForExistence(timeout: 25),
-            "'\(Label.notReachable)' did not appear. Accessibility tree:\n\(app.debugDescription)"
+            "the not-reachable line did not appear. Accessibility tree:\n\(app.debugDescription)"
         )
+        E2EHarness.assertSaysNotReachable(notReachable)
         assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
         let composer = E2EHarness.composer(in: app)
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing offline")
@@ -177,7 +171,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         // The mic control returns only when the run ended, so the chat
         // is idle when maxd is killed.
         XCTAssertTrue(
-            app.buttons[Label.record].waitForExistence(timeout: 15),
+            app.buttons[E2EHarness.ID.record].waitForExistence(timeout: 15),
             "run did not finish before going offline"
         )
         // Signal run-ui-tests.sh to kill maxd, then the watch's lost
@@ -192,15 +186,12 @@ final class MaxMacApprovalUITests: XCTestCase {
         let (_, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         XCTAssertTrue((200..<300).contains(status), "signal listener answered \(status)")
-        // The caption carries its text as the value only (see the
-        // read-only test); no sidebar row in this phase can hold it,
-        // so the value match is safe.
-        let notReachable = app.staticTexts
-            .matching(NSPredicate(format: "value CONTAINS %@", Label.notReachable)).firstMatch
+        let notReachable = E2EHarness.notReachableElement(in: app)
         XCTAssertTrue(
             notReachable.waitForExistence(timeout: 10),
-            "'\(Label.notReachable)' did not appear within 10 s of the signal. Accessibility tree:\n\(app.debugDescription)"
+            "the not-reachable line did not appear within 10 s of the signal. Accessibility tree:\n\(app.debugDescription)"
         )
+        E2EHarness.assertSaysNotReachable(notReachable)
         XCTAssertLessThan(
             Date().timeIntervalSince(signalled), 10,
             "not-reachable line appeared later than 10 s after the signal"
@@ -251,8 +242,17 @@ final class MaxMacApprovalUITests: XCTestCase {
         XCTAssertLessThanOrEqual(
             window, 30,
             "the expire phase needs the short approval window, not \(window) s; "
-                + "run-ui-tests.sh sets 12 s"
+                + "run-ui-tests.sh sets 30 s"
         )
+    }
+
+    /// How long the denied text may take once the card showed: the whole
+    /// approval window, then room for a slow runner to draw the text. A
+    /// by-hand run has no window to read and waits as long as the phase.
+    /// Never more than the phase's 30 s: a failed XCTAssert does not stop
+    /// an async test, so a mis-wired long window must not be waited out.
+    private func expiryWait() -> TimeInterval {
+        min(approvalWindow() ?? 30, 30) + 25
     }
 
     /// The data directory, or a skip when this phase is not the test's.
@@ -283,17 +283,18 @@ final class MaxMacApprovalUITests: XCTestCase {
         let composer = E2EHarness.composer(in: app)
         E2EHarness.activate(composer)
         composer.typeText(text)
-        let send = app.buttons[E2EHarness.Label.send]
+        let send = app.buttons[E2EHarness.ID.send]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
     }
 
-    /// The approval card the fixture's approval step raises.
+    /// The approval card the fixture's approval step raises, titled with
+    /// the fixture's control and site.
     @MainActor
     private func awaitApprovalCard(in app: XCUIApplication) {
-        assertText(Label.cardTitle, in: app, timeout: 15)
-        XCTAssertTrue(app.buttons[Label.allow].waitForExistence(timeout: 5), "no Allow button")
-        XCTAssertTrue(app.buttons[Label.deny].waitForExistence(timeout: 5), "no Deny button")
+        E2EHarness.assertApprovalCardTitle(naming: Self.cardTitleParts, in: app)
+        XCTAssertTrue(app.buttons[Card.allow].waitForExistence(timeout: 5), "no Allow button")
+        XCTAssertTrue(app.buttons[Card.deny].waitForExistence(timeout: 5), "no Deny button")
     }
 
     /// An element whose label contains `text` appears within `timeout`.
@@ -306,21 +307,20 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
     }
 
-    /// Clicks the card's `label` button once it can take the click; the
-    /// card may still be animating in when its buttons first exist. The
-    /// Approvals inspector, left open by the ask-first switch, lists the same
-    /// approval with its own Allow and Deny buttons; the chat column comes
-    /// first in the accessibility tree, so the first match is the card's.
+    /// Clicks the card's `identifier` button once it can take the click;
+    /// the card may still be animating in when its buttons first exist.
+    /// The Approvals inspector, left open by the ask-first switch, lists
+    /// the same approval with its own buttons under other identifiers.
     @MainActor
-    private func decide(_ label: String, in app: XCUIApplication) {
-        let button = app.buttons[label].firstMatch
+    private func decide(_ identifier: String, in app: XCUIApplication) {
+        let button = app.buttons[identifier].firstMatch
         let hittable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"),
             object: button
         )
         XCTAssertEqual(
             XCTWaiter().wait(for: [hittable], timeout: 5), .completed,
-            "'\(label)' never became clickable. Accessibility tree:\n\(app.debugDescription)"
+            "'\(identifier)' never became clickable. Accessibility tree:\n\(app.debugDescription)"
         )
         E2EHarness.activate(button)
     }

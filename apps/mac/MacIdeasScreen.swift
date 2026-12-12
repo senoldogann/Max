@@ -43,6 +43,7 @@ struct MacIdeasScreen: View {
                 Task { await session.refresh() }
             }
             .help("Ask Max for new ideas")
+            .accessibilityIdentifier("ideas-new")
             .disabled(session.isRefreshing || session.isLoading)
         }
         .task {
@@ -68,6 +69,7 @@ struct MacIdeasScreen: View {
                 message: "Max suggests ideas from your goals. Click New ideas to get some now.",
                 action: nil
             )
+            .accessibilityIdentifier("ideas-empty")
         } else {
             ForEach(session.ideas) { idea in
                 MacIdeaRow(
@@ -124,9 +126,11 @@ private struct MacIdeaRow: View {
         .contextMenu {
             Button("Hide", action: onHide)
                 .disabled(isBusy)
+                .accessibilityIdentifier("idea-hide")
         }
         .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
         .accessibilityHint(Text("Opens the chat with this idea"))
         .accessibilityAction(named: Text("Hide"), onHide)
+        .accessibilityIdentifier("idea-row")
     }
 }
