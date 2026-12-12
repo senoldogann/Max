@@ -93,6 +93,7 @@ class RunLauncher:
             limits.scheduled_concurrency, self._launch_scheduled, self._paused
         )
         self._closing = False
+        self._pushes: set[asyncio.Task[None]] = set()
         self._stopping_all = 0
         self._blocked_logged: set[tuple[str, str]] = set()
 
@@ -142,18 +143,32 @@ class RunLauncher:
         toward the failure rule nor push. The cancelled run task
         cannot finalize, so nothing counts twice. An owner stop
         (``interrupted``) never reaches here.
+
+        Only the streak is part of ending the run, so only it is awaited:
+        the push runs in its own tracked task and must not delay a stop
+        that joined the timeout, and shutdown cancels it instead of
+        waiting out the network. It still goes out at most once, and
+        only when the timeout won, because only that finalization
+        reaches here.
         """
         schedule_failures = await asyncio.to_thread(
             record_schedule_outcome, self.settings.database_path, run, event, False
         )
         notify = self._broker.notify
-        if notify is not None:
+        if notify is None:
+            return
+
+        async def push() -> None:
             try:
                 await notify.run_ended(run, event, "", True, schedule_failures)
             except Exception as error:
                 logger.warning(
                     "push_hook_failed", extra={"error": type(error).__name__}, exc_info=True
                 )
+
+        task = asyncio.create_task(push())
+        self._pushes.add(task)
+        task.add_done_callback(self._pushes.discard)
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run and return the stopped ids, oldest first.
@@ -431,15 +446,26 @@ class RunLauncher:
         # Wait for the finalization instead, so shutdown returns only
         # after the terminal state is durable. Cancelling a firing
         # watchdog abandons only the watchdog: its finalization is
-        # shielded and gathered here directly.
-        finalizing = self._stopper.finalizing()
-        active = (
-            *(task for run_id, task in self._run_tasks.items() if run_id not in finalizing),
-            *self._watchdogs.active(),
-        )
-        for task in active:
+        # shielded and gathered here directly. A stop that arrives after
+        # this list was taken starts a finalization of its own, so keep
+        # gathering until none is active; its queue advance is paused
+        # while closing, so nothing new starts. Timeout pushes are
+        # cancelled, never waited out.
+        while True:
+            finalizing = self._stopper.finalizing()
+            active = (
+                *(task for run_id, task in self._run_tasks.items() if run_id not in finalizing),
+                *self._watchdogs.active(),
+            )
+            for task in active:
+                task.cancel()
+            await asyncio.gather(*active, *self._stopper.active(), return_exceptions=True)
+            if not self._stopper.active():
+                break
+        pushes = tuple(self._pushes)
+        for task in pushes:
             task.cancel()
-        await asyncio.gather(*active, *self._stopper.active(), return_exceptions=True)
+        await asyncio.gather(*pushes, return_exceptions=True)
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here
         # so engine shutdown never leaves it held. Their later run_ended

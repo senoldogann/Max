@@ -1,6 +1,7 @@
 """Task 183: migration 15, folded search, summaries and the SSE wake-up."""
 
 import asyncio
+import logging
 import sqlite3
 import threading
 from pathlib import Path
@@ -218,3 +219,23 @@ def test_a_cancelled_run_waits_for_its_delta_commit(
 
     asyncio.run(scenario())
     assert [event.type for event in runs.list_events(run.id, 0)] == ["text_delta", "error"]
+
+
+def test_a_dropped_event_log_names_its_type_not_its_content(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 349 review: a dropped tool_result must be diagnosable by type."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    chat = ConversationStore(path).create_conversation(None)
+    runs = RunStore(path)
+    run = runs.create_run(chat.id)
+    assert runs.try_end_run(run.id, Error("interrupted", "Stopped."))
+
+    with caplog.at_level(logging.WARNING, logger="maxd.api.run_execute"):
+        asyncio.run(persist_event(runs, run.id, TextDelta("secret words")))
+
+    records = [r for r in caplog.records if r.getMessage() == "run_event_dropped_after_terminal"]
+    assert len(records) == 1
+    assert records[0].__dict__["event_type"] == "text_delta"
+    assert "secret words" not in caplog.text

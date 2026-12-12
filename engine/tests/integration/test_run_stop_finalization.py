@@ -12,6 +12,7 @@ sleeps, so each interleaving is the one named.
 import asyncio
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -28,7 +29,11 @@ from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.goals import ScheduleStore
 from support.run_stop import (
     AppendGate,
+    GetRunGate,
     HeldProvider,
+    TryEndGate,
+    WatchdogGate,
+    WatchdogLog,
     entered,
     run_events,
     stop_launcher,
@@ -46,8 +51,8 @@ def test_cancelled_stop_still_ends_the_run_and_advances_the_queue(tmp_path: Path
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
-        provider = HeldProvider({"first"}, hold_cancel=True)
-        launcher = stop_launcher(settings, provider, stop_limits())
+        provider = HeldProvider({"first"}, False, True)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
             first = launcher.interactive(chat.id, "first", None)
@@ -79,13 +84,29 @@ def test_cancelled_stop_still_ends_the_run_and_advances_the_queue(tmp_path: Path
 
 
 def test_overlapping_stops_join_one_finalization(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
-    """Finding 6: three stops while an event write is pending cancel once."""
+    """Finding 6: three stops while an event write is pending cancel once.
+
+    The write is held until every stop has had its chance to cancel: on
+    main each stop read the run itself and cancelled again, so the second
+    cancel cut the run's cleanup short and the delta landed after the
+    terminal event. A two-thread executor makes that order deterministic
+    without sleeps: the held write occupies one thread, so every other
+    store call queues first-in-first-out on the second, and a sentinel
+    queued after the stops entered runs only once each stop's own read
+    has run. Joined stops never read the run, so the count tells the two
+    designs apart and the held write is released at the matching point:
+    after the terminal write on main, at once when the stops joined.
+    """
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
-        provider = HeldProvider({"first"}, pending_delta=True)
+        provider = HeldProvider({"first"}, True, False)
         gate = AppendGate(monkeypatch)
-        launcher = stop_launcher(settings, provider, stop_limits())
+        reads = GetRunGate(monkeypatch, False)
+        terminal = TryEndGate(monkeypatch, None, 0)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        executor = ThreadPoolExecutor(max_workers=2)
+        asyncio.get_running_loop().set_default_executor(executor)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
             run_id = launcher.interactive(chat.id, "first", None)
@@ -95,23 +116,30 @@ def test_overlapping_stops_join_one_finalization(tmp_path: Path, monkeypatch: Mo
 
             stops = [asyncio.create_task(launcher.stop(run_id)) for _ in range(3)]
             await entered()
+            await asyncio.to_thread(lambda: None)
+            if reads.calls == 3:
+                # Main: every stop read the run and cancels it again; let
+                # the terminal write commit before the delta may land.
+                await terminal.wait_committed()
             gate.release.set()
             outcomes = await asyncio.wait_for(asyncio.gather(*stops), HANG_GUARD_SECONDS)
 
-            # Joined callers share the first caller's outcome; a stop that
-            # arrives after the finalization still reports ``finished``.
-            assert outcomes == ["stopped", "stopped", "stopped"]
-            assert run_task.cancelling() == 1
             assert run_events(settings, run_id) == [
                 ("text_delta", None),
                 ("error", "interrupted"),
             ]
+            # Joined callers share the first caller's outcome; a stop that
+            # arrives after the finalization still reports ``finished``.
+            assert outcomes == ["stopped", "stopped", "stopped"]
+            assert run_task.cancelling() == 1
             assert await launcher.stop(run_id) == "finished"
             assert await launcher.stop("missing") == "unknown"
         finally:
             gate.release.set()
+            terminal.release.set()
             provider.release_all()
             await launcher.close()
+            executor.shutdown(wait=False)
 
     asyncio.run(scenario())
 
@@ -119,12 +147,18 @@ def test_overlapping_stops_join_one_finalization(tmp_path: Path, monkeypatch: Mo
 def test_stop_racing_a_natural_finish_reports_finished(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
-    """The run's own terminal event wins; the stop adds no second one."""
+    """The run's own terminal event wins; the stop adds no second one.
+
+    The stop cancels the run task while its finished reply is being saved,
+    so the cancelled task never advances the queue itself: whoever cancels
+    the task owns the advance, and the queued message still runs.
+    """
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
-        provider = HeldProvider({"first"})
-        launcher = stop_launcher(settings, provider, stop_limits())
+        provider = HeldProvider({"first"}, False, False)
+        reads = GetRunGate(monkeypatch, True)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         finalize_started = threading.Event()
         finalize_release = threading.Event()
         finalize_done = threading.Event()
@@ -158,38 +192,38 @@ def test_stop_racing_a_natural_finish_reports_finished(
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
             run_id = launcher.interactive(chat.id, "first", None)
-            assert run_id is not None
+            second = launcher.interactive(chat.id, "second", None)
+            assert run_id is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             provider.release("first")
             assert await asyncio.to_thread(finalize_started.wait, HANG_GUARD_SECONDS)
 
             stop = asyncio.create_task(launcher.stop(run_id))
-            assert await asyncio.to_thread(end_started.wait, HANG_GUARD_SECONDS)
+            # The finalization has read the run and cancels its task while
+            # the finished reply is still being saved; only then may the
+            # save commit. The terminal write follows the cancelled task.
+            assert await asyncio.to_thread(reads.entered.wait, HANG_GUARD_SECONDS)
+            reads.release.set()
+            await entered()
             finalize_release.set()
             assert await asyncio.to_thread(finalize_done.wait, HANG_GUARD_SECONDS)
+            assert await asyncio.to_thread(end_started.wait, HANG_GUARD_SECONDS)
             end_release.set()
 
             assert await asyncio.wait_for(stop, HANG_GUARD_SECONDS) == "finished"
             assert run_events(settings, run_id) == [("text_delta", None), ("done", None)]
+            await asyncio.wait_for(provider.completed("second").wait(), HANG_GUARD_SECONDS)
+            await asyncio.gather(*launcher.tasks, return_exceptions=True)
+            assert provider.prompts == ["first", "second"]
+            assert run_events(settings, second)[-1] == ("done", None)
         finally:
+            reads.release.set()
             finalize_release.set()
             end_release.set()
             provider.release_all()
             await launcher.close()
 
     asyncio.run(scenario())
-
-
-class _WatchdogLog(logging.Handler):
-    """Sets an event when a watchdog fires, before it joins the finalization."""
-
-    def __init__(self) -> None:
-        super().__init__(level=logging.WARNING)
-        self.fired = asyncio.Event()
-
-    def emit(self, record: logging.LogRecord) -> None:
-        if record.getMessage() == "run_timed_out":
-            self.fired.set()
 
 
 @pytest.mark.parametrize("kind", ["chat", "scheduled"])
@@ -207,11 +241,12 @@ def test_watchdog_and_owner_stop_overlap_first_caller_wins(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         prompt = "first" if kind == "chat" else "check inbox"
-        provider = HeldProvider({prompt}, pending_delta=True)
+        provider = HeldProvider({prompt}, True, False)
         gate = AppendGate(monkeypatch)
-        limits = stop_limits(chat=0.5) if kind == "chat" else stop_limits(scheduled=0.5)
-        launcher = stop_launcher(settings, provider, limits)
-        watchdog_log = _WatchdogLog()
+        limits = stop_limits(0.53125, 60) if kind == "chat" else stop_limits(60, 0.53125)
+        launcher = stop_launcher(settings, provider, limits, None)
+        watchdog = WatchdogGate(monkeypatch, 0.53125)
+        watchdog_log = WatchdogLog()
         logger = logging.getLogger("maxd.api.run_watchdogs")
         logger.addHandler(watchdog_log)
         schedule_id: str | None = None
@@ -237,8 +272,10 @@ def test_watchdog_and_owner_stop_overlap_first_caller_wins(
             if owner_first:
                 stop = asyncio.create_task(launcher.stop(run_id))
                 await entered()
+                watchdog.release.set()
                 await asyncio.wait_for(watchdog_log.fired.wait(), HANG_GUARD_SECONDS)
             else:
+                watchdog.release.set()
                 await asyncio.wait_for(watchdog_log.fired.wait(), HANG_GUARD_SECONDS)
                 stop = asyncio.create_task(launcher.stop(run_id))
                 await entered()
@@ -253,6 +290,7 @@ def test_watchdog_and_owner_stop_overlap_first_caller_wins(
                 assert schedule is not None
                 assert schedule.consecutive_failures == (0 if owner_first else 1)
         finally:
+            watchdog.release.set()
             logger.removeHandler(watchdog_log)
             gate.release.set()
             provider.release_all()
@@ -266,9 +304,9 @@ def test_stop_all_joins_a_concurrent_stop(tmp_path: Path, monkeypatch: MonkeyPat
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
-        provider = HeldProvider({"first"}, pending_delta=True)
+        provider = HeldProvider({"first"}, True, False)
         gate = AppendGate(monkeypatch)
-        launcher = stop_launcher(settings, provider, stop_limits())
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
             run_id = launcher.interactive(chat.id, "first", None)
@@ -300,9 +338,9 @@ def test_close_waits_for_a_finalization_in_flight(tmp_path: Path, monkeypatch: M
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
-        provider = HeldProvider({"first"}, pending_delta=True)
+        provider = HeldProvider({"first"}, True, False)
         gate = AppendGate(monkeypatch)
-        launcher = stop_launcher(settings, provider, stop_limits())
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         closed = False
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
@@ -78,6 +79,15 @@ class RunStopper:
         the provider stream, which kills the provider child process, and
         the tool token is revoked as the run unwinds. A user Stop and the
         watchdog share this path; only the terminal event differs.
+
+        Whoever cancels the run task owns the queue advance: a cancelled
+        task's done callback skips it, so once this finalization has
+        awaited a task it advances the conversation whatever the terminal
+        write returned. A second advance is safe, because claiming the
+        next message refuses while another run of the conversation is
+        running. A queued run with no task can still start while its
+        terminal write is in flight, so the task is looked up again after
+        the write and cancelled then, before this stop reports.
         """
         run_store = RunStore(self._database_path)
         run = await asyncio.to_thread(run_store.get_run, run_id)
@@ -87,17 +97,49 @@ class RunStopper:
             return "finished"
         task = self._run_task(run_id)
         if task is not None:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            await self._cancel_and_wait(task)
         else:
             # No live task to run the tab hook: close the run's tab here.
             self._close_tab(run_id)
-        if await asyncio.to_thread(run_store.try_end_run, run_id, event):
+        ended = await self._try_end(run_store, run_id, event)
+        started = self._run_task(run_id) if task is None else None
+        if started is not None:
+            await self._cancel_and_wait(started)
+        if ended or task is not None or started is not None:
             self._advance(run.conversation_id)
-            if event.code == "timed_out" and run.schedule_id is not None:
-                await self._timed_out_schedule(run, event)
-            return "stopped"
-        return "finished"
+        if not ended:
+            return "finished"
+        if event.code == "timed_out" and run.schedule_id is not None:
+            await self._timed_out_schedule(run, event)
+        return "stopped"
+
+    async def _cancel_and_wait(self, task: asyncio.Task[None]) -> None:
+        """Cancel ``task`` unless a cancellation is already in flight.
+
+        Shutdown may have cancelled it before this stop arrived; a second
+        cancel could land inside its cleanup while a write is pending.
+        """
+        if task.cancelling() == 0:
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def _try_end(self, run_store: RunStore, run_id: str, event: Error) -> bool:
+        """Write the terminal event, retrying a store error once.
+
+        A run left ``running`` with no task blocks its queue until a
+        restart, so a transient store error gets one more try, as
+        ``interrupt_crashed_run`` does. A second failure raises: the
+        caller sees it, the failure is logged, and a later stop retries
+        the whole finalization.
+        """
+        try:
+            return await asyncio.to_thread(run_store.try_end_run, run_id, event)
+        except (sqlite3.Error, OSError) as error:
+            logger.warning(
+                "run_stop_terminal_retry",
+                extra={"run_id": run_id, "error_type": type(error).__name__},
+            )
+        return await asyncio.to_thread(run_store.try_end_run, run_id, event)
 
     def _done(self, run_id: str, finalization: asyncio.Task[StopOutcome]) -> None:
         if self._finalizations.get(run_id) is finalization:
