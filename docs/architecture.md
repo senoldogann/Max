@@ -381,6 +381,11 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   chat, the schedule's zone for a scheduled run, and the Mac's locale (`NSLocale`, cached by Foundation, so a
   change needs a maxd restart). A zone that cannot be read fails the run with an `unavailable` error that says
   why, rather than a guess.
+  A daily-rhythm line in the block tells the model to fit the reply to that hour (early morning
+  brief, midday plain, evening wrap-up, late night short and quiet) without announcing it or assuming from
+  the clock alone that the owner is awake, asleep or working. Tone scenarios (filler, preaching,
+  over-asking) are pinned by `tests/support/tone.py`: scripted-provider tests prove the checker catches
+  the bad shapes, and the same scenarios marked `live` grade the real provider's replies.
   The agent edits them through two tools and tells the owner when it changes SOUL.md; the first SOUL.md change
   in a run also sends a `soul_changed` push with a fixed title and none of the file's text. `memory_append` adds
   one bullet to MEMORY.md. When the owner corrects Max, or a run fails through Max's own mistake, the prompt has
