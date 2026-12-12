@@ -18,6 +18,7 @@ ActivityActionKind = Literal[
     "used_mac",
     "read_goals",
     "updated_goals",
+    "read_memory",
     "updated_memory",
     "replied",
 ]
@@ -32,12 +33,22 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_find": "browsed_web",
     "browser_act": "browsed_web",
     "browser_check": "browsed_web",
+    "browser_screenshot": "browsed_web",
+    "browser_upload": "browsed_web",
     "desktop_look": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
+    "goal_create": "updated_goals",
     "goal_update_progress": "updated_goals",
+    "schedule_list": "read_goals",
+    "schedule_create": "updated_goals",
+    "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
+    "calendar_events": "used_mac",
+    "reminders_list": "used_mac",
+    # Cards are part of the answer itself, so a run that shows them replied.
+    "present_items": "replied",
 }
 
 

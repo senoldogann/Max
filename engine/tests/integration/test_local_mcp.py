@@ -22,6 +22,7 @@ from mcp.client.streamable_http import streamable_http_client
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -33,7 +34,9 @@ from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from support.gates import FullAutoGate
+from support.mcp_client import mcp_http_client
 from support.turns import owner_text
+from support.waits import HANG_GUARD_SECONDS
 
 _PAGE = """<!doctype html><h1>Max fixture heading</h1>
 <button onclick="document.querySelector('h1').textContent='Max fixture clicked'">Change</button>"""
@@ -58,9 +61,13 @@ class _RecordingGate:
 
 def _make_mcp(tmp_path: Path, gate: Gate) -> LocalMcp:
     browser = BrowserService(
-        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+        None,
+        HANDOFF_KEEP_SECONDS,
     )
-    return LocalMcp(browser, BrowserTools(browser, gate).registry(), RunTokens())
+    registry = BrowserTools(browser, gate).registry()
+    files = BrowserFileTools(browser, gate, tmp_path).registry()
+    return LocalMcp(browser, registry.combined(files), RunTokens())
 
 
 def _app(settings: Settings, mcp: LocalMcp, provider: Provider) -> FastAPI:
@@ -82,7 +89,7 @@ async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
     server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
     task = asyncio.create_task(server.serve(sockets=[listener]))
     try:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not server.started:
                 if task.done():
                     await task
@@ -106,6 +113,8 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
         "browser_find",
         "browser_act",
         "browser_check",
+        "browser_screenshot",
+        "browser_upload",
     }
     navigated = await client.call_tool("browser_navigate", {"url": url})
     assert not navigated.isError
@@ -132,6 +141,11 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
     assert len(images) == 1
     assert images[0].mimeType == "image/jpeg"
     assert base64.b64decode(images[0].data)[:2] == b"\xff\xd8"
+    shot = await client.call_tool("browser_screenshot", {})
+    assert not shot.isError
+    [png] = [item for item in shot.content if isinstance(item, types.ImageContent)]
+    assert png.mimeType == "image/png"
+    assert base64.b64decode(png.data)[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 async def _integration(tmp_path: Path) -> None:
@@ -145,7 +159,7 @@ async def _integration(tmp_path: Path) -> None:
         token = mcp.tokens.mint(RunContext("fixture", "full_auto", None))
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)):
-            async with httpx.AsyncClient(trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=HANG_GUARD_SECONDS, trust_env=False) as client:
                 phone = DeviceTokenStore(Settings(data_dir=tmp_path).database_path)
                 device_token = phone.create_device_token("fixture phone")
                 rejected = await client.post(
@@ -163,16 +177,14 @@ async def _integration(tmp_path: Path) -> None:
                 )
                 assert wrong_host.status_code == 421
             async with (
-                httpx.AsyncClient(
-                    headers={"Authorization": f"Bearer {token}"}, trust_env=False
-                ) as authorized,
+                mcp_http_client(token) as authorized,
                 streamable_http_client(endpoint, http_client=authorized) as (read, write, _),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
                 await _browser_calls(session, site + "/fixture", gate)
             mcp.tokens.revoke(token)
-            async with httpx.AsyncClient(trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=HANG_GUARD_SECONDS, trust_env=False) as client:
                 rejected = await client.post(endpoint, headers={"Authorization": f"Bearer {token}"})
                 assert rejected.status_code == 401
 
@@ -223,7 +235,7 @@ class _Overlap:
         self.entered.add(run.run_id)
         if len(self.entered) == 2:
             self.simultaneous.set()
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await self.simultaneous.wait()
         return ToolResult(json.dumps([run.run_id, run.approval_mode, run.schedule_id]), False)
 
@@ -238,9 +250,7 @@ class _McpProvider:
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         async with (
-            httpx.AsyncClient(
-                headers={"Authorization": f"Bearer {mcp.token}"}, trust_env=False
-            ) as authorized,
+            mcp_http_client(mcp.token) as authorized,
             streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
             ClientSession(read, write) as session,
         ):
@@ -303,7 +313,9 @@ async def _concurrent_runs(tmp_path: Path) -> None:
         )
     )
     mcp = LocalMcp(
-        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        ),
         registry,
         RunTokens(),
     )
@@ -314,10 +326,11 @@ async def _concurrent_runs(tmp_path: Path) -> None:
         token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
         async with (
             _serve(listener, app),
-            asyncio.timeout(10),
+            asyncio.timeout(HANG_GUARD_SECONDS),
             httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{settings.port}",
                 headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                timeout=HANG_GUARD_SECONDS,
                 trust_env=False,
             ) as client,
         ):
@@ -360,7 +373,9 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         )
     )
     mcp = LocalMcp(
-        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        ),
         registry,
         RunTokens(),
     )
@@ -408,7 +423,7 @@ def test_live_claude_tolerates_eleven_minute_wait(tmp_path: Path) -> None:
         [_CLAUDE, "auth", "status"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     if status.returncode != 0:

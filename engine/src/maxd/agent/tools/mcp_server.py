@@ -15,12 +15,15 @@ from starlette.types import Receive, Scope, Send
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools.registry import JsonObject, ToolRegistry
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.browser.service import BrowserService
 
 MCP_PATH = "/mcp"
 MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
+#: Tools that draw something for the owner. They must run alone in a model
+#: step, so a card never shows results another running tool has not returned.
+ITEM_TOOLS = frozenset({"present_items", "ask_owner"})
 
 
 class LocalMcp:
@@ -49,11 +52,23 @@ class LocalMcp:
                     ],
                     isError=True,
                 )
-            result = await registry.call(run, name, cast(JsonObject, arguments))
+            # Count this call so an item tool can tell whether another tool is
+            # still running in the same model step (the drawn-too-early rule).
+            alongside = run.activity.begin()
+            try:
+                result = (
+                    ToolResult("draw it from the results", True)
+                    if name in ITEM_TOOLS and alongside
+                    else await registry.call(run, name, cast(JsonObject, arguments))
+                )
+            finally:
+                run.activity.end()
             content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
             content.extend(
                 types.ImageContent(
-                    type="image", data=base64.b64encode(image).decode(), mimeType="image/jpeg"
+                    type="image",
+                    data=base64.b64encode(image.data).decode(),
+                    mimeType=image.mime_type,
                 )
                 for image in result.images
             )

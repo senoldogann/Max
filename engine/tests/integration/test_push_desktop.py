@@ -18,6 +18,7 @@ import pytest
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.desktop.service import DesktopError
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -32,6 +33,7 @@ from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -135,6 +137,7 @@ def _build(
         RUN_LIMITS,
         SystemClock().now,
         None,
+        disabled_keep_awake(),
     )
     return _Fixture(settings, sender, notifier, launcher, schedules)
 
@@ -153,7 +156,7 @@ async def _settle(fixture: _Fixture) -> None:
 
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):

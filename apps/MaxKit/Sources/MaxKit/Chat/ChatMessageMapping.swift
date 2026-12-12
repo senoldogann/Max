@@ -4,7 +4,6 @@ import Foundation
 
 /// A message from maxd that the chat cannot show.
 public enum ChatMappingError: Error, Equatable {
-    case unknownRole(String)
     case invalidID(String)
     case invalidDate(String)
 }
@@ -12,7 +11,6 @@ public enum ChatMappingError: Error, Equatable {
 extension ChatMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .unknownRole(let role): return String(localized: "Unknown message role: \(role).", bundle: .module)
         case .invalidID(let id): return String(localized: "Invalid message id: \(id).", bundle: .module)
         case .invalidDate(let text): return String(localized: "Invalid message date: \(text).", bundle: .module)
         }
@@ -27,15 +25,29 @@ public func chatMessage(from message: MessageOut) throws -> ChatMessage {
 
 public func chatMessage(from message: MessageOut, locale: Locale) throws -> ChatMessage {
     let role: ChatMessage.Role
+    let rawRole: String?
     switch message.role {
-    case "user": role = .owner
-    case "assistant": role = .assistant
-    default: throw ChatMappingError.unknownRole(message.role)
+    case "user": role = .owner; rawRole = nil
+    case "assistant": role = .assistant; rawRole = nil
+    default:
+        // Whatever the role, the message came from the engine, not the
+        // owner, so it shows on the assistant side with its text. The
+        // raw role stays on the model for a newer app to render.
+        role = .assistant
+        rawRole = message.role
     }
+    // Cards are drawn only from the envelope this build knows; anything else
+    // (or a newer schema) leaves the reply as its text, which says it all.
+    let cards = cardLists(from: message)
+    // An unknown kind has no words of its own, so the stored text reads
+    // instead of an empty line.
+    let kindText = (message.textKind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
+    let storedText = kindText ?? message.text
+    let text = cards.isEmpty ? storedText : textWithoutCardFallback(storedText, cardLists: cards)
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
         role: role,
-        text: message.textKind?.text(locale: locale) ?? message.text,
+        text: text,
         date: try isoDate(message.createdAt),
         failure: message.failure.map { runErrorText(for: $0, locale: locale) }
     )
@@ -47,6 +59,8 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     }
     mapped.runID = message.runID
     mapped.runState = message.runState
+    mapped.rawRole = rawRole
+    mapped.cardLists = cards
     return mapped
 }
 

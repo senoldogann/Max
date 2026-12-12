@@ -20,6 +20,7 @@ from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.desktop.keep_awake import system_keep_awake
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
@@ -170,6 +171,7 @@ def _build_launcher(
         RUN_LIMITS,
         clock.now,
         browser,
+        system_keep_awake(),
     )
     return approval_broker, launcher
 
@@ -226,6 +228,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        browser.owner_control,
     )
 
 

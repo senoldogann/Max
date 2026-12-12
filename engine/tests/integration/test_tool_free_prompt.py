@@ -10,6 +10,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RUN_LIMITS
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.schedules.scheduler import SystemClock
@@ -17,6 +18,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _desktop_ready() -> None:
@@ -43,11 +45,19 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
     async def scenario() -> None:
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
         launcher = RunLauncher(
-            settings, provider, _desktop_ready, access, broker, RUN_LIMITS, SystemClock().now, None
+            settings,
+            provider,
+            _desktop_ready,
+            access,
+            broker,
+            RUN_LIMITS,
+            SystemClock().now,
+            None,
+            disabled_keep_awake(),
         )
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not provider.prompts or launcher.tasks:
                 await asyncio.sleep(0.01)
         await launcher.close()

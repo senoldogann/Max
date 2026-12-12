@@ -53,6 +53,11 @@ final class PushRegistrar: NSObject {
     private static let categoryID = "APPROVAL"
     private static let allowActionID = "APPROVAL_ALLOW"
     private static let denyActionID = "APPROVAL_DENY"
+    /// The categories maxd puts in `aps.category` for a finished and a
+    /// blocked run. Neither has actions: their placeholder hides the
+    /// reply and the usage message on the lock screen.
+    private static let finishedCategoryID = "RUN_FINISHED"
+    private static let blockedCategoryID = "RUN_BLOCKED"
     /// Set once the owner has answered the explanation row either way, so
     /// it never nags. The system's own answer stands after that.
     private static let askedKey = "pushPermissionAsked"
@@ -81,7 +86,25 @@ final class PushRegistrar: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let finishedCategory = UNNotificationCategory(
+            identifier: Self.finishedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(
+                localized: "Max finished a task for you"
+            ),
+            options: []
+        )
+        let blockedCategory = UNNotificationCategory(
+            identifier: Self.blockedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(
+                localized: "Max can’t start right now"
+            ),
+            options: []
+        )
+        center.setNotificationCategories([category, finishedCategory, blockedCategory])
     }
 
     /// The connection to decide approvals and store the token through.
@@ -203,7 +226,9 @@ final class PushRegistrar: NSObject {
     /// logged, never retried blindly against a possibly decided approval.
     /// An allow from a device with a proof key asks for Face ID when maxd
     /// answers 403 `needs_device_proof`; a deny never does. A failed or
-    /// cancelled proof leaves the approval pending and opens Approvals.
+    /// cancelled proof, or a 403 `needs_device_key` (this phone has no key
+    /// while another device has one), leaves the approval pending and opens
+    /// Approvals, where allowing again shows the hint.
     private func decide(id: String, allow: Bool) async {
         guard let client else {
             queuedDecisions.append((id: id, allow: allow))

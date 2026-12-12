@@ -5,6 +5,7 @@ owner's front app. Only a focus step activates, and the owner's app comes
 back when that step's batch ends.
 """
 
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -82,20 +83,33 @@ def _on_screen(frontmost: _Frontmost, *apps: _App) -> None:
         app.screen = frontmost
 
 
-def _driver(monkeypatch: pytest.MonkeyPatch, apps: list[_App], front: _App | None) -> MacDriver:
-    driver = MacDriver()
+class _NoWindowAX:
+    """Fake AX: the target has no focused window (task 226)."""
+
+    def AXUIElementCopyAttributeValue(
+        self, element: object, name: str, options: object
+    ) -> tuple[int, None]:
+        return -25212, None  # kAXErrorNoValue
+
+
+def _driver(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, apps: list[_App], front: _App | None
+) -> MacDriver:
+    driver = MacDriver(tmp_path)
     frontmost = _Frontmost(front)
     monkeypatch.setattr(
-        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass(apps), frontmost)
+        driver,
+        "_interfaces",
+        lambda: (_NoWindowAX(), None, None, _WorkspaceClass(apps), frontmost),
     )
     return driver
 
 
 def test_a_click_reaches_a_background_app_without_activating_anything(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
-    driver = _driver(monkeypatch, [editor], other)
+    driver = _driver(monkeypatch, tmp_path, [editor], other)
     node = AxNode("AXButton", 42, title="Send")
     monkeypatch.setattr(driver, "_pid", 7)
     monkeypatch.setattr(driver, "_elements", {42: (object(), node)})
@@ -127,8 +141,10 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
     assert driver.restore_focus() is None
 
 
-def test_a_target_that_quit_is_reported_as_changed(monkeypatch: pytest.MonkeyPatch) -> None:
-    driver = _driver(monkeypatch, [], _App("test.other", pid=9))
+def test_a_target_that_quit_is_reported_as_changed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    driver = _driver(monkeypatch, tmp_path, [], _App("test.other", pid=9))
     monkeypatch.setattr(driver, "_pid", 7)
     with pytest.raises(DesktopError, match="changed while waiting"):
         driver.prepare(
@@ -138,12 +154,16 @@ def test_a_target_that_quit_is_reported_as_changed(monkeypatch: pytest.MonkeyPat
         )
 
 
-def test_a_focus_step_puts_the_owners_app_back(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_focus_step_puts_the_owners_app_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
     frontmost = _Frontmost(editor)
-    driver = MacDriver()
+    driver = MacDriver(tmp_path)
     monkeypatch.setattr(
-        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+        driver,
+        "_interfaces",
+        lambda: (_NoWindowAX(), None, None, _WorkspaceClass([other]), frontmost),
     )
 
     _on_screen(frontmost, editor, other)
@@ -160,12 +180,16 @@ def test_a_focus_step_puts_the_owners_app_back(monkeypatch: pytest.MonkeyPatch) 
     assert driver.restore_focus() is None
 
 
-def test_a_restore_that_cannot_activate_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_restore_that_cannot_activate_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     editor, other = _App("test.editor", pid=7, activates=False), _App("test.other", pid=9)
     frontmost = _Frontmost(editor)
-    driver = MacDriver()
+    driver = MacDriver(tmp_path)
     monkeypatch.setattr(
-        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+        driver,
+        "_interfaces",
+        lambda: (_NoWindowAX(), None, None, _WorkspaceClass([other]), frontmost),
     )
 
     _on_screen(frontmost, editor, other)
@@ -176,18 +200,20 @@ def test_a_restore_that_cannot_activate_is_reported(monkeypatch: pytest.MonkeyPa
     assert editor.activated == 1
 
 
-def test_focus_stays_where_the_owner_put_it(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_focus_stays_where_the_owner_put_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     editor, other, third = (
         _App("test.editor", pid=7),
         _App("test.other", pid=9),
         _App("test.third", pid=11),
     )
     frontmost = _Frontmost(editor)
-    driver = MacDriver()
+    driver = MacDriver(tmp_path)
     monkeypatch.setattr(
         driver,
         "_interfaces",
-        lambda: (None, None, None, _WorkspaceClass([other]), frontmost),
+        lambda: (_NoWindowAX(), None, None, _WorkspaceClass([other]), frontmost),
     )
 
     _on_screen(frontmost, other)
@@ -200,14 +226,16 @@ def test_focus_stays_where_the_owner_put_it(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_a_focus_macos_never_shows_fails_and_restores_nothing(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
     # The activation call returns success, but the owner's app stays in front.
     frontmost = _Frontmost(editor)
-    driver = MacDriver()
+    driver = MacDriver(tmp_path)
     monkeypatch.setattr(
-        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+        driver,
+        "_interfaces",
+        lambda: (_NoWindowAX(), None, None, _WorkspaceClass([other]), frontmost),
     )
     monkeypatch.setattr("maxd.desktop.mac.FOCUS_SETTLE_SECONDS", 0.05)
     monkeypatch.setattr("maxd.desktop.mac.FOCUS_POLL_SECONDS", 0.005)
@@ -220,12 +248,16 @@ def test_a_focus_macos_never_shows_fails_and_restores_nothing(
     assert editor.activated == 0
 
 
-def test_a_restore_macos_never_shows_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_restore_macos_never_shows_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     editor, other = _App("test.editor", pid=7), _App("test.other", pid=9)
     frontmost = _Frontmost(editor)
-    driver = MacDriver()
+    driver = MacDriver(tmp_path)
     monkeypatch.setattr(
-        driver, "_interfaces", lambda: (None, None, None, _WorkspaceClass([other]), frontmost)
+        driver,
+        "_interfaces",
+        lambda: (_NoWindowAX(), None, None, _WorkspaceClass([other]), frontmost),
     )
     monkeypatch.setattr("maxd.desktop.mac.FOCUS_SETTLE_SECONDS", 0.05)
     monkeypatch.setattr("maxd.desktop.mac.FOCUS_POLL_SECONDS", 0.005)

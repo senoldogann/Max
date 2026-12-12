@@ -25,6 +25,10 @@ RunErrorDetailKind = Literal[
     "allow_accessibility",
     "allow_screen_recording",
     "quota",
+    "timed_out_chat",
+    "timed_out_scheduled",
+    "timed_out_tidy",
+    "timed_out_text_job",
 ]
 _ACCESSIBILITY_MESSAGE = (
     "Allow Accessibility for Max in System Settings → Privacy & Security → Accessibility."
@@ -33,6 +37,15 @@ _SCREEN_RECORDING_MESSAGE = (
     "Allow Screen Recording for Max in "
     "System Settings → Privacy & Security → Screen & System Audio Recording."
 )
+#: The watchdog's fixed ``timed_out`` text per run kind
+#: (``maxd.api.run_limits.timed_out_message``), so the apps can word the
+#: timeout by kind instead of calling every run a scheduled one.
+_TIMED_OUT: dict[str, RunErrorDetailKind] = {
+    "Timed out: the reply did not finish within 30 minutes.": "timed_out_chat",
+    "Timed out: the scheduled run did not finish within 30 minutes.": "timed_out_scheduled",
+    "Timed out: the memory tidy run did not finish within 5 minutes.": "timed_out_tidy",
+    "Timed out: the job did not finish within 5 minutes.": "timed_out_text_job",
+}
 _DESKTOP: dict[str, RunErrorDetailKind] = {
     "Unlock the Mac before using desktop controls.": "desktop_locked",
     "Wake the Mac display before using desktop controls.": "display_asleep",
@@ -75,5 +88,7 @@ def error_detail(code: str, message: str, resets_at: int | None) -> RunErrorDeta
             configured_provider=match[2],
         )
     if code == "unavailable" and (kind := _DESKTOP.get(message)) is not None:
+        return RunErrorDetail(kind=kind, required_provider=None, configured_provider=None)
+    if code == "timed_out" and (kind := _TIMED_OUT.get(message)) is not None:
         return RunErrorDetail(kind=kind, required_provider=None, configured_provider=None)
     return None

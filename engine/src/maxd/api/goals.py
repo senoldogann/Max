@@ -165,7 +165,7 @@ async def _apply_schedule_patch(
     proof: DeviceProof | None,
     clock: Clock,
 ) -> ScheduleOut | None:
-    """Apply a schedule PATCH, proving a loosening; maps failures."""
+    """Apply a schedule PATCH, proving a Full Auto change; maps failures."""
     try:
         return await _change(
             changed,
@@ -179,7 +179,7 @@ async def _apply_schedule_patch(
             status_code=403,
             detail={
                 "code": "needs_device_proof",
-                "error": "Loosening this schedule needs proof on this device.",
+                "error": "Changing this Full Auto schedule needs proof on this device.",
             },
         ) from None
     except ValueError:

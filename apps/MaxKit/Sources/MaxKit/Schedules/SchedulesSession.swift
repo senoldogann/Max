@@ -1,20 +1,20 @@
 import Foundation
 import Observation
 
-/// The Schedules screen's schedules and goals: loads both, creates a
-/// schedule, pauses or resumes one, and deletes one.
+/// The Schedules screen's schedules: loads them, creates or edits one,
+/// pauses or resumes one, and deletes one.
 ///
 /// A thin adapter over `MaxClient`: the row words are the pure
-/// `scheduleSubtitle` and `scheduleGlyph` functions.
+/// `scheduleWhenText`, `scheduleStatusText` and `scheduleGlyph` functions,
+/// and the editor's bodies come from the pure `ScheduleDraft`.
 @MainActor
 @Observable
 public final class SchedulesSession {
     public private(set) var schedules: [Schedule] = []
-    public private(set) var goals: [Goal] = []
     public private(set) var isLoading = false
     public private(set) var failure: String?
-    /// The create sheet's own error, kept apart from the list's `failure`
-    /// so a refused create does not stay on the list after Cancel.
+    /// The editor sheet's own error, kept apart from the list's `failure`
+    /// so a refused create or edit does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
 
     /// When the last fetch succeeded; a failed one leaves it, so the next
@@ -31,17 +31,13 @@ public final class SchedulesSession {
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
     }
 
-    /// Loads the schedules and the goals their rows name. A second load
-    /// while one is running is ignored.
+    /// Loads the schedules. A second load while one is running is ignored.
     public func load() async {
         guard !isLoading else { return }
         isLoading = true
         failure = nil
         do {
-            async let loadedSchedules = client.listSchedules()
-            async let loadedGoals = client.listGoals()
-            schedules = try await loadedSchedules
-            goals = try await loadedGoals
+            schedules = try await client.listSchedules()
             loadedAt = .now
         } catch {
             failure = scheduleErrorMessage(for: error)
@@ -101,7 +97,7 @@ public final class SchedulesSession {
         }
     }
 
-    /// Clears the create sheet's error when the sheet closes.
+    /// Clears the editor sheet's error when the sheet closes.
     public func clearSheetFailure() {
         sheetFailure = nil
     }
@@ -163,6 +159,73 @@ public final class SchedulesSession {
         }
     }
 
+    /// Edits a schedule. A content edit (prompt, kind, cron, run_at,
+    /// timezone) to a schedule that is or becomes Full Auto is signed
+    /// over the merged spec first (task 278), and a bare loosening
+    /// signs the mode switch, exactly as maxd asks; disabling,
+    /// lowering to Ask Risky and Ask Risky edits send no proof. The
+    /// mode is never silently downgraded: a refused or cancelled
+    /// proof leaves the schedule as it was and lands in `sheetFailure`,
+    /// under the editor that sent it. Returns true when the edit was saved.
+    public func update(_ schedule: Schedule, patch: SchedulePatch) async -> Bool {
+        sheetFailure = nil
+        let merged = mergedScheduleContent(schedule, patch)
+        do {
+            let updated: Schedule
+            if merged.approvalMode == .fullAuto, merged.contentChanged {
+                updated = try await proofFlow.loosening(
+                    target: .editedSchedule(
+                        id: schedule.id, prompt: merged.prompt, kind: merged.kind.rawValue,
+                        cron: merged.cron, runAt: merged.runAt, timezone: merged.timezone,
+                        approvalMode: merged.approvalMode.rawValue
+                    ),
+                    purpose: .scheduleEdit,
+                    old: schedule.approvalMode.rawValue,
+                    new: merged.approvalMode.rawValue,
+                    revision: nil,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Save this schedule to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.updateSchedule(id: schedule.id, patch, proof: proof)
+                    }
+                )
+            } else if approvalModeIsLoosening(
+                from: schedule.approvalMode, to: merged.approvalMode
+            ) {
+                updated = try await proofFlow.loosening(
+                    target: .schedule(id: schedule.id),
+                    purpose: .scheduleMode,
+                    old: schedule.approvalMode.rawValue,
+                    new: merged.approvalMode.rawValue,
+                    revision: nil,
+                    reason: String(
+                        localized: LocalizedStringResource(
+                            "Allow this schedule to run risky actions without asking",
+                            bundle: .module
+                        )
+                    ),
+                    send: { [client] proof in
+                        try await client.updateSchedule(id: schedule.id, patch, proof: proof)
+                    }
+                )
+            } else {
+                updated = try await client.updateSchedule(id: schedule.id, patch, proof: nil)
+            }
+            replace(updated)
+            return true
+        } catch {
+            sheetFailure =
+                error is DeviceProofFailure
+                ? looseningFailureText(for: error, locale: .current)
+                : scheduleErrorMessage(for: error)
+            return false
+        }
+    }
+
     /// Deletes a schedule through `deleteSchedule`. Returns true when it
     /// was deleted.
     public func delete(_ schedule: Schedule) async -> Bool {
@@ -180,5 +243,59 @@ public final class SchedulesSession {
     private func replace(_ updated: Schedule) {
         guard let index = schedules.firstIndex(where: { $0.id == updated.id }) else { return }
         schedules[index] = updated
+    }
+}
+
+/// The content one patch would store, merged over the schedule, and
+/// whether it changes what runs or when: the fields maxd binds a
+/// Full Auto edit proof to (task 278). Prompt and cron compare as
+/// maxd stores them (trimmed, whitespace-collapsed) and `runAt` as
+/// an instant, so re-saving the same content asks for no proof.
+struct MergedScheduleContent {
+    var prompt: String
+    var kind: ScheduleKind
+    var cron: String?
+    var runAt: String?
+    var timezone: String
+    var approvalMode: ApprovalMode
+    var contentChanged: Bool
+}
+
+func mergedScheduleContent(_ schedule: Schedule, _ patch: SchedulePatch)
+    -> MergedScheduleContent
+{
+    let prompt = patch.prompt ?? schedule.prompt
+    let kind = patch.kind ?? schedule.kind
+    // A kind switch clears the other kind's field, as the patch sends it.
+    let cron = kind == .once ? nil : patch.cron ?? schedule.cron
+    let runAt = kind == .cron ? nil : patch.runAt ?? schedule.runAt
+    let timezone = patch.timezone ?? schedule.timezone
+    let sameRunAt: Bool
+    if let runAt, let stored = schedule.runAt,
+        let new = parseISO8601Date(runAt), let old = parseISO8601Date(stored)
+    {
+        sameRunAt = new == old
+    } else {
+        sameRunAt = runAt == schedule.runAt
+    }
+    let contentChanged =
+        prompt.trimmingCharacters(in: scheduleSpecWhitespace) != schedule.prompt
+        || kind != schedule.kind
+        || collapsedCron(cron) != collapsedCron(schedule.cron)
+        || !sameRunAt
+        || timezone != schedule.timezone
+    return MergedScheduleContent(
+        prompt: prompt, kind: kind, cron: cron, runAt: runAt, timezone: timezone,
+        approvalMode: patch.approvalMode ?? schedule.approvalMode,
+        contentChanged: contentChanged
+    )
+}
+
+private func collapsedCron(_ cron: String?) -> String? {
+    cron.map { value in
+        value.unicodeScalars
+            .split(whereSeparator: { scheduleCronWhitespace.contains($0) })
+            .map { String($0) }
+            .joined(separator: " ")
     }
 }

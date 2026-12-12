@@ -358,6 +358,11 @@ class Settings:
         return self.data_dir / "maxd.sqlite3"
 
     @property
+    def runs_dir(self) -> Path:
+        """Each run's own files, such as its browser downloads and screenshots."""
+        return self.data_dir / "runs"
+
+    @property
     def chrome_profile_dir(self) -> Path:
         """User data directory of Max's own Chrome profile."""
         return self.data_dir / "chrome-profile"

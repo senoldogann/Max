@@ -11,6 +11,10 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
+#: The categories the apps register so the lock screen hides a finished
+#: run's reply and a blocked run's message behind a placeholder.
+FINISHED_CATEGORY = "RUN_FINISHED"
+BLOCKED_CATEGORY = "RUN_BLOCKED"
 
 #: Localization keys for the fixed titles. The apps look them up in their
 #: string catalog, so the engine never ships an English title to the screen.
@@ -95,7 +99,7 @@ def finished_payload(
     else:
         alert["body"] = _body(summary)
     return {
-        "aps": _aps(alert, None),
+        "aps": _aps(alert, FINISHED_CATEGORY),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -110,7 +114,11 @@ def blocked_payload(run_id: str, message: str, resets_at: int | None) -> JsonObj
     instead of reading the English timestamp inside ``message``.
     """
     alert: JsonObject = {"title-loc-key": BLOCKED_TITLE_KEY, "body": _body(message)}
-    payload: JsonObject = {"aps": _aps(alert, None), "kind": KIND_RUN_BLOCKED, "run_id": run_id}
+    payload: JsonObject = {
+        "aps": _aps(alert, BLOCKED_CATEGORY),
+        "kind": KIND_RUN_BLOCKED,
+        "run_id": run_id,
+    }
     if resets_at is not None:
         payload["resets_at"] = resets_at
     return payload

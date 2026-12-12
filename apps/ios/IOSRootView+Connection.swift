@@ -128,14 +128,23 @@ extension IOSRootView {
         if let draft, !draft.isEmpty {
             chatSession?.restoreDraft(draft, dictated: dictated)
         }
+        // The drawer may still be open across the reconnect, and it now
+        // reads a fresh, empty list: fill it instead of making the owner
+        // close and open the drawer.
+        await reloadDrawerIfOpen()
         return false
     }
 
     /// Moves a live chat that lost maxd to the offline state: the other tabs
     /// show why they have nothing, and the chat keeps its session, so the
     /// draft and the transcript survive the move.
+    ///
+    /// The side chat list is kept too. It holds the outcome of work that
+    /// was in flight when the connection dropped, such as a delete that
+    /// failed: that error lands on the list the drawer still reads, instead
+    /// of on an object nothing shows any more. The drawer hides the rows
+    /// itself while the Mac is out of reach.
     func switchToOffline(session: ChatSession, reason: String) {
-        sideChatList = nil
         goalsSession = nil
         feedSession = nil
         ideasSession = nil

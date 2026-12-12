@@ -13,26 +13,38 @@ saw is withheld (task 203).
 
 import secrets
 from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from playwright.async_api import FileChooser
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckOutcome,
     ChromeSession,
+    DownloadStartedError,
     ElementRef,
     Reading,
     Step,
     StepResult,
     parse_snapshot_refs,
 )
+from maxd.browser.driver.files import Screenshot
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
 from maxd.local_network import is_local_address, is_local_url
 
+#: How long an act or navigation waits for the downloads it started to finish.
+DOWNLOAD_WAIT_SECONDS = 60.0
+#: How long a navigation that became a download waits for the download to show up.
+_DOWNLOAD_START_SECONDS = 5.0
+_DOWNLOADED = "The address started a download instead of opening a page; see the notice above."
+
 _HINTS: dict[str, str] = {
     "stale_ref": "look again and use a ref from the new view",
+    "secret_field": "ask the owner to type it themselves, or use a saved login",
     "target_not_actionable": "look again; the target may have moved, hidden or changed",
     "navigation_timeout": "check the URL, or try navigating again",
     "browser_error": "look again to see the current page",
@@ -142,15 +154,46 @@ class BrowserView:
         }
 
     async def navigate(self, url: str) -> str:
-        """Go to ``url`` and return the full budgeted view of the page there."""
+        """Go to ``url`` and return the full budgeted view of the page there.
+
+        An address that serves a download opens no page: the download is
+        kept in the run's folder and its notice is the result.
+        """
         self._epoch = self.epoch + 1
         self._forget()
+        files = self._session.files
+        before = files.started(self._run_id)
         try:
             await self._session.navigate(self._run_id, url)
             # The gate judged the address asked for, not where it led.
             return await self._full_view(is_local_url(url))
+        except DownloadStartedError:
+            await files.wait_started(self._run_id, before, _DOWNLOAD_START_SECONDS)
+            await files.finish(self._run_id, DOWNLOAD_WAIT_SECONDS)
+            return self._notes(url) + _DOWNLOADED
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
+
+    async def screenshot(self) -> Screenshot:
+        """A PNG of the run's current tab, saved in the run's folder; it never opens a tab."""
+        files = self._session.files
+        png = await self._session.on_page(self._run_id, files.screenshot)
+        return Screenshot(png, files.save_screenshot(self._run_id, png))
+
+    def downloads_dir(self) -> Path:
+        """Where this run's downloads land; it may not exist yet."""
+        return self._session.files.downloads_dir(self._run_id)
+
+    def chooser(self) -> FileChooser | None:
+        """The file chooser a page of this run opened and nobody answered yet."""
+        return self._session.files.chooser(self._run_id)
+
+    async def upload(self, chooser: FileChooser, files: list[Path]) -> None:
+        """Answer ``chooser`` with ``files``, if it is still on the run's current tab."""
+        run_files = self._session.files
+        await self._session.on_page(
+            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page)
+        )
 
     async def look(self) -> str:
         """The full budgeted view of the current page; resets the diff base."""
@@ -217,6 +260,8 @@ class BrowserView:
             return _error_line(error.code, str(error))
         except ValueError as error:
             return f"error [invalid_steps]: {_one_line(str(error))}"
+        # A download a step started is kept before the view, so its notice leads it.
+        await self._session.files.finish(self._run_id, DOWNLOAD_WAIT_SECONDS)
         lines: list[str] = [_outcome_line(step) for step in result.results]
         if any(step.error_code == "approval_target_changed" for step in result.results):
             self._forget()

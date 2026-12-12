@@ -10,10 +10,15 @@ import pytest
 from maxd.api.run_execute import persist_event
 from maxd.approvals.types import ApprovalRequest
 from maxd.providers.base import Error, RunEvent, TextDelta
-from maxd.store import ConversationStore, RunStore, db, search_backfill
+from maxd.store import ConversationStore, RunStore, db, migrations, search_backfill
 from maxd.store.approvals import ApprovalStore
 from maxd.store.run_queue import MessageRun, enqueue
 from maxd.store.run_wake import RunChangeWaiter, notify_run_changed
+from support.waits import HANG_GUARD_SECONDS
+
+#: A fallback poll past the hang guard: a wait that returns before the guard
+#: fires was woken, however long a loaded machine took to deliver the wake.
+_FALLBACK_PAST_GUARD = 10 * HANG_GUARD_SECONDS
 
 
 def _version(path: Path) -> int:
@@ -25,8 +30,8 @@ def test_migration_15_backfills_folded_search_and_indexes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
-    shipped = db.MIGRATIONS
-    monkeypatch.setattr(db, "MIGRATIONS", shipped[:14])
+    shipped = migrations.MIGRATIONS
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:14])
     # One row per batch, so the backfill crosses batch boundaries.
     monkeypatch.setattr(search_backfill, "_BATCH", 1)
     db.initialize_database(path)
@@ -43,10 +48,10 @@ def test_migration_15_backfills_folded_search_and_indexes(
             "INSERT INTO messages (id, conversation_id, role, text, created_at)"
             " VALUES ('m2', 'chat', 'assistant', 'Zebra', '2026-12-11')"
         )
-    monkeypatch.setattr(db, "MIGRATIONS", shipped)
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
 
-    assert _version(path) == len(shipped)  # migration 15 plus any since
+    assert _version(path) == 20
     with sqlite3.connect(path) as connection:
         indexes = {
             row[0]
@@ -145,8 +150,8 @@ def test_append_event_wakes_a_registered_reader(tmp_path: Path) -> None:
         with RunChangeWaiter(path, run.id) as waiter:
             writer = threading.Thread(target=lambda: runs.append_event(run.id, TextDelta("delta")))
             writer.start()
-            # The fallback is far away; only the wake can return this fast.
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            # Only the wake can end this before the guard.
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
             writer.join()
         # A waiter for another run is not woken by this run's change.
         with RunChangeWaiter(path, "other") as waiter:
@@ -170,11 +175,11 @@ def test_approval_cards_wake_the_runs_readers(tmp_path: Path) -> None:
                 ApprovalRequest(run.id, "browser_act", "send", "Send", {}, categories=("send",))
             )
             assert opened is not None
-            # The fallback poll is far away; only the wake returns this fast.
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            # Only the wake can end this before the guard.
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
         with RunChangeWaiter(path, run.id) as waiter:
             approvals.expire(opened.id)
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
 
     asyncio.run(scenario())
 

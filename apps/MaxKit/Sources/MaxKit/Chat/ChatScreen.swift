@@ -13,17 +13,21 @@ public struct ChatScreen: View {
     @Bindable private var session: ChatSession
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
-    @State private var transcriptViewportHeight: CGFloat = 0
-    /// The topmost visible row: the scroll position's identity, so a
-    /// re-layout (an appearance change) keeps that row in view.
-    @State private var topRowID: ChatTimelineRow.ID?
-    /// Whether the owner is reading at the bottom, where a size change
-    /// keeps them and what Max adds scrolls into view; scrolled up, a size
-    /// change keeps the top row instead.
-    @State private var atBottom = true
-    /// The live card's height, which follows the stream's aspect ratio and
-    /// so can change after the card was scrolled into view.
-    @State private var liveCardHeight: CGFloat = 0
+    /// The open drawer hides the composer; it keeps its place so the transcript never moves.
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
+    // The scroll state is internal, not private: the callbacks that write
+    // it live in `ChatScreenScroll.swift`.
+    /// What the scroll callbacks remember: where the owner reads, the
+    /// phase, the drag and the transcript's own glide. Never observed, so
+    /// writing it from a callback never re-runs the body.
+    @State var tracker = ChatScrollTracker()
+    /// The jump circle, copied from the tracker only when it flips.
+    @State var showsJumpToEnd = false
+    /// The bottom while the owner reads there, the top row when they
+    /// scrolled up. The layout reads it, so it changes only at rest and
+    /// on a tap or an opened chat, never from the geometry callback.
+    @State var sizeChangeAnchor: ChatScrollSizeChangeAnchor = .bottom
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
@@ -56,7 +60,9 @@ public struct ChatScreen: View {
                 onMic: { Task { await session.toggleDictation() } },
                 // A second tap while the stop is in flight is ignored by the session.
                 onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
-                isRecording: session.dictation.state == .recording
+                isRecording: session.dictation.state == .recording,
+                focusRequested: session.isComposerFocusRequested,
+                onFocused: { session.composerFocusHandled() }
             )
             .disabled(session.isReadOnly)
             dictationStatus
@@ -141,27 +147,38 @@ public struct ChatScreen: View {
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                timelineStack
-                    .padding(MaxTheme.Spacing.screenMargin)
-                    .readableColumn()
-                    // A short chat sits at the bottom, next to the composer. This is layout, not
-                    // the scroll anchor's alignment role: on macOS that role draws the rows at the
-                    // bottom while clicks still land where they would sit at the top.
-                    .frame(minHeight: transcriptViewportHeight, alignment: .bottom)
-                    .scrollTargetLayout()
+                transcriptContent
             }
             .overlay {
                 if showsChatEmptyState(session.transcript) && !session.isReadOnly {
                     ChatEmptyState(isLoading: session.isLoading)
                 }
             }
-            .scrollPosition(id: $topRowID, anchor: .top)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(sizeChangeAnchor, for: .sizeChanges)
-            .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
-                transcriptViewportHeight = CGFloat(new.containerHeight)
-                atBottom = chatReadsAtBottom(from: old, to: new, wasAtBottom: atBottom)
+            // Inside the composer bar's safe area, so it floats just above the
+            // composer (and the keyboard), centered.
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if showsJumpToEnd {
+                        ChatJumpToEndButton { jumpToEnd(proxy) }
+                            .padding(.bottom, 8)
+                            .transition(.opacity)
+                    }
+                }
+                // Only the circle fades; the transcript itself never animates.
+                .animation(.easeOut(duration: 0.2), value: showsJumpToEnd)
             }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(sizeChangeAnchor.unitPoint, for: .sizeChanges)
+            .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
+                followGeometry(from: old, to: new, proxy: proxy)
+            }
+            .onScrollPhaseChange { _, phase, context in
+                scrollPhaseChanged(to: phase, metrics: ChatScrollMetrics(context.geometry), proxy: proxy)
+            }
+            // Opening a chat, switching to another one or coming back to it
+            // lands at its end, cached or fresh, short or long.
+            .onAppear { landAtEnd(proxy) }
+            .onChange(of: session.openConversationID) { landAtEnd(proxy) }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
             // The transcript scrolls under the top chrome and under the composer; the
@@ -169,34 +186,41 @@ public struct ChatScreen: View {
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
+                    .opacity(isBehindDrawer ? 0 : 1)
+                    .accessibilityHidden(isBehindDrawer)
             }
             // A bubble popping in, the dots starting, the card showing or an approval
-            // appearing all scroll to the one last item, so a bubble that pops in above
+            // appearing all scroll to the content's end, so a bubble that pops in above
             // the live card never pushes the card off screen. Not while text is collected.
             .onChange(of: chatScrollTail(session.transcript)) { old, new in
                 followTail(from: old, to: new, proxy: proxy)
             }
-            // The card renders once its shared model exists, which can land after
-            // the card's turn to show, and its frame takes the stream's aspect
-            // ratio later still; keep its lower edge above the composer each time.
-            .onChange(of: liveCardHeight) { _, height in
-                guard height > 0, atBottom, chatScrollTarget(session.transcript) == .liveBrowserCard
-                else { return }
-                proxy.scrollTo(ChatTimelineRow.ID.liveBrowserCard, anchor: .bottom)
-            }
         }
     }
 
-    /// Scrolls to the transcript's last item when the change calls for it:
-    /// always for the owner's own send, and for Max's additions only when
-    /// the owner reads at the bottom. Only the dots animate in.
-    private func followTail(from old: ChatScrollTail, to new: ChatScrollTail, proxy: ScrollViewProxy) {
-        guard chatScrollFollowsTail(from: old, to: new, atBottom: atBottom), let target = new.target
-        else { return }
-        if chatScrollAnimatesTail(from: old, to: new) {
-            withAnimation { proxy.scrollTo(target, anchor: .bottom) }
-        } else {
-            proxy.scrollTo(target, anchor: .bottom)
+    /// The scrolled content: the rows in the reading column, then the end
+    /// marker every scroll to the bottom aims at.
+    ///
+    /// A short chat sits at the bottom, next to the composer: a clear frame
+    /// one viewport tall stands behind the rows, so the content is at least
+    /// that tall and the rows sit at its bottom. Its height comes from the
+    /// scroll view in the same layout pass, never from state the geometry
+    /// callback writes, so no measured height feeds back into the layout it
+    /// was measured from. This is layout, not the scroll anchor's alignment
+    /// role: on macOS that role draws the rows at the bottom while clicks
+    /// still land where they would sit at the top.
+    private var transcriptContent: some View {
+        ZStack(alignment: .bottom) {
+            Color.clear
+                .containerRelativeFrame(.vertical)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            VStack(spacing: 0) {
+                timelineStack
+                    .padding(MaxTheme.Spacing.screenMargin)
+                    .readableColumn()
+                ChatTranscriptEndMarker()
+            }
         }
     }
 
@@ -258,15 +282,6 @@ public struct ChatScreen: View {
             && !poppedReplyIDs.contains(message.id)
     }
 
-    /// The size-change anchor for where the owner is reading: the bottom
-    /// when they are there, the topmost row when they scrolled up.
-    private var sizeChangeAnchor: UnitPoint {
-        switch chatScrollSizeChangeAnchor(atBottom: atBottom) {
-        case .bottom: .bottom
-        case .top: .top
-        }
-    }
-
     /// The live card as the transcript's last item: the run's browser, while
     /// it is still going. Nothing when the run never browsed, or has ended.
     @ViewBuilder
@@ -278,8 +293,6 @@ public struct ChatScreen: View {
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { liveCardHeight = $0 }
-            .onDisappear { liveCardHeight = 0 }
             .id(ChatTimelineRow.ID.liveBrowserCard)
         }
     }
@@ -292,17 +305,5 @@ public struct ChatScreen: View {
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
         ChatNotice(icon: .alert, iconColor: .destructive, text: text, alignment: alignment)
-    }
-}
-
-extension ChatScrollMetrics {
-    /// The geometry's numbers, copied as SwiftUI reports them.
-    init(_ geometry: ScrollGeometry) {
-        self.init(
-            contentOffsetY: Double(geometry.contentOffset.y),
-            containerHeight: Double(geometry.containerSize.height),
-            contentHeight: Double(geometry.contentSize.height),
-            topInset: Double(geometry.contentInsets.top)
-        )
     }
 }

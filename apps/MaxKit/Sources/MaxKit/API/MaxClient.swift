@@ -38,6 +38,24 @@ private struct ScheduleCreateRequest: Encodable {
     }
 }
 
+/// The patch body: the patch's own fields with the device `proof`
+/// beside them (task 278). Nil sends no field, which is every edit
+/// maxd does not ask proof for.
+private struct SchedulePatchRequest: Encodable {
+    var patch: SchedulePatch
+    var proof: DeviceProof?
+
+    private enum ProofKey: String, CodingKey {
+        case proof
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try patch.encode(to: encoder)
+        var container = encoder.container(keyedBy: ProofKey.self)
+        try container.encodeIfPresent(proof, forKey: .proof)
+    }
+}
+
 private struct ApprovalModeRequest: Encodable {
     var approvalMode: ApprovalMode
     /// Nil sends no field at all: tightening needs no proof.
@@ -165,6 +183,13 @@ public actor MaxClient {
         )
     }
 
+    /// Deletes one conversation and everything that belongs to it. maxd
+    /// answers 204 with no body, 404 for an unknown id, and 409 while the
+    /// chat has a queued or running run.
+    public func deleteConversation(id: String) async throws {
+        try await performVoid(.delete, path: "v1/conversations/\(id)")
+    }
+
     /// One conversation as the list shows it, with its approval mode, even
     /// before it has a message. maxd answers 404 for an unknown id.
     public func conversation(id: String) async throws -> ConversationOut {
@@ -221,8 +246,9 @@ public actor MaxClient {
     /// Allows or denies one pending approval, carrying the device
     /// `proof` when maxd requires one (task 215). maxd answers 403
     /// `needs_device_proof` when this device has a proof key and the
-    /// proof is missing or invalid, and 409 when the approval is no
-    /// longer pending or its run has ended.
+    /// proof is missing or invalid, 403 `needs_device_key` for an allow
+    /// from a paired device with no key while another device has one,
+    /// and 409 when the approval is no longer pending or its run has ended.
     public func decideApproval(
         id: String, allow: Bool, proof: DeviceProof?
     ) async throws -> Approval {
@@ -269,7 +295,19 @@ public actor MaxClient {
     }
 
     public func updateSchedule(id: String, _ patch: SchedulePatch) async throws -> Schedule {
-        try await perform(.patch, path: "v1/schedules/\(id)", body: patch)
+        try await updateSchedule(id: id, patch, proof: nil)
+    }
+
+    /// Updates a schedule, carrying the device `proof` a Full Auto
+    /// content edit or loosening needs (task 278); maxd answers 403
+    /// `needs_device_proof` without a valid one. Nil sends no field.
+    public func updateSchedule(
+        id: String, _ patch: SchedulePatch, proof: DeviceProof?
+    ) async throws -> Schedule {
+        try await perform(
+            .patch, path: "v1/schedules/\(id)",
+            body: SchedulePatchRequest(patch: patch, proof: proof)
+        )
     }
 
     /// Deletes a schedule. maxd answers 204 with no body.
@@ -310,13 +348,6 @@ public actor MaxClient {
     public func refreshIdeas() async throws -> String {
         let created: CreatedRun = try await perform(.post, path: "v1/ideas/refresh", query: [])
         return created.runID
-    }
-
-    /// Accepts one idea: a chat idea starts its conversation, a schedule
-    /// idea is saved disabled with `ask_risky`. maxd answers 404 for an
-    /// unknown id.
-    public func acceptIdea(id: String) async throws -> AcceptedIdea {
-        try await perform(.post, path: "v1/ideas/\(id)/accept", query: [])
     }
 
     /// Dismisses one idea. maxd answers 204 with no body, and 404 for an

@@ -1,0 +1,73 @@
+# Max architecture: agent and approvals
+
+- **Runs and the loop:** with the Claude subscription, `claude -p --output-format stream-json` owns the loop and
+  calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs
+  inside those MCP handlers. maxd runs no tool loop of its own: `opencode-go` is chat only, and an API provider
+  with a maxd-owned loop is **planned**. Tool schemas are defined once in Python.
+  The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
+  The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
+  searches use it instead of a search engine in Max's browser, and its call reaches the run events as
+  `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
+  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search,
+  and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
+  Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
+  The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+- **Approval gate:** two modes per conversation and per schedule, under the owner's
+  permission policy (see [Permissions](../permissions.md)). The gate reads the policy on
+  every check: an explicit Ask or Block applies in every mode, Full Auto included,
+  while Inherit follows the mode. Block refuses without asking; Ask pauses for a
+  decision.
+  `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
+  or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
+  fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text
+  and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
+  operates system security prompts (macOS blocks most of that anyway).
+  Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
+  its own temporary MCP token in its environment; Max keeps only the token's hash and revokes it before
+  recording the terminal event, including when a run fails or is cancelled. Tool handlers receive the verified
+  context from the HTTP request. Interactive runs freeze the conversation's mode when they start; risky actions
+  in `ask_risky` wait up to ten minutes for one paired-device decision. Denying or timing out prevents other
+  risky attempts in that run. Approval summaries quote the resolved target and leave typed contents out.
+  Pending approvals expire when the run stops or on engine recovery. A scheduled `ask_risky` run asks the same
+  way: it stays in flight, its activity row reads "Waiting for your approval" with the schedule's name and
+  carries the approval's id, so the apps open the Approvals panel on that approval from the row, and it
+  continues or fails once the owner decides. When the approval resolves, the same row becomes the run's
+  finish row and drops the id. The row's `detail` keeps the English sentence for older clients. `state`
+  says what the row is: `waiting` while the approval is pending, `running` while the run is still in
+  flight, then `finished`, `failed` or `interrupted` once the run ends. Running rows come only with
+  `include_running=true`, because an app that predates the state fails to decode the whole feed on one;
+  without it the feed lists finished runs and waiting scheduled runs as before. A running row covers
+  every queued or running run, chat or scheduled; its `detail` names the tools the run has used so far,
+  its `actions` stay empty until it uses one, and a chat run waiting on an approval carries its id.
+  `approval_summary` carries the raw approval summary without the prefix, so the apps format their own
+  localized "Waiting for your approval: …" around it; the other rows carry no summary; `detail` retains
+  tool names or legacy English error text for older clients.
+  The apps localize known run codes in Activity, Feed, streamed replies and stored history; only an
+  unknown code displays the engine's diagnostic. Optional `error_detail` supplies stable context for
+  owner stop, daemon restart, schedule-provider mismatch and desktop readiness; a `quota` error
+  carries `resets_at`, the epoch second its usage window resets, so the apps word the reset time
+  in the owner's language and time zone instead of parsing the English message. Engine-owned Activity
+  titles use an optional `engine_title_kind` so older apps can still read the original `title_kind`. `title_kind` says what a row's `title` is: the run's prompt, or
+  one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
+  restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
+  their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
+  A row without its `title_kind` still fails to decode; a `title_kind` the
+  apps do not know reads as unknown and shows the row's title as it arrived
+  (see Versions).
+- **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read
+  at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
+  values. The engine speaks one JSON object per invocation over stdin/stdout (see
+  `engine/src/maxd/vault/protocol.py`); values never appear in argv or in any log line.
+  Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
+  and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
+- **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
+  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
+  APNs environment of its build with its push token, so
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  window, and only for runs the owner can open; when the provider said when the window resets, the blocked
+  push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
+  row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
+  first failure after a success pushes once, the rest of the streak stays silent, and the tenth switches the
+  schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
+  excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
+  own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.

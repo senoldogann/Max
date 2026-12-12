@@ -5,6 +5,7 @@ to Max in its own window, so Max being frontmost brings the target forward
 for the input, and the batch's focus restore puts Max back.
 """
 
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -68,20 +69,31 @@ class _WorkspaceClass:
         return _Workspace(self.apps)
 
 
+class _NoWindowAX:
+    """Fake AX: the target has no focused window (task 226)."""
+
+    def AXUIElementCopyAttributeValue(
+        self, element: object, name: str, options: object
+    ) -> tuple[int, None]:
+        return -25212, None  # kAXErrorNoValue
+
+
 class _Desk:
     """Max (pid 5) and Notes (pid 7) running, with Max in front."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, notes_comes_forward: bool) -> None:
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, notes_comes_forward: bool
+    ) -> None:
         self.screen = _Frontmost()
         self.max = _App(_MAX, 5, self.screen, True)
         self.notes = _App(_NOTES, 7, self.screen, notes_comes_forward)
         self.screen.front = self.max
         self.node = AxNode("AXButton", 42, title="New Note")
         self.clicks: list[tuple[int, str | None]] = []
-        self.driver = MacDriver()
+        self.driver = MacDriver(tmp_path)
         workspace = _WorkspaceClass([self.max, self.notes])
         monkeypatch.setattr(
-            self.driver, "_interfaces", lambda: (None, None, None, workspace, self.screen)
+            self.driver, "_interfaces", lambda: (_NoWindowAX(), None, None, workspace, self.screen)
         )
         monkeypatch.setattr(self.driver, "_pid", 7)
         monkeypatch.setattr(self.driver, "_elements", {42: (object(), self.node)})
@@ -108,9 +120,9 @@ def _click() -> Step:
 
 
 def test_max_in_front_brings_the_target_forward_then_max_back(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    desk = _Desk(monkeypatch, True)
+    desk = _Desk(monkeypatch, tmp_path, True)
     prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click())
     prepared.act()
 
@@ -125,11 +137,11 @@ def test_max_in_front_brings_the_target_forward_then_max_back(
 
 
 def test_input_approved_in_max_window_runs_after_max_came_forward(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Looked and prepared while Notes was in front; the owner then answered
     # the approval card in Max's window, so Max is in front at input time.
-    desk = _Desk(monkeypatch, True)
+    desk = _Desk(monkeypatch, tmp_path, True)
     desk.screen.front = desk.notes
     prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click())
     desk.screen.front = desk.max
@@ -139,17 +151,19 @@ def test_input_approved_in_max_window_runs_after_max_came_forward(
     assert desk.driver.restore_focus() == _MAX
 
 
-def test_a_focus_step_from_max_window_puts_max_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    desk = _Desk(monkeypatch, True)
+def test_a_focus_step_from_max_window_puts_max_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    desk = _Desk(monkeypatch, tmp_path, True)
     desk.driver.focus(_NOTES)
     assert desk.notes.activated == 1
     assert desk.driver.restore_focus() == _MAX
 
 
 def test_a_target_that_will_not_come_forward_gets_no_input(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    desk = _Desk(monkeypatch, False)
+    desk = _Desk(monkeypatch, tmp_path, False)
     prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click())
     with pytest.raises(DesktopError, match="could not be brought forward"):
         prepared.act()
@@ -157,8 +171,10 @@ def test_a_target_that_will_not_come_forward_gets_no_input(
     assert desk.driver.restore_focus() is None
 
 
-def test_max_as_the_target_is_still_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    desk = _Desk(monkeypatch, True)
+def test_max_as_the_target_is_still_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    desk = _Desk(monkeypatch, tmp_path, True)
     for bundle in (_MAX, "dev.senoldogan.max.agent"):
         with pytest.raises(DesktopError, match="cannot control itself"):
             desk.driver.focus(bundle)

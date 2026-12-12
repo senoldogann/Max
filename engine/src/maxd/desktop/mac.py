@@ -5,6 +5,7 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 from importlib import import_module
+from pathlib import Path
 from typing import Protocol, cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity
@@ -19,6 +20,11 @@ from maxd.desktop.focus import (
 )
 from maxd.desktop.input import Step
 from maxd.desktop.native_input import Events, click, keyboard, scroll
+from maxd.desktop.protected import (
+    PROTECTED_INPUT_DENIED,
+    app_refused,
+    input_refused,
+)
 from maxd.desktop.screen import DisplayAPI, require_ready
 from maxd.desktop.service import (
     MAX_BUNDLE_IDS,
@@ -148,7 +154,9 @@ def _wait_frontmost(frontmost: FrontmostApp, app: str, timeout_s: float) -> bool
 
 
 class MacDriver:
-    def __init__(self) -> None:
+    def __init__(self, data_dir: Path) -> None:
+        # The loaded settings' data dir (MAX_DATA_DIR already applied).
+        self._data_dir = data_dir
         self._native: tuple[AX, Events, DisplayAPI, WorkspaceClass, FrontmostApp] | None = None
         self._timeout_ready = False
         self._pid = 0
@@ -253,6 +261,22 @@ class MacDriver:
         if targets_max(target.bundleIdentifier(), target.processIdentifier(), MAX_BUNDLE_IDS, pids):
             raise DesktopError(SELF_CONTROL_DENIED)
 
+    def _require_not_protected(self, ax: AX, root: object, bundle: str) -> None:
+        """Hard-deny native input into a protected document or app (task 226).
+
+        Read live, right before the input: the focused window's
+        AXDocument decides, so a document opened or swapped in after
+        the look (or after an approval) is still refused. The refusal
+        is the fixed message; it echoes neither the path nor the text
+        that would have been typed.
+        """
+        window = attribute(ax, root, "AXFocusedWindow")
+        # No focused window (a menu bar extra, the Dock) means no
+        # document to protect; the app-level refusal still runs.
+        document = attribute(ax, window, "AXDocument") if window is not None else None
+        if input_refused(bundle, document, Path.home(), self._data_dir):
+            raise DesktopError(PROTECTED_INPUT_DENIED)
+
     def _bring_forward(
         self, frontmost: FrontmostApp, owner: RunningApp, target: RunningApp
     ) -> None:
@@ -268,6 +292,8 @@ class MacDriver:
             raise DesktopError(f"{bundle} did not come to the front. Try again.")
 
     def focus(self, app: str) -> None:
+        if app_refused(app):
+            raise DesktopError(PROTECTED_INPUT_DENIED)
         _, _, _, workspace, frontmost = self._interfaces()
         if app in MAX_BUNDLE_IDS:
             raise DesktopError(SELF_CONTROL_DENIED)
@@ -364,6 +390,8 @@ class MacDriver:
         current = self._target_app(workspace, frontmost, snapshot)
         bundle = self._bundle(current)
         self._require_not_max(front, current)
+        if app_refused(bundle):
+            raise DesktopError(PROTECTED_INPUT_DENIED)
         found = self._elements.get(key)
         if found is None:
             raise DesktopError("This Mac control is no longer available. Look again.")
@@ -376,6 +404,7 @@ class MacDriver:
             # an approval card answered in Max's window leaves Max in front.
             owner = self._live_front(frontmost)
             self._require_not_max(owner, current)
+            self._require_not_protected(ax, root, bundle)
             if bring_forward_needed(owner.bundleIdentifier(), bundle, MAX_BUNDLE_IDS):
                 self._bring_forward(frontmost, owner, current)
             if step.action == "click":

@@ -25,6 +25,7 @@ from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools
+from maxd.agent.tools.recall import RecallTools
 from maxd.api.app import create_app_with_approvals
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -35,7 +36,9 @@ from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.store import DeviceTokenStore
 from maxd.store.policy import CategoryId
+from support.mcp_client import mcp_http_client
 from support.policy_fixture import PolicyFixture
+from support.waits import HANG_GUARD_SECONDS
 
 _SEND = ToolTarget("https://mail.example/", "click", "button", "Send reply")
 
@@ -156,6 +159,23 @@ def test_blocked_memory_write_leaves_the_file_unchanged(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_memory_recall_never_asks_but_a_memory_block_refuses_it(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        tools = RecallTools(fixture.settings.database_path, fixture.gate).registry()
+        run = fixture.run("full_auto")
+        fixture.set_policy("memory", "ask")
+        asked = await tools.call(run, "memory_recall", {"query": "tea"})
+        assert not asked.is_error
+        assert fixture.store.list(["pending"], 10) == []
+        fixture.set_policy("memory", "block")
+        refused = await tools.call(run, "memory_recall", {"query": "tea"})
+        assert refused.is_error and "Blocked by permissions: memory" in refused.text
+        assert fixture.store.list(["pending"], 10) == []
+
+    asyncio.run(scenario())
+
+
 def test_corrupt_policy_fails_closed_for_categorized_tools(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
@@ -207,7 +227,9 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         fixture = PolicyFixture(tmp_path, 30)
         fixture.set_policy("send", "ask")
         # The app first: startup recovery would expire a card made before it.
-        browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
+        browser = BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        )
         registry = MemoryTools(
             MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate, tmp_path / "memory-backups"
         ).registry()
@@ -238,7 +260,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 },
             )
             assert patched.status_code == 200
-        decision = await asyncio.wait_for(task, 2)
+        decision = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
         assert not decision.allowed
         assert "Blocked by permissions: send" in decision.reason
         [expired] = fixture.store.list(["expired"], 10)
@@ -257,7 +279,7 @@ async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
     server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
     task = asyncio.create_task(server.serve(sockets=[listener]))
     try:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not server.started:
                 await asyncio.sleep(0.01)
         yield
@@ -300,7 +322,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         driver = _Driver()
         service = DesktopService(driver)
         browser = BrowserService(
-            BrowserConfig(tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,
             HANDOFF_KEEP_SECONDS,
         )
@@ -325,10 +347,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
             port = listener.getsockname()[1]
             async with (
                 _serve(listener, app),
-                httpx.AsyncClient(
-                    headers={"Authorization": f"Bearer {fixture.token_for(run)}"},
-                    trust_env=False,
-                ) as authorized,
+                mcp_http_client(fixture.token_for(run)) as authorized,
                 streamable_http_client(
                     f"http://127.0.0.1:{port}{MCP_PATH}", http_client=authorized
                 ) as (read, write, _),

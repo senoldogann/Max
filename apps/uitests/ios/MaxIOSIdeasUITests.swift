@@ -5,17 +5,15 @@ import XCTest
 ///
 /// Guarded by `MAX_E2E_IDEAS=1`: the scripted turns in
 /// `apps/uitests/fixtures/ideas.json` are consumed in order (a failing
-/// refresh, a batch of three ideas, the accepted chat idea's reply) and
-/// accept/dismiss mutate the open ideas, so these tests need their own
+/// refresh, then a batch of three ideas) and taking or hiding an idea
+/// mutates the open ideas, so these tests need their own
 /// fresh maxd instead of the shared chat-fixture one. `run-ui-tests.sh`
 /// arranges that phase; without the flag every test here skips.
 ///
 /// The fixture's batch is the minimum the engine accepts (three ideas):
-/// one chat idea, one schedule idea and one chat idea to dismiss. Keep
-/// the titles, prompts and reply below in step with the fixture. Unlike
-/// Mac, an iOS row opens the idea's sheet, which holds "Gizle" and the
-/// accept button ("Başlat" or "Zamanlama ekle"), and Schedules lives in the
-/// profile sheet.
+/// one chat idea, one schedule idea and one chat idea to hide. Keep
+/// the titles and whys below in step with the fixture. Unlike Mac, an
+/// iOS row offers "Gizle" on a long press instead of a right click.
 final class MaxIOSIdeasUITests: XCTestCase {
 
     /// Turkish labels, each the `tr` value of a shipped string; the
@@ -35,20 +33,8 @@ final class MaxIOSIdeasUITests: XCTestCase {
         static let ideasEmpty = "Henüz fikir yok"
         /// Feed empty state title, "Nothing finished yet".
         static let feedEmpty = "Henüz biten iş yok"
-        /// Idea sheet button, "Hide".
+        /// Idea row context menu item, "Hide".
         static let hide = "Gizle"
-        /// Idea sheet button for a chat idea, "Start".
-        static let start = "Başlat"
-        /// Idea sheet button for a schedule idea, "Add schedule".
-        static let addSchedule = "Zamanlama ekle"
-        /// Profile sheet close button, "Close the profile".
-        static let closeProfile = "Profili kapat"
-        /// Chrome button opening the profile sheet, "Open the profile".
-        static let openProfile = "Profili aç"
-        /// Profile segment, "Schedules".
-        static let schedules = "Zamanlamalar"
-        /// Schedules create row, MaxKit "Create a schedule".
-        static let createSchedule = "Zamanlama oluştur"
     }
 
     /// Fixture idea titles and the words the flows look for.
@@ -56,13 +42,10 @@ final class MaxIOSIdeasUITests: XCTestCase {
         static let chatTitle = "E2E sohbet fikri"
         static let scheduleTitle = "E2E zamanlama fikri"
         static let dismissedTitle = "E2E kapatılacak fikir"
-        static let schedulePrompt = "E2E zamanlanmış işi yap"
-        /// Part of the owner-facing sentence for the engine's 503 when a
-        /// schedule idea is accepted under the scripted provider ("Max on
-        /// your Mac isn't answering…"); the detail itself is never shown.
-        static let scheduleError = "yanıt vermiyor"
+        static let chatWhy = "Sohbet fikri kabul akışını sınar."
+        /// What the chat idea would run if it were accepted; a tapped idea
+        /// never sends, so this must not show up in the chat.
         static let chatPrompt = "E2E sohbet fikrini başlat"
-        static let chatReply = "E2E yanıtı: fikir sohbeti açıldı."
         /// Turkish copy for the fixture's transient run error, not its raw diagnostic.
         static let refreshError = "Model sağlayıcın işi bitiremedi. Tekrar dene."
     }
@@ -74,22 +57,19 @@ final class MaxIOSIdeasUITests: XCTestCase {
     /// The full Ideas flow in one test, because the scripted turns and
     /// the open-ideas state are sequential: a failing refresh shows its
     /// error line with Try again; the next refresh shows the batch;
-    /// dismissing one idea stays dismissed after leaving and returning
-    /// (the screen reloads on appear); accepting the schedule idea
-    /// fails under the scripted provider (503, no mapping to a real
-    /// provider), the error shows, the idea stays listed and Schedules
-    /// in the profile sheet stays empty; accepting the chat idea opens
-    /// Chat on the new conversation. The schedule-accept success path
-    /// (saved paused, disabled, ask_risky) is covered by the engine
-    /// integration test
-    /// `test_accept_dispatches_once_with_safe_permissions`.
+    /// hiding one idea from its long-press menu stays hidden after leaving
+    /// and returning (the screen reloads on appear); tapping the chat idea
+    /// opens Ana sohbet with its title and why in the composer, unsent, and
+    /// the idea leaves the list; tapping the schedule idea then adds its
+    /// title on a new line under that draft.
     @MainActor
-    func testIdeasRefreshDismissAndAccept() throws {
+    func testIdeasRefreshHideAndCompose() throws {
         let app = E2EHarness.launch(dataDirectory: try requireIdeasPhase())
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
+        E2EHarness.startNewChat(in: app)
 
         openTab(Label.ideas, in: app)
         assertTextExists(Label.ideasEmpty, in: app)
@@ -110,8 +90,8 @@ final class MaxIOSIdeasUITests: XCTestCase {
             assertTextExists(title, in: app)
         }
 
-        // A row opens its sheet; "Gizle" hides the idea and closes it.
-        openIdea(Fixture.dismissedTitle, in: app)
+        // A long press offers "Gizle", which hides the idea.
+        ideaRow(Fixture.dismissedTitle, in: app).press(forDuration: 1.0)
         activateButton(Label.hide, in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
 
@@ -128,44 +108,31 @@ final class MaxIOSIdeasUITests: XCTestCase {
             "dismissed idea '\(Fixture.dismissedTitle)' came back after reload"
         )
 
-        // Schedule accept is a failure path here: the scripted provider
-        // cannot run schedules, so maxd answers 503 and the app shows
-        // that error; the idea stays listed and no schedule is created.
-        openIdea(Fixture.scheduleTitle, in: app)
-        activateButton(Label.addSchedule, in: app)
-        assertTextExists(Fixture.scheduleError, in: app)
-        // Close the medium sheet by tapping the dimmed screen above it, as
-        // the owner would, and wait until it is gone: until then a tap on
-        // the profile button only closes the sheet. (A swipe on the failure
-        // text matched the copy under the Ideas title, behind the dimming,
-        // and a synthesized swipe on the sheet's own text leaves it open.)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
-        let sheetGone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: app.buttons[Label.addSchedule].firstMatch
-        )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [sheetGone], timeout: 10), .completed,
-            "the schedule idea's sheet stayed open after swiping it down"
-        )
-        assertTextExists(Fixture.scheduleTitle, in: app)
-        activateButton(Label.openProfile, in: app)
-        activateButton(Label.schedules, in: app)
-        assertTextExists(Label.createSchedule, in: app)
-        XCTAssertFalse(
-            textElement(Fixture.schedulePrompt, in: app).exists,
-            "a Schedules entry appeared for the refused schedule idea"
-        )
-        activateButton(Label.closeProfile, in: app)
+        assertTakingIdeasFillsTheComposer(in: app)
+    }
 
-        openIdea(Fixture.chatTitle, in: app)
-        activateButton(Label.start, in: app)
+    /// Tapping the chat idea puts its title and why in the composer and
+    /// sends nothing; the idea leaves the list, and a second idea joins the
+    /// draft on a new line.
+    @MainActor
+    private func assertTakingIdeasFillsTheComposer(in app: XCUIApplication) {
+        // A tap puts the idea in the composer and sends nothing.
+        E2EHarness.activate(ideaRow(Fixture.chatTitle, in: app))
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
-            "accepting the chat idea did not open Chat"
+            "tapping the chat idea did not open Ana sohbet"
         )
-        assertTextExists(Fixture.chatPrompt, in: app)
-        assertTextExists(Fixture.chatReply, in: app)
+        assertComposerContains(Fixture.chatTitle + "\n" + Fixture.chatWhy, in: app)
+        XCTAssertFalse(
+            textElement(Fixture.chatPrompt, in: app).exists,
+            "the idea's prompt was sent instead of left in the composer"
+        )
+
+        // The taken idea is gone; a second idea joins the draft on a new line.
+        openTab(Label.ideas, in: app)
+        assertTextGone(Fixture.chatTitle, in: app)
+        E2EHarness.activate(ideaRow(Fixture.scheduleTitle, in: app))
+        assertComposerContains(Fixture.chatWhy + "\n" + Fixture.scheduleTitle, in: app)
     }
 
     /// Feed empty state. A finished scheduled run cannot be seeded under
@@ -240,12 +207,26 @@ final class MaxIOSIdeasUITests: XCTestCase {
         )
     }
 
-    /// Opens an idea's sheet by tapping its row, found by its title.
+    /// The idea row titled `title`: one button labelled with the title and
+    /// the why.
     @MainActor
-    private func openIdea(_ title: String, in app: XCUIApplication) {
+    private func ideaRow(_ title: String, in app: XCUIApplication) -> XCUIElement {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "idea row '\(title)' not found")
-        E2EHarness.activate(row)
+        return row
+    }
+
+    /// Waits until the composer's text contains `text`.
+    @MainActor
+    private func assertComposerContains(_ text: String, in app: XCUIApplication) {
+        let deadline = Date().addingTimeInterval(15)
+        while !E2EHarness.composerText(in: app).contains(text), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertTrue(
+            E2EHarness.composerText(in: app).contains(text),
+            "composer does not contain '\(text)': '\(E2EHarness.composerText(in: app))'"
+        )
     }
 
     @MainActor

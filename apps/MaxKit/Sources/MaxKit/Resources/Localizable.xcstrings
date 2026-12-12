@@ -639,6 +639,70 @@
         }
       }
     },
+    "Timed out: the job took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the job took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: iş çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: the memory tidy run took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the memory tidy run took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: hafıza düzenleme işi çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: the reply took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the reply took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: yanıt çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: this took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: this took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: bu iş çok uzun sürdü."
+          }
+        }
+      }
+    },
     "Timed out: the scheduled run took too long." : {
       "localizations" : {
         "en" : {
@@ -843,22 +907,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ saat %@"
-          }
-        }
-      }
-    },
-    "%@ at %@:%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ at %@:%@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ saat %@:%@"
           }
         }
       }
@@ -1913,22 +1961,6 @@
         }
       }
     },
-    "Create schedule" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create schedule"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlama oluştur"
-          }
-        }
-      }
-    },
     "Creating" : {
       "localizations" : {
         "en" : {
@@ -2955,22 +2987,6 @@
         }
       }
     },
-    "None" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "None"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hiçbiri"
-          }
-        }
-      }
-    },
     "Not asked" : {
       "localizations" : {
         "en" : {
@@ -3015,22 +3031,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yüklü değil"
-          }
-        }
-      }
-    },
-    "Nothing yet. Ask Max something." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing yet. Ask Max something."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Henüz bir şey yok. Max’e bir şey sor."
           }
         }
       }
@@ -3457,22 +3457,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gönder"
-          }
-        }
-      }
-    },
-    "Shared browser" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shared browser"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paylaşılan tarayıcı"
           }
         }
       }
@@ -6389,54 +6373,6 @@
         }
       }
     },
-    "Time zone: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Time zone: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saat dilimi: %@"
-          }
-        }
-      }
-    },
-    "No schedules yet" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No schedules yet"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Henüz zamanlama yok"
-          }
-        }
-      }
-    },
-    "Set up work you want Max to do on a timetable." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Set up work you want Max to do on a timetable."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max’in düzenli yapmasını istediğin işleri buradan kur."
-          }
-        }
-      }
-    },
     "“%@” will be deleted." : {
       "localizations" : {
         "en" : {
@@ -6465,38 +6401,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Duraklatıldı"
-          }
-        }
-      }
-    },
-    "Pause" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Duraklat"
-          }
-        }
-      }
-    },
-    "Resume" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Devam ettir"
           }
         }
       }
@@ -6533,22 +6437,6 @@
         }
       }
     },
-    "How often" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How often"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ne sıklıkla"
-          }
-        }
-      }
-    },
     "Date" : {
       "localizations" : {
         "en" : {
@@ -6577,38 +6465,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saat"
-          }
-        }
-      }
-    },
-    "For example: sum up my unread email" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For example: sum up my unread email"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Örneğin: okunmamış e-postalarımı özetle"
-          }
-        }
-      }
-    },
-    "Uses your Mac’s screen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uses your Mac’s screen"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac’inin ekranını kullanır"
           }
         }
       }
@@ -6805,6 +6661,22 @@
         }
       }
     },
+    "Save this schedule to run risky actions without asking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save this schedule to run risky actions without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış işi riskli işlemleri sormadan çalıştıracak şekilde kaydet"
+          }
+        }
+      }
+    },
     "Create this schedule to run risky actions without asking" : {
       "localizations" : {
         "en" : {
@@ -6865,6 +6737,294 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aynı anda en fazla 20 zamanlama açık olabilir. Önce birini kapat."
+          }
+        }
+      }
+    },
+    "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazdan onaylamak için onu Mac’inden kaldırıp Face ID veya Touch ID açıkken yeniden eşle."
+          }
+        }
+      }
+    },
+    "This chat is still working. Stop it first, then delete it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chat is still working. Stop it first, then delete it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet hâlâ çalışıyor. Önce durdur, sonra sil."
+          }
+        }
+      }
+    },
+    "Delete this chat?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this chat?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet silinsin mi?"
+          }
+        }
+      }
+    },
+    "Create" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oluştur"
+          }
+        }
+      }
+    },
+    "Custom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel"
+          }
+        }
+      }
+    },
+    "Day %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Day %lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld. gün"
+          }
+        }
+      }
+    },
+    "Day of the month" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Day of the month"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ay içindeki gün"
+          }
+        }
+      }
+    },
+    "Edit schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlamayı düzenle"
+          }
+        }
+      }
+    },
+    "Last run didn’t finish" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run didn’t finish"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son çalışma tamamlanmadı"
+          }
+        }
+      }
+    },
+    "Max can do things for you on a schedule." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max can do things for you on a schedule."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senin için belirlediğin zamanlarda işler yapabilir."
+          }
+        }
+      }
+    },
+    "Monthly" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monthly"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayda bir"
+          }
+        }
+      }
+    },
+    "New schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni zamanlama"
+          }
+        }
+      }
+    },
+    "Next: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonraki: %@"
+          }
+        }
+      }
+    },
+    "Opens the schedule to edit it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the schedule to edit it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlamayı düzenlemek için açar"
+          }
+        }
+      }
+    },
+    "Pick at least one day." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick at least one day."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En az bir gün seç."
+          }
+        }
+      }
+    },
+    "Repeat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar"
+          }
+        }
+      }
+    },
+    "Set up elsewhere. Pick another repeat to replace it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up elsewhere. Pick another repeat to replace it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir yerden kuruldu. Değiştirmek için başka bir tekrar seç."
+          }
+        }
+      }
+    },
+    "Scroll to the latest message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to the latest message"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son mesaja git"
           }
         }
       }

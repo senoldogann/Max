@@ -20,7 +20,7 @@ final class ChatScrollTargetTests: XCTestCase {
         let old = chatScrollTail(collecting)
         let new = chatScrollTail(popped)
         XCTAssertNotEqual(old, new)
-        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true))
+        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true, ownerScrolling: false))
         XCTAssertFalse(chatScrollAnimatesTail(from: old, to: new))
     }
 
@@ -42,7 +42,7 @@ final class ChatScrollTargetTests: XCTestCase {
         XCTAssertEqual(chatTimelineRows(waiting).last?.id, .approval("one"))
         XCTAssertEqual(chatScrollTarget(waiting), .liveBrowserCard)
         XCTAssertTrue(
-            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: true)
+            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: true, ownerScrolling: false)
         )
     }
 
@@ -65,7 +65,7 @@ final class ChatScrollTargetTests: XCTestCase {
         XCTAssertEqual(chatScrollTarget(finished), .message(collecting.messages[1].id))
         let old = chatScrollTail(collecting)
         let new = chatScrollTail(finished)
-        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true))
+        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true, ownerScrolling: false))
         XCTAssertFalse(chatScrollAnimatesTail(from: old, to: new))
     }
 
@@ -83,9 +83,25 @@ final class ChatScrollTargetTests: XCTestCase {
             .toolCall(id: "go", name: "browser_navigate", argumentsJSON: nil), at: now, to: started
         )
 
-        XCTAssertTrue(chatScrollFollowsTail(from: chatScrollTail(idle), to: chatScrollTail(started), atBottom: false))
+        XCTAssertTrue(chatScrollFollowsTail(from: chatScrollTail(idle), to: chatScrollTail(started), atBottom: false, ownerScrolling: false))
         XCTAssertFalse(
-            chatScrollFollowsTail(from: chatScrollTail(started), to: chatScrollTail(browsing), atBottom: false)
+            chatScrollFollowsTail(from: chatScrollTail(started), to: chatScrollTail(browsing), atBottom: false, ownerScrolling: false)
+        )
+    }
+
+    /// An approval holds the run until the owner answers it, so it comes
+    /// into view even for an owner reading further up; the same approval
+    /// arriving again does not pull them back down.
+    func testANewApprovalPullsAnOwnerReadingAbove() {
+        let started = startingRun(with: "Send it", at: now, in: .idle(messages: []))
+        let collecting = applying(.textDelta("Sending."), at: now, to: started)
+        let waiting = requestingApproval(sendApproval, in: collecting)
+
+        XCTAssertTrue(
+            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: false, ownerScrolling: false)
+        )
+        XCTAssertFalse(
+            chatScrollFollowsTail(from: chatScrollTail(waiting), to: chatScrollTail(waiting), atBottom: false, ownerScrolling: false)
         )
     }
 

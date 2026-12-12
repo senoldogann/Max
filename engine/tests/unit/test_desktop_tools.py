@@ -10,6 +10,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopError, DesktopService, PreparedControl, Snapshot
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 _RUN = RunContext("fixture", "full_auto", None)
 
@@ -110,7 +111,7 @@ def test_refresh_during_approval_never_retargets_or_presses() -> None:
             pending = asyncio.create_task(
                 tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]})
             )
-            async with asyncio.timeout(1):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 await gate.waiting.wait()
                 driver.title = "Delete"
                 assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -229,7 +230,7 @@ def test_desktop_live_identity_change_without_a_new_view(change: str) -> None:
             pending = asyncio.create_task(
                 tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]})
             )
-            async with asyncio.timeout(1):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 await gate.waiting.wait()
                 if change == "name":
                     driver.title = "Delete"

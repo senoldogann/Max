@@ -31,6 +31,7 @@ from maxd.api.run_launch import (
 )
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalRequest
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
@@ -43,6 +44,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -147,6 +149,7 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         RUN_LIMITS,
         SystemClock().now,
         None,
+        disabled_keep_awake(),
     )
     device_store = DeviceTokenStore(settings.database_path)
     device_id = device_store.device_id(device_store.create_device_token("fixture phone"))
@@ -164,12 +167,12 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
 
 
 async def _wait_started(provider: _FakeProvider) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         await provider.started.wait()
 
 
 async def _wait_pending(approvals: ApprovalStore, run_id: str) -> Approval:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             for approval in approvals.list(["pending"], 10):
                 if approval.run_id == run_id:
@@ -179,7 +182,7 @@ async def _wait_pending(approvals: ApprovalStore, run_id: str) -> Approval:
 
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):

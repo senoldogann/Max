@@ -17,6 +17,7 @@ from maxd.agent.tools.registry import JsonValue
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.policy_fixture import PolicyFixture
+from support.waits import HANG_GUARD_SECONDS
 
 _FORM = b"""<!doctype html>
 <title>Contact</title>
@@ -79,7 +80,7 @@ async def _open_approved(
 ) -> str:
     """Open the loopback form in Ask Risky: a local page is System settings."""
     opening = asyncio.create_task(_open(tools, run, url))
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while not (pending := fixture.store.list(["pending"], 10)):
             await asyncio.sleep(0.01)
     [approval] = pending
@@ -92,7 +93,7 @@ def test_full_auto_runs_type_and_submit_as_one_batch(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = BrowserService(
-            BrowserConfig(tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,
             HANDOFF_KEEP_SECONDS,
         )

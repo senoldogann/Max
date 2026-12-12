@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import partial
 
 from maxd.agent.local_time import system_zone
-from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -29,6 +29,7 @@ from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
 from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import KeepAwake
 from maxd.desktop.service import DesktopError
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
@@ -67,6 +68,7 @@ class RunLauncher:
         limits: RunLimits,
         now: Callable[[], datetime],
         tabs: RunTabs | None,
+        keep_awake: KeepAwake,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -77,6 +79,7 @@ class RunLauncher:
         self._access = access
         self._broker = broker
         self._tabs = RunTabCloser(tabs)
+        self._keep_awake = keep_awake
         self._watchdogs = RunWatchdogs(limits, self._end)
         self._scheduled = ScheduledQueue(
             limits.scheduled_concurrency, self._launch_scheduled, self._paused
@@ -99,10 +102,16 @@ class RunLauncher:
                 interrupt_crashed_run(self.settings.database_path, run.id)
         finally:
             # Whatever the store did above, the tab closes and the queues move.
-            self._tabs.close(run.id)
-            self._scheduled.ended(run.id)
-            if not task.cancelled():
-                self._advance(run.conversation_id)
+            # The keep-awake count drops last, after the queues may have
+            # started the next run, so the assertion does not churn between
+            # back-to-back runs. This covers done, failed and cancelled.
+            try:
+                self._tabs.close(run.id)
+                self._scheduled.ended(run.id)
+                if not task.cancelled():
+                    self._advance(run.conversation_id)
+            finally:
+                self._keep_awake.run_ended()
 
     async def stop(self, run_id: str) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
@@ -203,6 +212,9 @@ class RunLauncher:
         self._run_tasks[run.id] = task
         task.add_done_callback(partial(self._task_done, run))
         self._watchdogs.arm(run.id, kind)
+        # The task body has not run yet, so the assertion is requested
+        # before the run does any work.
+        self._keep_awake.run_started()
         return task
 
     def _start(
@@ -252,7 +264,7 @@ class RunLauncher:
         prompt = partial(
             owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
         )
-        return RunPlan(prompt, self._access, keep_event)
+        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.
@@ -433,3 +445,7 @@ class RunLauncher:
             task.cancel()
         await asyncio.gather(*active, return_exceptions=True)
         await self._tabs.drain()
+        # Done callbacks may not have run yet; release the assertion here
+        # so engine shutdown never leaves it held. Their later run_ended
+        # calls are ignored once keep-awake is closed.
+        await asyncio.to_thread(self._keep_awake.close)

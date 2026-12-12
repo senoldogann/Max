@@ -86,6 +86,17 @@ extension ChatSession {
         }
     }
 
+    /// Drops the deleted chat's unaccepted sends, journal included, so the
+    /// queue never posts into a conversation maxd no longer has.
+    func dropPendingPosts(conversationID id: String) {
+        for post in posts where post.conversationID == id {
+            acknowledgePending(post.id)
+        }
+        if retryPost?.conversationID == id {
+            retryPost = nil
+        }
+    }
+
     func reviewPendingMessage(_ id: UUID) {
         guard draft.isEmpty, !isReadOnly,
               let post = posts.first(where: { $0.id == id && $0.conversationID == conversationID })
@@ -244,9 +255,11 @@ extension ChatSession {
         pendingReply = .empty
         let language = spokenRuns.removeValue(forKey: runID)
         var startedSpeech = false
+        var completed = false
         do {
             for try await event in client.events(runID: runID) {
                 guard conversationID == id, replyGeneration == generation else { return }
+                if case .done = event { completed = true }
                 receive(event)
                 if let language {
                     if !startedSpeech {
@@ -269,6 +282,23 @@ extension ChatSession {
             }
         }
         publishPendingReply()
+        writeCache()
+        if completed {
+            await reloadFinishedReply(in: id, generation: generation)
+        }
+    }
+
+    /// One read of the stored chat after a run's Done. The reply's cards are
+    /// written with the stored message at the end of the run and no stream
+    /// event carries them, so this refetch is what puts them under the reply
+    /// without leaving the chat. A failed read, or an engine that still has
+    /// no message stored, keeps what the stream drew.
+    private func reloadFinishedReply(in id: String, generation: UUID) async {
+        guard let stored = try? await client.messages(conversationID: id) else { return }
+        guard conversationID == id, replyGeneration == generation else { return }
+        guard let messages = try? stored.map(chatMessage(from:)), !messages.isEmpty else { return }
+        transcript.messages = messages
+        restorePendingBubbles()
         writeCache()
     }
 

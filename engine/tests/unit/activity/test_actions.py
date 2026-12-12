@@ -21,19 +21,29 @@ EXPECTED_TOOLS = {
     "browser_find",
     "browser_act",
     "browser_check",
+    "browser_screenshot",
+    "browser_upload",
     "desktop_look",
     "desktop_act",
     "goal_list",
+    "goal_create",
     "goal_update_progress",
+    "schedule_list",
+    "schedule_create",
+    "memory_recall",
     "memory_write",
     "memory_append",
+    "present_items",
+    "calendar_events",
+    "reminders_list",
 }
 
-_SPEC = re.compile(r'_spec\(\s*"([a-z][a-z_0-9]*)"')
+#: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.
+_SPEC = re.compile(r'(?:_spec|ToolSpec)\(\s*"([a-z][a-z_0-9]*)"')
 
 
 def _registered_tool_names() -> set[str]:
-    """Every tool name a ``_spec(...)`` call in the tool modules declares."""
+    """Every tool name a ``_spec(...)`` or ``ToolSpec(...)`` call declares."""
     tools_dir = Path(__file__).parents[3] / "src" / "maxd" / "agent" / "tools"
     names: set[str] = set()
     for path in sorted(tools_dir.glob("*.py")):
@@ -65,6 +75,11 @@ def test_a_tool_without_a_kind_raises() -> None:
     assert unmapped_tools({"browser_navigate", "teleport"}) == {"teleport"}
     with pytest.raises(KeyError):
         action_kind("teleport")
+
+
+def test_showing_cards_reads_as_a_reply() -> None:
+    assert action_kinds(["present_items"]) == ("replied",)
+    assert action_kinds(["web_search", "present_items"]) == ("browsed_web", "replied")
 
 
 def test_kinds_keep_the_first_use_order_without_repeats() -> None:
