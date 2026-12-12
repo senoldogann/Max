@@ -199,9 +199,25 @@ check_status "a wait with no log still fails" "$missing_status" 1
 check_text "a log that was never written is named as missing" \
   "$missing_output" "was never written" "is empty"
 
-outer_output=$(WAIT_TAIL_ON_EXIT=0 wait_for_maxd "$gone_pid" 5 "$work/gone.log" false 2>&1) || true
+# The outer wait runs in this shell, not in a substitution, as the phases run
+# it: whatever it leaves set is still set for the start script's wait after
+# it, here and in a child.
+wait_for_start_script "$gone_pid" 5 "$work/slow.log" false >"$work/outer.out" 2>&1 || true
 check_text "the outer wait leaves maxd's log to the start script" \
-  "$outer_output" "printed above" "last lines of"
+  "$(cat "$work/outer.out")" "printed above" "last lines of"
+
+after_output=$(wait_for_maxd "$gone_pid" 5 "$work/slow.log" false 2>&1) || true
+check_text "the start script's wait after an outer wait still prints the log" \
+  "$after_output" "maxd: starting" "printed above"
+
+child_output=$(sh -c '. "$1"; wait_for_maxd "$2" 5 "$3" false' sh \
+  "$scripts_dir/ui-test-maxd-wait.sh" "$gone_pid" "$work/slow.log" 2>&1) || true
+check_text "a start script started after an outer wait still prints the log" \
+  "$child_output" "maxd: starting" "printed above"
+
+outer_late=$(wait_for_start_script $$ 1 "$work/slow.log" false 2>&1) || true
+check_text "an outer wait that runs out of time prints the log itself" \
+  "$outer_late" "maxd: starting" "printed above"
 
 ran=$(wc -l <"$cleanups" | tr -d ' ')
 if [ "$ran" -eq 7 ]; then

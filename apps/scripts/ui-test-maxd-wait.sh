@@ -22,14 +22,13 @@ maxd_output_tail() {
   fi
 }
 
-# wait_for_maxd <pid> <seconds> <log-file> <check-command...>: return 0 as
-# soon as the check command succeeds, and 1 when the process is gone or the
-# deadline passes. The message says which, and after how many seconds.
-wait_for_maxd() {
+# maxd_wait <pid> <seconds> <check-command...>: return 0 as soon as the check
+# command succeeds, 1 when the process is gone and 2 when the deadline
+# passes. The message says which, and after how many seconds.
+maxd_wait() {
   wait_pid=$1
   wait_seconds=$2
-  wait_log=$3
-  shift 3
+  shift 2
   wait_deadline=$(($(date +%s) + wait_seconds))
   while :; do
     if "$@"; then
@@ -37,21 +36,46 @@ wait_for_maxd() {
     fi
     if ! kill -0 "$wait_pid" 2>/dev/null; then
       echo "e2e maxd exited before it was ready" >&2
-      # The start script prints the log of its own failure before it exits;
-      # the wait outside it sets WAIT_TAIL_ON_EXIT=0 so the same lines are not
-      # printed twice (task 475 round 2, finding 4).
-      if [ "${WAIT_TAIL_ON_EXIT:-1}" = "1" ]; then
-        maxd_output_tail "$wait_log"
-      else
-        echo "what the start script said is printed above" >&2
-      fi
       return 1
     fi
     if [ "$(date +%s)" -ge "$wait_deadline" ]; then
       echo "the runner gave up waiting for maxd after $wait_seconds s" >&2
-      maxd_output_tail "$wait_log"
-      return 1
+      return 2
     fi
     sleep 0.2
   done
+}
+
+# wait_for_maxd <pid> <seconds> <log-file> <check-command...>: the start
+# script's wait, next to maxd. Return 0 when the check command succeeds; a
+# wait that fails prints the tail of the log and returns 1.
+wait_for_maxd() {
+  inner_pid=$1
+  inner_seconds=$2
+  inner_log=$3
+  shift 3
+  maxd_wait "$inner_pid" "$inner_seconds" "$@" && return 0
+  maxd_output_tail "$inner_log"
+  return 1
+}
+
+# wait_for_start_script <pid> <seconds> <log-file> <check-command...>: the
+# wait outside the start script. A start script that is gone printed the log
+# of its own failure before it exited, so the same lines are not printed
+# twice; only a deadline prints the tail here (task 475 round 2, finding 4).
+# Two functions, not a switch in the environment: whether a variable set in
+# front of a function call is still set after it, and passed on to the next
+# start script, depends on the shell and on where the call stands.
+wait_for_start_script() {
+  outer_pid=$1
+  outer_seconds=$2
+  outer_log=$3
+  shift 3
+  maxd_wait "$outer_pid" "$outer_seconds" "$@" && return 0
+  if [ $? -eq 2 ]; then
+    maxd_output_tail "$outer_log"
+  else
+    echo "what the start script said is printed above" >&2
+  fi
+  return 1
 }

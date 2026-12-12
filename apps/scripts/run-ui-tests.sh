@@ -202,13 +202,11 @@ start_maxd() {
 # start_maxd_on <fixture>: start maxd on the data_dir already set (the
 # stopped phase creates its directory before maxd exists). The outer wait gets
 # 10 s more than the start script's own, so the inner wait, which is closer to
-# maxd, is the one that says why it gave up (round 2, finding 5). It also sets
-# WAIT_TAIL_ON_EXIT=0: the start script printed its own failure already.
+# maxd, is the one that says why it gave up (round 2, finding 5).
 start_maxd_on() {
   "$apps_dir/scripts/e2e-maxd.sh" "$1" "$data_dir" >"$ready_file" &
   maxd_script=$!
-  outer_seconds=$((MAX_E2E_START_SECONDS + 10))
-  WAIT_TAIL_ON_EXIT=0 wait_for_maxd "$maxd_script" "$outer_seconds" \
+  wait_for_start_script "$maxd_script" "$((MAX_E2E_START_SECONDS + 10))" \
     "$data_dir/maxd.log" phase_maxd_ready || exit 1
 }
 
