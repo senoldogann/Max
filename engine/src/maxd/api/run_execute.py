@@ -33,6 +33,7 @@ from maxd.providers.base import (
     RunEvent,
     StreamEvent,
     TextDelta,
+    event_to_dict,
 )
 from maxd.rich_items import CardsItem, stored_reply
 from maxd.run_error_detail import INTERRUPTED_MESSAGE
@@ -174,9 +175,10 @@ async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
     was still running could store the delta after that terminal event,
     so a cancel waits for the commit before it propagates.
     """
+    dropped = {"run_id": run_id, "event_type": event_to_dict(event)["type"]}
     write = asyncio.ensure_future(asyncio.to_thread(store.append_event, run_id, event))
     try:
-        await asyncio.shield(write)
+        event_id = await asyncio.shield(write)
     except asyncio.CancelledError:
         await asyncio.wait({write})
         failure = write.exception()
@@ -186,7 +188,13 @@ async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
                 extra={"run_id": run_id, "error": type(failure).__name__},
                 exc_info=failure,
             )
+        elif write.result() == 0:
+            logger.warning("run_event_dropped_after_terminal", extra=dropped)
         raise
+    if event_id == 0:
+        # The run ended while this event was streaming; the terminal
+        # event stays last and this one is refused by the store.
+        logger.warning("run_event_dropped_after_terminal", extra=dropped)
 
 
 async def _stream_run(
@@ -330,35 +338,87 @@ async def execute_run(
         finally:
             broker.end_run(run.run_id)
     reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
-    # Never publish a terminal event while its tool token is still authorized.
+    desktop_failure = failure is not None and failure.desktop
+    # Never publish a terminal event while its tool token is still
+    # authorized: the lease above has ended before this commit starts.
+    # The committed outcome and its schedule bookkeeping are one durable
+    # step: a stop cancelling this task while the reply is being saved
+    # must not separate them, so the commit runs shielded and a cancel
+    # waits for it, as persist_event protects a write.
+    commit = asyncio.ensure_future(
+        _commit_outcome(
+            settings.database_path,
+            record,
+            outcome,
+            reply,
+            items_json,
+            items_schema,
+            finalize,
+            desktop_failure,
+        )
+    )
+    try:
+        finalized, schedule_failures = await asyncio.shield(commit)
+    except asyncio.CancelledError:
+        await asyncio.wait({commit})
+        if (commit_error := commit.exception()) is not None:
+            logger.error(
+                "run_finalize_failed",
+                extra={"run_id": record.id, "error": type(commit_error).__name__},
+                exc_info=commit_error,
+            )
+            raise
+        finalized, schedule_failures = commit.result()
+        if finalized:
+            await _notify_ended(
+                notify, record, outcome, owner_visible, desktop_failure, schedule_failures
+            )
+        raise
+    if finalized:
+        await _notify_ended(
+            notify, record, outcome, owner_visible, desktop_failure, schedule_failures
+        )
+
+
+async def _commit_outcome(
+    database_path: Path,
+    record: Run,
+    outcome: _Outcome,
+    reply: str,
+    items_json: str | None,
+    items_schema: int | None,
+    finalize: FinalizeRun,
+    desktop_failure: bool,
+) -> tuple[bool, int | None]:
+    """Commit the outcome and its schedule bookkeeping as one step."""
     finalized = await asyncio.to_thread(
-        finalize,
-        settings.database_path,
-        record,
-        outcome.event,
-        reply,
-        items_json,
-        items_schema,
+        finalize, database_path, record, outcome.event, reply, items_json, items_schema
     )
     if not finalized:
-        return
-    desktop_failure = failure is not None and failure.desktop
-    schedule_failures = await asyncio.to_thread(
-        record_schedule_outcome,
-        settings.database_path,
-        record,
-        outcome.event,
-        desktop_failure,
+        return False, None
+    failures = await asyncio.to_thread(
+        record_schedule_outcome, database_path, record, outcome.event, desktop_failure
     )
-    if notify is not None:
-        event = outcome.event
-        try:
-            if isinstance(event, Error) and desktop_failure:
-                await notify.desktop_blocked(record, event.message, owner_visible)
-            else:
-                await notify.run_ended(
-                    record, event, outcome.reply, owner_visible, schedule_failures
-                )
-        except Exception as error:
-            # Nothing about a push may touch the run's own outcome.
-            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
+    return True, failures
+
+
+async def _notify_ended(
+    notify: "PushNotifier | None",
+    record: Run,
+    outcome: _Outcome,
+    owner_visible: bool,
+    desktop_failure: bool,
+    schedule_failures: int | None,
+) -> None:
+    """Queue the ended run's push; notifier methods only queue a delivery
+    and never wait on the network."""
+    if notify is None:
+        return
+    event = outcome.event
+    try:
+        if isinstance(event, Error) and desktop_failure:
+            await notify.desktop_blocked(record, event.message, owner_visible)
+        else:
+            await notify.run_ended(record, event, outcome.reply, owner_visible, schedule_failures)
+    except Exception as error:
+        logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
