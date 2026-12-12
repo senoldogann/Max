@@ -153,7 +153,7 @@ def test_skeleton_of_a_dense_window_is_at_least_ten_times_smaller() -> None:
     assert table and "to act on" in table[0]
 
 
-def test_diff_shows_changed_and_removed_lines_only() -> None:
+def test_diff_shows_changed_lines_with_their_context() -> None:
     def view_with(status: str, extra: bool) -> DesktopView:
         children: list[AxNode] = [
             AxNode(role="AXButton", key=518, title="Send"),

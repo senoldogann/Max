@@ -10,9 +10,12 @@
   snapshot is over 30 seconds old, or after an act), and a region that is itself
   dense returns its own skeleton. A repeat look at the same window within a run returns a marked diff of the
   changed lines when that is clearly smaller than the whole view: a changed line prints its whole
-  context — its enclosing row, else the item below the nearest list, table, outline, grid or browser
-  (that container itself when the item's grouping was pruned, as unlabelled item groups are), else the
-  outermost group below the window, else the whole view — change detection compares values unclipped,
+  context — its enclosing row, else the item below the nearest list, table, outline, grid or browser,
+  else the outermost group below the window, else the enclosing cell or column, else the whole view;
+  a candidate context with a control among its siblings in the built view widens a level at a time,
+  to the whole view at the top, so pruned item grouping (unlabelled groups emit no line) cannot
+  leave a Delete outside the printed context, and only a focused control, the typing case, is its
+  own context — change detection compares values unclipped,
   and the refs kept actable are those whose context did not change, so a control beside changed data
   is never kept without the data it now acts on being shown; a diff never crosses runs or windows.
   The presentation rules are pure functions in
