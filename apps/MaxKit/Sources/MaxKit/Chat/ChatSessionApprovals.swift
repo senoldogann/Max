@@ -59,7 +59,9 @@ extension ChatSession {
         let previous = approvalMode
         var target = conversationID
         do {
-            let conversationID = try await ensureConversationID()
+            // Nil: another chat was selected while this one's conversation
+            // was created, so the switch has no chat left to change.
+            guard let conversationID = try await ensureConversationID() else { return }
             target = conversationID
             let updated: ConversationOut
             if let previous, approvalModeIsLoosening(from: previous, to: mode) {
