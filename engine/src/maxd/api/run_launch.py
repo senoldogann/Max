@@ -8,6 +8,7 @@ from functools import partial
 
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.api.chat_advance import ChatAdvances
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -24,6 +25,7 @@ from maxd.api.run_execute import (
 )
 from maxd.api.run_limits import RUN_LIMITS as RUN_LIMITS
 from maxd.api.run_limits import RunKind, RunLimits
+from maxd.api.run_stop import RunStopper
 from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
 from maxd.api.scheduled_queue import ScheduledQueue
@@ -31,6 +33,7 @@ from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.desktop.service import DesktopError
+from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
@@ -49,12 +52,16 @@ from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 logger = logging.getLogger(__name__)
 
 
-class EngineClosing(Exception):
-    """No more new chat work is accepted during shutdown."""
-
-
 class QueuedStartFailed(Exception):
     """A claim failed to spawn and the run was recorded as interrupted."""
+
+
+class StopAllIncomplete(Exception):
+    """Stop-all stopped every run it could; these runs' stops failed."""
+
+    def __init__(self, run_ids: tuple[str, ...]) -> None:
+        super().__init__(f"{len(run_ids)} run(s) could not be stopped: {', '.join(run_ids)}")
+        self.run_ids = run_ids
 
 
 class RunLauncher:
@@ -80,6 +87,17 @@ class RunLauncher:
         self._broker = broker
         self._tabs = RunTabCloser(tabs)
         self._keep_awake = keep_awake
+        self._shutdown_cancelled: set[asyncio.Task[None]] = set()
+        # The advances no client retries go through here (see chat_advance).
+        self.advances = ChatAdvances(self._advance, limits.advance_retry_seconds)
+        self._stopper = RunStopper(
+            settings.database_path,
+            self._run_tasks.get,
+            self._shutdown_cancelled.__contains__,
+            self._tabs.close,
+            self.advances.advance,
+            self._timed_out_schedule,
+        )
         self._watchdogs = RunWatchdogs(limits, self._end)
         self._scheduled = ScheduledQueue(
             limits.scheduled_concurrency, self._launch_scheduled, self._paused
@@ -93,6 +111,7 @@ class RunLauncher:
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         self.tasks.discard(task)
+        self._shutdown_cancelled.discard(task)
         if self._run_tasks.get(run.id) is task:
             del self._run_tasks[run.id]
         self._watchdogs.disarm(run.id)
@@ -109,7 +128,7 @@ class RunLauncher:
                 self._tabs.close(run.id)
                 self._scheduled.ended(run.id)
                 if not task.cancelled():
-                    self._advance(run.conversation_id)
+                    self.advances.advance(run.conversation_id)
             finally:
                 self._keep_awake.run_ended()
 
@@ -118,35 +137,13 @@ class RunLauncher:
         return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
 
     async def _end(self, run_id: str, event: Error) -> StopOutcome:
-        """Cancel one in-flight run's task, then end it once with ``event``.
+        """End one in-flight run with ``event``, joining any stop in flight.
 
-        The run task is the only writer of natural terminal events, so
-        once the cancelled task is dead its status is final: a run that
-        finished while the stop was handled reports ``finished`` instead
-        of growing a second terminal event. Cancelling the task also ends
-        the provider stream, which kills the provider child process, and
-        the tool token is revoked as the run unwinds. A user Stop and the
-        watchdog share this path; only the terminal event differs.
+        The finalization is owned by the stopper, not by this caller, so
+        cancelling the Stop request cannot abandon the run half-stopped;
+        see ``run_stop`` for the joined-caller outcome.
         """
-        run_store = RunStore(self.settings.database_path)
-        run = await asyncio.to_thread(run_store.get_run, run_id)
-        if run is None:
-            return "unknown"
-        if run.status in ("done", "error"):
-            return "finished"
-        task = self._run_tasks.get(run_id)
-        if task is not None:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        else:
-            # No live task to run the tab hook: close the run's tab here.
-            self._tabs.close(run_id)
-        if await asyncio.to_thread(run_store.try_end_run, run_id, event):
-            self._advance(run.conversation_id)
-            if event.code == "timed_out" and run.schedule_id is not None:
-                await self._timed_out_schedule(run, event)
-            return "stopped"
-        return "finished"
+        return await self._stopper.end(run_id, event)
 
     async def _timed_out_schedule(self, run: Run, event: Error) -> None:
         """Feed a scheduled run's timeout to its failure streak and push.
@@ -156,34 +153,56 @@ class RunLauncher:
         toward the failure rule nor push. The cancelled run task
         cannot finalize, so nothing counts twice. An owner stop
         (``interrupted``) never reaches here.
+
+        The push goes out at most once, and only when the timeout won,
+        because only that finalization reaches here. Notifier methods
+        only queue a delivery; they never wait on the network, so
+        awaiting the push here delays neither a joined stop nor
+        shutdown.
         """
         schedule_failures = await asyncio.to_thread(
             record_schedule_outcome, self.settings.database_path, run, event, False
         )
         notify = self._broker.notify
-        if notify is not None:
-            try:
-                await notify.run_ended(run, event, "", True, schedule_failures)
-            except Exception as error:
-                logger.warning(
-                    "push_hook_failed", extra={"error": type(error).__name__}, exc_info=True
-                )
+        if notify is None:
+            return
+        try:
+            await notify.run_ended(run, event, "", True, schedule_failures)
+        except Exception as error:
+            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run and return the stopped ids, oldest first.
 
         This ends runs; it does not pause schedules, so a stopped schedule
-        still fires at its next slot.
+        still fires at its next slot. A stop that fails does not end the
+        loop: every other run is still stopped, the chats of the failed
+        runs are not advanced (their queued messages belong to the stop),
+        nor retried by an advance that was already waiting to retry, and
+        one ``StopAllIncomplete`` names the failed runs at the end. A
+        later stop of a failed run retries it and advances its chat.
         """
         stopped: list[str] = []
+        failed: list[tuple[Run, Exception]] = []
         self._stopping_all += 1
         try:
             for run in RunStore(self.settings.database_path).list_in_flight():
-                if await self.stop(run.id) == "stopped":
+                try:
+                    outcome = await self.stop(run.id)
+                except Exception as error:
+                    logger.error("run_stop_all_failed", extra={"run_id": run.id}, exc_info=error)
+                    failed.append((run, error))
+                    continue
+                if outcome == "stopped":
                     stopped.append(run.id)
         finally:
             self._stopping_all -= 1
-            self.resume_queue()
+            held = frozenset(run.conversation_id for run, _ in failed)
+            for conversation_id in held:
+                self.advances.cancel(conversation_id)
+            self._resume_queue_except(held)
+        if failed:
+            raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped
 
     def _spawn(
@@ -225,6 +244,7 @@ class RunLauncher:
         owner_visible: bool,
         kind: RunKind,
     ) -> tuple[str, asyncio.Task[None]] | None:
+        self._refuse_when_closing()
         run = enqueue(self.settings.database_path, message)
         if run is None:
             return None
@@ -271,7 +291,9 @@ class RunLauncher:
 
         A fresh conversation keeps earlier assistant turns from becoming instructions; the
         run sees only the snapshot and records no memory text in its events or reply.
+        Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
+        self._refuse_when_closing()
         conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
             TITLE, "memory_tidy"
         )
@@ -290,7 +312,11 @@ class RunLauncher:
         return started[1]
 
     def text_job(self, job: TextJob) -> str | None:
-        """Track a tool-free run with private input and validated output."""
+        """Track a tool-free run with private input and validated output.
+
+        Raises ``EngineClosing`` once shutdown has begun, before anything is written.
+        """
+        self._refuse_when_closing()
         if self.provider is None:
             return None
         chat = ConversationStore(self.settings.database_path).create_engine_conversation(
@@ -308,14 +334,18 @@ class RunLauncher:
         return started[0] if started is not None else None
 
     def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
-        if self._closing:
-            raise EngineClosing
+        self._refuse_when_closing()
         run_id = accept_chat_message(
             self.settings.database_path, conversation_id, text, self.settings.provider, message_id
         )
         if run_id is not None:
             self._advance(conversation_id)
         return run_id
+
+    def _refuse_when_closing(self) -> None:
+        """Every run entry point starts nothing once close() has begun."""
+        if self._closing:
+            raise EngineClosing
 
     def _advance(self, conversation_id: str) -> None:
         if self._paused():
@@ -367,9 +397,14 @@ class RunLauncher:
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
+        self._resume_queue_except(frozenset())
+
+    def _resume_queue_except(self, held: frozenset[str]) -> None:
+        """Advance every waiting chat not in ``held``, then drain the scheduled queue."""
         if not self._paused():
             for chat in waiting_chats(self.settings.database_path):
-                self._advance(chat)
+                if chat not in held:
+                    self.advances.advance(chat)
             self._scheduled.drain()
 
     def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
@@ -440,10 +475,37 @@ class RunLauncher:
 
     async def close(self) -> None:
         self._closing = True
-        active = (*self.tasks, *self._watchdogs.active())
-        for task in active:
-            task.cancel()
-        await asyncio.gather(*active, return_exceptions=True)
+        self.advances.close()
+        # A run being finalized is already cancelled once by its
+        # finalization; cancelling it again could cut its cleanup short.
+        # Wait for the finalization instead, so shutdown returns only
+        # after the terminal state is durable. Cancelling a firing
+        # watchdog abandons only the watchdog: its finalization is
+        # shielded and gathered here directly. A stop that arrives after
+        # this list was taken starts a finalization of its own, so keep
+        # gathering until none is active; its queue advance is paused
+        # while closing, so nothing new starts. Every run task cancelled
+        # here is recorded first, so that stop knows shutdown already
+        # cancelled it and does not cancel it a second time. A finalization
+        # can end without ending its run task (the run had already
+        # finished, or the finalization failed), so the next pass takes
+        # that task: shutdown never returns with a run task still running.
+        while True:
+            finalizing = self._stopper.finalizing()
+            run_tasks = tuple(
+                task for run_id, task in self._run_tasks.items() if run_id not in finalizing
+            )
+            watchdogs = self._watchdogs.active()
+            for task in run_tasks:
+                self._shutdown_cancelled.add(task)
+                task.cancel()
+            for task in watchdogs:
+                task.cancel()
+            await asyncio.gather(
+                *run_tasks, *watchdogs, *self._stopper.active(), return_exceptions=True
+            )
+            if not self._stopper.active() and not self._run_tasks:
+                break
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here
         # so engine shutdown never leaves it held. Their later run_ended

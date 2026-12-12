@@ -99,6 +99,7 @@ public struct Composer: View {
                 // The field is hidden on its own, not only with the capsule around it:
                 // a first-responder field kept its element under a hidden container.
                 .accessibilityHidden(coveredByDrawer)
+                .accessibilityIdentifier("chat-composer-field")
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
@@ -155,6 +156,7 @@ public struct Composer: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))
+            .accessibilityIdentifier("chat-composer-send")
         } else {
             HStack(spacing: 0) {
                 Button(action: onMic) {
@@ -162,6 +164,7 @@ public struct Composer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(localized("Record a voice message")))
+                .accessibilityIdentifier("chat-composer-record")
                 if let onStop {
                     stopButton(onStop)
                 }

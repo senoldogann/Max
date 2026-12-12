@@ -66,6 +66,7 @@ struct MainScreenChrome: ViewModifier {
                     action: onMenu
                 )
                 .accessibilityHidden(isCovered)
+                .accessibilityIdentifier("chrome-open-menu")
                 Spacer(minLength: MaxTheme.Spacing.screenMargin)
                 if let onContext {
                     CircleIconButton(
@@ -75,6 +76,7 @@ struct MainScreenChrome: ViewModifier {
                         action: onContext
                     )
                     .accessibilityHidden(isCovered)
+                    .accessibilityIdentifier("chrome-context")
                 }
             }
             ChatTopBarIdentity(chatSession: chatSession, isConnected: isConnected, onOpen: onContext)
