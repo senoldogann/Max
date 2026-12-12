@@ -69,6 +69,15 @@ public final class ChatSession {
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
     let cacheStore: ChatCacheStore?
     var conversationID: String?
+    /// Advances on every action that selects a conversation: opening one,
+    /// the cold start, a new chat and the reopen after a delete. A load
+    /// applies its result only while its generation is still this one; see
+    /// `chatLoadApplies(_:currentGeneration:openConversationID:)`.
+    var selectionGeneration: UInt64 = 0
+    /// The conversation the latest selection is still loading, set by
+    /// `open(conversationID:)` and cleared when that load ends or another
+    /// selection starts; nil when no open is in flight.
+    var selectingConversationID: String?
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?
@@ -149,6 +158,9 @@ public final class ChatSession {
     /// The connection stays as the watch last saw it: a new chat while maxd
     /// is unreachable stays offline, and the watch brings it back.
     public func startNewConversation() {
+        _ = beginSelection()
+        // Nothing loads for a new chat; a load still in flight is stale now.
+        isLoading = false
         detachReply()
         stopSpeaking()
         conversationID = nil
@@ -224,9 +236,27 @@ public final class ChatSession {
 
     /// The open conversation's id, creating it on the first send so a chat
     /// the owner never sends in never reaches maxd.
-    func ensureConversationID() async throws -> String {
+    ///
+    /// Nil when another chat was selected while the conversation was being
+    /// created: it belongs to the new chat no longer open, so it is not
+    /// adopted, and a failure then is logged instead of shown.
+    func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
-        let conversation = try await client.createConversation(title: nil)
+        let ticket = continuingTicket()
+        let conversation: ConversationOut
+        do {
+            conversation = try await client.createConversation(title: nil)
+        } catch {
+            guard applies(ticket) else {
+                dropStaleLoad("conversation creation", failure: error)
+                return nil
+            }
+            throw error
+        }
+        guard applies(ticket) else {
+            dropStaleLoad("conversation creation", failure: nil)
+            return nil
+        }
         self.conversationID = conversation.id
         approvalMode = conversationApprovalMode(conversation)
         return conversation.id

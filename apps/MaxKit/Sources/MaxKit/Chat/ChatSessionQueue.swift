@@ -29,7 +29,8 @@ extension ChatSession {
         guard !text.isEmpty, !isReadOnly else { return }
         let conversationID: String
         do {
-            conversationID = try await ensureConversationID()
+            guard let ensured = try await ensureConversationID() else { return }
+            conversationID = ensured
         } catch {
             if isConnectionError(error) {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: false)

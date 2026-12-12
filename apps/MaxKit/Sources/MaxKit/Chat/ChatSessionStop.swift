@@ -30,12 +30,19 @@ extension ChatSession {
         guard let runID = runningRunID, !isStoppingRun else { return }
         isStoppingRun = true
         defer { isStoppingRun = false }
+        let ticket = continuingTicket()
         do {
             try await stopWithRetry(runID: runID)
         } catch {
             if isConnectionError(error) {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else if !isFinishedRun(error) {
+                // The owner opened another chat while the stop was retried:
+                // the failure belongs to the chat that was stopped.
+                guard applies(ticket) else {
+                    dropStaleLoad("stop", failure: error)
+                    return
+                }
                 transcript.failure = ownerFacingErrorText(for: error)
             }
         }

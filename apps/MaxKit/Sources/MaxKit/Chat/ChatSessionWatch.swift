@@ -110,27 +110,15 @@ extension ChatSession {
         guard next != previous else { return }
         switch next {
         case .live:
-            var reloaded = false
-            if !transcript.isRunning, let id = conversationID {
-                do {
-                    let stored = try await client.messages(conversationID: id)
-                    transcript = .idle(messages: try stored.map(chatMessage(from:)))
-                    restorePendingBubbles()
-                    reloaded = true
-                } catch {
-                    chatCacheLogger.warning(
-                        "Couldn't reload the chat after maxd came back: \(error.localizedDescription, privacy: .public)"
-                    )
-                    return
-                }
-            }
+            let reload = await reloadAfterReconnect()
+            guard reload != .abandoned else { return }
             connectionState = .live
             isConnected = true
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = nil
             consecutiveFailures = 0
-            if reloaded {
+            if reload == .reloaded {
                 writeCache()
             }
             followQueuedReplies()
@@ -173,6 +161,39 @@ extension ChatSession {
         )
     }
 
+    /// The reload coming back from a lost engine needs: the open chat's
+    /// stored messages in place of what it showed, with its pending bubbles
+    /// restored. A running transcript is left alone, before the fetch and
+    /// after it, because its own stream carries the rest. A fetch that
+    /// fails, or that ends after another chat was selected, abandons the
+    /// return and changes nothing: the next poll retries, and a newer
+    /// selection's own load sets the screen, the flags and the cache.
+    private func reloadAfterReconnect() async -> ReconnectReload {
+        guard !transcript.isRunning, let id = conversationID else { return .kept }
+        let ticket = continuingTicket()
+        let stored: [ChatMessage]
+        do {
+            stored = try await client.messages(conversationID: id).map(chatMessage(from:))
+        } catch {
+            guard applies(ticket) else {
+                dropStaleLoad("reload after reconnect", failure: error)
+                return .abandoned
+            }
+            chatCacheLogger.warning(
+                "Couldn't reload the chat after maxd came back: \(ownerFacingErrorText(for: error), privacy: .public)"
+            )
+            return .abandoned
+        }
+        guard applies(ticket) else {
+            dropStaleLoad("reload after reconnect", failure: nil)
+            return .abandoned
+        }
+        guard !transcript.isRunning else { return .kept }
+        transcript = .idle(messages: stored)
+        restorePendingBubbles()
+        return .reloaded
+    }
+
     /// The fixed reason a connection transition records for one signal.
     private static func connectionReason(_ signal: ConnectionSignal) -> String {
         switch signal {
@@ -182,4 +203,14 @@ extension ChatSession {
         case .updateNeeded: return "update_needed"
         }
     }
+}
+
+/// What the reload on a return from a lost engine did.
+private enum ReconnectReload: Equatable {
+    /// The stored messages replaced the transcript; the cache follows.
+    case reloaded
+    /// The transcript stayed: nothing to reload, or a reply is running.
+    case kept
+    /// The return is not applied: the fetch failed, or it is stale.
+    case abandoned
 }

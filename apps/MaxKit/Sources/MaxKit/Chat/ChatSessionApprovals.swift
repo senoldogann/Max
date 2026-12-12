@@ -59,7 +59,9 @@ extension ChatSession {
         let previous = approvalMode
         var target = conversationID
         do {
-            let conversationID = try await ensureConversationID()
+            // Nil: another chat was selected while this one's conversation
+            // was created, so the switch has no chat left to change.
+            guard let conversationID = try await ensureConversationID() else { return }
             target = conversationID
             let updated: ConversationOut
             if let previous, approvalModeIsLoosening(from: previous, to: mode) {
@@ -86,11 +88,19 @@ extension ChatSession {
                     conversationID: conversationID, mode: mode, proof: nil
                 )
             }
-            guard self.conversationID == conversationID else { return }
+            guard self.conversationID == conversationID else {
+                dropStaleLoad("approval mode change", failure: nil)
+                return
+            }
             approvalMode = conversationApprovalMode(updated) ?? mode
             approvalModeError = nil
         } catch {
-            guard conversationID == target else { return }
+            // Only the chat the switch was for shows its failure: another
+            // chat opened meanwhile keeps its own mode and its own state.
+            guard conversationID == target else {
+                dropStaleLoad("approval mode change", failure: error)
+                return
+            }
             approvalModeError = looseningFailureText(for: error, locale: .current)
         }
     }
