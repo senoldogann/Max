@@ -221,6 +221,22 @@ def write_settings_file(path: Path, values: Mapping[str, str | int]) -> None:
         raise
 
 
+def _test_port(env: Mapping[str, str], test_mode: bool) -> int:
+    """``MAX_PORT``, test mode only: the UI tests run their maxd beside a real one."""
+    given = env.get("MAX_PORT", "").strip()
+    if not given:
+        return DEFAULT_PORT
+    if not test_mode:
+        raise ValueError("MAX_PORT needs MAX_TEST_MODE=1")
+    try:
+        port = int(given)
+    except ValueError as error:
+        raise ValueError(f"MAX_PORT must be an integer, got {given!r}") from error
+    if not 1 <= port <= 65535:
+        raise ValueError(f"MAX_PORT must be in [1, 65535], got {port}")
+    return port
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Runtime settings for maxd, with the source of each one."""
@@ -308,6 +324,7 @@ class Settings:
         return cls(
             data_dir=_data_dir(env),
             log_dir=_log_dir(env),
+            port=_test_port(env, test_mode),
             provider=_provider_name(str(pick("provider")), test_mode),
             opencode_go_model=str(pick("opencode_go_model")) or DEFAULT_OPENCODE_GO_MODEL,
             tailnet_port=int(pick("tailnet_port")),

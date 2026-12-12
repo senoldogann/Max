@@ -78,9 +78,15 @@ class BrowserConfig:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
-        """The production config: branded Chrome on the Max profile."""
+        """Branded Chrome on the Max profile.
+
+        Headed, so the owner sees what Max does; headless in test mode, where
+        a Chrome window would cover the app the UI tests drive (the Mac live
+        panel starts the browser as soon as it opens).
+        """
         return cls(
             profile_dir=settings.chrome_profile_dir,
+            headless=settings.test_mode,
             runs_dir=settings.runs_dir,
             engine_ports=frozenset({settings.port, settings.tailnet_port}),
         )

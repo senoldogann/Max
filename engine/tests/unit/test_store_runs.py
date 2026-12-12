@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from maxd.providers.base import Done, TextDelta
+from maxd.providers.base import Done, Error, TextDelta
 from maxd.store import ConversationStore, RunStore
 
 
@@ -49,3 +49,17 @@ def test_run_events_are_monotonic_and_resumable(tmp_path: Path) -> None:
     assert finished is not None
     assert finished.status == "done"
     assert finished.finished_at is not None
+
+
+def test_append_event_after_the_terminal_event_is_refused(tmp_path: Path) -> None:
+    """Task 349 finding 6: no stream event may land after the terminal one."""
+
+    conversations = ConversationStore(tmp_path / "maxd.sqlite3")
+    conversation = conversations.create_conversation(None)
+    runs = RunStore(tmp_path / "maxd.sqlite3")
+    run = runs.create_run(conversation.id)
+    assert runs.append_event(run.id, TextDelta(text="partial")) > 0
+    assert runs.try_end_run(run.id, Error(code="interrupted", message="Stopped by the owner."))
+
+    assert runs.append_event(run.id, TextDelta(text="late")) == 0
+    assert [event.type for event in runs.list_events(run.id, 0)] == ["text_delta", "error"]
