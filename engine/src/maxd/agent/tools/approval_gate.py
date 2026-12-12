@@ -56,8 +56,12 @@ _TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "sched
 
 def _tool_category(tool: str, tainted: bool) -> CategoryId | None:
     """The tool's own category; goal and schedule tools have none of
-    their own (risk only), except a tainted write, which is Memory."""
-    if tool.startswith("browser_"):
+    their own (risk only), except a tainted write, which is Memory.
+
+    ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
+    browser tools: a Block refuses it and an Ask asks (task 325 review).
+    """
+    if tool.startswith("browser_") or tool == "web_fetch":
         return "web_browsing"
     if tool.startswith("desktop_"):
         return "desktop_control"

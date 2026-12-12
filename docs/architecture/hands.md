@@ -19,7 +19,7 @@ The design was reviewed by an independent red team on 2026-12-12. Every change b
 A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
-  - every `browser_*` tool and `web_search`;
+  - every `browser_*` tool, `web_search` and `web_fetch`;
   - `desktop_look` text, and the same view `desktop_act` returns after its steps;
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - a `memory_recall` excerpt from a conversation that is itself tainted;

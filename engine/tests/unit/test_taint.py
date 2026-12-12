@@ -14,6 +14,7 @@ from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, t
         "browser_act",
         "browser_screenshot",
         "web_search",
+        "web_fetch",
         "desktop_look",
         # It returns the app's view after its steps, the same text as a look.
         "desktop_act",
@@ -54,7 +55,7 @@ def test_memory_recall_is_conditional_not_trusted() -> None:
 
 
 @pytest.mark.parametrize(
-    "tool", ["memory_read", "ask_owner", "browser", "web_fetch", "browser_open", "shell_run"]
+    "tool", ["memory_read", "ask_owner", "browser", "browser_open", "shell_run"]
 )
 def test_an_unknown_tool_counts_as_untrusted(tool: str) -> None:
     # Review of task 319: no denylist to fall through; a tool nobody

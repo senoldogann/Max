@@ -7,10 +7,16 @@ import Foundation
 /// or restarting: its token file is not written yet, loopback refuses the
 /// connection, or the token rotated with a restart. Those read as one calm
 /// sentence; every other failure keeps the shared owner-facing words.
+///
+/// The token file exists only on the Mac and in the Simulator, and so does
+/// `LocalDeviceTokenError`: on a real iPhone nothing can throw it, and the
+/// check for it is not compiled.
 public func localEngineErrorText(for error: Error) -> String {
-    if error is LocalDeviceTokenError {
-        return localEngineNotRunningText()
-    }
+    #if os(macOS) || targetEnvironment(simulator)
+        if error is LocalDeviceTokenError {
+            return localEngineNotRunningText()
+        }
+    #endif
     guard error is URLError || error is MaxClientError else {
         return ownerFacingErrorText(for: error)
     }
