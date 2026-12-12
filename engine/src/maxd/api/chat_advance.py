@@ -29,8 +29,11 @@ class ChatAdvances:
     a chat whose stop failed) and ``close`` cancels every pending retry.
 
     Only a transient store error is retried: ``sqlite3.OperationalError``
-    (locked, busy, disk) and ``OSError``. Any other error is a defect and
-    is raised to the caller as before.
+    (locked, busy, disk) and ``OSError``. Any other error is a defect: one
+    ``chat_advance_failed`` error names the conversation and the error
+    type, then the error is raised to the caller as before, so a done
+    callback or a retry timer never leaves it to asyncio's "Exception in
+    callback" line, which does not say which chat is stuck.
     """
 
     def __init__(self, advance: Callable[[str], None], delays: tuple[float, ...]) -> None:
@@ -68,6 +71,17 @@ class ChatAdvances:
             self._advance(conversation_id)
         except (sqlite3.OperationalError, OSError) as error:
             self._failed(conversation_id, attempt, error)
+        except Exception as error:
+            logger.error(
+                "chat_advance_failed",
+                extra={
+                    "conversation_id": conversation_id,
+                    "attempt": attempt,
+                    "error_type": type(error).__name__,
+                },
+                exc_info=error,
+            )
+            raise
 
     def _failed(
         self, conversation_id: str, attempt: int, error: sqlite3.OperationalError | OSError
