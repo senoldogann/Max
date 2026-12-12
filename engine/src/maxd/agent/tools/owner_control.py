@@ -13,7 +13,7 @@ Two seams share one ``OwnerControl`` board:
 Refused actions are never queued: the model gets a tool error and decides.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,6 +23,7 @@ from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
+from maxd.approvals.types import GateRefusal, LiveCheck
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
 from maxd.live.handoff import (
@@ -110,10 +111,14 @@ def guard_tools(registry: ToolRegistry, control: OwnerControl) -> ToolRegistry:
     return registry.wrapped(lambda name, handler: _guarded(name, handler, control))
 
 
-def _both(first: Callable[[], bool] | None, second: Callable[[], bool]) -> Callable[[], bool]:
+def _both(first: LiveCheck | None, second: LiveCheck) -> LiveCheck:
     if first is None:
         return second
-    return lambda: first() and second()
+
+    def live() -> GateRefusal | None:
+        return first() or second()
+
+    return live
 
 
 class OwnerControlGate:
@@ -136,9 +141,12 @@ class OwnerControlGate:
         # The owner may have taken control while the gate waited on an approval.
         if refused := self._refusal(run, tool):
             return GateDecision(False, refused)
-        return replace(
-            decision, live=_both(decision.live, lambda: self._refusal(run, tool) is None)
-        )
+
+        def control() -> GateRefusal | None:
+            refused = self._refusal(run, tool)
+            return GateRefusal("owner_control", refused) if refused is not None else None
+
+        return replace(decision, live=_both(decision.live, control))
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         return self._gate.asks_for_risk(run, tool, target)

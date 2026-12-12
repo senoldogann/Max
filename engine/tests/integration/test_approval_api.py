@@ -383,7 +383,13 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
         )
         assert record is not None
-        run = RunContext(record.id, record.approval_mode, None, ConversationTaint(False))
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            None,
+            ConversationTaint(False),
+            start_rule=record.start_rule,
+        )
         store = ApprovalStore(settings.database_path)
         tokens = RunTokens()
         token = tokens.mint(run)

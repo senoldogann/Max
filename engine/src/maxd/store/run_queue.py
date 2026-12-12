@@ -1,9 +1,10 @@
 """Atomically record a user message and the ordinary run that answers it."""
 
 import json
+import logging
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -14,7 +15,10 @@ from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.goals import schedule_from_row
+from maxd.store.policy import BLOCKED_START_RULE, start_rule_in
 from maxd.store.runs import Run
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +53,18 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             mode = _conversation_mode(db, conversation_id)
         if conversation_id is None or mode is None:
             return None
+        # Bind the start rule with the mode, in this transaction (task
+        # 386). An unreadable policy binds Block for every category,
+        # and says so in the log.
+        rule = start_rule_in(db, mode)
+        if rule is None:
+            logger.warning(
+                "start_rule_policy_unreadable",
+                extra={"conversation_id": conversation_id},
+            )
+            rule = BLOCKED_START_RULE
         run = _insert_message_and_run(db, message, conversation_id, mode, schedule_id, stamp)
+        run = replace(run, start_rule=rule)
     return run
 
 

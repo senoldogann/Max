@@ -25,12 +25,12 @@ re-checked before every press.
 import asyncio
 import re
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page
 
+from maxd.approvals.types import LiveCheck
 from maxd.browser.driver.check_end import entry, read_after
 from maxd.browser.driver.check_logic import (
     Check,
@@ -295,7 +295,7 @@ async def pass_human_check(
     page: Page,
     timeout_s: float,
     authorized: tuple[str, str] | None,
-    live: Callable[[], bool] | None,
+    live: LiveCheck | None,
 ) -> CheckOutcome:
     """Find the human check in front of the page and pass the part of it a
     press can pass. ``authorized`` is the (kind, role) the gate approved for
@@ -338,8 +338,8 @@ async def pass_human_check(
             return make_outcome(
                 "unfinished", press.check, seconds, tuple(did), note, attempts=attempts
             )
-        if live is not None and not live():
-            raise CheckRefusedError("This run has ended. The action was not taken.")
+        if live is not None and (refused := live()) is not None:
+            raise CheckRefusedError(refused.reason)
         if press.check.role == "hold":
             outcome, front = await _hold_attempt(
                 page, press, attempt_until, watched, started, did, attempts

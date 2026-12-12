@@ -8,7 +8,7 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RunToolAccess
 from maxd.schedules.models import ApprovalMode
-from maxd.store.policy import Choice, PolicyStore
+from maxd.store.policy import Choice, PolicyStore, start_rule
 
 
 def test_run_tokens_are_single_run_and_revocable() -> None:
@@ -38,7 +38,13 @@ def test_cancelled_run_lease_is_revoked(tmp_path: Path) -> None:
             web_search=True,
             policy=PolicyStore(tmp_path / "maxd.sqlite3"),
         )
-        run = RunContext("fixture", "full_auto", None, ConversationTaint(False))
+        run = RunContext(
+            "fixture",
+            "full_auto",
+            None,
+            ConversationTaint(False),
+            start_rule=start_rule(PolicyStore(tmp_path / "maxd.sqlite3").read(), "full_auto"),
+        )
         ready: asyncio.Queue[str] = asyncio.Queue()
 
         async def running() -> None:
@@ -70,13 +76,26 @@ def test_cancelled_run_lease_is_revoked(tmp_path: Path) -> None:
 def test_web_browsing_block_turns_off_the_providers_web_search(
     tmp_path: Path, choice: Choice, mode: ApprovalMode, searches: bool
 ) -> None:
-    """Task 203: Block on Web browsing also stops the CLI's built-in WebSearch."""
+    """Task 203: Block on Web browsing also stops the CLI's built-in WebSearch.
+
+    The run carries the start rule bound at claim (task 386); a run
+    without one gets no search, whatever the policy now says.
+    """
     policy = PolicyStore(tmp_path / "maxd.sqlite3")
     if choice != "inherit":
         policy.patch("web_browsing", choice, policy.read().revision)
     access = RunToolAccess("http://127.0.0.1:8770/mcp", RunTokens(), True, policy)
-    with access.lease(RunContext("fixture", mode, None, ConversationTaint(False))) as connection:
+    run = RunContext(
+        "fixture",
+        mode,
+        None,
+        ConversationTaint(False),
+        start_rule=start_rule(policy.read(), mode),
+    )
+    with access.lease(run) as connection:
         assert connection.web_search is searches
+    with access.lease(RunContext("no-rule", mode, None, ConversationTaint(False))) as connection:
+        assert connection.web_search is False
 
 
 def test_an_endpoint_without_web_search_never_offers_it(tmp_path: Path) -> None:

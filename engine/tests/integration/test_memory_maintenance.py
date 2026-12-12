@@ -34,7 +34,7 @@ from maxd.providers.base import (
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import PolicyStore
+from maxd.store.policy import PolicyStore, start_rule
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
@@ -127,7 +127,13 @@ async def _scenario(tmp_path: Path) -> None:
         assert len(app.state.run_tasks) == 1
         [tidy_run] = RunStore(settings.database_path).list_in_flight()
         edit = await setup.restricted.call(
-            RunContext(tidy_run.id, "full_auto", None, ConversationTaint(False)),
+            RunContext(
+                tidy_run.id,
+                "full_auto",
+                None,
+                ConversationTaint(False),
+                start_rule=start_rule(PolicyStore(settings.database_path).read(), "full_auto"),
+            ),
             "memory_write",
             {"file": "memory", "content": "stale rewrite"},
         )

@@ -48,7 +48,9 @@ def _chat_run(settings: Settings, tainted: bool) -> tuple[str, RunContext]:
     assert record is not None
     if tainted:
         ConversationTaintStore(settings.database_path).mark_run(record.id)
-    return chat.id, RunContext(record.id, "full_auto", None, ConversationTaint(tainted))
+    return chat.id, RunContext(
+        record.id, "full_auto", None, ConversationTaint(tainted), start_rule=record.start_rule
+    )
 
 
 def test_every_registered_tool_is_classified(tmp_path: Path) -> None:

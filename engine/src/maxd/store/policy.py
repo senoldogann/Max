@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.approvals.types import ApprovalCategory, EffectiveResult, StartRule
 from maxd.schedules.models import ApprovalMode
 from maxd.store.db import connect, initialize_database
 from maxd.store.device_proof import (
@@ -23,21 +24,12 @@ from maxd.store.device_proof import (
     new_nonce,
     verify_and_consume_proof,
 )
+from maxd.store.run_mode import current_mode_in
 
-type CategoryId = Literal[
-    "web_browsing",
-    "desktop_control",
-    "memory",
-    "payment",
-    "send",
-    "delete",
-    "system_settings",
-    "run_commands",
-]
+type CategoryId = ApprovalCategory
 type Choice = Literal["inherit", "allow", "ask", "block"]
 #: What a corrupt or unknown stored value is reported as; never writable.
 type StoredChoice = Choice | Literal["invalid"]
-type EffectiveResult = Literal["allow", "ask", "block"]
 
 #: The wire catalog, in the order clients show the rows.
 CATEGORIES: tuple[CategoryId, ...] = (
@@ -161,6 +153,36 @@ def gate_result(
     return result
 
 
+def stricter(first: EffectiveResult, second: EffectiveResult) -> EffectiveResult:
+    """The stricter of two effective results: Block beats Ask beats Allow."""
+    return first if _RANK[first] >= _RANK[second] else second
+
+
+def start_rule(policy: Policy, mode: ApprovalMode) -> StartRule:
+    """Every category's effective result under ``mode`` right now: the
+    rule a run starting at this moment is bound to (task 386)."""
+    return tuple(
+        (category, effective_result(category, policy.choice_for(category), mode))
+        for category in CATEGORIES
+    )
+
+
+#: The start rule bound when the policy is unreadable at claim time:
+#: Block for every category, so a later repair does not broaden the run.
+BLOCKED_START_RULE: StartRule = tuple((category, "block") for category in CATEGORIES)
+
+
+def start_rule_in(connection: sqlite3.Connection, mode: ApprovalMode) -> StartRule | None:
+    """The start rule read inside the transaction that binds a run's
+    mode, so the two are bound at the same instant. ``None`` when the
+    policy is unreadable: the caller logs it with the run's or the
+    conversation's id and binds ``BLOCKED_START_RULE`` (task 386)."""
+    try:
+        return start_rule(_read(connection), mode)
+    except PolicyCorruptError:
+        return None
+
+
 def allows_web_search(policy: Policy, mode: ApprovalMode) -> bool:
     """Whether a run may use the provider's own web search under this policy.
 
@@ -239,6 +261,18 @@ def _verify_proof(
         raise PolicyProofError(str(error)) from None
 
 
+def _current_mode(
+    connection: sqlite3.Connection, run_id: str, schedule_id: str | None
+) -> ApprovalMode | None:
+    """``current_mode_in`` with a store error raised as
+    ``PolicyCorruptError``, like a policy read, so callers fail closed
+    on one exception type."""
+    try:
+        return current_mode_in(connection, run_id, schedule_id)
+    except sqlite3.Error as error:
+        raise PolicyCorruptError("the current approval mode is unreadable") from error
+
+
 @dataclass(frozen=True, slots=True)
 class PolicyStore:
     """The singleton ``permission_policy`` row in the engine SQLite store."""
@@ -252,6 +286,28 @@ class PolicyStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             return _read(connection)
+
+    def current_mode(self, run_id: str, schedule_id: str | None) -> ApprovalMode | None:
+        """The approval mode that holds now for a run (task 386; the
+        rule is ``current_mode_in``). ``None`` when the run or its
+        conversation is gone; the caller then keeps the run's start
+        mode. A store error is ``PolicyCorruptError``."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            return _current_mode(connection, run_id, schedule_id)
+
+    def read_with_current_mode(
+        self, run_id: str, schedule_id: str | None
+    ) -> tuple[Policy, ApprovalMode | None]:
+        """The policy and the run's current mode, read in one read
+        transaction, so one gate check sees one store state."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            try:
+                connection.execute("BEGIN")
+            except sqlite3.Error as error:
+                raise PolicyCorruptError("the permission policy is unreadable") from error
+            return _read(connection), _current_mode(connection, run_id, schedule_id)
 
     def patch(self, category: CategoryId, choice: Choice, expected_revision: int) -> Policy:
         """Tighten one category and bump the revision in the same transaction.

@@ -10,6 +10,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.approvals.types import LiveCheck
 from maxd.browser.driver.identity import focused, form_fields, point_identity
 from maxd.browser.driver.secret_guard import (
     key_produces_text,
@@ -119,7 +120,7 @@ async def run_steps(
     issued_refs: Mapping[str, ElementRef],
     action_timeout_ms: int,
     approved: Sequence[ActionIdentity] | None,
-    live: Sequence[Callable[[], bool] | None] | None,
+    live: Sequence[LiveCheck | None] | None,
     commits: Sequence[bool] | None,
     allow_confirm: Callable[[bool], None],
 ) -> ActResult:
@@ -161,13 +162,13 @@ async def _run_step(
     issued_refs: Mapping[str, ElementRef],
     action_timeout_ms: int,
     approved: ActionIdentity | None,
-    live: Callable[[], bool] | None,
+    live: LiveCheck | None,
 ) -> StepResult:
     started = time.monotonic()
     try:
         locator = await _checked_locator(page, step, issued_refs, action_timeout_ms, approved)
-        if live is not None and not live():
-            raise BrowserDriverError("This run has ended. The action was not taken.")
+        if live is not None and (refused := live()) is not None:
+            raise BrowserDriverError(refused.reason)
         await _execute(page, step, locator, action_timeout_ms)
     except BrowserDriverError as error:
         return _failed(index, step, started, error)

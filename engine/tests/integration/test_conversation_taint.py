@@ -84,7 +84,9 @@ class _Fixture:
         assert record is not None and record.status == "running"
         self.previous = record.id
         tainted = self.taint.is_tainted(self.conversation.id)
-        run = RunContext(record.id, "full_auto", None, ConversationTaint(tainted))
+        run = RunContext(
+            record.id, "full_auto", None, ConversationTaint(tainted), start_rule=record.start_rule
+        )
         _ = self.tokens.mint(run)
         return run
 

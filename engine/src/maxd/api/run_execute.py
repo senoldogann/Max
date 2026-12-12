@@ -3,8 +3,8 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import aclosing, contextmanager, nullcontext
+from collections.abc import AsyncGenerator, Callable
+from contextlib import aclosing, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -19,9 +19,9 @@ from maxd.agent.prompt import (
     with_scheduled_frame,
 )
 from maxd.agent.run_context import ConversationTaint, RunContext
-from maxd.agent.run_tokens import RunTokens
 from maxd.agent.taint import taints_conversation
 from maxd.agent.tools.taint import mark_tainted
+from maxd.api.run_access import RunToolAccess
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -44,47 +44,11 @@ from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
 from maxd.store.goals import ScheduleStore
-from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class RunToolAccess:
-    """A run's tool endpoint; ``web_search`` says whether it offers the provider's search.
-
-    The search is offered per run, from the permission policy when the run
-    starts: Web browsing on Block turns it off, and an unreadable policy
-    fails closed. A Block set later in the run cannot reach a CLI that is
-    already running; Max's own browser tools still refuse at once.
-    """
-
-    url: str
-    tokens: RunTokens
-    web_search: bool
-    policy: PolicyStore
-
-    @contextmanager
-    def lease(self, run: RunContext) -> Generator[McpConnection]:
-        web_search = self.web_search and self._search_allowed(run)
-        token = self.tokens.mint(run)
-        try:
-            yield McpConnection(self.url, token, web_search=web_search)
-        finally:
-            self.tokens.revoke(token)
-
-    def _search_allowed(self, run: RunContext) -> bool:
-        try:
-            return allows_web_search(self.policy.read(), run.approval_mode)
-        except PolicyCorruptError as error:
-            logger.warning(
-                "web_search_off_policy_unreadable",
-                extra={"run_id": run.run_id, "error": str(error)},
-            )
-            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,7 +274,11 @@ async def _start_context(
         store = ConversationTaintStore(settings.database_path)
         tainted = await asyncio.to_thread(store.is_tainted, record.conversation_id)
         run = RunContext(
-            record.id, record.approval_mode, record.schedule_id, ConversationTaint(tainted)
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            ConversationTaint(tainted),
+            start_rule=record.start_rule,
         )
         return run, failure
     except (sqlite3.Error, OSError, ConversationMissingError) as error:
@@ -319,7 +287,11 @@ async def _start_context(
             extra={"run_id": record.id, "error": type(error).__name__},
         )
         run = RunContext(
-            record.id, record.approval_mode, record.schedule_id, ConversationTaint(True)
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            ConversationTaint(True),
+            start_rule=record.start_rule,
         )
         return run, StartFailure("maxd could not start this run", False)
 
