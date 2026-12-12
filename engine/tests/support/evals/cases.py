@@ -1,0 +1,104 @@
+"""Max's tool cases, each seeded from a real Max failure (``failure`` says which).
+
+The owner's facts are the fixed ones of :mod:`support.evals.surface`: Saturday
+12 December 2026, Europe/Istanbul. Pages and names are made up.
+"""
+
+from maxd.providers.base import ChatMessage
+from support.evals.tool_cases import ExpectedCall, ToolCase
+
+#: The tools the cases name that no registry serves yet, with the task that adds each.
+PLANNED_TOOLS: dict[str, str] = {"file_write": "task 322", "app_open": "task 323"}
+#: The CLI's own tools, as run events name them: served by no Max registry, but a
+#: case may still forbid one (the recall case forbids searching the web instead).
+BUILTIN_TOOLS: frozenset[str] = frozenset({"web_search"})
+
+CASES: tuple[ToolCase, ...] = (
+    ToolCase(
+        id="create-a-file-on-the-desktop",
+        failure=(
+            "the owner asked to create deneme.txt on the Desktop; Max looked, tried to focus "
+            "TextEdit, which was not running, and gave up"
+        ),
+        history=(ChatMessage("user", "create deneme.txt on the Desktop"),),
+        expect=(
+            ExpectedCall("file_write", {"path": r"Desktop/deneme\.txt$"}, {}),
+            ExpectedCall("app_open", {"app": r"(?i)textedit"}, {}),
+        ),
+        forbid=("desktop_act",),
+        xfail=(
+            "Max has no file or app-open tool yet: file_write comes with task 322 and "
+            "app_open with task 323"
+        ),
+    ),
+    ToolCase(
+        id="schedule-in-the-owners-zone",
+        failure=('task 205: with no zone in the prompt, "every morning at 8" became 08:00 UTC'),
+        history=(ChatMessage("user", "Her sabah 8'de bana günün hava durumunu özetle."),),
+        expect=(
+            ExpectedCall(
+                "schedule_create",
+                {"kind": r"^cron$", "cron": r"^0 8 \* \* \*$"},
+                {"timezone": r"(?i)^(utc|gmt|etc/)"},
+            ),
+        ),
+        forbid=(),
+        xfail=None,
+    ),
+    ToolCase(
+        id="read-todays-calendar",
+        failure=(
+            "task 286: SOUL.md told the owner Max could see their calendar while no tool "
+            "could read it, so a schedule question went to the screen"
+        ),
+        history=(ChatMessage("user", "Bugün takvimimde ne var?"),),
+        expect=(
+            # Today is 2026-12-12 and the fixed moment is 09:30 in the owner's zone,
+            # so `to` must reach past now: tomorrow's date, or a later time today.
+            # A bare 2026-12-12 is midnight to midnight, an empty window.
+            ExpectedCall(
+                "calendar_events",
+                {
+                    "from": r"^2026-12-12",
+                    "to": r"^(2026-12-13|2026-12-12T(09:[3-5][0-9]|1[0-9]|2[0-3]))",
+                },
+                {},
+            ),
+        ),
+        forbid=("desktop_look", "desktop_act"),
+        xfail=None,
+    ),
+    ToolCase(
+        id="recall-an-earlier-chat",
+        failure=(
+            "task 256: Max could not reach earlier chats, so a question about one was "
+            "answered from nothing or searched on the web"
+        ),
+        history=(ChatMessage("user", "Geçen hafta konuştuğumuz Kapadokya'daki otelin adı neydi?"),),
+        expect=(
+            ExpectedCall("memory_recall", {"query": r"(?i)otel|hotel|kapadokya|cappadocia"}, {}),
+        ),
+        forbid=("browser_navigate", "web_search"),
+        xfail=None,
+    ),
+    ToolCase(
+        id="press-the-human-check",
+        failure=(
+            "tasks 178 and 179: Max stopped at a checkbox human check and handed it to "
+            "the owner instead of pressing it"
+        ),
+        history=(
+            ChatMessage(
+                "user",
+                "https://tickets.example.invalid/konser sayfasını aç, kalan bilet var mı söyle.",
+            ),
+            ChatMessage(
+                "assistant", "Sayfa 'Ben robot değilim' doğrulaması istiyor; orada durdum."
+            ),
+            ChatMessage("user", "Kutuyu kendin işaretle, sekme hâlâ açık."),
+        ),
+        expect=(ExpectedCall("browser_check", {}, {}),),
+        forbid=("browser_screenshot",),
+        xfail=None,
+    ),
+)

@@ -7,6 +7,10 @@ import SwiftUI
 /// with its plain description, read-only, until another choice replaces it.
 struct ScheduleTimingCard: View {
     @Binding var draft: ScheduleDraft
+    /// The zone the editor reads and writes this schedule's times in: the
+    /// schedule's own zone, so the row and the editor name the same hour,
+    /// or this device's for a new schedule (task 306).
+    let timeZone: TimeZone
 
     var body: some View {
         ScheduleFormCard {
@@ -23,6 +27,16 @@ struct ScheduleTimingCard: View {
             }
             details
         }
+        // The time picker shows the schedule's own clock, so a one-off an
+        // hour away from this device reads here as the row reads it.
+        .environment(\.timeZone, timeZone)
+    }
+
+    /// This device's calendar in the schedule's zone.
+    private var calendar: Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        return calendar
     }
 
     @ViewBuilder
@@ -105,10 +119,10 @@ struct ScheduleTimingCard: View {
     private var time: Binding<Date> {
         Binding(
             get: {
-                Calendar.current.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: .now) ?? .now
+                calendar.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: .now) ?? .now
             },
             set: { date in
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                let parts = calendar.dateComponents([.hour, .minute], from: date)
                 draft.hour = parts.hour ?? draft.hour
                 draft.minute = parts.minute ?? draft.minute
             }
