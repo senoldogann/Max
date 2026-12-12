@@ -178,7 +178,7 @@ actor EngineInstaller {
         try await rollBack(log: log)
     }
 
-    /// A rollback cut off at an earlier launch; it ends awaiting approval or in a failure.
+    /// A rollback cut off at an earlier launch: awaiting approval or a failure.
     private func finishRollback(
         report: @Sendable (EngineInstallStage) async -> Void, register: @Sendable () async -> AgentStatus
     ) async throws -> EngineInstallStage {
@@ -189,7 +189,7 @@ actor EngineInstaller {
         try await rollBack(log: log)
     }
 
-    /// Finishes the rollback the marker records; it always ends in a failure the owner sees.
+    /// Finishes the rollback (an engine keeps running when only the marker is left); always a failure the owner sees.
     private func rollBack(log: FileHandle) async throws -> Never {
         var backup: URL?
         let outcome: EngineRollbackOutcome
@@ -244,15 +244,13 @@ actor EngineInstaller {
         }
     }
 
-    /// A marker left by a killed installer either belongs to the pending tree that
-    /// `install` verifies next (which reads it again), records a rollback to finish, or is stale.
-    /// One that cannot be read is kept and shown as a failure at every attempt, Try again included.
+    /// A marker left by a killed installer belongs to the pending tree `install` verifies next, records a
+    /// rollback to finish, or is stale. An unreadable one is kept and fails every attempt, Try again included.
     private func discardStaleInstallMarker() throws -> EngineResumePlan {
         let marker: EngineInstallMarker?
         do {
             marker = try layout.readInstallMarker()
         } catch {
-            // The handle closes when it is released.
             writeEngineInstallLog("Install stopped: the install marker cannot be read; it is kept (\(error)).", to: try installLog())
             throw EngineInstallFailure.rollbackFailed(layout.databaseBackup)
         }
@@ -293,11 +291,13 @@ actor EngineInstaller {
     }
 
     private func stopAndRestore(log: FileHandle) async throws -> EngineRollbackOutcome {
+        let rollback = EngineRollback(layout: layout)
+        if let settled = try rollback.settle(log: { writeEngineInstallLog($0, to: log) }) { return settled }
         let gate = try await holdGate()
         defer { close(gate) }
         let lock = try await stopAndLockEngine(log: log)
         defer { close(lock) }
-        return try EngineRollback(layout: layout).run(now: Date()) { writeEngineInstallLog($0, to: log) }
+        return try rollback.run(now: Date()) { writeEngineInstallLog($0, to: log) }
     }
 
     private func holdGate() async throws -> Int32 {

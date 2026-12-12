@@ -124,7 +124,7 @@ final class EngineRollbackResumeTests: XCTestCase {
         let fixture = try failedUpdate(previousTree: true)
         let log = Data("the failed engine's log".utf8)
         try log.write(to: URL(fileURLWithPath: fixture.live.path + "-wal"))
-        XCTAssertTrue(try fixture.layout.rollback())
+        try fixture.layout.withdrawFailedTree()
         let folder = fixture.root.appendingPathComponent("database-replaced-cut")
         try fixture.layout.writeInstallMarker(try XCTUnwrap(fixture.marker()).restoringDatabase(into: folder.lastPathComponent))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -173,13 +173,37 @@ final class EngineRollbackResumeTests: XCTestCase {
         XCTAssertEqual(try fixture.liveVersion(), 16)
     }
 
+    /// A relaunch after the previous tree came back finds only the marker left: it is cleared
+    /// without stopping the engine that may already run on the restored store. Any other state
+    /// needs the full pass with MaxAgent stopped.
+    func testOnlyAMarkerLeftIsSettledWithoutStoppingTheEngine() throws {
+        let restored = try restoredButNotVerified()
+        XCTAssertNil(try EngineRollback(layout: restored.layout).settle { _ in })
+        try restored.layout.writeInstallMarker(try XCTUnwrap(restored.marker()).databaseRestoreVerified())
+        XCTAssertNil(try EngineRollback(layout: restored.layout).settle { _ in }, "the previous tree is still aside")
+        XCTAssertTrue(restored.layout.hasInstallMarker)
+
+        try restored.layout.restorePreviousTree()
+        try EngineRollbackFixture.writeStore(restored.live, version: 15, note: "written by the previous engine")
+        let before = try restored.snapshot()
+        let outcome = try XCTUnwrap(try EngineRollback(layout: restored.layout).settle { _ in })
+
+        XCTAssertTrue(outcome.previousEngine)
+        XCTAssertFalse(restored.layout.hasInstallMarker)
+        var after = try restored.snapshot()
+        after[".engine-install-verifying"] = before[".engine-install-verifying"]
+        XCTAssertEqual(after, before, "nothing but the marker changes")
+    }
+
     /// Each step run twice: the repeat changes nothing.
     func testEachStepRepeatedChangesNothing() throws {
         let fixture = try failedUpdate(previousTree: true)
-        XCTAssertTrue(try fixture.layout.rollback())
-        let afterTree = try fixture.snapshot()
-        XCTAssertTrue(try fixture.layout.rollback())
-        XCTAssertEqual(try fixture.snapshot(), afterTree)
+        for step in [fixture.layout.withdrawFailedTree, fixture.layout.restorePreviousTree, fixture.layout.parkPreviousTree] {
+            try step()
+            let afterStep = try fixture.snapshot()
+            try step()
+            XCTAssertEqual(try fixture.snapshot(), afterStep)
+        }
 
         let restored = try restoredButNotVerified()
         let verified = try XCTUnwrap(restored.marker()).databaseRestoreVerified()
@@ -198,11 +222,11 @@ final class EngineRollbackResumeTests: XCTestCase {
         try EngineRollbackFixture.failedUpdate(previousTree: previousTree, in: self, at: first)
     }
 
-    /// The tree is back and the backup moved in under `database-replaced-cut`; the pass died
-    /// before the verdict on the restored store was recorded.
+    /// The failed tree is out of the start path and the backup moved in under
+    /// `database-replaced-cut`; the pass died before the verdict on the restored store was recorded.
     private func restoredButNotVerified() throws -> EngineRollbackFixture {
         let fixture = try failedUpdate(previousTree: true)
-        XCTAssertTrue(try fixture.layout.rollback())
+        try fixture.layout.withdrawFailedTree()
         let marker = try XCTUnwrap(fixture.marker()).restoringDatabase(into: "database-replaced-cut")
         try fixture.layout.writeInstallMarker(marker)
         let folder = fixture.root.appendingPathComponent("database-replaced-cut")

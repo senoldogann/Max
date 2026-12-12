@@ -221,7 +221,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   The three latest backups are kept. If health fails, Max rolls back the engine and shows the backup path.
   It writes the live database only when the install marker shows the failed engine migrated it past the version
   recorded before the switch (or the store is missing after a cut-off restore, or cannot be read), which the
-  restored engine would refuse at every start: with MaxAgent stopped and the previous engine tree already back,
+  restored engine would refuse at every start: with MaxAgent stopped and no engine tree in the start path,
   the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and a
   backup at the recorded version is copied back, also when there is no previous tree. A restore cut off midway
   resumes into the same folder. The restored store must report the recorded version; until it does, the

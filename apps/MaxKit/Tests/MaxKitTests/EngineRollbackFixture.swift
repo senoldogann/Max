@@ -63,6 +63,29 @@ struct EngineRollbackFixture {
         try EngineRollback(layout: layout).run(now: now) { _ in }
     }
 
+    /// The `notes` rows of the live store, in insertion order.
+    func rows() throws -> [String] {
+        try Self.rows(in: live)
+    }
+
+    static func rows(in store: URL) throws -> [String] {
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        guard sqlite3_open_v2(store.path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            throw SQLiteFailure(message: "open \(store.path)")
+        }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(connection, "SELECT text FROM notes ORDER BY rowid", -1, &statement, nil) == SQLITE_OK else {
+            throw SQLiteFailure(message: String(cString: sqlite3_errmsg(connection)))
+        }
+        var rows: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            rows.append(String(cString: sqlite3_column_text(statement, 0)))
+        }
+        return rows
+    }
+
     func liveVersion() throws -> Int? {
         try EngineDatabaseSchema.read(database: live)
     }

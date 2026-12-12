@@ -29,7 +29,7 @@ final class EngineInstallLayoutTests: XCTestCase {
         let relaunched = EngineInstallLayout(root: layout.root)
 
         XCTAssertTrue(relaunched.isPending)
-        XCTAssertTrue(try relaunched.rollback())
+        XCTAssertTrue(try rollBackTrees(relaunched))
         XCTAssertFalse(relaunched.isPending)
         XCTAssertEqual(relaunched.build, "1")
     }
@@ -46,7 +46,7 @@ final class EngineInstallLayoutTests: XCTestCase {
 
         let relaunched = EngineInstallLayout(root: layout.root)
         XCTAssertTrue(relaunched.isPending)
-        XCTAssertTrue(try relaunched.rollback())
+        XCTAssertTrue(try rollBackTrees(relaunched))
         XCTAssertFalse(relaunched.isPending)
         XCTAssertEqual(relaunched.build, "1")
     }
@@ -55,7 +55,7 @@ final class EngineInstallLayoutTests: XCTestCase {
         let layout = try makeLayout()
         try layout.activate(stage(layout, build: "1"))
 
-        XCTAssertFalse(try layout.rollback())
+        XCTAssertFalse(try rollBackTrees(layout))
         XCTAssertFalse(layout.isPending)
         XCTAssertNil(layout.build)
     }
@@ -68,21 +68,71 @@ final class EngineInstallLayoutTests: XCTestCase {
         try layout.finish()
         try layout.activate(stage(layout, build: "2"))
 
-        XCTAssertTrue(try layout.rollback())
-        XCTAssertTrue(try EngineInstallLayout(root: layout.root).rollback())
+        XCTAssertTrue(try rollBackTrees(layout))
+        XCTAssertTrue(try rollBackTrees(EngineInstallLayout(root: layout.root)))
         XCTAssertEqual(layout.build, "1")
         XCTAssertFalse(layout.isPending)
+    }
+
+    /// Task 347 review: the failed tree leaves the start path first, under a discard name, and
+    /// the previous tree waits in `engine.old`; with nothing at `engine`, MaxAgent cannot start.
+    func testTheFailedTreeLeavesTheStartPathBeforeThePreviousTreeComesBack() throws {
+        let layout = try makeLayout()
+        try layout.activate(stage(layout, build: "1"))
+        try layout.finish()
+        try layout.activate(stage(layout, build: "2"))
+
+        try layout.withdrawFailedTree()
+        try layout.withdrawFailedTree()
+        XCTAssertFalse(layout.hasEngineTree)
+        XCTAssertFalse(layout.hasFailedTree)
+        XCTAssertTrue(layout.hasPreviousTreeAside)
+        XCTAssertEqual(try discarded(layout).count, 1, "the failed tree is kept under one discard name")
+
+        try layout.restorePreviousTree()
+        try layout.restorePreviousTree()
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertFalse(layout.hasPreviousTreeAside)
+
+        try layout.parkPreviousTree()
+        try layout.parkPreviousTree()
+        XCTAssertFalse(layout.hasEngineTree)
+        XCTAssertTrue(layout.hasPreviousTreeAside)
+    }
+
+    /// An earlier head of this branch swapped the trees, leaving the failed one in `engine.old`.
+    func testAFailedTreeSwappedIntoTheBackupIsWithdrawnToo() throws {
+        let layout = try makeLayout()
+        try layout.activate(stage(layout, build: "1"))
+        try layout.finish()
+        try layout.activate(stage(layout, build: "2"))
+        try exchangeEngineDirectories(layout.backup, layout.engine)
+        XCTAssertTrue(layout.hasFailedTree)
+
+        try layout.withdrawFailedTree()
+        XCTAssertFalse(layout.hasFailedTree)
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: layout.backup.path))
     }
 
     func testRepeatingAFirstInstallRollbackLeavesNothingBehind() throws {
         let layout = try makeLayout()
         try layout.activate(stage(layout, build: "1"))
 
-        XCTAssertFalse(try layout.rollback())
-        XCTAssertFalse(try layout.rollback())
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: layout.root.path)
-            .filter { $0.hasPrefix(".engine-discard-") || $0 == "engine" }
-        XCTAssertEqual(leftovers, [])
+        XCTAssertFalse(try rollBackTrees(layout))
+        XCTAssertFalse(try rollBackTrees(layout))
+        XCTAssertFalse(layout.hasEngineTree)
+        XCTAssertEqual(try discarded(layout).count, 1, "left for the cleanup of abandoned stages")
+    }
+
+    private func rollBackTrees(_ layout: EngineInstallLayout) throws -> Bool {
+        try layout.withdrawFailedTree()
+        try layout.restorePreviousTree()
+        return layout.hasEngineTree
+    }
+
+    private func discarded(_ layout: EngineInstallLayout) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: layout.root.path).filter { $0.hasPrefix(".engine-discard-") }
     }
 
     func testDanglingDevelopmentSymlinkIsNeverReplaced() throws {

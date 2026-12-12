@@ -5,7 +5,8 @@ import XCTest
 
 /// Task 347, findings 1 and 5 of the owner's hardening pass: the Mac app kept going when the
 /// database restore failed, cleared the marker anyway, and skipped the database entirely when
-/// there was no previous engine directory. The previous tree goes back first, then the database.
+/// there was no previous engine directory. The failed tree leaves the start path first, then the
+/// database goes back and is verified, then the previous tree comes back, and the marker goes last.
 final class EngineRollbackTests: XCTestCase {
     private let first = Date(timeIntervalSince1970: 1_797_000_000)
     private let second = Date(timeIntervalSince1970: 1_797_000_600)
@@ -34,8 +35,7 @@ final class EngineRollbackTests: XCTestCase {
         XCTAssertThrowsError(try fixture.rollBack(at: first)) {
             XCTAssertEqual($0 as? EngineRollbackError, .backupMissing)
         }
-        XCTAssertEqual(fixture.layout.build, "1")
-        XCTAssertFalse(fixture.layout.isPending)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.layout.engine.path), "MaxAgent has nothing to start")
         XCTAssertEqual(try fixture.marker()?.rollingBack, true)
         XCTAssertEqual(try fixture.marker()?.databaseRestored, false)
         XCTAssertEqual(try fixture.liveVersion(), 16)
@@ -46,6 +46,8 @@ final class EngineRollbackTests: XCTestCase {
 
         XCTAssertNotNil(outcome.replacedDatabase)
         XCTAssertEqual(try fixture.liveVersion(), 15)
+        XCTAssertEqual(try fixture.rows(), ["before the update"])
+        XCTAssertEqual(fixture.layout.build, "1")
         XCTAssertFalse(fixture.layout.hasInstallMarker)
     }
 
@@ -69,7 +71,7 @@ final class EngineRollbackTests: XCTestCase {
 
     func testARollbackCutOffBeforeTheMarkerWasClearedIsNotDiscardedAsStale() throws {
         let fixture = try failedUpdate(previousTree: true)
-        XCTAssertTrue(try fixture.layout.rollback())
+        try exchangeEngineDirectories(fixture.layout.backup, fixture.layout.engine)
         let replaced = fixture.root.appendingPathComponent("database-replaced-earlier")
         try EngineDatabaseRestore(root: fixture.root).restore(backup: fixture.backup, into: replaced)
 
@@ -102,7 +104,8 @@ final class EngineRollbackTests: XCTestCase {
         _ = try fixture.rollBack(at: first)
         let before = try fixture.snapshot()
 
-        XCTAssertTrue(try fixture.layout.rollback())
+        try fixture.layout.withdrawFailedTree()
+        try fixture.layout.restorePreviousTree()
         XCTAssertThrowsError(try fixture.rollBack(at: second)) {
             XCTAssertEqual($0 as? EngineRollbackError, .noRollback)
         }
@@ -124,7 +127,8 @@ final class EngineRollbackTests: XCTestCase {
         XCTAssertEqual(try fixture.liveVersion(), 16, "the live store is not moved aside for a backup that cannot verify")
         XCTAssertEqual(try fixture.marker()?.rollingBack, true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.backup.path))
-        XCTAssertEqual(fixture.layout.build, "1")
+        XCTAssertFalse(fixture.layout.hasEngineTree)
+        XCTAssertTrue(fixture.layout.hasPreviousTreeAside)
         XCTAssertEqual(try fixture.replacedFolders(), [])
         XCTAssertTrue(try fixture.resumePlan().finishRollback)
     }
@@ -139,7 +143,7 @@ final class EngineRollbackTests: XCTestCase {
 
         XCTAssertEqual(try fixture.liveVersion(), 16)
         XCTAssertEqual(try fixture.marker()?.rollingBack, true)
-        XCTAssertEqual(fixture.layout.build, "1")
+        XCTAssertFalse(fixture.layout.hasEngineTree)
     }
 
     func testAFailedFirstInstallOverASeededDatabaseStillRestoresIt() throws {
@@ -152,7 +156,9 @@ final class EngineRollbackTests: XCTestCase {
         XCTAssertNotNil(outcome.replacedDatabase)
         XCTAssertEqual(try fixture.liveVersion(), 15)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.layout.engine.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.layout.backup.path))
         XCTAssertFalse(fixture.layout.hasInstallMarker)
+        XCTAssertEqual(try fixture.rows(), ["before the update"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.backup.path))
     }
 

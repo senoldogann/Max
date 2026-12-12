@@ -8,7 +8,40 @@ public enum EngineStoreReading: Equatable, Sendable {
     case unreadable
 }
 
-/// What is on disk while a failed engine is rolled back, read again before every step.
+/// Where the engine trees are while a failed engine is rolled back.
+public struct EngineRollbackTrees: Equatable, Sendable {
+    /// A failed (pending) tree is at `engine` or in `engine.old`.
+    public let failedTree: Bool
+    /// A tree is in the start path MaxAgent executes.
+    public let engineInPlace: Bool
+    /// A previous tree is set aside in `engine.old`.
+    public let previousAside: Bool
+
+    public init(failedTree: Bool, engineInPlace: Bool, previousAside: Bool) {
+        self.failedTree = failedTree
+        self.engineInPlace = engineInPlace
+        self.previousAside = previousAside
+    }
+}
+
+/// The steps the current pass has already run, so a step that did not take effect blocks
+/// instead of running again.
+public struct EngineRollbackPass: Equatable, Sendable {
+    public var withdrewFailedTree: Bool
+    public var parkedPreviousTree: Bool
+    public var restoredDatabase: Bool
+    public var restoredPreviousTree: Bool
+
+    public init(withdrewFailedTree: Bool, parkedPreviousTree: Bool, restoredDatabase: Bool, restoredPreviousTree: Bool) {
+        self.withdrewFailedTree = withdrewFailedTree
+        self.parkedPreviousTree = parkedPreviousTree
+        self.restoredDatabase = restoredDatabase
+        self.restoredPreviousTree = restoredPreviousTree
+    }
+}
+
+/// What is on disk and in the marker while a failed engine is rolled back, read again before
+/// every step.
 public struct EngineRollbackState: Equatable, Sendable {
     /// The marker's database version from before the switch; nil when there was no database.
     public let databaseBefore: Int?
@@ -17,40 +50,43 @@ public struct EngineRollbackState: Equatable, Sendable {
     public let backup: EngineStoreReading
     /// The marker records a database restore that has begun.
     public let restoreBegun: Bool
-    /// That restore's folder holds a replaced main file: the live store was moved out, and a
-    /// live store present now was moved in from the backup.
+    /// That restore's folder holds a replaced main file: the live store was moved out.
     public let replacedHoldsStore: Bool
-    /// The marker records that the restored store reported `databaseBefore`.
+    /// The live main file and log are byte for byte the backup's: nothing wrote or replaced the
+    /// store since the backup moved in (no engine can start while it does).
+    public let liveMatchesBackup: Bool
+    /// The marker records that the restored store was verified.
     public let restoreVerified: Bool
-    /// This pass put the backup back, so the live version is now the verdict on it.
-    public let restoredThisPass: Bool
-    /// The failed tree (the pending one) is still at `engine`.
-    public let failedTreeInPlace: Bool
-    /// This pass already put the previous tree back, or took the failed first install away.
-    public let treeRestored: Bool
+    public let trees: EngineRollbackTrees
+    public let pass: EngineRollbackPass
 
     public init(
         databaseBefore: Int?, liveDatabase: EngineStoreReading, backup: EngineStoreReading,
-        restoreBegun: Bool, replacedHoldsStore: Bool, restoreVerified: Bool, restoredThisPass: Bool,
-        failedTreeInPlace: Bool, treeRestored: Bool
+        restoreBegun: Bool, replacedHoldsStore: Bool, liveMatchesBackup: Bool, restoreVerified: Bool,
+        trees: EngineRollbackTrees, pass: EngineRollbackPass
     ) {
         self.databaseBefore = databaseBefore
         self.liveDatabase = liveDatabase
         self.backup = backup
         self.restoreBegun = restoreBegun
         self.replacedHoldsStore = replacedHoldsStore
+        self.liveMatchesBackup = liveMatchesBackup
         self.restoreVerified = restoreVerified
-        self.restoredThisPass = restoredThisPass
-        self.failedTreeInPlace = failedTreeInPlace
-        self.treeRestored = treeRestored
+        self.trees = trees
+        self.pass = pass
     }
 }
 
 public enum EngineRollbackStep: Equatable, Sendable {
-    case restoreTree
+    /// Rename the failed tree out of the start path.
+    case withdrawFailedTree
+    /// Move a previous tree that is already in the start path aside before the database moves.
+    case parkPreviousTree
     case restoreDatabase
-    /// Write into the marker that the restored store reported the recorded version.
+    /// Write into the marker that the restored store is verified.
     case recordRestoreVerified
+    /// Move the previous tree from `engine.old` into the start path.
+    case restorePreviousTree
     case clearMarker
     case blocked(EngineRollbackError)
 }
@@ -65,35 +101,54 @@ public enum EngineRollbackError: Error, Equatable, Sendable {
     /// The store does not report the version recorded before the switch, after a restore began;
     /// `found` is nil when it is missing or unreadable.
     case databaseNotRestored(expected: Int, found: Int?)
-    /// The failed tree is still in place after it was rolled back.
-    case treeNotRestored
+    /// The store reports the recorded version but is not the backup that was moved in, for
+    /// example a fresh store an engine created while the live one was moved aside.
+    case restoreNotVerifiable
+    /// A tree step ran in this pass and the tree is still where it was.
+    case treeNotMoved
+    /// A previous tree is both in the start path and in `engine.old`.
+    case treesConflict
     /// The marker names a replaced-database folder that is not one Max writes.
     case invalidMarker
 }
 
-/// The tree goes back first: the failed engine never runs again, so it can never migrate the
-/// restored store. Until the database is back, the previous engine refuses the migrated store at
-/// every start and writes nothing, and with no tree at all MaxAgent cannot start maxd. Then the
-/// database goes back, is verified and the verdict recorded, and the marker is cleared last, so
-/// every step before it can be repeated from what is on disk and the marker.
-///
-/// A store migrated past the recorded version, a missing one (a restore cut off after the live
-/// store moved aside) or an unreadable one is restored, only from a backup at the recorded
-/// version. A store below the recorded version blocks, and so does any store other than the
-/// recorded version once a restore moved the backup in; once the restore is verified, the store is
-/// never restored again and must still report the recorded version.
+/// No engine can start while the store is not in place: the failed tree leaves the start path
+/// first (MaxAgent then exits at every start), the database goes back and is verified and the
+/// verdict recorded, the previous tree goes back in, and the marker is cleared last. A previous
+/// tree an older pass already put back is moved aside before the database moves. Every step is
+/// decided from the disk and the marker, so each can be repeated after a crash anywhere.
 public func engineRollbackStep(_ state: EngineRollbackState) -> EngineRollbackStep {
-    if state.failedTreeInPlace {
-        return state.treeRestored ? .blocked(.treeNotRestored) : .restoreTree
+    if state.trees.failedTree {
+        return state.pass.withdrewFailedTree ? .blocked(.treeNotMoved) : .withdrawFailedTree
     }
-    guard let before = state.databaseBefore else { return .clearMarker }
+    if let before = state.databaseBefore, let step = engineDatabaseStep(state, before: before) {
+        guard step == .restoreDatabase, state.trees.engineInPlace else { return step }
+        if state.trees.previousAside { return .blocked(.treesConflict) }
+        return state.pass.parkedPreviousTree ? .blocked(.treeNotMoved) : .parkPreviousTree
+    }
+    if !state.trees.engineInPlace, state.trees.previousAside {
+        return state.pass.restoredPreviousTree ? .blocked(.treeNotMoved) : .restorePreviousTree
+    }
+    return .clearMarker
+}
+
+/// The database step, or nil when the database needs nothing more.
+///
+/// A store migrated past the recorded version, a missing one or an unreadable one is restored,
+/// only from a backup at the recorded version. A restore is verified only when the store reports
+/// the recorded version and is still the backup's files; once verified it is never restored
+/// again and must keep the recorded version. A store below the recorded version blocks, and so
+/// does any other store once a restore moved the live one out.
+func engineDatabaseStep(_ state: EngineRollbackState, before: Int) -> EngineRollbackStep? {
     let atRecorded = state.liveDatabase == .version(before)
     let notRestored = EngineRollbackStep.blocked(.databaseNotRestored(expected: before, found: state.liveDatabase.version))
-    if state.restoreVerified { return atRecorded ? .clearMarker : notRestored }
-    if state.restoredThisPass { return atRecorded ? .recordRestoreVerified : notRestored }
-    if atRecorded { return state.restoreBegun ? .recordRestoreVerified : .clearMarker }
-    // A restore that moved its backup in and then did not verify is never run again.
-    if state.restoreBegun, state.replacedHoldsStore, state.liveDatabase != .missing { return notRestored }
+    if state.restoreVerified { return atRecorded ? nil : notRestored }
+    let movedIn = state.replacedHoldsStore && state.liveDatabase != .missing
+    if state.pass.restoredDatabase || (state.restoreBegun && (atRecorded || movedIn)) {
+        guard atRecorded else { return notRestored }
+        return state.liveMatchesBackup ? .recordRestoreVerified : .blocked(.restoreNotVerifiable)
+    }
+    if atRecorded { return nil }
     if let live = state.liveDatabase.version, live < before { return notRestored }
     switch state.backup {
     case .version(before): return .restoreDatabase

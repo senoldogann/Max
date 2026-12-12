@@ -91,22 +91,41 @@ public struct EngineInstallLayout: Sendable {
         try removeIfPresent(backup)
     }
 
-    /// Puts the previous tree back in place of the pending one, or takes a pending first
-    /// install away. Only a pending tree is touched, so repeating it after an interruption, or
-    /// after it finished, changes nothing. Returns whether an engine tree is in place.
-    public func rollback() throws -> Bool {
+    /// A failed (pending) tree is at `engine`, or in `engine.old` after an earlier rollback
+    /// swapped the trees.
+    public var hasFailedTree: Bool {
+        [engine, backup].contains { FileManager.default.fileExists(atPath: pending(in: $0).path) }
+    }
+
+    /// A tree is in the start path MaxAgent executes.
+    public var hasEngineTree: Bool { FileManager.default.fileExists(atPath: engine.path) }
+
+    /// A previous (not pending) tree is set aside in `engine.old`.
+    public var hasPreviousTreeAside: Bool {
+        FileManager.default.fileExists(atPath: backup.path) && !FileManager.default.fileExists(atPath: pending(in: backup).path)
+    }
+
+    /// Renames every failed tree out of the start path to `.engine-discard-<uuid>`; the cleanup of
+    /// abandoned stages deletes it later. Only a pending tree moves, so repeating it changes nothing.
+    public func withdrawFailedTree() throws {
         try recoverBackup()
-        if isPending {
-            if FileManager.default.fileExists(atPath: backup.path) {
-                try exchangeEngineDirectories(backup, engine)
-            } else {
-                // One rename takes the tree away; a partly deleted tree is never left at `engine`.
-                let discarded = root.appendingPathComponent(".engine-discard-" + UUID().uuidString)
-                try FileManager.default.moveItem(at: engine, to: discarded)
-                try FileManager.default.removeItem(at: discarded)
-            }
+        for tree in [engine, backup] where FileManager.default.fileExists(atPath: pending(in: tree).path) {
+            try FileManager.default.moveItem(at: tree, to: root.appendingPathComponent(".engine-discard-" + UUID().uuidString))
         }
-        return FileManager.default.fileExists(atPath: engine.path)
+    }
+
+    /// Takes the previous tree out of the start path into `engine.old`, so no engine can start
+    /// while the database is restored. Acts only when `engine` holds a settled tree and
+    /// `engine.old` is free.
+    public func parkPreviousTree() throws {
+        guard hasEngineTree, !isPending, !FileManager.default.fileExists(atPath: backup.path) else { return }
+        try FileManager.default.moveItem(at: engine, to: backup)
+    }
+
+    /// Puts the previous tree from `engine.old` into the start path; only when the path is free.
+    public func restorePreviousTree() throws {
+        guard !hasEngineTree, hasPreviousTreeAside else { return }
+        try FileManager.default.moveItem(at: backup, to: engine)
     }
 
     private func build(in directory: URL) -> String? {
