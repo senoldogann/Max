@@ -20,6 +20,7 @@ from maxd.providers.base import (
     Done,
     Error,
     McpConnection,
+    Provider,
     RunEvent,
     StreamEvent,
     TextDelta,
@@ -231,7 +232,7 @@ def stop_settings(tmp_path: Path) -> Settings:
 
 
 def stop_launcher(
-    settings: Settings, provider: HeldProvider, limits: RunLimits, notify: HeldPush | None
+    settings: Settings, provider: Provider, limits: RunLimits, notify: HeldPush | None
 ) -> RunLauncher:
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
     broker.notify = cast("PushNotifier | None", notify)
@@ -255,6 +256,7 @@ def stop_limits(chat: float, scheduled: float) -> RunLimits:
         tidy_seconds=60,
         text_job_seconds=60,
         scheduled_concurrency=2,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 

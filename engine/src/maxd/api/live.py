@@ -230,6 +230,7 @@ async def _controls(
                 case Stop():
                     await viewer.stop()
                 case KeyFrame() if isinstance(viewer.subscription, DesktopSubscription):
+                    viewer.subscription.resync()
                     viewer.desktop.request_key(viewer.subscription)
                 case KeyFrame():
                     async with send_lock:

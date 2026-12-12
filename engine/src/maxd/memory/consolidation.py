@@ -11,6 +11,7 @@ from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from maxd.engine_closing import EngineClosing
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
     MemoryChangedError,
@@ -190,6 +191,10 @@ class MemoryConsolidation:
             task = launch(snapshot.decode("utf-8"))
             self._active = task
             task.add_done_callback(self._finished)
+        except EngineClosing:
+            # Shutdown has begun: nothing started, and nothing to recheck.
+            self._snapshot = None
+            _LOG.info("memory_consolidation_skipped_closing")
         except Exception:
             self._snapshot = None
             # The launch may already have committed a run that was then
