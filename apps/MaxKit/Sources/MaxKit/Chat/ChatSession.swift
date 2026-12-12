@@ -47,6 +47,9 @@ public final class ChatSession {
     /// The last connection error's words, for the offline reason the roots
     /// show. Nil while live.
     public internal(set) var lastConnectionError: String?
+    /// A notice the chat shows once, such as the open chat having been
+    /// deleted on another device; nil after the owner dismisses it.
+    public internal(set) var notice: ChatSessionNotice?
     /// A conversation is loading: the first start, or a chat opened from
     /// the drawer or the feed. The screen shows a spinner instead of an
     /// empty transcript.
@@ -81,6 +84,39 @@ public final class ChatSession {
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?
+    /// The root replaced this session: `stopWatching()` was called. It
+    /// never watches, follows a reply or posts again, and every load still
+    /// in flight is stale; see `applies(_:)`.
+    var isDiscarded = false
+    /// Chats this device's drawer is deleting or deleted. A 404 for one of
+    /// them is this device's own delete, so it shows no notice and keeps
+    /// nothing of the chat.
+    var conversationsDeletedHere: Set<String> = []
+    /// Journal entries recovered from a chat deleted on another device
+    /// whose text the draft holds: acknowledged once the owner sends the
+    /// draft or empties the composer, and handed to a replacing session.
+    var draftRecoveredIDs: Set<UUID> = []
+    /// Recovered entries the replaced session's draft held at
+    /// `prepare(replacing:)`: never recovered or posted again, but not this
+    /// session's to acknowledge until `finish(replacing:)` shows their text
+    /// and moves them to `draftRecoveredIDs`.
+    var handedOverRecoveredIDs: Set<UUID> = []
+    /// Every recovered entry this session acknowledged, handed to a
+    /// replacing session so text the owner already sent or cleared is not
+    /// put back.
+    var acknowledgedRecoveredIDs: Set<UUID> = []
+    /// The owner is on a new chat with no conversation yet, chosen or
+    /// landed on; see `handover()`.
+    var landedOnNewConversation = false
+    /// Set by `prepare(replacing:)`: the next start opens a new chat
+    /// instead of the newest one. The start clears it.
+    var startsOnNewConversation = false
+    /// What `prepare(replacing:)` was given, so `finish(replacing:)` sees
+    /// what changed on the replaced session while this one started.
+    var preparedHandover: ChatSessionHandover?
+    /// A return from a lost engine is running; a second one waits for the
+    /// next poll instead of loading the chat again.
+    var isReturningLive = false
     var replyTask: Task<Void, Never>?
     var replyGeneration = UUID()
     var postTask: Task<Void, Never>?
@@ -94,6 +130,10 @@ public final class ChatSession {
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
+    /// Persistent failures in a row of the reload after a reconnect, for
+    /// the chat they belong to; nil after a successful load, and whenever
+    /// the chat goes lost.
+    var reloadFailures: ChatReloadFailures?
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
@@ -104,6 +144,10 @@ public final class ChatSession {
     /// the chat read-only on one dropped packet.
     static let watchPollInterval: Duration = .seconds(2)
     static let lostAfterFailures = 2
+    /// How many reloads in a row may fail with an answer from maxd before
+    /// the reconnect stops retrying and goes live, which hands the chat to
+    /// the roots' normal start.
+    static let reloadAttemptLimit = 3
     /// The typed text dictation started from, so partials join onto it.
     var draftBeforeDictation = ""
     /// The draft as dictation last left it; any other text means the owner edited it.
@@ -164,6 +208,7 @@ public final class ChatSession {
         detachReply()
         stopSpeaking()
         conversationID = nil
+        landedOnNewConversation = true
         approvalMode = nil
         approvalModeError = nil
         transcript = .idle(messages: [])
@@ -183,6 +228,10 @@ public final class ChatSession {
         draft = newValue
         if newValue != lastDictatedDraft {
             draftIsDictated = false
+        }
+        if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // The owner emptied the composer: recovered text goes with it.
+            acknowledgeRecoveredDraft()
         }
     }
 

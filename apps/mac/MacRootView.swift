@@ -179,12 +179,17 @@ struct MacRootView: View {
 
     /// Deletes one chat; when it was the open one, the session opens the
     /// newest remaining chat or a new one, and the list reloads so the
-    /// open chat's row is marked again.
+    /// open chat's row is marked again. The session knows the delete is
+    /// this device's own before it starts, so a 404 for the chat meanwhile
+    /// never says another device deleted it.
     private func deleteSideChat(id: String) {
+        connection.session?.deletionStarted(id: id)
         Task {
             if await sideChatList?.delete(id: id) == true {
                 await connection.session?.conversationWasDeleted(id: id)
                 await reloadSideChats()
+            } else {
+                connection.session?.deletionFailed(id: id)
             }
         }
     }
@@ -194,9 +199,11 @@ struct MacRootView: View {
     /// Opens maxd and starts the chat; the chat's first round is the one
     /// version check, and only an agreeing engine gets the other sessions.
     ///
-    /// A second call while one is in flight is a no-op. The draft the chat
-    /// being replaced was holding survives the reconnect: it is read after
-    /// the new connect, so text typed while maxd was coming back is kept too.
+    /// A second call while one is in flight is a no-op. What the chat being
+    /// replaced hands over is `ChatSession.handover()`: read before the
+    /// connect to prepare the new chat's start (an owner on a new chat
+    /// stays on one), and again after it to finish, so text typed while
+    /// maxd was coming back is kept too.
     func connect() async {
         guard !isConnecting else { return }
         isConnecting = true
@@ -208,7 +215,7 @@ struct MacRootView: View {
                 Task { await connect() }
             }
         }
-        let next = await MacConnection.connect()
+        let next = await MacConnection.connect(handover: connection.session?.handover())
         guard !Task.isCancelled else {
             // The connect already started this chat; a discarded one must not keep polling.
             next.session?.stopWatching()
@@ -230,15 +237,14 @@ struct MacRootView: View {
         case .starting, .needsUpdate, .unavailable:
             dropSessions()
         }
-        let draft = connection.session?.draft
-        let dictated = connection.session?.draftIsDictated == true
+        let handover = connection.session?.handover()
         connection.session?.stopWatching()
         // The new chat started inside the connect, and its watch runs whether
         // or not Max is frontmost: its poll is loopback, and the scene phase
         // here reads background even with the window on screen.
         connection = next
-        if let draft, !draft.isEmpty {
-            next.session?.restoreDraft(draft, dictated: dictated)
+        if let handover {
+            next.session?.finish(replacing: handover)
         }
         await reloadSideChats()
     }

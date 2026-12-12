@@ -83,11 +83,13 @@ extension IOSRootView {
     /// it replaced was holding. After a rejection, a candidate token that
     /// is the very token maxd just rejected stops as unavailable with no new
     /// session, instead of looping through reconnects maxd keeps
-    /// rejecting. Returns whether the attempt ended unavailable, so a
+    /// rejecting. What the replaced chat hands over (its draft, its notice,
+    /// whether the owner was on a new chat) is `ChatSession.handover()`,
+    /// prepared before the new chat starts and finished after. Returns
+    /// whether the attempt ended unavailable, so a
     /// queued request cannot resurrect the sessions it dropped.
     private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
-        let draft = chatSession?.draft
-        let dictated = chatSession?.draftIsDictated == true
+        let handover = chatSession?.handover()
         chatSession?.stopWatching()
         switch IOSConnection.connect() {
         case .connected(let client, let token):
@@ -102,6 +104,9 @@ extension IOSRootView {
             }
             currentToken = token
             let sessions = IOSSessions.make(client: client)
+            if let handover {
+                sessions.chat?.prepare(replacing: handover)
+            }
             chatSession = sessions.chat
             sideChatList = sessions.sideChats
             goalsSession = sessions.goals
@@ -125,8 +130,8 @@ extension IOSRootView {
         if case .unavailable = connection {
             return true
         }
-        if let draft, !draft.isEmpty {
-            chatSession?.restoreDraft(draft, dictated: dictated)
+        if let handover {
+            chatSession?.finish(replacing: handover)
         }
         // The drawer may still be open across the reconnect, and it now
         // reads a fresh, empty list: fill it instead of making the owner

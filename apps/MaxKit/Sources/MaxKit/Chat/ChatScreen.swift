@@ -39,6 +39,17 @@ public struct ChatScreen: View {
     public var body: some View {
         transcript
             .background(MaxTheme.ColorToken.background.color)
+            // The notice travels with the alert, so its sentence stays on
+            // screen while the alert closes.
+            .alert(
+                Text(localized("Chat deleted")),
+                isPresented: noticeBinding,
+                presenting: session.notice
+            ) { _ in
+                Button(String(localized: "OK", bundle: .module)) { session.dismissNotice() }
+            } message: { notice in
+                Text(verbatim: notice.text)
+            }
     }
 
     /// The composer and the status lines under it, in the bottom safe-area bar so the
@@ -106,6 +117,14 @@ public struct ChatScreen: View {
                 onRetry: { Task { await session.start() } }
             )
         }
+    }
+
+    /// The session's one-time notice, as an alert the owner dismisses.
+    private var noticeBinding: Binding<Bool> {
+        Binding(
+            get: { session.notice != nil },
+            set: { isPresented in if !isPresented { session.dismissNotice() } }
+        )
     }
 
     /// The dictation download or failure, if any, under the composer.
