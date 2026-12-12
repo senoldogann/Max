@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from maxd.agent.run_context import RunContext
-from maxd.main import debug_enables_password_logging
+from maxd.vault.debug_guard import debug_enables_password_logging
 
 
 def test_debug_with_a_pw_namespace_refuses_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,7 +76,7 @@ def test_debug_env_is_only_read_by_the_guard() -> None:
         for path in sorted(src.rglob("*.py"))
         if '"DEBUG"' in path.read_text(encoding="utf-8")
     ]
-    assert readers == ["main.py"]
+    assert readers == ["vault/debug_guard.py"]
 
 
 def test_debug_with_every_known_pw_namespace_disabled_still_refuses(

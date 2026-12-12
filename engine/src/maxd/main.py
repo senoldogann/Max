@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import os
-import re
 import shutil
 import sys
 from collections.abc import Sequence
@@ -57,6 +56,7 @@ from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
 from maxd.store.runs import RunStore
+from maxd.vault.debug_guard import debug_enables_password_logging
 from maxd.vault.helper import VaultHelper
 from maxd.vault.protocol import VAULT_HELPER_TIMEOUT_SECONDS
 from maxd.vault.store import VaultStore
@@ -107,87 +107,6 @@ def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig | Scr
             raise ValueError("MAX_PROVIDER=scripted also needs MAX_SCRIPTED_PROVIDER_FILE")
         return ScriptedConfig(script_file)
     return ClaudeConfig(settings.data_dir)
-
-
-#: The DEBUG namespace that turns on Playwright's password logging.
-_DEBUG_PASSWORD_NAMESPACE = "pw:"
-
-#: A made-up Playwright namespace: no real logger uses it, so a
-#: DEBUG pattern that enables it can only be a broad one (``pw:*``,
-#: ``*``) that would also enable a future real ``pw:`` namespace
-#: the fixed list below does not know yet. Disabling every known
-#: namespace one by one must not smuggle such a pattern past the
-#: guard, so the probe is tested alongside the known ones.
-_DEBUG_PROBE_NAMESPACE = "pw:__unknown__"
-
-#: Playwright's debug namespaces (from the installed driver): any of
-#: these enabled by DEBUG turns on logging that can carry a filled
-#: secret, so maxd refuses to start with them on.
-_DEBUG_PASSWORD_NAMESPACES = (
-    "pw:",
-    "pw:adb",
-    "pw:android",
-    "pw:api",
-    "pw:browser",
-    "pw:channel",
-    "pw:cli",
-    "pw:dispatcher",
-    "pw:electron",
-    "pw:frame",
-    "pw:headless",
-    "pw:mcp",
-    "pw:page",
-    "pw:protocol",
-    "pw:server",
-    "pw:tools",
-)
-
-
-def _debug_glob(pattern: str) -> "re.Pattern[str]":
-    """A ``debug`` package pattern as a regex: ``*`` matches anything, the rest literal."""
-    return re.compile("^" + re.escape(pattern).replace(r"\*", ".*?") + "$")
-
-
-def debug_enables_password_logging() -> bool:
-    """Whether DEBUG (or PWDEBUG) asks for Playwright password logging.
-
-    Playwright's debug logging can print request data, and a vault
-    secret travels through the browser, so maxd never starts with it
-    on. DEBUG is parsed the way the ``debug`` package parses it:
-    comma- or space-separated patterns, a leading ``-`` disables; a
-    namespace is on when an enable pattern matches it and no disable
-    pattern does. So ``*``, ``pw*`` and ``*,-foo`` all refuse, while
-    ``*,-pw:*`` allows. A made-up ``pw:`` namespace is tested too,
-    so a broad pattern that would enable a future namespace the
-    fixed list does not know still refuses. Any non-empty PWDEBUG
-    refuses too, and so does the mere presence of DEBUGP, which
-    makes Playwright's transport print every protocol message —
-    including the fill call that carries the secret.
-    """
-    if "DEBUGP" in os.environ:
-        # Playwright's transport prints every protocol message when
-        # DEBUGP is present, even empty: the fill's callFunctionOn
-        # argument is the secret, and stdout lands in agent.log.
-        return True
-    if os.environ.get("PWDEBUG", "").strip():
-        return True
-    enables: list[str] = []
-    disables: list[str] = []
-    for token in re.split(r"[\s,]+", os.environ.get("DEBUG", "")):
-        if not token:
-            continue
-        if token.startswith("-"):
-            disables.append(token[1:])
-        else:
-            enables.append(token)
-    if not enables:
-        return False
-    for namespace in (*_DEBUG_PASSWORD_NAMESPACES, _DEBUG_PROBE_NAMESPACE):
-        enabled = any(_debug_glob(pattern).match(namespace) for pattern in enables)
-        skipped = any(_debug_glob(pattern).match(namespace) for pattern in disables)
-        if enabled and not skipped:
-            return True
-    return False
 
 
 async def _serve(settings: Settings, app: FastAPI) -> None:
