@@ -355,6 +355,24 @@ def test_a_chat_run_keeps_its_own_limit_not_the_scheduled_one(tmp_path: Path) ->
     asyncio.run(scenario())
 
 
+#: Room for a slow machine to reach the gate before the limit fires: the run
+#: needs 30 to 100 ms for that on a developer Mac. With 0.2 s a loaded runner
+#: timed the run out before it had asked, and the test then found no approval
+#: at all.
+_APPROVAL_WAIT_LIMIT_SECONDS = 2.0
+
+
+async def _wait_asked(approvals: ApprovalStore, settings: Settings, run_id: str) -> None:
+    """Return once the run waits on its approval; fail if it ended without asking."""
+    runs = RunStore(settings.database_path)
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not approvals.list(["pending"], 10):
+            run = runs.get_run(run_id)
+            if run is not None and run.status in ("done", "error"):
+                pytest.fail("the run ended before it asked for approval")
+            await asyncio.sleep(0.01)
+
+
 class _AskingProvider:
     """One risky fixture action through the real gate, then done."""
 
@@ -396,7 +414,7 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
                 policy=PolicyStore(settings.database_path),
             ),
             broker,
-            _limits(60, 0.2),
+            _limits(60, _APPROVAL_WAIT_LIMIT_SECONDS),
             SystemClock().now,
             None,
             disabled_keep_awake(),
@@ -409,6 +427,8 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
         )
         launcher.scheduled(DueSlot(schedule, _DUE))
         run_id = _only_run_id(settings)
+        # The limit has to fire while the run waits on the owner.
+        await _wait_asked(approvals, settings, run_id)
         finished = await _wait_finished(settings, run_id)
         assert finished.status == "error"
         assert _terminal_events(settings, run_id) == [
