@@ -48,16 +48,16 @@ final class ChatScrollAnchorTests: XCTestCase {
         var grown = before
         grown.contentHeight += 120
         XCTAssertFalse(chatIsAtBottom(grown))
-        XCTAssertTrue(chatReadsAtBottom(from: before, to: grown, wasAtBottom: true, driver: .atRest))
+        XCTAssertTrue(chatReadsAtBottom(from: before, to: grown, wasAtBottom: true, driver: .atRest, drag: nil))
         // An owner who scrolled up stays up while the content grows.
-        XCTAssertFalse(chatReadsAtBottom(from: before, to: grown, wasAtBottom: false, driver: .atRest))
+        XCTAssertFalse(chatReadsAtBottom(from: before, to: grown, wasAtBottom: false, driver: .atRest, drag: nil))
     }
 
     /// Only a moved offset says where the owner reads now.
     func testScrollingDecidesWhereTheOwnerReads() {
         let bottom = keyboardUp(offset: 1_403)
-        XCTAssertFalse(chatReadsAtBottom(from: bottom, to: keyboardUp(offset: 1_200), wasAtBottom: true, driver: .owner))
-        XCTAssertTrue(chatReadsAtBottom(from: keyboardUp(offset: 1_200), to: bottom, wasAtBottom: false, driver: .owner))
+        XCTAssertFalse(chatReadsAtBottom(from: bottom, to: keyboardUp(offset: 1_200), wasAtBottom: true, driver: .owner, drag: nil))
+        XCTAssertTrue(chatReadsAtBottom(from: keyboardUp(offset: 1_200), to: bottom, wasAtBottom: false, driver: .owner, drag: nil))
     }
 
     /// The keyboard rising only shrinks the viewport: the offset stays, so
@@ -68,7 +68,7 @@ final class ChatScrollAnchorTests: XCTestCase {
         let risen = ChatScrollMetrics(contentOffsetY: before.contentOffsetY, containerHeight: 308, contentHeight: 1_883, topInset: 172)
         XCTAssertTrue(chatScrollViewportResized(from: before, to: risen))
         XCTAssertFalse(chatIsAtBottom(risen))
-        XCTAssertTrue(chatReadsAtBottom(from: before, to: risen, wasAtBottom: true, driver: .atRest))
+        XCTAssertTrue(chatReadsAtBottom(from: before, to: risen, wasAtBottom: true, driver: .atRest, drag: nil))
         XCTAssertTrue(chatScrollKeepsEndInView(from: before, to: risen, wasAtBottom: true, driver: .atRest))
         // An owner reading further up stays where they read.
         XCTAssertFalse(chatScrollKeepsEndInView(from: before, to: risen, wasAtBottom: false, driver: .atRest))
@@ -79,7 +79,7 @@ final class ChatScrollAnchorTests: XCTestCase {
     func testAnOffsetMovedWithTheKeyboardIsNotTheOwnerScrolling() {
         let before = keyboardDown(offset: 1_158)
         let risen = keyboardUp(offset: 1_200)
-        XCTAssertTrue(chatReadsAtBottom(from: before, to: risen, wasAtBottom: true, driver: .atRest))
+        XCTAssertTrue(chatReadsAtBottom(from: before, to: risen, wasAtBottom: true, driver: .atRest, drag: nil))
         XCTAssertTrue(chatScrollKeepsEndInView(from: before, to: risen, wasAtBottom: true, driver: .atRest))
     }
 
@@ -88,7 +88,7 @@ final class ChatScrollAnchorTests: XCTestCase {
     func testKeyboardFallingKeepsTheOwnerAtTheBottom() {
         let up = keyboardUp(offset: 1_403)
         let down = keyboardDown(offset: 1_883 - 172 - 553)
-        XCTAssertTrue(chatReadsAtBottom(from: up, to: down, wasAtBottom: true, driver: .atRest))
+        XCTAssertTrue(chatReadsAtBottom(from: up, to: down, wasAtBottom: true, driver: .atRest, drag: nil))
         XCTAssertFalse(chatScrollKeepsEndInView(from: up, to: down, wasAtBottom: true, driver: .atRest))
     }
 
@@ -108,7 +108,7 @@ final class ChatScrollAnchorTests: XCTestCase {
         measured.contentHeight += 400
         XCTAssertTrue(chatScrollKeepsEndInView(from: opened, to: measured, wasAtBottom: true, driver: .atRest))
         let scrolledUp = keyboardDown(offset: 400)
-        XCTAssertFalse(chatReadsAtBottom(from: opened, to: scrolledUp, wasAtBottom: true, driver: .owner))
+        XCTAssertFalse(chatReadsAtBottom(from: opened, to: scrolledUp, wasAtBottom: true, driver: .owner, drag: nil))
         var grownAbove = scrolledUp
         grownAbove.contentHeight += 400
         XCTAssertFalse(chatScrollKeepsEndInView(from: scrolledUp, to: grownAbove, wasAtBottom: false, driver: .atRest))
@@ -171,7 +171,7 @@ final class ChatScrollAnchorTests: XCTestCase {
     func testJumpGlideIsNotTheOwnerScrollingAway() {
         let start = keyboardDown(offset: 200)
         let frame = keyboardDown(offset: 260)
-        XCTAssertTrue(chatReadsAtBottom(from: start, to: frame, wasAtBottom: true, driver: .scrollingToEnd))
+        XCTAssertTrue(chatReadsAtBottom(from: start, to: frame, wasAtBottom: true, driver: .scrollingToEnd, drag: nil))
         XCTAssertEqual(chatScrollSizeChangeAnchor(atBottom: true), .bottom)
         XCTAssertFalse(chatScrollKeepsEndInView(from: start, to: frame, wasAtBottom: true, driver: .scrollingToEnd))
         // Rows measured on the way left the glide short: it finishes at rest.
@@ -194,7 +194,7 @@ final class ChatScrollAnchorTests: XCTestCase {
             XCTAssertFalse(chatOwnerScrolled(from: bottom, to: shrunk, driver: .atRest, restingMovesMayBeOwner: movesMayBeOwner))
             XCTAssertTrue(
                 chatReadsAtBottom(
-                    from: bottom, to: shrunk, wasAtBottom: true, driver: .atRest, restingMovesMayBeOwner: movesMayBeOwner
+                    from: bottom, to: shrunk, wasAtBottom: true, driver: .atRest, drag: nil, restingMovesMayBeOwner: movesMayBeOwner
                 )
             )
         }
@@ -225,6 +225,162 @@ final class ChatScrollAnchorTests: XCTestCase {
         XCTAssertFalse(
             chatScrollRestsPastEnd(ChatScrollMetrics(contentOffsetY: -172, containerHeight: 553, contentHeight: 553, topInset: 172))
         )
+    }
+
+    /// The owner reads at the end with the keyboard up and drags the
+    /// transcript down, which dismisses it. The finger may move the offset
+    /// before the keyboard's inset lands; then the viewport grows 245 pt and
+    /// the scroll view keeps the end at its bottom while the finger pulls
+    /// 50 pt further. Judged from where the drag began, the owner still
+    /// reads at the end, and the scroll settles there once it rests.
+    func testADismissDragAtTheEndKeepsTheEnd() {
+        let start = keyboardUp(offset: 1_403)
+        let drag = chatScrollDrag(nil, motion: .owner, metrics: start, atBottom: true)
+        XCTAssertEqual(drag, ChatScrollDrag(start: start, startedAtEnd: true))
+        var state = chatScrollStateAtEnd
+        var old = start
+        let frames: [(ChatScrollMetrics, Bool)] = [
+            // The finger 60 pt before the inset lands: away, for one frame.
+            (keyboardUp(offset: 1_343), false),
+            // The inset lands: the end is back in view.
+            (keyboardDown(offset: 1_343), true),
+            // The end kept at the bottom of the taller viewport, the finger 50 pt further.
+            (keyboardDown(offset: 1_158 - 50), true),
+        ]
+        for (frame, readsAtEnd) in frames {
+            let step = chatScrollStep(from: old, to: frame, state: state, motion: .owner, drag: drag, restingMovesMayBeOwner: false)
+            XCTAssertEqual(step.state.atBottom, readsAtEnd)
+            XCTAssertFalse(step.scrollsToEnd, "never scrolls under the owner's finger")
+            state = step.state
+            old = frame
+        }
+        // Without the drag, the last frame read as leaving the end.
+        XCTAssertFalse(chatReadsAtBottom(from: keyboardDown(offset: 1_343), to: old, wasAtBottom: true, driver: .owner, drag: nil))
+        // At rest the drag is over, and the end comes back above the composer.
+        XCTAssertNil(chatScrollDrag(drag, motion: .idle, metrics: old, atBottom: true))
+        XCTAssertTrue(chatScrollSettlesAtEnd(old, atBottom: state.atBottom))
+    }
+
+    /// A drag that moves the content further than the keyboard's fall made
+    /// room for is a real scroll up, keyboard or not.
+    func testARealScrollUpLeavesTheEnd() {
+        let start = keyboardUp(offset: 1_403)
+        let drag = chatScrollDrag(nil, motion: .owner, metrics: start, atBottom: true)
+        // 245 pt of keyboard and 300 pt more.
+        let scrolledUp = keyboardDown(offset: 1_158 - 300)
+        XCTAssertTrue(chatDragLeavesEnd(from: start, to: scrolledUp))
+        let step = chatScrollStep(from: start, to: scrolledUp, state: chatScrollStateAtEnd, motion: .owner, drag: drag, restingMovesMayBeOwner: false)
+        XCTAssertFalse(step.state.atBottom)
+        // A hardware keyboard or the Mac: no inset changes, so 100 pt is a scroll.
+        let still = keyboardDown(offset: 1_158)
+        let hardwareDrag = chatScrollDrag(nil, motion: .owner, metrics: still, atBottom: true)
+        let up = keyboardDown(offset: 1_058)
+        XCTAssertFalse(
+            chatScrollStep(from: still, to: up, state: chatScrollStateAtEnd, motion: .owner, drag: hardwareDrag, restingMovesMayBeOwner: true)
+                .state.atBottom
+        )
+        // Within the slack the owner still reads at the end.
+        XCTAssertFalse(chatDragLeavesEnd(from: still, to: keyboardDown(offset: 1_158 - 32)))
+        XCTAssertTrue(chatDragLeavesEnd(from: still, to: keyboardDown(offset: 1_158 - 33)))
+        // The keyboard's whole height, and no more, is a dismiss drag.
+        XCTAssertFalse(chatDragLeavesEnd(from: start, to: keyboardDown(offset: 1_158 - 245 - 32)))
+        XCTAssertTrue(chatDragLeavesEnd(from: start, to: keyboardDown(offset: 1_158 - 245 - 33)))
+        // A drag that began above the end, or grabbed the jump's glide midway,
+        // is judged frame by frame as before.
+        XCTAssertEqual(chatScrollDrag(nil, motion: .owner, metrics: keyboardDown(offset: 400), atBottom: true)?.startedAtEnd, false)
+        XCTAssertEqual(chatScrollDrag(nil, motion: .owner, metrics: still, atBottom: false)?.startedAtEnd, false)
+    }
+
+    /// The drag lasts through every owner phase and ends at rest or when a
+    /// scroll animates on its own; its start never moves.
+    func testADragKeepsItsStartUntilTheScrollRests() {
+        let start = keyboardUp(offset: 1_403)
+        let drag = chatScrollDrag(nil, motion: .owner, metrics: start, atBottom: true)
+        XCTAssertEqual(chatScrollDrag(drag, motion: .owner, metrics: keyboardDown(offset: 900), atBottom: false), drag)
+        XCTAssertNil(chatScrollDrag(drag, motion: .animating, metrics: start, atBottom: true))
+        XCTAssertNil(chatScrollDrag(nil, motion: .idle, metrics: start, atBottom: true))
+    }
+
+    /// After a dismiss-drag the owner taps the composer again: the keyboard
+    /// rises at rest under a still offset, and the end is brought back above
+    /// it, once.
+    func testAReopenAfterADismissDragKeepsTheEnd() {
+        let start = keyboardUp(offset: 1_403)
+        let drag = chatScrollDrag(nil, motion: .owner, metrics: start, atBottom: true)
+        let dismissed = keyboardDown(offset: 1_158)
+        let afterDrag = chatScrollStep(from: start, to: dismissed, state: chatScrollStateAtEnd, motion: .owner, drag: drag, restingMovesMayBeOwner: false)
+        XCTAssertTrue(afterDrag.state.atBottom)
+        let risen = keyboardUp(offset: 1_158)
+        let reopen = chatScrollStep(from: dismissed, to: risen, state: afterDrag.state, motion: .idle, drag: nil, restingMovesMayBeOwner: false)
+        XCTAssertTrue(reopen.scrollsToEnd)
+        XCTAssertTrue(reopen.state.atBottom)
+        let landed = chatScrollStep(from: risen, to: start, state: reopen.state, motion: .idle, drag: nil, restingMovesMayBeOwner: false)
+        XCTAssertFalse(landed.scrollsToEnd)
+        XCTAssertTrue(landed.state.atBottom)
+    }
+
+    /// The geometry callback's update converges. Its state holds no length,
+    /// so the layout it measures (the rows over a clear frame one viewport
+    /// tall: content = max(rows, viewport)) is the same before and after it
+    /// writes; the same geometry fed again changes nothing; and a step that
+    /// scrolls lands at the end, where the next one stops. Short and long
+    /// chats, the keyboard up and down, a sheet shrinking the viewport, and
+    /// rows at the largest text size, on iOS and the Mac.
+    func testTheGeometryUpdateConverges() {
+        let viewports: [(container: Double, bottom: Double)] = [(553, 149), (308, 394), (120, 149), (40, 394)]
+        let rowHeights: [Double] = [0, 200, 553, 1_883, 24_000]
+        let states = [chatScrollStateAtEnd, ChatScrollState(atBottom: false, showsJumpToEnd: true, scrollingToEnd: false)]
+        for viewport in viewports {
+            for rows in rowHeights {
+                for state in states {
+                    for movesMayBeOwner in [false, true] {
+                        let content = max(rows, viewport.container)
+                        var metrics = ChatScrollMetrics(
+                            contentOffsetY: 300, containerHeight: viewport.container, contentHeight: content,
+                            topInset: 172, bottomInset: viewport.bottom
+                        )
+                        metrics.contentOffsetY = min(metrics.contentOffsetY, endOffset(metrics))
+                        var step = chatScrollStep(
+                            from: metrics, to: metrics, state: state, motion: .idle, drag: nil, restingMovesMayBeOwner: movesMayBeOwner
+                        )
+                        var previous = metrics
+                        if step.scrollsToEnd {
+                            var landed = metrics
+                            landed.contentOffsetY = endOffset(metrics)
+                            step = chatScrollStep(
+                                from: metrics, to: landed, state: step.state, motion: .idle, drag: nil, restingMovesMayBeOwner: movesMayBeOwner
+                            )
+                            XCTAssertFalse(step.scrollsToEnd)
+                            previous = landed
+                        }
+                        // The layout reads none of the state: the content keeps its height.
+                        XCTAssertEqual(max(rows, viewport.container), previous.contentHeight)
+                        let again = chatScrollStep(
+                            from: previous, to: previous, state: step.state, motion: .idle, drag: nil, restingMovesMayBeOwner: movesMayBeOwner
+                        )
+                        XCTAssertEqual(again.state, step.state)
+                        XCTAssertFalse(again.scrollsToEnd)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The owner's drag, fling or a system scroll never makes the transcript
+    /// scroll itself mid-gesture; the end is checked once it rests.
+    func testTheEndIsNeverKeptUnderTheOwnersFinger() {
+        let up = keyboardUp(offset: 1_403)
+        var grown = up
+        grown.contentHeight += 200
+        XCTAssertFalse(chatScrollKeepsEndInView(from: up, to: grown, wasAtBottom: true, driver: .owner))
+        XCTAssertTrue(chatScrollKeepsEndInView(from: up, to: grown, wasAtBottom: true, driver: .atRest))
+        XCTAssertTrue(chatScrollSettlesAtEnd(grown, atBottom: true))
+    }
+
+    /// Where a scroll to the end puts the offset: the content's end at the
+    /// viewport's bottom, or the top for a chat shorter than its viewport.
+    private func endOffset(_ metrics: ChatScrollMetrics) -> Double {
+        max(-metrics.topInset, metrics.contentHeight - metrics.topInset - metrics.containerHeight)
     }
 
     private func keyboardDown(offset: Double) -> ChatScrollMetrics {

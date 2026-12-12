@@ -37,11 +37,15 @@ struct ChatScrollMetrics: Equatable {
     var screenHeight: Double { topInset + containerHeight + bottomInset }
 }
 
+/// How far from the content's end still counts as reading at the end: room
+/// for padding and rounding.
+let chatScrollEndSlack = 32.0
+
 /// Whether the owner sees the content's end above the composer (and the
 /// keyboard), within a small slack for padding and rounding. A chat shorter
 /// than its viewport is at the bottom by definition.
 func chatIsAtBottom(_ metrics: ChatScrollMetrics) -> Bool {
-    chatScrollDistanceFromEnd(metrics) <= 32
+    chatScrollDistanceFromEnd(metrics) <= chatScrollEndSlack
 }
 
 /// Whether one geometry change resized the viewport: the keyboard rising
@@ -111,11 +115,18 @@ func chatOwnerScrolled(
 /// the owner scrolling says where they read now; anything else keeps the
 /// answer from before, so an owner at the bottom is still followed when a
 /// bubble pops in, the keyboard rises or the chat reloads. Without a
-/// scroll, an end that comes into view also counts.
+/// scroll, an end that comes into view also counts. A drag that began at
+/// the end keeps it until the content moved further than the keyboard's
+/// fall made room for (`chatDragKeepsEnd`), measured from where the drag
+/// began, so frames where the offset moves before the inset changes never
+/// decide it.
 func chatReadsAtBottom(
     from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool, driver: ChatScrollDriver,
-    restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
+    drag: ChatScrollDrag?, restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
 ) -> Bool {
+    if driver == .owner, let drag, chatDragKeepsEnd(drag, to: new) {
+        return true
+    }
     let ownerScrolled = chatOwnerScrolled(
         from: old, to: new, driver: driver, restingMovesMayBeOwner: restingMovesMayBeOwner
     )
@@ -125,16 +136,18 @@ func chatReadsAtBottom(
 /// Whether the transcript scrolls its end back into view after one
 /// geometry change: the owner reads at the bottom and the end is no longer
 /// above the composer. The one rule for the keyboard rising, the composer
-/// growing, and rows taking their real heights. Never while the transcript
-/// animates to its end itself: a second scroll would cut the glide short,
-/// and the end is checked again once the scroll comes to rest.
+/// growing, and rows taking their real heights. Only at rest: never under
+/// the owner's finger, and never while the transcript animates to its end
+/// itself, where a second scroll would cut the glide short. Both are
+/// checked again once the scroll comes to rest (`chatScrollSettlesAtEnd`).
 func chatScrollKeepsEndInView(
     from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool, driver: ChatScrollDriver,
     restingMovesMayBeOwner: Bool = chatScrollRestingMovesMayBeOwner
 ) -> Bool {
-    guard driver != .scrollingToEnd else { return false }
+    guard driver == .atRest else { return false }
     let reads = chatReadsAtBottom(
-        from: old, to: new, wasAtBottom: wasAtBottom, driver: driver, restingMovesMayBeOwner: restingMovesMayBeOwner
+        from: old, to: new, wasAtBottom: wasAtBottom, driver: driver, drag: nil,
+        restingMovesMayBeOwner: restingMovesMayBeOwner
     )
     return reads && !chatIsAtBottom(new)
 }
@@ -151,7 +164,7 @@ func chatScrollSettlesAtEnd(_ metrics: ChatScrollMetrics, atBottom: Bool) -> Boo
 /// slack: possible only when the content shrank under a resting offset.
 func chatScrollRestsPastEnd(_ metrics: ChatScrollMetrics) -> Bool {
     let visibleBottom = metrics.contentOffsetY + metrics.topInset + metrics.containerHeight
-    return metrics.contentHeight > metrics.containerHeight && visibleBottom - metrics.contentHeight > 32
+    return metrics.contentHeight > metrics.containerHeight && visibleBottom - metrics.contentHeight > chatScrollEndSlack
 }
 
 /// How far the content's end sits below the viewport's bottom edge; zero

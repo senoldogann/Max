@@ -26,3 +26,19 @@ extension ChatScrollMotion {
         }
     }
 }
+
+/// The transcript's last view, after the rows: what every scroll to the
+/// bottom aims at. It sits outside the lazy stack, so its frame is always
+/// the real end of the content, and it spans the scroll view's full width,
+/// so a scroll that centers it never moves the content sideways.
+struct ChatTranscriptEndMarker: View {
+    static let id = "chat-transcript-end"
+
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 1)
+            .accessibilityHidden(true)
+            .id(Self.id)
+    }
+}
