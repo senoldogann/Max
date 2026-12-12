@@ -80,9 +80,11 @@ def one_sided_top(
     not inside the member, so it compares with the plain side's
     default on its own (the member comparison gets the plain side
     without it, in api_compat._union). Any other key beside the union, outside
-    the annotation keys and ``discriminator``, is unclassified: a
-    ``format`` or ``deprecated`` there was silent, a regression
-    against round 2."""
+    the annotation keys and ``discriminator``, is unclassified when
+    it differs from the plain side's: a ``format`` or ``deprecated``
+    appearing there was silent, a regression against round 2, but an
+    unchanged ``deprecated`` beside a field becoming nullable is not
+    a difference at all (task 472 item 1)."""
     union_side = base if any(key in base for key in ("anyOf", "oneOf")) else head
     read_key = "anyOf" if "anyOf" in union_side else "oneOf"
     differences: list[Difference] = []
@@ -97,9 +99,10 @@ def one_sided_top(
         "examples",
     }
     for key in sorted(beside):
-        differences += _r.both(
-            "unclassified", "unclassified", f"{where}: {key} beside union (unrecognised)"
-        )
+        if base.get(key) != head.get(key):
+            differences += _r.both(
+                "unclassified", "unclassified", f"{where}: {key} beside union (unrecognised)"
+            )
     return differences
 
 

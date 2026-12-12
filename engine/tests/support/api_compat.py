@@ -279,6 +279,39 @@ def _object(
     return differences
 
 
+#: Keys that describe the member itself, never a top-level key beside
+#: a union: a plain side keeps them in the member comparison.
+_MEMBER_SHAPE_KEYS = {
+    "type",
+    "enum",
+    "const",
+    "properties",
+    "required",
+    "items",
+    "additionalProperties",
+    "anyOf",
+    "oneOf",
+}
+
+
+def _plain_side(side: JsonObject, other: JsonObject) -> JsonObject:
+    """A plain side as the union's single member.
+
+    It enters without its ``default``, which compares at the top
+    level (round-4 finding 2), and without any other non-shape key
+    the union side carries beside its union (``deprecated``,
+    ``format``): those compare at the top level too, in
+    ``one_sided_top``, so an unchanged one is not also reported
+    against the member, which does not carry it (task 472 item 1).
+    """
+    beside: set[str] = set(other) if any(key in other for key in ("anyOf", "oneOf")) else set()
+    return {
+        key: value
+        for key, value in side.items()
+        if key != "default" and (key in _MEMBER_SHAPE_KEYS or key not in beside)
+    }
+
+
 def _union(
     context: Context,
     where: str,
@@ -291,10 +324,8 @@ def _union(
     head_members = head.get("anyOf") or head.get("oneOf")
     if base_members is None and head_members is None:
         return None
-    # A plain side enters the member comparison without its
-    # ``default``: that compares at the top level (round-4 finding 2).
-    base_plain_side = {k: v for k, v in base.items() if k != "default"}
-    head_plain_side = {k: v for k, v in head.items() if k != "default"}
+    base_plain_side = _plain_side(base, head)
+    head_plain_side = _plain_side(head, base)
     base_list: list[JsonValue] = (
         base_members if isinstance(base_members, list) else [base_plain_side]
     )

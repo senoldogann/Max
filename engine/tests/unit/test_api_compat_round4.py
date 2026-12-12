@@ -4,7 +4,7 @@ branch, and the discriminator check on a plain schema."""
 
 from typing import cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from maxd.json_types import JsonObject
 from support.api_compat import NEW_APP, OLD_APP, classify
@@ -95,3 +95,83 @@ def test_a_discriminator_on_a_plain_schema_is_unclassified() -> None:
         )
     )
     assert both(base, head) == {OLD_APP: {"unclassified"}, NEW_APP: {"unclassified"}}
+
+
+def test_an_unchanged_key_beside_a_one_sided_union_is_not_reported() -> None:
+    """Task 472 item 1: ``deprecated`` unchanged while the field
+    becomes nullable reported unclassified twice (both pairs),
+    although only the nullability changed. Only keys beside the
+    union that differ are reported."""
+    base = post(required({"mode": {"type": "string", "deprecated": True}}))
+    head = post(
+        required(
+            {
+                "mode": {
+                    "anyOf": [{"type": "string"}, {"type": "null"}],
+                    "deprecated": True,
+                }
+            }
+        )
+    )
+    assert {item.detail for item in classify(base, head, NO_OPEN)} == {
+        "POST /v1/things request.mode: became nullable"
+    }
+    assert {item.detail for item in classify(head, base, NO_OPEN)} == {
+        "POST /v1/things request.mode: became non-nullable"
+    }
+    # The same for an unchanged ``format`` beside the union.
+    base = post(required({"mode": {"type": "string", "format": "date-time"}}))
+    head = post(
+        required(
+            {
+                "mode": {
+                    "anyOf": [{"type": "string"}, {"type": "null"}],
+                    "format": "date-time",
+                }
+            }
+        )
+    )
+    assert {item.detail for item in classify(base, head, NO_OPEN)} == {
+        "POST /v1/things request.mode: became nullable"
+    }
+
+
+def test_an_unchanged_deprecated_beside_a_union_in_the_real_shape() -> None:
+    """Task 472 item 1, the real Pydantic shape: ``deprecated``
+    sits beside ``anyOf`` exactly as ``default`` does."""
+
+    class Before(BaseModel):
+        mode: str = Field(default="fast", deprecated=True)
+
+    class After(BaseModel):
+        mode: str | None = Field(default="fast", deprecated=True)
+
+    base = post(cast(JsonObject, Before.model_json_schema()))
+    head = post(cast(JsonObject, After.model_json_schema()))
+    assert {item.detail for item in classify(base, head, NO_OPEN)} == {
+        "POST /v1/things request.mode: became nullable"
+    }
+    assert {item.detail for item in classify(head, base, NO_OPEN)} == {
+        "POST /v1/things request.mode: became non-nullable"
+    }
+
+
+def test_a_changed_key_beside_a_one_sided_union_is_still_reported() -> None:
+    """Task 472 item 1: a key beside the union whose value differs
+    from the plain side's is still unclassified, not filtered out
+    with the unchanged ones."""
+    base = post(required({"mode": {"type": "string", "deprecated": False}}))
+    head = post(
+        required(
+            {
+                "mode": {
+                    "anyOf": [{"type": "string"}, {"type": "null"}],
+                    "deprecated": True,
+                }
+            }
+        )
+    )
+    assert both(base, head) == {
+        OLD_APP: {"compatible", "unclassified"},
+        NEW_APP: {"breaking", "unclassified"},
+    }

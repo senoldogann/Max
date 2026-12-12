@@ -3,11 +3,17 @@ PR #333 re-check rounds 4 and 5). ``header_line_for`` is what the
 pytest_report_header hook prints for a list of stable tags; it
 chooses with the gate's own selection and never raises."""
 
+import subprocess
+
+from pytest import MonkeyPatch
+
 from maxd.json_types import JsonObject
+from support import api_compat_baseline as _baseline
 from support.api_compat_baseline import (
     NO_BASELINE_LINE,
     chosen_baseline_line,
     header_line_for,
+    list_stable_tags,
     unreadable_baseline_line,
 )
 
@@ -53,3 +59,18 @@ def test_the_header_line_carries_an_unreadable_baseline() -> None:
     assert header_line_for(["stable-20261212"], _unreadable) == unreadable_baseline_line(
         "cannot read engine/openapi.json at stable-20261212"
     )
+
+
+def test_git_output_is_read_as_utf8(monkeypatch: MonkeyPatch) -> None:
+    """Task 472 item 4: git output is decoded as UTF-8 explicitly,
+    not in whatever encoding the locale names, so a tag file that
+    is not UTF-8 fails the same way on every machine."""
+    seen: dict[str, object] = {}
+
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(_baseline.subprocess, "run", fake_run)
+    _ = list_stable_tags()
+    assert seen["encoding"] == "utf-8"
