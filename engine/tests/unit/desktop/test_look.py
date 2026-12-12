@@ -115,21 +115,24 @@ def region_ref(presentation: Presentation, label: str) -> str:
 
 def test_a_dense_window_is_presented_as_its_skeleton() -> None:
     view, _refs = dense()
-    shown: Presentation = present(view, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, None, frozenset(), frozenset())
     assert shown.kind == "skeleton"
     assert shown.text.startswith("# dense window (860 elements): skeleton of its regions")
     assert "expand" in shown.text.splitlines()[0]
     assert "Sender 42" not in shown.text
     assert len(shown.text) < 1000
-    # Only the regions shown are actable, and each of them can be expanded.
-    assert shown.issued == shown.expandable
+    # The regions shown are actable and each non-root region can be expanded;
+    # the window itself is shown but never expandable, or expanding it could
+    # only return the same skeleton.
+    assert shown.expandable < shown.issued
     assert region_ref(shown, "Messages") in shown.expandable
+    assert region_ref(shown, "Inbox - Mail") not in shown.expandable
 
 
 def test_a_window_under_the_dense_threshold_is_presented_in_full() -> None:
     view, _refs = view_of(mail_window(30))
     assert len(view.nodes) == 230
-    shown: Presentation = present(view, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, None, frozenset(), frozenset())
     assert shown.kind == "full"
     assert "Sender 29" in shown.text
     assert shown.expandable == frozenset()
@@ -148,7 +151,7 @@ def test_a_flat_dense_window_without_regions_is_presented_in_full() -> None:
         ),
     )
     view, _refs = view_of(root)
-    shown: Presentation = present(view, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, None, frozenset(), frozenset())
     assert shown.kind == "full"
     assert '"Button 0"' in shown.text
     assert len(shown.text) <= 8500
@@ -156,7 +159,7 @@ def test_a_flat_dense_window_without_regions_is_presented_in_full() -> None:
 
 def test_expanding_a_region_reads_inside_it_and_keeps_the_other_regions() -> None:
     view, _refs = dense()
-    shown: Presentation = present(view, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, None, frozenset(), frozenset())
     expanded: Presentation | None = expand_presentation(
         view, region_ref(shown, "Mailboxes"), shown.issued, shown.expandable
     )
@@ -172,7 +175,7 @@ def test_expanding_a_region_reads_inside_it_and_keeps_the_other_regions() -> Non
 
 def test_expanding_a_dense_table_reads_its_rows_fitted_to_the_budget() -> None:
     view, _refs = dense()
-    shown: Presentation = present(view, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, None, frozenset(), frozenset())
     expanded: Presentation | None = expand_presentation(
         view, region_ref(shown, "Messages"), shown.issued, shown.expandable
     )
@@ -184,7 +187,7 @@ def test_expanding_a_dense_table_reads_its_rows_fitted_to_the_budget() -> None:
 
 def test_expanding_what_was_not_a_shown_region_is_refused() -> None:
     view, _refs = dense()
-    shown: Presentation = present(view, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, None, frozenset(), frozenset())
     # A ref inside the table was never shown; neither was an invented one.
     inside: str = f"a{view.nodes[-1].ref}"
     assert expand_presentation(view, inside, shown.issued, shown.expandable) is None
@@ -225,7 +228,7 @@ def test_expanding_a_region_with_dense_sub_regions_returns_its_skeleton() -> Non
         ),
     )
     view, _refs = view_of(root)
-    shown: Presentation = present(view, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, None, frozenset(), frozenset())
     assert shown.kind == "skeleton"
     expanded: Presentation | None = expand_presentation(
         view, region_ref(shown, "Main"), shown.issued, shown.expandable
@@ -241,7 +244,7 @@ def test_expanding_a_region_with_dense_sub_regions_returns_its_skeleton() -> Non
 
 def test_a_repeat_look_returns_a_marked_diff_and_keeps_unchanged_refs() -> None:
     view, refs = dense()
-    first: Presentation = present(view, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, None, frozenset(), frozenset())
     expanded: Presentation | None = expand_presentation(
         view, region_ref(first, "Mailboxes"), first.issued, first.expandable
     )
@@ -265,9 +268,11 @@ def test_a_repeat_look_returns_a_marked_diff_and_keeps_unchanged_refs() -> None:
         ),
     )
     changed, _refs = view_of(changed_root, refs)
-    shown: Presentation = present(changed, view, expanded.issued, expanded.expandable)
+    shown: Presentation = present(
+        changed, view, expanded.kind, expanded.issued, expanded.expandable
+    )
     assert shown.kind == "diff"
-    assert shown.text.startswith("# changed since your previous look: 1 new/changed lines")
+    assert shown.text.startswith("# changed since your previous look: 2 new/changed lines")
     assert '"Inbox (3)"' in shown.text
     assert "Sender 42" not in shown.text
     # Refs issued by the expansion whose lines did not change stay actable;
@@ -278,19 +283,22 @@ def test_a_repeat_look_returns_a_marked_diff_and_keeps_unchanged_refs() -> None:
 
 def test_a_repeat_look_with_no_change_says_so() -> None:
     view, refs = dense()
-    first: Presentation = present(view, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, None, frozenset(), frozenset())
     again, _refs = view_of(mail_window(120), refs)
-    shown: Presentation = present(again, view, first.issued, first.expandable)
+    shown: Presentation = present(again, view, first.kind, first.issued, first.expandable)
     assert shown.kind == "diff"
-    assert shown.text.startswith("# no change since your previous look")
+    assert shown.text.startswith(
+        "# no change in the elements shown since your previous look; selection is not shown"
+    )
+    assert "unchanged elsewhere in the window" in shown.text
     assert shown.issued == first.issued
 
 
 def test_a_repeat_look_with_only_removals_is_a_diff_that_says_what_is_gone() -> None:
     view, refs = dense()
-    first: Presentation = present(view, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, None, frozenset(), frozenset())
     other, _refs = view_of(mail_window(60), refs)
-    shown: Presentation = present(other, view, first.issued, first.expandable)
+    shown: Presentation = present(other, view, first.kind, first.issued, first.expandable)
     assert shown.kind == "diff"
     assert "gone" in shown.text.splitlines()[0]
     assert "0 new/changed" not in shown.text
@@ -298,10 +306,10 @@ def test_a_repeat_look_with_only_removals_is_a_diff_that_says_what_is_gone() -> 
 
 def test_a_truncated_view_is_never_diffed() -> None:
     view, refs = dense()
-    first: Presentation = present(view, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, None, frozenset(), frozenset())
     again, _refs = view_of(mail_window(120), refs)
     truncated: DesktopView = replace(again, truncated=True)
-    shown: Presentation = present(truncated, view, first.issued, first.expandable)
+    shown: Presentation = present(truncated, view, first.kind, first.issued, first.expandable)
     assert shown.kind == "skeleton"
 
 
@@ -314,7 +322,7 @@ def test_a_small_repeat_look_is_presented_in_full() -> None:
         children=(AxNode(role="AXButton", key=2, title="Send"),),
     )
     view, refs = view_of(root)
-    first: Presentation = present(view, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, None, frozenset(), frozenset())
     again, _refs = view_of(root, refs)
-    shown: Presentation = present(again, view, first.issued, first.expandable)
+    shown: Presentation = present(again, view, first.kind, first.issued, first.expandable)
     assert shown.kind == "full"

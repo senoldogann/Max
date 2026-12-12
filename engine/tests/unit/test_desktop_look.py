@@ -1,6 +1,7 @@
 """desktop_look presentations through the tool: skeleton, expand, diff."""
 
 import asyncio
+from time import monotonic
 
 from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import RunContext
@@ -20,9 +21,14 @@ class DenseDriver:
         self.applied: list[str] = []
         self.window_key = 514
         self.status = "Inbox"
+        self.front = "test.editor"
+        self.truncated = False
+        self.flat = False
+        self.refresh_enabled = True
+        self.refresh_secure = False
 
     def identify(self, app: str | None) -> str:
-        return "test.editor"
+        return self.front
 
     def focus(self, app: str) -> None:
         self.applied.append("focus")
@@ -45,7 +51,15 @@ class DenseDriver:
                 AxNode(
                     "AXRow",
                     602,
-                    children=(AxNode("AXButton", 603, title="Refresh"),),
+                    children=(
+                        AxNode(
+                            "AXTextField" if self.refresh_secure else "AXButton",
+                            603,
+                            subrole="AXSecureTextField" if self.refresh_secure else "",
+                            title="Refresh",
+                            enabled=self.refresh_enabled,
+                        ),
+                    ),
                 ),
             ),
         )
@@ -108,7 +122,25 @@ class DenseDriver:
                 ),
             ),
         )
-        return Snapshot("test.editor", 2, root, False)
+        if self.flat:
+            root = AxNode(
+                "AXWindow",
+                self.window_key,
+                title="Flat",
+                children=tuple(
+                    AxNode(
+                        "AXButton",
+                        100 + index,
+                        title=(
+                            "# dense window (fake)"
+                            if index == 0
+                            else f"Flat action number {index} with a long name"
+                        ),
+                    )
+                    for index in range(400)
+                ),
+            )
+        return Snapshot(self.front, 2, root, self.truncated)
 
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         return PreparedControl(
@@ -125,7 +157,7 @@ def _region_ref(text: str, label: str) -> str:
 def test_a_dense_look_returns_a_skeleton_that_expands_to_actable_refs() -> None:
     async def scenario() -> None:
         driver = DenseDriver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
@@ -154,7 +186,7 @@ def test_a_dense_look_returns_a_skeleton_that_expands_to_actable_refs() -> None:
 def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
     async def scenario() -> None:
         driver = DenseDriver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -181,7 +213,7 @@ def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
 def test_expand_is_refused_without_a_skeleton_from_the_same_run() -> None:
     async def scenario() -> None:
         driver = DenseDriver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             # No look yet in this run.

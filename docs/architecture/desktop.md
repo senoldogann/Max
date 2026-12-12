@@ -1,13 +1,18 @@
 # Max architecture: desktop
 
-- **Desktop:** accessibility snapshot with stable refs, every look capped at 8,500 characters,
+- **Desktop:** accessibility snapshot with stable refs, every look capped at 8,500 characters
+  (fence and its note included, Max's marker line outside the untrusted fence),
   `desktop_act` with up to 25 steps, accessibility press before pointer clicks. A locked screen or sleeping display
-  fails desktop runs fast with that reason; browser-only runs continue. A dense window (over 250 elements, where
-  the full view reaches the character cap) returns a skeleton of its regions with counts; `desktop_look` with
-  `expand` set to a region ref reads inside that region from the same snapshot, and a region that is itself
+  fails desktop runs fast with that reason; browser-only runs continue. A dense window (one whose fitted
+  full view would omit lines) returns a skeleton of its regions with counts, plus every focused,
+  interactive or text node no region covers; `desktop_look` with
+  `expand` set to a region ref reads inside that region from the same snapshot (refused once the
+  snapshot is over 30 seconds old, or after an act), and a region that is itself
   dense returns its own skeleton. A repeat look at the same window within a run returns a marked diff of the
-  changed lines when that is clearly smaller than the whole view, keeping the refs it issued before for lines
-  that did not change; a diff never crosses runs or windows. The presentation rules are pure functions in
+  changed lines when that is clearly smaller than the whole view: a changed line prints its whole
+  enclosing row, cell or group, change detection compares values unclipped, and the refs kept actable
+  are those whose enclosing row, cell or group did not change; a diff never crosses runs or windows.
+  The presentation rules are pure functions in
   `desktop/view/look.py`. A search of the view exists in `desktop/view/render.py`, but no tool uses it yet.
 
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a

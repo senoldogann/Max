@@ -6,7 +6,7 @@ functions turn it into the view the model reads, with stable ``a12`` refs.
 
 from maxd.desktop.view.build import build_view, clean, label_of, value_of
 from maxd.desktop.view.diff import ViewDelta, delta, diff, prefers_delta, resolve_ref
-from maxd.desktop.view.look import DENSE_NODES, Presentation, expand_presentation, present
+from maxd.desktop.view.look import Kind, Presentation, expand_presentation, present
 from maxd.desktop.view.nodes import (
     INTERACTIVE_ROLES,
     SECURE_SUBROLE,
@@ -31,12 +31,12 @@ from maxd.desktop.view.render import (
 from maxd.desktop.view.skeleton import skeleton
 
 __all__ = [
-    "DENSE_NODES",
     "INTERACTIVE_ROLES",
     "SECURE_SUBROLE",
     "AxNode",
     "DesktopView",
     "Frame",
+    "Kind",
     "Line",
     "Presentation",
     "RefTable",

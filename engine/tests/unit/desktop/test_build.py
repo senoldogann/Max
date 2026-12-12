@@ -161,7 +161,7 @@ def test_values_by_role_and_secure_fields_never_carry_theirs() -> None:
     assert values["Wi-Fi"] == "on"
     assert values["Details"] == "collapsed"
     assert values["Volume"] == "0.5"
-    assert values["Search"] == "x" * 80
+    assert values["Search"] == "x" * 200  # carried whole; rendering clips it
     assert values["Body"] == "<5000 chars>"
     assert values["Password"] == ""
     assert "hunter2" not in render(view)

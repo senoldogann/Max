@@ -60,8 +60,6 @@ _PRUNED_ROLES: frozenset[str] = frozenset(
 _FREE_ROLES: frozenset[str] = frozenset(
     {"AXMenu", "AXMenuItem", "AXPopover", "AXSheet", "AXDrawer"}
 )
-_VALUE_CLIP: int = 80
-_STATIC_TEXT_CLIP: int = 120
 _LARGE_TEXT_CHARS: int = 4000
 _INVISIBLE: dict[int, None] = {
     code: None
@@ -121,9 +119,11 @@ def _toggle_value(node: AxNode) -> str:
 
 
 def value_of(node: AxNode) -> str:
-    """The value the model reads, by role: a toggle's state word, a number, a field's text
-    clipped, a menu item's mark and shortcut as the adapter composed them. A secure field's
-    value is never read into a view, and a huge text area is counted, not carried."""
+    """The value the model reads, by role: a toggle's state word, a number, a field's text,
+    a menu item's mark and shortcut as the adapter composed them. The text is carried whole:
+    rendering clips it for display, and a diff compares it unclipped, so typing at the end
+    of a long field is a change. A secure field's value is never read into a view, and a
+    huge text area is counted, not carried."""
     if node.secure():
         return ""
     if node.role in _TOGGLE_NAMES:
@@ -136,8 +136,7 @@ def value_of(node: AxNode) -> str:
         return ""
     if node.role == "AXTextArea" and len(node.value) > _LARGE_TEXT_CHARS:
         return f"<{len(node.value)} chars>"
-    clip: int = _STATIC_TEXT_CLIP if node.role == "AXStaticText" else _VALUE_CLIP
-    return clean(node.value)[:clip]
+    return clean(node.value)
 
 
 def _emits(node: AxNode, label: str, value: str) -> bool:

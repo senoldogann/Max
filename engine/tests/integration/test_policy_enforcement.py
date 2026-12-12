@@ -10,6 +10,7 @@ import sqlite3
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 import httpx
 import pytest
@@ -71,7 +72,7 @@ def test_blocked_desktop_act_applies_no_step(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         driver = _Driver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, fixture.gate).registry()
             run = fixture.run("full_auto")
@@ -320,7 +321,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         files.ensure_seeded()
         before = (tmp_path / "MEMORY.md").read_bytes()
         driver = _Driver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         browser = BrowserService(
             BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,

@@ -13,6 +13,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.view import (
     AxNode,
     DesktopView,
+    Kind,
     Presentation,
     RefTable,
     ViewLimits,
@@ -36,6 +37,16 @@ class DesktopError(RuntimeError):
 MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
 #: Only for a target that is Max itself, so "do not retry" stays true.
 SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
+#: The most text one look returns, fence and its note included.
+LOOK_MAX_CHARS: int = 8500
+#: How old the snapshot behind a skeleton may be when a region of it is
+#: expanded. The expansion reads the snapshot already held, so past this the
+#: region it shows may no longer be what is on screen.
+EXPAND_MAX_AGE_SECONDS: float = 30.0
+#: Said when the held snapshot is too old to expand from.
+EXPAND_STALE = "Look at the app again before expanding a region of it."
+#: The note a truncated view carries inside the fence.
+_BOUNDED_NOTE: str = "\n(View limited; more elements may exist.)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +73,10 @@ class _LookBase:
     A diff is only ever against the same run's look at the same window (the
     app, its pid and the window element's key), so one run never reads a diff
     against a view it never saw, and a new window in the same app is a first
-    look again.
+    look again. ``kind`` is how the look was last presented (an expansion
+    updates it), ``taken_at`` when the snapshot was read, on the injected
+    monotonic clock: an expand older than :data:`EXPAND_MAX_AGE_SECONDS`
+    is refused.
     """
 
     run_id: str | None
@@ -70,6 +84,8 @@ class _LookBase:
     pid: int
     root_key: int
     view: DesktopView
+    kind: Kind
+    taken_at: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,8 +103,9 @@ class Driver(Protocol):
 
 
 class DesktopService:
-    def __init__(self, driver: Driver) -> None:
+    def __init__(self, driver: Driver, clock: Callable[[], float]) -> None:
         self._driver = driver
+        self._clock = clock
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop")
         self.actions = asyncio.Lock()
         self._snapshot: Snapshot | None = None
@@ -122,15 +139,33 @@ class DesktopService:
         return await self._call(lambda: self._driver.identify(app))
 
     def _fenced(self, app: str, presentation: Presentation, truncated: bool) -> str:
-        bounded = "\n(View limited; more elements may exist.)" if truncated else ""
-        content = re.sub(
-            r"</(?=untrusted-desktop)", r"<\\/", presentation.text, flags=re.IGNORECASE
-        )
-        marker = token_hex(8)
+        """The presentation as the model reads it: Max's marker line outside
+        and above the untrusted fence, only screen-derived lines inside it.
+        The whole string stays within :data:`LOOK_MAX_CHARS`: ``look`` and
+        ``expand`` budget the presentation for the room this takes."""
+        bounded: str = _BOUNDED_NOTE if truncated else ""
+        body: str = presentation.text
+        if presentation.marker:
+            body = body.removeprefix(presentation.marker).removeprefix("\n")
+        content = re.sub(r"</(?=untrusted-desktop)", r"<\\/", body, flags=re.IGNORECASE)
+        nonce = token_hex(8)
+        marker: str = f"{presentation.marker}\n" if presentation.marker else ""
         return (
-            f'App: {app}\n<untrusted-desktop nonce="{marker}">\n'
-            f'{content}{bounded}\n</untrusted-desktop nonce="{marker}">'
+            f"App: {app}\n{marker}"
+            f'<untrusted-desktop nonce="{nonce}">\n'
+            f'{content}{bounded}\n</untrusted-desktop nonce="{nonce}">'
         )
+
+    def _presentation_budget(self, app: str) -> int:
+        """Characters a presentation of ``app`` may carry so the fenced
+        result, bounded note included, stays within the look cap."""
+        nonce: str = "0" * 16
+        frame: str = (
+            f"App: {app}\n\n"
+            f'<untrusted-desktop nonce="{nonce}">\n'
+            f'{_BOUNDED_NOTE}\n</untrusted-desktop nonce="{nonce}">'
+        )
+        return LOOK_MAX_CHARS - len(frame)
 
     async def look(self, app: str | None, run_id: str | None) -> str:
         """Read an app and present it: a skeleton when the window is dense, a
@@ -141,7 +176,8 @@ class DesktopService:
         previous_expandable = frozenset(self._expandable)
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
-        view, refs = build_view(snapshot.root, ViewLimits(max_chars=8500), self._refs)
+        limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
+        view, refs = build_view(snapshot.root, limits, self._refs)
         # Keep the counter forever, but keep only keys visible in this snapshot.
         self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
         view = replace(view, truncated=view.truncated or snapshot.truncated)
@@ -156,13 +192,22 @@ class DesktopService:
         presentation = present(
             view,
             previous.view if same_window and previous is not None else None,
+            previous.kind if same_window and previous is not None else None,
             previous_issued if same_window else frozenset(),
             previous_expandable if same_window else frozenset(),
         )
         self._snapshot, self._view = snapshot, view
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
-        self._base = _LookBase(run_id, snapshot.app, snapshot.pid, snapshot.root.key, view)
+        self._base = _LookBase(
+            run_id,
+            snapshot.app,
+            snapshot.pid,
+            snapshot.root.key,
+            view,
+            presentation.kind,
+            self._clock(),
+        )
         return self._fenced(snapshot.app, presentation, view.truncated)
 
     def expand(self, app: str | None, run_id: str | None, ref: str) -> str:
@@ -177,8 +222,9 @@ class DesktopService:
             or run_id is None
             or base.run_id != run_id
             or snapshot.app != app
+            or self._clock() - base.taken_at > EXPAND_MAX_AGE_SECONDS
         ):
-            raise DesktopError("Look at the app again before expanding a region of it.")
+            raise DesktopError(EXPAND_STALE)
         presentation = expand_presentation(
             view, ref, frozenset(self._issued), frozenset(self._expandable)
         )
@@ -186,6 +232,7 @@ class DesktopService:
             raise DesktopError("Expand a region reference from the latest skeleton view.")
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
+        self._base = replace(base, kind=presentation.kind)
         return self._fenced(snapshot.app, presentation, view.truncated)
 
     def resolve(self, step: Step) -> Target:
@@ -243,3 +290,8 @@ class DesktopService:
         except (Exception, asyncio.CancelledError):
             self.invalidate()
             raise
+        # The act changed the app, so the held snapshot no longer shows what
+        # an expansion would read: regions stop being expandable until a
+        # fresh look presents a skeleton again. The batch's remaining steps
+        # were resolved before the first one ran, so they are unaffected.
+        self._expandable.clear()
