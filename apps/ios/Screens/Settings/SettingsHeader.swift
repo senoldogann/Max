@@ -24,11 +24,19 @@ private struct SettingsHeader: ViewModifier {
     let buttonEdge: HorizontalEdge
 
     @Environment(\.dismiss) private var dismiss
+    /// The scheme this page draws in. The bar hands it to its own content: a bar
+    /// hosts that content apart from the page, and after a system switch under a
+    /// scrolled page it kept the old scheme, so a dark title, a dark back circle
+    /// and a dark fade band sat on a light page (task 217). The id gives the
+    /// content a fresh identity on a switch, so the colours resolve again.
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         content
             .safeAreaBar(edge: .top, spacing: 0) {
                 header
+                    .environment(\.colorScheme, colorScheme)
+                    .id(colorScheme)
             }
             .toolbar(.hidden, for: .navigationBar)
     }
