@@ -135,9 +135,12 @@ enum E2EHarness {
         }
     }
 
-    /// Clicks on macOS, taps on iOS: the one interaction that differs.
+    /// Clicks on macOS, taps on iOS: the one interaction that differs. On
+    /// macOS a control that is not hittable first gets its evidence logged
+    /// (`E2EHitDiagnostics`).
     static func activate(_ element: XCUIElement) {
         #if os(macOS)
+            E2EHitDiagnostics.reportIfNotHittable(element)
             element.click()
         #else
             element.tap()
