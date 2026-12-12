@@ -25,6 +25,11 @@ MAX_PAGES = 250
 #: The most characters one PDF may contribute.
 MAX_TEXT_CHARS = 200_000
 
+#: What separates one page's text from the next: PDFKit ends a page's text
+#: without a line break, so joined bare, a page's last word runs into the
+#: next page's first.
+PAGE_BREAK = "\n\n"
+
 
 class PdfRefused(Exception):
     """A PDF the worker refuses, named by one token for the parent to render."""
@@ -111,7 +116,7 @@ class PdfKitReader:
 
 
 def read_document(data: bytes, reader: DocumentReader) -> str:
-    """The text of ``data``, page by page, stopping at the page and text limits."""
+    """The text of ``data``, pages apart by ``PAGE_BREAK``, up to the page and text limits."""
     document = reader.open(data)
     if document is None:
         raise PdfRefused("unreadable")
@@ -121,11 +126,11 @@ def read_document(data: bytes, reader: DocumentReader) -> str:
     read = 0
     for index in range(min(document.page_count(), MAX_PAGES)):
         page = document.page_text(index)
+        read += len(page) if not parts else len(PAGE_BREAK) + len(page)
         parts.append(page)
-        read += len(page)
         if read >= MAX_TEXT_CHARS:
             break
-    return "".join(parts)[:MAX_TEXT_CHARS]
+    return PAGE_BREAK.join(parts)[:MAX_TEXT_CHARS]
 
 
 def main() -> int:

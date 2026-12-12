@@ -24,7 +24,7 @@ from maxd.web.pdf import (
     worker_command,
     worker_environment,
 )
-from maxd.web.pdf_worker import MAX_PAGES, MAX_TEXT_CHARS, PdfRefused, read_document
+from maxd.web.pdf_worker import MAX_PAGES, MAX_TEXT_CHARS, PAGE_BREAK, PdfRefused, read_document
 
 _URL = "https://example.com/a.pdf"
 
@@ -74,10 +74,16 @@ class _Reader:
         return self._document
 
 
+def test_the_last_word_of_a_page_does_not_run_into_the_next_page() -> None:
+    document = _Document(3, "one page", locked=False)
+    text = read_document(b"%PDF-1.7\n", _Reader(document))
+    assert text == "one page\n\none page\n\none page"
+
+
 def test_reading_stops_at_the_page_limit() -> None:
     document = _Document(MAX_PAGES + 50, "p", locked=False)
     text = read_document(b"%PDF-1.7\n", _Reader(document))
-    assert text == "p" * MAX_PAGES
+    assert text == PAGE_BREAK.join(["p"] * MAX_PAGES)
     assert document.read == MAX_PAGES
 
 
@@ -86,7 +92,19 @@ def test_reading_stops_at_the_text_limit() -> None:
     document = _Document(MAX_PAGES, page, locked=False)
     text = read_document(b"%PDF-1.7\n", _Reader(document))
     assert len(text) == MAX_TEXT_CHARS
+    # The page breaks count towards the limit: the twentieth page is the
+    # one that crosses it, and no page after it is read.
     assert document.read == MAX_TEXT_CHARS // 10_000
+
+
+def test_a_pdf_just_under_the_text_limit_reads_one_more_page() -> None:
+    page = "x" * (MAX_TEXT_CHARS // 2 - 1)
+    document = _Document(3, page, locked=False)
+    text = read_document(b"%PDF-1.7\n", _Reader(document))
+    # Two pages and their break are exactly the limit, so the third is not read.
+    assert text == page + PAGE_BREAK + page
+    assert len(text) == MAX_TEXT_CHARS
+    assert document.read == 2
 
 
 def test_a_locked_pdf_is_refused() -> None:

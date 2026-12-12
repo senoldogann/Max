@@ -3,8 +3,9 @@
 The address rules are in ``maxd.net.addresses``; these tests pin what the
 fetch does with them: one lookup per hop, the socket on the answer that was
 checked, the page's own name in ``Host`` and in TLS, the default port only,
-no https to http redirect, one deadline for the whole call, and the one
-refusal text that tells the model nothing about this network.
+one deadline for the whole call, and the one refusal text that tells the
+model nothing about this network. The redirect rule itself is pinned in
+``test_fetch_redirects``.
 
 The last group pins the body: one gzip or deflate coding, decoded under the
 size cap, and a nested, unknown or truncated body refused rather than
@@ -40,7 +41,6 @@ from maxd.net.fetch import (
     FetchLimits,
     WebFetcher,
     _host_header,
-    _next_url,
     _request_url,
     _target,
 )
@@ -308,25 +308,6 @@ class AddressShapeTests(unittest.TestCase):
     def test_a_non_http_scheme_is_refused(self) -> None:
         with self.assertRaises(FetchError):
             _target("ftp://example.com/")
-
-
-class RedirectRuleTests(unittest.TestCase):
-    """A redirect never leaves http(s), and never drops https."""
-
-    def test_https_to_http_is_refused(self) -> None:
-        with self.assertRaises(FetchError) as caught:
-            _next_url("https://a.test/x", "http://a.test/y")
-        self.assertIn("https to http", str(caught.exception))
-
-    def test_another_scheme_is_refused(self) -> None:
-        with self.assertRaises(FetchError):
-            _next_url("https://a.test/x", "file:///etc/passwd")
-
-    def test_a_relative_location_is_joined(self) -> None:
-        self.assertEqual(_next_url("https://a.test/x/y", "/z"), "https://a.test/z")
-
-    def test_an_https_location_keeps_the_scheme(self) -> None:
-        self.assertEqual(_next_url("https://a.test/x", "https://b.test/y"), "https://b.test/y")
 
 
 class FetchBehaviourTests(_FetchCase):
