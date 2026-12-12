@@ -24,4 +24,11 @@ final class DrawerCoverageTests: XCTestCase {
         XCTAssertTrue(DrawerCoveredControl.keepsComposerFocus(drawerOpen: false))
         XCTAssertFalse(DrawerCoveredControl.keepsComposerFocus(drawerOpen: true))
     }
+
+    /// The scrim's close element covers the strip beside the drawer, never the whole screen.
+    func testTheCloseTargetCoversOnlyTheStripBesideTheDrawer() {
+        XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: 400), 64, accuracy: 0.01)
+        XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: 0), 0)
+        XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: -50), 0)
+    }
 }

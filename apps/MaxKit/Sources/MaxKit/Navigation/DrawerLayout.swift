@@ -22,6 +22,12 @@ public enum DrawerLayout {
         drawerWidth(containerWidth: containerWidth)
     }
 
+    /// The part of the live screen the drawer leaves in view, at the right edge: what the
+    /// scrim's "Close the menu" element covers, so a tap on it does not land on a drawer row.
+    public static func visibleStripWidth(containerWidth: CGFloat) -> CGFloat {
+        max(0, containerWidth) - drawerWidth(containerWidth: containerWidth)
+    }
+
     /// The live screen's corner radius: rounded while the drawer is open, square when it is closed.
     public static func mainScreenCornerRadius(isDrawerOpen: Bool) -> CGFloat {
         isDrawerOpen ? openCornerRadius : 0
