@@ -5,6 +5,7 @@ from threading import Lock
 
 from maxd.rich_items import CardsItem
 from maxd.schedules.models import ApprovalMode
+from maxd.vault.redaction import redact_text
 
 
 @dataclass
@@ -18,11 +19,18 @@ class RunActivity:
     a flag. Counting is what the drawn-too-early rule reads: a card presented
     in the same model step as another tool call is refused, because its
     results are not back yet.
+
+    A third fact joins them: the secrets a run filled (task 310). The run
+    keeps each filled value in memory for redaction — it does not "drop it"
+    — so every model-bound string for the rest of the run has the value
+    stripped out of it. The values never leave this object except into the
+    page they were filled in.
     """
 
     presented: list[CardsItem] = field(default_factory=list)
     _in_flight: int = 0
     _lock: Lock = field(default_factory=Lock)
+    _secrets: list[str] = field(default_factory=list)
 
     def begin(self) -> bool:
         """Count one tool call and report whether another was already running."""
@@ -41,6 +49,22 @@ class RunActivity:
     def items(self) -> tuple[CardsItem, ...]:
         with self._lock:
             return tuple(self.presented)
+
+    def add_secret(self, value: str) -> None:
+        """Remember a filled value so later model-bound strings redact it."""
+        with self._lock:
+            self._secrets.append(value)
+
+    def has_secrets(self) -> bool:
+        """Whether this run registered a filled secret: its screenshots mask secret fields."""
+        with self._lock:
+            return bool(self._secrets)
+
+    def redact(self, text: str) -> str:
+        """``text`` with every filled value (and its forms) redacted."""
+        with self._lock:
+            secrets = tuple(self._secrets)
+        return redact_text(text, secrets)
 
 
 @dataclass(frozen=True, slots=True)

@@ -20,6 +20,7 @@ from maxd.browser.snapshot import (
     find_lines,
     fit_to_budget,
     fold_options,
+    hide_values,
     link_lines,
     overlay_lines,
     parse_snapshot,
@@ -110,8 +111,11 @@ def _fenced(url: str, body: str, nonce: str, cut_note: str) -> str:
 
 
 def _full_body(snapshot: RawSnapshot) -> str:
+    # Secret-field values are hidden before anything else sees them:
+    # the view, the diff base and the find below all read hidden lines,
+    # so a filled (or owner-typed) password never reaches the model.
     lines: tuple[SnapshotLine, ...] = viewport_filter(
-        fold_options(parse_snapshot(snapshot.text)),
+        fold_options(hide_values(parse_snapshot(snapshot.text), snapshot.secret_refs)),
         snapshot.viewport_width,
         snapshot.viewport_height,
         VIEWPORT_MARGIN_PX,
@@ -187,7 +191,7 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     name. At most ``_FIND_LIMIT`` lines and ``_FIND_LIMIT`` links, fenced as
     untrusted and fitted to the same budget as a view.
     """
-    lines = fold_options(parse_snapshot(snapshot.text))
+    lines = fold_options(hide_values(parse_snapshot(snapshot.text), snapshot.secret_refs))
     hits = find_lines(lines, needle, _FIND_LIMIT)
     links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT)
     if not hits and not links:

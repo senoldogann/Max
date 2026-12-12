@@ -6,7 +6,7 @@ from maxd.approvals.types import (
     ApprovalTitleArgs,
 )
 from maxd.json_types import JsonObject
-from maxd.providers.base import event_from_dict, event_to_dict
+from maxd.providers.events import event_from_dict, event_to_dict
 
 
 def test_approval_run_events_match_maxkit_wire_shape() -> None:

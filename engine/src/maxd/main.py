@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import re
 import shutil
 import sys
 from collections.abc import Sequence
@@ -20,10 +21,11 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
-from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.owner_control import OwnerControlGate, controlled_tools, guard_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.vault import VaultTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -52,6 +54,10 @@ from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
+from maxd.store.runs import RunStore
+from maxd.vault.helper import VaultHelper
+from maxd.vault.protocol import VAULT_HELPER_TIMEOUT_SECONDS
+from maxd.vault.store import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +105,69 @@ def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig | Scr
             raise ValueError("MAX_PROVIDER=scripted also needs MAX_SCRIPTED_PROVIDER_FILE")
         return ScriptedConfig(script_file)
     return ClaudeConfig(settings.data_dir)
+
+
+#: The DEBUG namespace that turns on Playwright's password logging.
+_DEBUG_PASSWORD_NAMESPACE = "pw:"
+
+#: Playwright's debug namespaces (from the installed driver): any of
+#: these enabled by DEBUG turns on logging that can carry a filled
+#: secret, so maxd refuses to start with them on.
+_DEBUG_PASSWORD_NAMESPACES = (
+    "pw:",
+    "pw:adb",
+    "pw:android",
+    "pw:api",
+    "pw:browser",
+    "pw:channel",
+    "pw:cli",
+    "pw:dispatcher",
+    "pw:electron",
+    "pw:frame",
+    "pw:headless",
+    "pw:mcp",
+    "pw:page",
+    "pw:protocol",
+    "pw:server",
+    "pw:tools",
+)
+
+
+def _debug_glob(pattern: str) -> "re.Pattern[str]":
+    """A ``debug`` package pattern as a regex: ``*`` matches anything, the rest literal."""
+    return re.compile("^" + re.escape(pattern).replace(r"\*", ".*?") + "$")
+
+
+def debug_enables_password_logging() -> bool:
+    """Whether DEBUG (or PWDEBUG) asks for Playwright password logging.
+
+    Playwright's debug logging can print request data, and a vault
+    secret travels through the browser, so maxd never starts with it
+    on. DEBUG is parsed the way the ``debug`` package parses it:
+    comma- or space-separated patterns, a leading ``-`` disables; a
+    namespace is on when an enable pattern matches it and no disable
+    pattern does. So ``*``, ``pw*`` and ``*,-foo`` all refuse, while
+    ``*,-pw:*`` allows. Any non-empty PWDEBUG refuses too.
+    """
+    if os.environ.get("PWDEBUG", "").strip():
+        return True
+    enables: list[str] = []
+    disables: list[str] = []
+    for token in re.split(r"[\s,]+", os.environ.get("DEBUG", "")):
+        if not token:
+            continue
+        if token.startswith("-"):
+            disables.append(token[1:])
+        else:
+            enables.append(token)
+    if not enables:
+        return False
+    for namespace in _DEBUG_PASSWORD_NAMESPACES:
+        enabled = any(_debug_glob(pattern).match(namespace) for pattern in enables)
+        skipped = any(_debug_glob(pattern).match(namespace) for pattern in disables)
+        if enabled and not skipped:
+            return True
+    return False
 
 
 async def _serve(settings: Settings, app: FastAPI) -> None:
@@ -152,6 +221,26 @@ def _tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(PresentItems().registry())
+        .combined(
+            # The vault tools, guarded like the other input tools: a fill
+            # is refused while the owner holds the run's live view, and
+            # goes through the gate (web_browsing, top-level host) before
+            # the secret is read. The helper path comes from
+            # MAX_VAULT_HELPER_PATH at call time; a missing path makes
+            # the vault unavailable, with no fallback.
+            guard_tools(
+                VaultTools(
+                    VaultStore(
+                        settings.database_path,
+                        VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS),
+                    ),
+                    browser,
+                    RunStore(settings.database_path),
+                    OwnerControlGate(gate, browser.owner_control),
+                ).registry(),
+                browser.owner_control,
+            )
+        )
     )
 
 
@@ -253,6 +342,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
+    if debug_enables_password_logging():
+        # Fail closed before anything starts: Playwright's password
+        # logging must never run next to the vault.
+        logger.error("debug_pw_refused")
+        raise SystemExit(1)
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)
     token_store = DeviceTokenStore(settings.database_path)

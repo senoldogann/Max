@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
-from maxd.providers.base import Done, Error, event_to_dict
+from maxd.providers.base import Done, Error
+from maxd.providers.events import event_to_dict
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.run_wake import notify_run_changed

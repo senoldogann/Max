@@ -37,6 +37,9 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
             headless=config.headless,
             viewport={"width": config.viewport_width, "height": config.viewport_height},
             accept_downloads=True,
+            # Tests only: a local HTTPS fixture with a self-signed
+            # certificate. Production never sets ignore_https_errors.
+            ignore_https_errors=config.ignore_https_errors,
             # Playwright adds --no-sandbox unless asked not to; branded
             # Chrome then shows its "unsupported flag" banner. The bundled
             # Chromium in CI keeps the default so it starts in a container.

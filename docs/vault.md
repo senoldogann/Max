@@ -94,9 +94,11 @@ cannot hold a stable ACL either. Therefore:
   every model-bound string for the rest of the run: snapshot, read, find, errors, URL, title,
   approval text.
 - `hide_values` is wired for every `type=password` and `cc-*` field, always, not only after a
-  fill. After a card fill, `browser_screenshot` is refused (or uses `page.screenshot(mask=…)`)
-  and `desktop_look` on the browser app is refused until the tab leaves the host or the run
-  ends. Playwright tracing is never enabled, and maxd refuses to start with `DEBUG` containing
+  fill. After any fill, every screenshot on a run with a registered secret uses
+  `page.screenshot(mask=…)` over every password and filled secret field, and the
+  screenshot is refused when the mask cannot be built. `desktop_look` on the browser
+  app is refused after a card fill until the tab leaves the host or the run ends.
+  Playwright tracing is never enabled, and maxd refuses to start with `DEBUG` containing
   `pw:`.
 - Trail: one `run_events` row, type `vault_fill`, data `{ref, kind, host, field_role, length,
   approval_id?}` — length in the trail only. A canary test plants a secret and asserts it appears
@@ -191,6 +193,20 @@ Throwaway profile, fake login and fake card — never the owner's real Chrome da
    backend.
 3. Store and metadata (SQLite rows, helper-backed item CRUD, delete/fail-closed paths).
 4. Passwords-only fill with masking, redaction, the screenshot guard and the debug guard.
+   Built by task 310 (passwords only; cards are vault 5): `vault_list` (metadata for the
+   current tab's top-level host only) and `fill_secret(ref, field)` (one `frame.evaluate`
+   in the element's own frame asserts the frame, the top-level host over https, the DOM
+   type/autocomplete and visibility, then sets the value with the native setter and
+   dispatches `input`/`change`); fixed error codes, never Playwright text; `hide_values`
+   always on for `type=password` and `cc-*` fields; a pure redaction function strips the
+   filled value and its digits-only, spaced and dashed forms from every model-bound
+   string for the rest of the run; maxd refuses to start with `DEBUG` containing `pw:`;
+   Playwright tracing is never enabled; one `vault_fill` run event `{ref, kind, host,
+   field_role, length}`; both tools mapped in `activity/actions.py` and `EXPECTED_TOOLS`.
+   The screenshot guard: every screenshot on a run with a registered secret uses
+   `page.screenshot(mask=[…])` over every password and filled secret field, and the
+   screenshot is refused when the mask cannot be built. The `desktop_look` refusal
+   after a fill is card-only, so it waits for vault 5 with the card approval.
 5. Card fill and approval in the same build task. Cards never ship without the approval.
 6. Extraction import done by the helper.
 7. Mac consent UI and owner-add in Max.app.

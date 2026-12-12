@@ -6,6 +6,7 @@ An upload goes through the gate: files the run downloaded itself are web
 browsing, any other file is a send the owner approves, one per call.
 """
 
+import logging
 from pathlib import Path
 from typing import Annotated, cast
 
@@ -22,6 +23,8 @@ from maxd.browser.driver import BrowserDriverError
 from maxd.browser.driver.files_logic import format_size
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
+
+_LOG = logging.getLogger(__name__)
 
 _NO_CHOOSER = (
     "No file chooser is open. Click the page's upload control with browser_act first; "
@@ -116,7 +119,35 @@ class BrowserFileTools:
             return ToolResult("browser_screenshot takes no arguments.", True)
 
         async def take(view: BrowserView) -> ToolResult:
-            shot = await view.screenshot()
+            if not run.activity.has_secrets():
+                shot = await view.screenshot()
+            else:
+                # A run that registered a secret masks every password
+                # and filled secret field; if the mask cannot be built
+                # the screenshot is refused rather than taken unmasked.
+                try:
+                    session = await self._browser.session()
+                    snapshot = await session.snapshot(run.run_id)
+                except BrowserDriverError as error:
+                    _LOG.warning(
+                        "screenshot_mask_failed",
+                        extra={"run_id": run.run_id, "error": type(error).__name__},
+                    )
+                    return ToolResult(
+                        "Max did not allow this screenshot: the secret fields could not be masked.",
+                        True,
+                    )
+                try:
+                    shot = await view.screenshot(mask_refs=snapshot.secret_refs)
+                except (BrowserDriverError, PlaywrightError) as error:
+                    _LOG.warning(
+                        "screenshot_mask_failed",
+                        extra={"run_id": run.run_id, "error": type(error).__name__},
+                    )
+                    return ToolResult(
+                        "Max did not allow this screenshot: the secret fields could not be masked.",
+                        True,
+                    )
             text = f"A PNG of the run's tab, saved in this run's folder as {shot.path.name}."
             return ToolResult(text, False, (ToolImage(shot.png, "image/png"),))
 

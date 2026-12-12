@@ -75,6 +75,9 @@ class BrowserConfig:
     engine_ports: frozenset[int] = frozenset()
     #: The largest download a run keeps; a larger one is cancelled.
     max_download_bytes: int = MAX_DOWNLOAD_BYTES
+    #: Accept pages with certificate errors. Tests only, for a local HTTPS
+    #: fixture with a self-signed certificate; production never sets it.
+    ignore_https_errors: bool = False
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -109,6 +112,12 @@ class RawSnapshot:
     viewport_height: int
     scroll_x: int
     scroll_y: int
+    #: The refs of password and card fields that show a value (task 310):
+    #: the view hides their values, so a filled — or owner-typed — secret
+    #: never reaches the model in a snapshot. A caller that did not
+    #: check passes an empty frozenset explicitly; the default hid
+    #: unchecked snapshots.
+    secret_refs: frozenset[str]
     #: The IP address the document was served from, when the driver saw it.
     served_from: str | None = None
 

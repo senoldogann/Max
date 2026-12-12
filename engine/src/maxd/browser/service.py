@@ -3,7 +3,11 @@
 import asyncio
 import logging
 
+from playwright.async_api import Page
+
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
+from maxd.browser.driver.types import ElementRef
 from maxd.browser.view import BrowserView
 from maxd.live.handoff import OwnerControl
 
@@ -29,6 +33,7 @@ class BrowserService:
     ) -> None:
         self._lifecycle = asyncio.Lock()
         self._run_locks: dict[str, asyncio.Lock] = {}
+        self._config = config
         self._session = session if session is not None else ChromeSession(config)
         self._views: dict[str, BrowserView] = {}
         self._keep: dict[str, asyncio.Task[None]] = {}
@@ -61,6 +66,30 @@ class BrowserService:
                 raise RuntimeError("Max browser service is closed")
             await self._session.start()
             return self._session
+
+    async def fill_secret(
+        self, run_id: str, ref: str, expected: ElementRef, host: str, secret: str
+    ) -> FillSecretResult:
+        """Fill a saved password into the field ``ref`` points at (task 310).
+
+        The ref is resolved against the issuing snapshot, then one
+        evaluate in the element's own frame asserts the frame, the
+        top-level host and the field before setting the value. The
+        owner may have taken control after the gate passed, so control
+        is re-checked inside ``on_page`` — under the session lock,
+        right before the evaluate — and a fill under owner control is
+        refused instead of filled.
+        """
+        session = await self.session()
+
+        async def _fill(page: Page) -> FillSecretResult:
+            if self.owner_control.get(run_id).owners:
+                return FillSecretResult(False, "owner_control", None)
+            return await fill_secret_field(
+                page, ref, {ref: expected}, self._config.action_timeout_ms, host, secret
+            )
+
+        return await session.on_page(run_id, _fill)
 
     def view(self, run_id: str) -> BrowserView:
         """The calling run's own view; never another run's."""

@@ -10,6 +10,7 @@ from maxd.browser.driver.check_logic import (
     front_check,
     render_check,
 )
+from maxd.browser.driver.fill_secret import FILL_SECRET_CODES, FillSecretResult, fill_secret_field
 from maxd.browser.driver.secret_fields import FieldFacts, is_secret_field
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import (
@@ -28,6 +29,7 @@ from maxd.browser.driver.types import (
 )
 
 __all__ = [
+    "FILL_SECRET_CODES",
     "ActResult",
     "BrowserConfig",
     "BrowserDriverError",
@@ -39,6 +41,7 @@ __all__ = [
     "DownloadStartedError",
     "ElementRef",
     "FieldFacts",
+    "FillSecretResult",
     "NavigationTimeoutError",
     "RawSnapshot",
     "Reading",
@@ -47,6 +50,7 @@ __all__ = [
     "Step",
     "StepResult",
     "TargetNotActionableError",
+    "fill_secret_field",
     "front_check",
     "is_secret_field",
     "parse_snapshot_refs",

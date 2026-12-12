@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
-from playwright.async_api import Download, FileChooser, Page
+from playwright.async_api import Download, FileChooser, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.files_logic import (
@@ -156,9 +156,13 @@ class RunFiles:
         del self._choosers[run_id]
         await chooser.set_files(files, timeout=self._timeout_ms)
 
-    async def screenshot(self, page: Page) -> bytes:
-        """A PNG of the page's viewport, as the owner would see the tab."""
-        return await page.screenshot(type="png", timeout=self._timeout_ms)
+    async def screenshot(self, page: Page, mask: list[Locator] | None = None) -> bytes:
+        """A PNG of the page's viewport, as the owner would see the tab.
+
+        ``mask`` covers the secret fields (task 310): a masked shot
+        never shows a filled value, even one the page rendered.
+        """
+        return await page.screenshot(type="png", timeout=self._timeout_ms, mask=mask)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""

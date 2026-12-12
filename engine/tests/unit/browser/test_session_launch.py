@@ -96,6 +96,9 @@ def test_launch_kwargs_are_exactly_the_production_ones(
         "headless": False,
         "viewport": {"width": 1280, "height": 800},
         "accept_downloads": True,
+        # Tests only: a local HTTPS fixture with a self-signed
+        # certificate. Production never sets ignore_https_errors.
+        "ignore_https_errors": False,
         "chromium_sandbox": True,
         "ignore_default_args": [
             "--enable-automation",

@@ -1,0 +1,78 @@
+"""Vault guards: maxd refuses to start with password debug logging, and
+Playwright tracing is never enabled (task 310, docs/vault.md section (b)).
+
+A trace or a ``pw:`` debug namespace would carry a filled secret out of
+the engine, so both are guarded here rather than trusted to review.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from maxd.main import debug_enables_password_logging
+
+
+def test_debug_with_a_pw_namespace_refuses_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEBUG", "pw:api")
+    assert debug_enables_password_logging()
+    monkeypatch.setenv("DEBUG", "foo,pw:browser")
+    assert debug_enables_password_logging()
+
+
+def test_debug_wildcards_that_match_pw_refuse_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The debug package enables every namespace for "*", and "pw*"
+    # matches every pw: namespace; "*,-foo" still enables them, since
+    # only "foo" is disabled.
+    for value in ("*", "pw*", "pw:*,other", "*,-foo", "foo,*"):
+        monkeypatch.setenv("DEBUG", value)
+        assert debug_enables_password_logging(), value
+
+
+def test_debug_that_disables_pw_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A disable pattern takes the pw: namespaces back out.
+    monkeypatch.setenv("DEBUG", "*,-pw:*")
+    assert not debug_enables_password_logging()
+    monkeypatch.setenv("DEBUG", "pw:*,-pw:api")
+    assert debug_enables_password_logging()  # pw:browser is still on
+
+
+def test_pwdebug_refuses_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DEBUG", raising=False)
+    monkeypatch.setenv("PWDEBUG", "1")
+    assert debug_enables_password_logging()
+    monkeypatch.setenv("PWDEBUG", "console")
+    assert debug_enables_password_logging()
+    monkeypatch.setenv("PWDEBUG", "")
+    assert not debug_enables_password_logging()
+    monkeypatch.delenv("PWDEBUG", raising=False)
+    assert not debug_enables_password_logging()
+
+
+def test_debug_without_pw_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEBUG", "maxd:*,other")
+    assert not debug_enables_password_logging()
+    monkeypatch.delenv("DEBUG", raising=False)
+    assert not debug_enables_password_logging()
+
+
+def test_playwright_tracing_is_never_enabled() -> None:
+    """No ``start_tracing`` call anywhere in the engine source."""
+    src = Path(__file__).parents[2] / "src" / "maxd"
+    offenders = [
+        str(path)
+        for path in sorted(src.rglob("*.py"))
+        if "start_tracing" in path.read_text(encoding="utf-8")
+        or "tracing.start" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+
+
+def test_debug_env_is_only_read_by_the_guard() -> None:
+    """DEBUG is read in exactly one place, so no other path can re-enable it."""
+    src = Path(__file__).parents[2] / "src" / "maxd"
+    readers = [
+        str(path.relative_to(src))
+        for path in sorted(src.rglob("*.py"))
+        if '"DEBUG"' in path.read_text(encoding="utf-8")
+    ]
+    assert readers == ["main.py"]

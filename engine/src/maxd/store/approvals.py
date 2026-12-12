@@ -23,7 +23,7 @@ from maxd.approvals.types import (
     categories_of,
 )
 from maxd.json_types import JsonObject
-from maxd.providers.base import event_to_dict
+from maxd.providers.events import event_to_dict
 from maxd.store.approval_credential import decision_credential
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import LEGACY_SCHEDULED_TITLE

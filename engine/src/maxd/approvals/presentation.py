@@ -248,6 +248,10 @@ def approval_presentation(
                 else "browser_use_control"
             )
             return _browser(category, target, key)
+        case "fill_secret":
+            # A fill signs in on the top-level host; the card names the
+            # control like any other browser act on it.
+            return _browser(category, target, "browser_use_control")
         case "desktop_look":
             return _desktop(category, target, look=True)
         case "desktop_act":
