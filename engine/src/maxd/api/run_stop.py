@@ -36,12 +36,14 @@ class RunStopper:
         self,
         database_path: Path,
         run_task: Callable[[str], asyncio.Task[None] | None],
+        shutdown_cancelled: Callable[[asyncio.Task[None]], bool],
         close_tab: Callable[[str], None],
         advance: Callable[[str], None],
         timed_out_schedule: Callable[[Run, Error], Awaitable[None]],
     ) -> None:
         self._database_path = database_path
         self._run_task = run_task
+        self._shutdown_cancelled = shutdown_cancelled
         self._close_tab = close_tab
         self._advance = advance
         self._timed_out_schedule = timed_out_schedule
@@ -114,12 +116,17 @@ class RunStopper:
         return "stopped"
 
     async def _cancel_and_wait(self, task: asyncio.Task[None]) -> None:
-        """Cancel ``task`` unless a cancellation is already in flight.
+        """Cancel ``task`` unless shutdown already cancelled it.
 
-        Shutdown may have cancelled it before this stop arrived; a second
-        cancel could land inside its cleanup while a write is pending.
+        Who cancelled matters, not ``task.cancelling()``: that is also
+        non-zero while an ``asyncio.timeout`` inside the run task is
+        expiring, and skipping the cancel then would let the timeout
+        uncancel itself and the run stream on, silently ignoring the
+        stop. Only a cancel shutdown itself issued is already doing
+        this stop's work; a second one could land inside the task's
+        cleanup while a write is pending.
         """
-        if task.cancelling() == 0:
+        if not self._shutdown_cancelled(task):
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
@@ -127,10 +134,17 @@ class RunStopper:
         """Write the terminal event, retrying a store error once.
 
         A run left ``running`` with no task blocks its queue until a
-        restart, so a transient store error gets one more try, as
-        ``interrupt_crashed_run`` does. A second failure raises: the
-        caller sees it, the failure is logged, and a later stop retries
-        the whole finalization.
+        restart, so a transient store error gets one more try, at once
+        and with no backoff, as ``interrupt_crashed_run`` does. A second
+        failure raises: the caller sees it, the failure is logged, and
+        a later stop retries the whole finalization.
+
+        The first try can commit and then raise; the retry then returns
+        ``False`` for a run this stop did end. That is not a natural
+        finish: when the retry returns ``False`` after a failed first
+        try, the run's terminal event decides, and this finalization's
+        own event (same code) means it ended the run, so the caller
+        still reports ``stopped`` and a timeout still feeds its streak.
         """
         try:
             return await asyncio.to_thread(run_store.try_end_run, run_id, event)
@@ -139,7 +153,10 @@ class RunStopper:
                 "run_stop_terminal_retry",
                 extra={"run_id": run_id, "error_type": type(error).__name__},
             )
-        return await asyncio.to_thread(run_store.try_end_run, run_id, event)
+        if await asyncio.to_thread(run_store.try_end_run, run_id, event):
+            return True
+        terminal = await asyncio.to_thread(run_store.terminal_error, run_id)
+        return terminal is not None and terminal.code == event.code
 
     def _done(self, run_id: str, finalization: asyncio.Task[StopOutcome]) -> None:
         if self._finalizations.get(run_id) is finalization:

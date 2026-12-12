@@ -1,4 +1,4 @@
-"""Held provider, store-write gates and held push for the run-stop tests."""
+"""Held provider, store-write gates and recording push for the run-stop tests."""
 
 import asyncio
 import logging
@@ -206,14 +206,11 @@ class WatchdogGate:
 
 
 class HeldPush:
-    """A push notifier whose ``run_ended`` waits until released or cancelled."""
+    """A push notifier that behaves like the product: ``run_ended`` only
+    queues a delivery and returns at once; it records the call."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
-        self.started = asyncio.Event()
-        self.completed = asyncio.Event()
-        self.cancelled = asyncio.Event()
-        self.release = asyncio.Event()
 
     async def run_ended(
         self,
@@ -224,13 +221,6 @@ class HeldPush:
         schedule_failures: int | None,
     ) -> None:
         self.calls.append(record.id)
-        self.started.set()
-        try:
-            await self.release.wait()
-        except asyncio.CancelledError:
-            self.cancelled.set()
-            raise
-        self.completed.set()
 
 
 def stop_settings(tmp_path: Path) -> Settings:
@@ -290,6 +280,21 @@ async def entered() -> None:
     task = asyncio.create_task(mark())
     await asyncio.wait_for(marker.wait(), HANG_GUARD_SECONDS)
     await task
+
+
+async def wait_cancelling(task: asyncio.Task[None]) -> None:
+    """Wait until a cancellation has been requested of ``task``.
+
+    A finalization's store read returns through ``call_soon_threadsafe``,
+    so yielding once does not prove it cancelled the run task; this
+    waits for the request itself, however slow the runner is.
+    """
+
+    async def poll() -> None:
+        while task.cancelling() == 0:
+            await entered()
+
+    await asyncio.wait_for(poll(), HANG_GUARD_SECONDS)
 
 
 class WatchdogLog(logging.Handler):

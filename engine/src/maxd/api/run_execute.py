@@ -339,23 +339,22 @@ async def execute_run(
             broker.end_run(run.run_id)
     reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     desktop_failure = failure is not None and failure.desktop
-
-    async def commit_outcome() -> tuple[bool, int | None]:
-        finalized = await asyncio.to_thread(
-            finalize, settings.database_path, record, outcome.event, reply, items_json, items_schema
-        )
-        if not finalized:
-            return False, None
-        failures = await asyncio.to_thread(
-            record_schedule_outcome, settings.database_path, record, outcome.event, desktop_failure
-        )
-        return True, failures
-
     # The committed outcome and its schedule bookkeeping are one durable
     # step: a stop cancelling this task while the reply is being saved
     # must not separate them, so the commit runs shielded and a cancel
     # waits for it, as persist_event protects a write.
-    commit = asyncio.ensure_future(commit_outcome())
+    commit = asyncio.ensure_future(
+        _commit_outcome(
+            settings.database_path,
+            record,
+            outcome,
+            reply,
+            items_json,
+            items_schema,
+            finalize,
+            desktop_failure,
+        )
+    )
     try:
         finalized, schedule_failures = await asyncio.shield(commit)
     except asyncio.CancelledError:
@@ -379,6 +378,28 @@ async def execute_run(
         )
 
 
+async def _commit_outcome(
+    database_path: Path,
+    record: Run,
+    outcome: _Outcome,
+    reply: str,
+    items_json: str | None,
+    items_schema: int | None,
+    finalize: FinalizeRun,
+    desktop_failure: bool,
+) -> tuple[bool, int | None]:
+    """Commit the outcome and its schedule bookkeeping as one step."""
+    finalized = await asyncio.to_thread(
+        finalize, database_path, record, outcome.event, reply, items_json, items_schema
+    )
+    if not finalized:
+        return False, None
+    failures = await asyncio.to_thread(
+        record_schedule_outcome, database_path, record, outcome.event, desktop_failure
+    )
+    return True, failures
+
+
 async def _notify_ended(
     notify: "PushNotifier | None",
     record: Run,
@@ -387,6 +408,8 @@ async def _notify_ended(
     desktop_failure: bool,
     schedule_failures: int | None,
 ) -> None:
+    """Queue the ended run's push; notifier methods only queue a delivery
+    and never wait on the network."""
     if notify is None:
         return
     event = outcome.event

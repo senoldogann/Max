@@ -1,12 +1,13 @@
-"""Stop races around a run's own finish, its terminal write and its push.
+"""Stop races around a run's own finish, its terminal write and shutdown.
 
 Review fixes for task 349: a stop landing while a scheduled run saves its
 finished reply must not separate the committed outcome from its schedule
-bookkeeping; a failed terminal write is retried once and a later stop can
-still finish the run; the timeout push must not delay a joined stop or
-shutdown; and stopping a queued run that starts at the same moment must
-cancel the task that started. Gates hold each interleaving on events, not
-sleeps.
+bookkeeping; a failed terminal write is retried once, a write that
+commits then raises still counts as this stop's, and a later stop can
+still finish the run; a stop arriving while shutdown is already waiting
+is waited for, not cancelled a second time; and stopping a queued run
+that starts at the same moment must cancel the task that started. Gates
+hold each interleaving on events, not sleeps.
 """
 
 import asyncio
@@ -35,12 +36,12 @@ from support.run_stop import (
     HeldPush,
     TryEndGate,
     WatchdogGate,
-    WatchdogLog,
     entered,
     run_events,
     stop_launcher,
     stop_limits,
     stop_settings,
+    wait_cancelling,
 )
 from support.waits import HANG_GUARD_SECONDS
 
@@ -106,6 +107,7 @@ def test_stop_during_a_scheduled_finish_still_records_the_outcome(
             ScheduleStore(settings.database_path).record_failure(schedule_id)
             terminal = TryEndGate(monkeypatch, run_id, 0)
             await asyncio.wait_for(provider.started("check inbox").wait(), HANG_GUARD_SECONDS)
+            run_task = next(iter(launcher.tasks))
             provider.release("check inbox")
             assert await asyncio.to_thread(finish_started.wait, HANG_GUARD_SECONDS)
 
@@ -114,10 +116,14 @@ def test_stop_during_a_scheduled_finish_still_records_the_outcome(
             # finished reply is being saved, then the save commits.
             assert await asyncio.to_thread(reads.entered.wait, HANG_GUARD_SECONDS)
             reads.release.set()
-            await entered()
+            # Force the order this test names: the finalization has
+            # cancelled the run task before the save may commit. The
+            # get_run result returns through call_soon_threadsafe, so
+            # yielding once would not prove the cancel landed, and
+            # under load the finish could commit first.
+            await wait_cancelling(run_task)
             finish_release.set()
             assert await asyncio.to_thread(finish_done.wait, HANG_GUARD_SECONDS)
-            push.release.set()
             await terminal.wait_entered()
             terminal.release.set()
 
@@ -132,7 +138,6 @@ def test_stop_during_a_scheduled_finish_still_records_the_outcome(
             finish_release.set()
             if terminal is not None:
                 terminal.release.set()
-            push.release.set()
             provider.release_all()
             await launcher.close()
 
@@ -186,56 +191,6 @@ def test_a_failed_terminal_write_is_retried_and_a_later_stop_finishes(
     asyncio.run(scenario())
 
 
-def test_a_joined_stop_and_close_do_not_wait_for_the_timeout_push(
-    tmp_path: Path, monkeypatch: MonkeyPatch
-) -> None:
-    """The push is not part of ending a run: nobody joins it."""
-
-    async def scenario() -> None:
-        settings = stop_settings(tmp_path)
-        provider = HeldProvider({"check inbox"}, True, False)
-        gate = AppendGate(monkeypatch)
-        push = HeldPush()
-        launcher = stop_launcher(settings, provider, stop_limits(60, 0.53125), push)
-        watchdog = WatchdogGate(monkeypatch, 0.53125)
-        watchdog_log = WatchdogLog()
-        logger = logging.getLogger("maxd.api.run_watchdogs")
-        logger.addHandler(watchdog_log)
-        closed = False
-        try:
-            schedule_id, run_id = _scheduled_run(launcher, settings, "check inbox")
-            await gate.wait_started()
-            watchdog.release.set()
-            await asyncio.wait_for(watchdog_log.fired.wait(), HANG_GUARD_SECONDS)
-            stop = asyncio.create_task(launcher.stop(run_id))
-            await entered()
-            gate.release.set()
-
-            await asyncio.wait_for(push.started.wait(), HANG_GUARD_SECONDS)
-            await entered()
-            assert stop.done(), "the joined stop waited for the push"
-            assert await stop == "stopped"
-            assert not push.completed.is_set()
-            assert push.calls == [run_id]
-            schedule = ScheduleStore(settings.database_path).get(schedule_id)
-            assert schedule is not None and schedule.consecutive_failures == 1
-
-            await asyncio.wait_for(launcher.close(), HANG_GUARD_SECONDS)
-            closed = True
-            assert push.cancelled.is_set()
-            assert push.calls == [run_id]
-        finally:
-            watchdog.release.set()
-            logger.removeHandler(watchdog_log)
-            gate.release.set()
-            push.release.set()
-            provider.release_all()
-            if not closed:
-                await launcher.close()
-
-    asyncio.run(scenario())
-
-
 def test_stopping_a_queued_run_that_starts_at_the_same_moment(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
@@ -277,5 +232,123 @@ def test_stopping_a_queued_run_that_starts_at_the_same_moment(
                 terminal.release.set()
             provider.release_all()
             await launcher.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_timeout_whose_terminal_write_commits_then_raises_counts(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """The retry's False is this stop's own commit, not a natural finish.
+
+    The first ``try_end_run`` commits the ``timed_out`` event and then
+    raises; reading the retry's ``False`` as ``finished`` reported the
+    wrong outcome and skipped the schedule failure streak and its push
+    (round 2 review).
+    """
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider({"check inbox"}, False, False)
+        push = HeldPush()
+        launcher = stop_launcher(settings, provider, stop_limits(60, 0.53125), push)
+        watchdog = WatchdogGate(monkeypatch, 0.53125)
+        original = RunStore.try_end_run
+        calls = 0
+
+        def commit_then_raise(store: RunStore, run_id: str, event: Error) -> bool:
+            nonlocal calls
+            calls += 1
+            result = original(store, run_id, event)
+            if calls == 1:
+                raise sqlite3.OperationalError("committed, then failed")
+            return result
+
+        monkeypatch.setattr(RunStore, "try_end_run", commit_then_raise)
+        try:
+            schedule_id, run_id = _scheduled_run(launcher, settings, "check inbox")
+            await asyncio.wait_for(provider.started("check inbox").wait(), HANG_GUARD_SECONDS)
+            watchdog.release.set()
+
+            # The timeout push is requested only when the timeout won,
+            # and at most once; the streak counts the same win.
+            async def pushed() -> None:
+                while push.calls != [run_id]:
+                    await entered()
+
+            await asyncio.wait_for(pushed(), HANG_GUARD_SECONDS)
+            await asyncio.gather(*launcher.tasks, return_exceptions=True)
+            assert calls == 2
+            assert run_events(settings, run_id) == [("error", "timed_out")]
+            schedule = ScheduleStore(settings.database_path).get(schedule_id)
+            assert schedule is not None and schedule.consecutive_failures == 1
+            assert push.calls == [run_id]
+        finally:
+            watchdog.release.set()
+            provider.release_all()
+            await launcher.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_stop_arriving_while_close_waits_is_waited_for(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Shutdown is already waiting when the stop arrives (round 2 review).
+
+    ``close()`` cancelled the run task and is gathering it while its
+    event write is held. The stop that arrives then must not cancel
+    the task a second time, and ``close()`` must return only after
+    that stop's finalization is durable.
+    """
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider({"first"}, True, False)
+        gate = AppendGate(monkeypatch)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        terminal: TryEndGate | None = None
+        closed = False
+        try:
+            chat = ConversationStore(settings.database_path).create_conversation("chat")
+            run_id = launcher.interactive(chat.id, "first", None)
+            assert run_id is not None
+            await gate.wait_started()
+            run_task = next(iter(launcher.tasks))
+            terminal = TryEndGate(monkeypatch, run_id, 0)
+
+            close = asyncio.create_task(launcher.close())
+            # Shutdown cancelled the run task and waits on its held write.
+            await wait_cancelling(run_task)
+            await entered()
+            stop = asyncio.create_task(launcher.stop(run_id))
+            await entered()
+            gate.release.set()
+
+            # The finalization's terminal write is held: neither the
+            # stop nor close may return before it is durable.
+            await terminal.wait_entered()
+            await entered()
+            assert not stop.done()
+            assert not close.done(), "close returned before the stop was durable"
+            terminal.release.set()
+
+            await asyncio.wait_for(close, HANG_GUARD_SECONDS)
+            closed = True
+            run = RunStore(settings.database_path).get_run(run_id)
+            assert run is not None and run.status == "error"
+            assert await asyncio.wait_for(stop, HANG_GUARD_SECONDS) == "stopped"
+            assert run_task.cancelling() == 1
+            assert run_events(settings, run_id) == [
+                ("text_delta", None),
+                ("error", "interrupted"),
+            ]
+        finally:
+            gate.release.set()
+            if terminal is not None:
+                terminal.release.set()
+            provider.release_all()
+            if not closed:
+                await launcher.close()
 
     asyncio.run(scenario())

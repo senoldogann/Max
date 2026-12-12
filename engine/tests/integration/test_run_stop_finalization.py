@@ -39,6 +39,7 @@ from support.run_stop import (
     stop_launcher,
     stop_limits,
     stop_settings,
+    wait_cancelling,
 )
 from support.waits import HANG_GUARD_SECONDS
 
@@ -195,6 +196,7 @@ def test_stop_racing_a_natural_finish_reports_finished(
             second = launcher.interactive(chat.id, "second", None)
             assert run_id is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
+            run_task = next(iter(launcher.tasks))
             provider.release("first")
             assert await asyncio.to_thread(finalize_started.wait, HANG_GUARD_SECONDS)
 
@@ -204,7 +206,11 @@ def test_stop_racing_a_natural_finish_reports_finished(
             # save commit. The terminal write follows the cancelled task.
             assert await asyncio.to_thread(reads.entered.wait, HANG_GUARD_SECONDS)
             reads.release.set()
-            await entered()
+            # Force the order this test names: the finalization has
+            # cancelled the run task before the save may commit. The
+            # get_run result returns through call_soon_threadsafe, so
+            # yielding once would not prove the cancel landed.
+            await wait_cancelling(run_task)
             finalize_release.set()
             assert await asyncio.to_thread(finalize_done.wait, HANG_GUARD_SECONDS)
             assert await asyncio.to_thread(end_started.wait, HANG_GUARD_SECONDS)
