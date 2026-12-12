@@ -20,7 +20,6 @@ from playwright.async_api import Download, ElementHandle, FileChooser, FilePaylo
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
-from maxd.agent.tools.browser_failures import log_browser_failure
 from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.files_logic import (
     chooser_notice,
@@ -42,6 +41,7 @@ from maxd.browser.driver.types import (
     StaleRefError,
     TargetNotActionableError,
 )
+from maxd.browser.failures import log_browser_failure
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)

@@ -7,10 +7,10 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import ToolResult
 from maxd.browser.driver import BrowserDriverError
+from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 from maxd.local_network import is_engine_url

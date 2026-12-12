@@ -1,9 +1,15 @@
-"""How a Playwright failure reads in a browser tool's result and in the log."""
+"""How a Playwright failure reads in a browser tool's result and in the log.
+
+The driver and the browser tools both report through here, so the helper sits
+with the browser and the tools import it, never the other way round.
+"""
 
 import logging
 
 from playwright.async_api import Error as PlaywrightError
 
+# The line is the tools' ``browser_tool_failed``, whichever layer met the
+# failure, so it is logged under the tools' logger name.
 _LOG = logging.getLogger("maxd.agent.tools.browser")
 
 _CLOSED_REASON = "browser closed before the operation finished"

@@ -32,7 +32,6 @@ from playwright.async_api import FileChooser, FilePayload
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.browser_read import changed, gated_read
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
@@ -47,6 +46,7 @@ from maxd.browser.driver import (
 )
 from maxd.browser.driver.files import InputFrame
 from maxd.browser.driver.files_logic import format_size
+from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 
