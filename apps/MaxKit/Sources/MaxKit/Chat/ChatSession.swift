@@ -81,6 +81,11 @@ public final class ChatSession {
     /// `open(conversationID:)` and cleared when that load ends or another
     /// selection starts; nil when no open is in flight.
     var selectingConversationID: String?
+    /// The open conversation, deleted while another chat's open was in
+    /// flight: that open, if it fails, leaves the deleted chat through the
+    /// reopen after a delete instead of showing its failure there. Cleared
+    /// with `selectingConversationID`.
+    var deletedWhileSelecting: String?
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?

@@ -120,6 +120,9 @@ extension ChatSession {
     /// with the notice. Any other load that fails keeps the current chat
     /// open and shows the error on it. A connection failure marks the chat lost
     /// instead: the engine is gone, and the watch takes over from here.
+    /// When the current chat was deleted while this load was in flight,
+    /// a failure is logged and the deleted chat is left as after any
+    /// delete of the open chat, never kept on screen.
     ///
     /// The latest selection wins: an open that ends after another chat was
     /// selected is logged and dropped, success or failure, and the chat
@@ -135,23 +138,7 @@ extension ChatSession {
             fetched = try await fetchConversationOpening(id: id, calls: .live(client))
             messages = try fetched.opened.messages.map(chatMessage(from:))
         } catch {
-            guard applies(ticket) else {
-                dropStaleLoad("chat open", failure: error)
-                return
-            }
-            if chatLoadFailure(for: error) == .gone {
-                await leaveDeletedChat(id: id)
-                return
-            }
-            if isConnectionError(error) {
-                await applyConnectionSignal(.unreachable, error: error, saveCache: true)
-                guard applies(ticket) else {
-                    dropStaleLoad("chat open", failure: error)
-                    return
-                }
-            }
-            transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
-            resumeOpenChat()
+            await openFailed(error, id: id, ticket: ticket)
             return
         }
         guard applies(ticket) else {
@@ -181,6 +168,47 @@ extension ChatSession {
         resumeOpenChat()
     }
 
+    /// What a failed open of `id` leaves, as `open(conversationID:)`
+    /// describes it; nothing once another chat was selected.
+    private func openFailed(_ error: any Error, id: String, ticket: ChatLoadTicket) async {
+        guard applies(ticket) else {
+            dropStaleLoad("chat open", failure: error)
+            return
+        }
+        if chatLoadFailure(for: error) == .gone {
+            await leaveDeletedChat(id: id)
+            await leaveChatDeletedDuringSelection(after: error)
+            return
+        }
+        if isConnectionError(error) {
+            // A deleted chat is not cached again.
+            await applyConnectionSignal(
+                .unreachable, error: error, saveCache: deletedWhileSelecting != conversationID
+            )
+            guard applies(ticket) else {
+                dropStaleLoad("chat open", failure: error)
+                return
+            }
+        }
+        guard await !leaveChatDeletedDuringSelection(after: error) else { return }
+        transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
+        resumeOpenChat()
+    }
+
+    /// Leaves the open chat when it was deleted while the selection that
+    /// just failed was in flight, and returns whether it did. A selection
+    /// made since then cleared the record, so this never acts for a stale
+    /// one.
+    @discardableResult
+    private func leaveChatDeletedDuringSelection(after error: any Error) async -> Bool {
+        guard let deleted = deletedWhileSelecting, deleted == conversationID else { return false }
+        chatCacheLogger.warning(
+            "Couldn't open the chat selected after the open one was deleted: \(ownerFacingErrorText(for: error), privacy: .public)"
+        )
+        await reopenAfterDelete()
+        return true
+    }
+
     /// The watch, the reply to follow and the queued sends of the chat open now.
     private func resumeOpenChat() {
         startWatching()
@@ -195,11 +223,22 @@ extension ChatSession {
     /// must not stay on screen. A chat the owner selects while the list
     /// loads stays open, and so does another chat whose open is already in
     /// flight: the deleted chat only leaves the cache, and the latest
-    /// selection stays the latest.
+    /// selection stays the latest. If that open fails, the deleted chat is
+    /// left then.
     public func conversationWasDeleted(id: String) async {
         forgetDeletedConversation(id: id)
-        if let selecting = selectingConversationID, selecting != id { return }
+        if let selecting = selectingConversationID, selecting != id {
+            if conversationID == id { deletedWhileSelecting = id }
+            return
+        }
         guard (selectingConversationID ?? conversationID) == id else { return }
+        await reopenAfterDelete()
+    }
+
+    /// Leaves the open chat, or the one whose open is in flight, deleted
+    /// on maxd: the newest remaining chat opens in its place, or a new
+    /// chat when none is left or the list cannot load.
+    private func reopenAfterDelete() async {
         let ticket = beginSelection()
         let conversations: [ConversationOut]
         do {

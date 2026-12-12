@@ -25,12 +25,14 @@ extension ChatSession {
     /// Asks the engine to stop the running reply. A stop that cannot reach
     /// the engine is retried with backoff; one the engine answers as already
     /// finished or unknown is done, since nothing is left to stop. Any other
-    /// failure shows under the transcript.
+    /// failure shows under the transcript of the chat that was stopped
+    /// whenever that chat is open when the failure arrives, and is logged
+    /// otherwise.
     public func stopCurrentRun() async {
         guard let runID = runningRunID, !isStoppingRun else { return }
         isStoppingRun = true
         defer { isStoppingRun = false }
-        let ticket = continuingTicket()
+        let stoppedConversationID = conversationID
         do {
             try await stopWithRetry(runID: runID)
         } catch {
@@ -39,7 +41,7 @@ extension ChatSession {
             } else if !isFinishedRun(error) {
                 // The owner opened another chat while the stop was retried:
                 // the failure belongs to the chat that was stopped.
-                guard applies(ticket) else {
+                guard conversationID == stoppedConversationID else {
                     dropStaleLoad("stop", failure: error)
                     return
                 }
