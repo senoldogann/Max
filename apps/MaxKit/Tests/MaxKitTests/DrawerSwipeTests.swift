@@ -30,13 +30,21 @@ final class DrawerSwipeTests: XCTestCase {
         )
     }
 
-    func testTheRowSlidesOnlyLeftAndNoFurtherThanTheButton() {
-        XCTAssertEqual(DrawerSwipe.rowOffset(isRevealed: false, dragWidth: 40), 0)
-        XCTAssertEqual(DrawerSwipe.rowOffset(isRevealed: false, dragWidth: -30), -30)
+    func testTheActionGrowsOnlyLeftAndNoFurtherThanItsWidth() {
+        XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: 40), 0)
+        XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: -30), 30)
         XCTAssertEqual(
-            DrawerSwipe.rowOffset(isRevealed: false, dragWidth: -400), -DrawerSwipe.deleteButtonWidth
+            DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: -400),
+            DrawerSwipe.deleteButtonWidth
         )
-        XCTAssertEqual(DrawerSwipe.rowOffset(isRevealed: true, dragWidth: 30), -58)
+        XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: true, dragWidth: 30), 58)
+    }
+
+    /// The row keeps its leading edge: the action only ever takes width from
+    /// the trailing end, so the row's text is never clipped at the left.
+    func testTheRevealedWidthIsNeverNegative() {
+        XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: 0), 0)
+        XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: true, dragWidth: 400), 0)
     }
 
     func testDeleteStaysRevealedOnlyPastHalfTheButton() {

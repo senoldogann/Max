@@ -3,7 +3,9 @@
 import asyncio
 from datetime import timedelta
 from pathlib import Path
+from typing import cast
 
+from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error
 from maxd.schedules.models import SchedulePatch, ScheduleSpec
 from maxd.settings import Settings
@@ -37,6 +39,8 @@ def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -
         assert environment == "sandbox"
         assert alert(payload)["title"] == PROMPT
         assert alert(payload)["body"] == "Checked the inbox: 3 new messages."
+        aps = cast(JsonObject, payload["aps"])
+        assert aps["category"] == "RUN_FINISHED"
         assert payload["run_id"] == run_id
         assert isinstance(payload["conversation_id"], str)
 

@@ -256,6 +256,38 @@
           }
         }
       }
+    },
+    "Looked at past chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looked at past chats"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmiş sohbetlere baktı"
+          }
+        }
+      }
+    },
+    "Looking at past chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking at past chats"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmiş sohbetlere bakıyor"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

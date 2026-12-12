@@ -272,12 +272,15 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
     /// Why this schedule cannot run on the engine's configured provider.
     /// Optional so older engines still decode.
     public var blocked: ScheduleBlocked?
+    /// Runs in a row that did not finish since the last one that did.
+    /// Optional so older engines still decode.
+    public var consecutiveFailures: Int?
 
     public init(
         id: String, goalID: String?, prompt: String, kind: ScheduleKind, cron: String?,
         runAt: String?, timezone: String, needsDesktop: Bool, approvalMode: ApprovalMode,
         provider: ProviderName, enabled: Bool, lastSlot: String?, createdAt: String,
-        blocked: ScheduleBlocked?
+        blocked: ScheduleBlocked?, consecutiveFailures: Int? = nil
     ) {
         self.id = id
         self.goalID = goalID
@@ -293,6 +296,7 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         self.lastSlot = lastSlot
         self.createdAt = createdAt
         self.blocked = blocked
+        self.consecutiveFailures = consecutiveFailures
     }
 
     enum CodingKeys: String, CodingKey {
@@ -310,6 +314,7 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         case lastSlot = "last_slot"
         case createdAt = "created_at"
         case blocked
+        case consecutiveFailures = "consecutive_failures"
     }
 }
 

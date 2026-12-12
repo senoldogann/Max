@@ -43,6 +43,11 @@ public final class DesktopLiveViewModel: Identifiable {
     private let maxWidth: Int
     private let maxHeight: Int
     private var streamTask: Task<Void, Never>?
+    /// Which stream the task, and any stop in flight, belong to. A stop
+    /// cancels without waiting, so an old stream can still be winding
+    /// down when the next one starts; the generation keeps the old
+    /// stream's exit and the overtaken stop from touching the new one.
+    private var streamGeneration = 0
     private var playback = DesktopPlaybackState()
     private var formatDescription: CMVideoFormatDescription?
     private var formatConfiguration: Data?
@@ -90,6 +95,12 @@ public final class DesktopLiveViewModel: Identifiable {
         formatDescription = nil
         formatConfiguration = nil
         lastAckedSequence = nil
+        // One generation per stream: a stop cancels the task but does not
+        // wait for it, so the old task can still be winding down when the
+        // next stream starts. Its exit must not clear the new stream's
+        // task, and its error must not show over the new stream's picture.
+        streamGeneration += 1
+        let generation = streamGeneration
         streamTask = Task {
             do {
                 for try await event in client.connect(
@@ -100,14 +111,19 @@ public final class DesktopLiveViewModel: Identifiable {
                     maxHeight: maxHeight
                 ) {
                     guard case .frame(let frame) = event else { continue }
+                    guard streamGeneration == generation else { return }
                     await handle(frame)
                 }
             } catch is CancellationError {
                 // Stopped: not an error.
             } catch {
-                show(error)
+                if streamGeneration == generation {
+                    show(error)
+                }
             }
-            streamTask = nil
+            if streamGeneration == generation {
+                streamTask = nil
+            }
         }
     }
 
@@ -115,13 +131,20 @@ public final class DesktopLiveViewModel: Identifiable {
     /// on the engine side.
     public func stop() async {
         wantsStream = false
+        let generation = streamGeneration
         streamTask?.cancel()
         streamTask = nil
         do {
             try await client.stop()
         } catch {
-            errorMessage = liveStreamErrorText(for: error)
+            if streamGeneration == generation {
+                errorMessage = liveStreamErrorText(for: error)
+            }
         }
+        // A restart that landed while the stop call was in flight owns
+        // the state now; wiping it would clear the new stream's first
+        // frame and caption.
+        guard streamGeneration == generation else { return }
         flush(removeImage: true)
         latestFrameDate = nil
         renderedFramesPerSecond = 0

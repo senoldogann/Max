@@ -71,6 +71,12 @@ def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], 
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
+def _never_asks(tool: str) -> bool:
+    """``memory_recall`` reads the owner's own past chats: a Memory
+    Block refuses it, but an Ask never turns the read into a card."""
+    return tool == "memory_recall"
+
+
 def _always_asks(tool: str, target: ToolTarget) -> bool:
     """A SOUL.md write asks in every mode, Full Auto included (owner
     decision 2026-12-11). A Block still refuses it; an Allow or the mode
@@ -162,7 +168,7 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
-        if "ask" not in results.values() and not _always_asks(tool, target):
+        if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
             if not live():
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)

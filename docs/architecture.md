@@ -97,8 +97,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   schema the engine generates (`engine/scripts/generate_openapi.py`) drifts from it, and a breaking removal
   (path, field or enum value) against the previous committed schema passes only when
   `engine/accepted-breaking-changes.md` lists it with a reason; regenerating alone does not accept it.
-  No generation step feeds the apps: the MaxKit models are hand-written and mirror the wire shapes by hand, and generating them from
-  the schema is planned, not built. The apps stop runs through
+  No generation step feeds the apps: the MaxKit models are hand-written and mirror the wire shapes by hand.
+  The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules. A
   run that has not finished within its time limit, counted from its start (approval waits included), is
@@ -254,8 +254,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
   "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. A cookie
   import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
-  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Attaching
-  to the owner's running Chrome is **planned**. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
+  does not attach to the owner's running Chrome: runs stay in Max's own profile, one tab per run under the
+  one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
@@ -298,6 +299,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   typing or a scroll. A separate focus step brings a running app forward, and so does input while Max itself is
   frontmost; either way the app the owner had in front is put back after the batch unless the owner moved on.
   Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
+  There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
+  gate.
   The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
@@ -410,7 +413,18 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
   device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
   not merged or overwritten. Owner edits are logged by file and byte count only.
-  A search index is added only when MEMORY.md no longer fits the budget.
+  A search index is added only when MEMORY.md no longer fits the budget. The prompt copy of
+  MEMORY.md is capped at that 16 KiB budget: over it, the first 75% and last 25% stay, cut on line
+  boundaries around a marker naming the omitted bytes, and a whole-file `memory_write` is first
+  handed the full current text and its revision (writing nothing) so the middle is never dropped
+  silently; the next write naming that revision proceeds. Under budget the prompt is unchanged.
+  `memory_recall(query)` searches past chats over the folded message text (migration 15, Turkish
+  folding included): terms must all match in a chat, falling back to any term; at most five chats,
+  newest activity first, each with its live title, last-activity date and up to three short
+  snippets, the whole result fenced as untrusted excerpts and capped at 6,000 characters. The
+  current chat, scheduled-run chats and engine conversations (tidy, ideas) are excluded. It is in
+  the Memory category, so a Memory Block refuses it, but it never asks. No summaries are stored;
+  they become a later version only if recall quality falls short.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
   APNs environment of its build with its push token, so

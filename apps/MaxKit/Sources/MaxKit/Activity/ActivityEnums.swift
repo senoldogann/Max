@@ -131,6 +131,7 @@ public enum ActivityActionKind: OpenEnum {
     case usedMac
     case readGoals
     case updatedGoals
+    case readMemory
     case updatedMemory
     case replied
     case unknown(String)
@@ -141,6 +142,7 @@ public enum ActivityActionKind: OpenEnum {
         case "used_mac": self = .usedMac
         case "read_goals": self = .readGoals
         case "updated_goals": self = .updatedGoals
+        case "read_memory": self = .readMemory
         case "updated_memory": self = .updatedMemory
         case "replied": self = .replied
         default: self = .unknown(rawValue)
@@ -154,6 +156,7 @@ public enum ActivityActionKind: OpenEnum {
         case .usedMac: return "used_mac"
         case .readGoals: return "read_goals"
         case .updatedGoals: return "updated_goals"
+        case .readMemory: return "read_memory"
         case .updatedMemory: return "updated_memory"
         case .replied: return "replied"
         case .unknown(let raw): return raw

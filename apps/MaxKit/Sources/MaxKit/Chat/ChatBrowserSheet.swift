@@ -13,7 +13,7 @@ public struct ChatBrowserSheet: View {
     public var body: some View {
         VStack(spacing: 12) {
             HStack {
-                MaxTheme.text(localized("Shared browser"), style: .sheetTitle)
+                MaxTheme.text(localized("Browser"), style: .sheetTitle)
                 Spacer()
                 Button {
                     dismiss()

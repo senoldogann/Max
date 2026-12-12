@@ -24,29 +24,25 @@ class _Cdp:
         self.run_id = run_id
         self.commands: list[str] = []
         self.detached = False
-        self._handler: Callable[[dict[str, object]], None] | None = None
+        self._handlers: dict[str, Callable[[dict[str, object]], None]] = {}
 
     def on(self, event: str, handler: Callable[[dict[str, object]], None]) -> None:
-        assert event == "Page.screencastFrame"
-        self._handler = handler
+        assert event in ("Page.screencastFrame", "Page.frameNavigated")
+        self._handlers[event] = handler
 
     async def send(
         self, method: str, params: dict[str, object] | None = None
     ) -> dict[str, object] | None:
         self.commands.append(method)
-        if method == "Page.getNavigationHistory":
-            return {
-                "currentIndex": 0,
-                "entries": [{"id": 1, "url": f"https://{self.run_id}.test/"}],
-            }
         return None
 
     async def detach(self) -> None:
         self.detached = True
 
     def emit(self) -> None:
-        assert self._handler is not None
-        self._handler(
+        handler = self._handlers.get("Page.screencastFrame")
+        assert handler is not None
+        handler(
             {
                 "data": base64.b64encode(b"\xff\xd8frame\xff\xd9").decode(),
                 "metadata": {"deviceWidth": 640, "deviceHeight": 400},
