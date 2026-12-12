@@ -244,7 +244,7 @@ class RunLauncher:
         owner_visible: bool,
         kind: RunKind,
     ) -> tuple[str, asyncio.Task[None]] | None:
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         run = enqueue(self.settings.database_path, message)
         if run is None:
             return None
@@ -293,7 +293,7 @@ class RunLauncher:
         run sees only the snapshot and records no memory text in its events or reply.
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
             TITLE, "memory_tidy"
         )
@@ -316,7 +316,7 @@ class RunLauncher:
 
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         if self.provider is None:
             return None
         chat = ConversationStore(self.settings.database_path).create_engine_conversation(
@@ -334,7 +334,7 @@ class RunLauncher:
         return started[0] if started is not None else None
 
     def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
-        self._refuse_when_closing()
+        self.refuse_when_closing()
         run_id = accept_chat_message(
             self.settings.database_path, conversation_id, text, self.settings.provider, message_id
         )
@@ -342,7 +342,7 @@ class RunLauncher:
             self._advance(conversation_id)
         return run_id
 
-    def _refuse_when_closing(self) -> None:
+    def refuse_when_closing(self) -> None:
         """Every run entry point starts nothing once closing has begun."""
         if self._closing:
             raise EngineClosing
