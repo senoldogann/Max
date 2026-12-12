@@ -29,7 +29,7 @@ from maxd.browser.driver import (
     StepResult,
     parse_snapshot_refs,
 )
-from maxd.browser.driver.files import Screenshot
+from maxd.browser.driver.files import InputFrame, Screenshot
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
@@ -196,12 +196,16 @@ class BrowserView:
         """The file chooser a page of this run opened and nobody answered yet."""
         return self._session.files.chooser(self._run_id)
 
-    async def input_frame_url(self, ref: str, issued: ElementRef) -> str:
-        """The URL of the frame holding the input ``ref`` names (task 327)."""
+    async def input_frame(self, ref: str, issued: ElementRef) -> InputFrame:
+        """The frame holding the input ``ref`` names (task 327)."""
         files = self._session.files
         return await self._session.on_page(
-            self._run_id, lambda page: files.input_frame_url(page, ref, issued)
+            self._run_id, lambda page: files.input_frame(page, ref, issued)
         )
+
+    async def chooser_frame(self, chooser: FileChooser) -> InputFrame:
+        """The frame holding the input that opened ``chooser`` (task 327)."""
+        return await self._session.files.chooser_frame(chooser)
 
     async def upload(self, chooser: FileChooser, files: list[FilePayload]) -> None:
         """Answer ``chooser`` with ``files``, if it is still on the run's current tab.

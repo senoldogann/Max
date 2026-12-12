@@ -66,7 +66,7 @@ def _make_mcp(tmp_path: Path, gate: Gate) -> LocalMcp:
         HANDOFF_KEEP_SECONDS,
     )
     registry = BrowserTools(browser, gate).registry()
-    files = BrowserFileTools(browser, gate, tmp_path, tmp_path / "data").registry()
+    files = BrowserFileTools.on_this_mac(browser, gate, tmp_path, tmp_path / "data").registry()
     return LocalMcp(browser, registry.combined(files), RunTokens())
 
 

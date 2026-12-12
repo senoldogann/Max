@@ -13,14 +13,16 @@ disk and hands both back here (task 327):
   folder other than the run's own downloads are refused;
 - a symlink is judged by its target, never by where it is named from.
 
-Containment and hidden checks compare case-folded paths: the owner's disk
-is case-insensitive, so a name spelled in another case is still the same
-file (task 327). The adapter also resolves each name to the path as the
+Containment and hidden checks compare paths folded for case and Unicode
+normalisation: the owner's disk is case-insensitive and stores names
+decomposed, so a name spelled in another case or composed is still the
+same file (task 327). The adapter also resolves each name to the path as the
 disk spells it; the folded comparison is the second layer, so a path the
 adapter could not re-spell is still judged right.
 """
 
 import os
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,8 +84,13 @@ def name_files(entries: Sequence[str], downloads: Path, home: Path) -> tuple[Pat
 
 
 def _folded(path: Path) -> Path:
-    """``path`` for comparison only: the disk may spell its case differently."""
-    return Path(str(path).casefold())
+    """``path`` for comparison only: the disk may spell its case or accents differently.
+
+    macOS stores names decomposed (NFD) while other tools write them
+    composed (NFC), and the disk is case-insensitive, so both spellings of
+    one name must compare equal (task 327).
+    """
+    return Path(unicodedata.normalize("NFD", str(path)).casefold())
 
 
 def _inside(path: Path, folder: Path) -> bool:

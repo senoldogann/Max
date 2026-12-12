@@ -23,7 +23,8 @@
   for the owner. The document title is labeled separately from visible headings, inside the same untrusted
   view and budget. Two browser tools return an image: `browser_check`'s cropped JPEG of an unfinished
   check, and `browser_screenshot`, a PNG of the run's tab's viewport, or of one element when it is given a
-  ref from the latest view, clipped to the viewport and read through the gate like a look and saved as
+  ref from the latest view, clipped to the viewport (whose size comes from CDP layout metrics, never
+  from page JavaScript a page can redefine) and read through the gate like a look and saved as
   `<data_dir>/runs/<run_id>/screenshots/screenshot-<n>.png`. Refusing a screenshot while the page holds a
   password the vault filled is not applied here; task 310 applies it (PR #321), which adds the vault's browser fill. A download a run's tab starts
   (a click, or an address that serves a file) is copied to `<data_dir>/runs/<run_id>/downloads` under a
@@ -36,13 +37,23 @@
   owner's `~/Downloads`, is a Send, one absolute path per call, shown in full (as resolved on disk, with
   its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run
   read a web page, so the instruction may have come from the page, and a file that leaves the Mac cannot
-  be taken back. The card also shows the target origin of the frame holding the input, and after the
-  decision the upload checks, under the same lock, that the page and that frame are still the ones the
-  decision saw. Hidden files and files in hidden folders, anything in Max's data folder other than the run's own
-  downloads are refused before the gate, and a link is judged by its target; the files are resolved again
-  after the gate decides, then read into memory once, with a 50 MB cap, as buffers the browser gets instead
-  of paths. Path checks compare case-folded paths and the path as the disk spells it, because the owner's
-  disk is case-insensitive. Chat attachments do not exist in the
+  be taken back. The card's Site row is the origin (scheme, host, and a non-default port) of the frame
+  holding the input, read in that frame — through the chooser's element when a chooser answers, since a
+  cross-origin iframe's input opens the same chooser and receives the file; an about:blank iframe shows
+  its parent's origin, and a frame with an opaque origin (sandboxed, `data:`) has no site to show, so the
+  upload is refused before the gate. After the decision the upload checks, under the same lock, that the
+  top page and that frame (URL and origin) are still the ones the decision saw. Hidden files and files in
+  hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
+  cannot show exactly as spelled (a double space, a tab, a control character) are refused before the gate,
+  and a link is judged by its target; the files are resolved again after the gate decides, then read into
+  memory once, as buffers the browser gets instead of paths, under a 48 MiB cap on the call's total
+  (Playwright refuses buffers totalling 50 MiB), summed from the planned sizes before the gate and kept
+  as a running total while reading. No file I/O of an upload path runs on the event loop: resolving,
+  stating, re-spelling and reading run on one dedicated single-worker thread under a named timeout (5 s
+  for the checks, 30 s for the read), because a macOS privacy dialog can block the syscall; a timeout
+  refuses, saying macOS may be waiting for the owner to allow access, and at most that one thread can be
+  stuck. Path checks compare paths folded for case and Unicode normalisation and the path as the disk
+  spells it, because the owner's disk is case-insensitive and stores names decomposed. Chat attachments do not exist in the
   engine yet. The tools and live view share one session and profile, but every run
   owns its own tab: it opens on the run's first browser action, behind the tab in front (created over CDP
   with `background`, so a run starting does not take the owner's tab or bring Chrome forward), every tool acts only on that

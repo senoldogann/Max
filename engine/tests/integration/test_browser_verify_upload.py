@@ -5,10 +5,11 @@ real approval gate, broker and policy store.
 """
 
 import asyncio
+import os
 import re
 import struct
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
@@ -20,6 +21,8 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.registry import JsonObject
+from maxd.agent.tools.upload_plan import NamedFile
+from maxd.agent.tools.upload_read import UploadFiles, read_payloads
 from maxd.approvals.types import Approval
 from maxd.browser.driver import BrowserConfig, BrowserDriverError
 from maxd.browser.driver.read import open_background_page
@@ -127,7 +130,7 @@ def test_an_upload_by_ref_asks_for_owner_downloads_and_refuses_hidden_data_and_l
         fixture = PolicyFixture(tmp_path, 5)
         service = _service(tmp_path)
         tools = BrowserTools(service, fixture.gate)
-        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         owner_downloads = tmp_path / "Downloads"
         owner_downloads.mkdir()
         (owner_downloads / "invoice.pdf").write_bytes(b"%PDF" + b"0" * 96)
@@ -224,7 +227,7 @@ def test_an_upload_from_elsewhere_still_asks_as_a_send(tmp_path: Path) -> None:
         fixture = PolicyFixture(tmp_path, 5)
         service = _service(tmp_path)
         tools = BrowserTools(service, fixture.gate)
-        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         notes = tmp_path / "Documents" / "notes.txt"
         notes.parent.mkdir()
         notes.write_text("owner's own notes")
@@ -257,7 +260,7 @@ def test_an_upload_from_elsewhere_asks_in_full_auto_too(tmp_path: Path) -> None:
         fixture = PolicyFixture(tmp_path, 5)
         service = _service(tmp_path)
         tools = BrowserTools(service, fixture.gate)
-        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         notes = tmp_path / "Documents" / "notes.txt"
         notes.parent.mkdir()
         notes.write_text("owner's own notes")
@@ -288,7 +291,7 @@ def test_a_screenshot_with_a_ref_is_cropped_to_the_element(tmp_path: Path) -> No
     async def run() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = _service(tmp_path)
-        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         page = tmp_path / "form.html"
         page.write_text(_FORM)
         try:
@@ -373,7 +376,7 @@ def test_a_ref_upload_after_a_self_navigation_is_refused(tmp_path: Path) -> None
         fixture = PolicyFixture(tmp_path, 5)
         service = _service(tmp_path)
         tools = BrowserTools(service, fixture.gate)
-        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         notes = tmp_path / "Documents" / "notes.txt"
         notes.parent.mkdir()
         notes.write_text("owner's own notes")
@@ -411,11 +414,20 @@ class _OuterSite(BaseHTTPRequestHandler):
     inner_port = 0
 
     def do_GET(self) -> None:
-        body = (
-            "<!doctype html><title>Outer</title>"
-            f'<iframe src="http://localhost:{type(self).inner_port}/inner.html" '
-            'style="width:600px;height:400px"></iframe>'
-        ).encode()
+        if self.path == "/blank.html":
+            body = (
+                b"<!doctype html><title>Blank outer</title><iframe id=f></iframe>"
+                b"<script>const d=document.getElementById('f').contentDocument;"
+                b"d.body.innerHTML='<label>Attachment <input type=file multiple "
+                b'onchange="chosen.textContent=[...this.files].map(f=>f.name).join()">'
+                b"</label><div id=chosen>nothing chosen</div>';</script>"
+            )
+        else:
+            body = (
+                "<!doctype html><title>Outer</title>"
+                f'<iframe src="http://localhost:{type(self).inner_port}/inner.html" '
+                'style="width:600px;height:400px"></iframe>'
+            ).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -458,7 +470,7 @@ def test_a_cross_origin_iframe_input_shows_the_iframe_origin(tmp_path: Path) -> 
         try:
             fixture = PolicyFixture(tmp_path, 5)
             service = _service(tmp_path)
-            files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+            files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
             notes = tmp_path / "Documents" / "notes.txt"
             notes.parent.mkdir()
             notes.write_text("owner's own notes")
@@ -481,7 +493,7 @@ def test_a_cross_origin_iframe_input_shows_the_iframe_origin(tmp_path: Path) -> 
                 approval = await _wait_pending(fixture)
                 assert approval.category == "send"
                 rows = {row.label: row.value for row in approval.details}
-                assert rows["Site"] == "localhost"
+                assert rows["Site"] == f"http://localhost:{_OuterSite.inner_port}"
                 assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
                 sent = await asking
                 assert not sent.is_error, sent.text
@@ -496,13 +508,13 @@ def test_a_cross_origin_iframe_input_shows_the_iframe_origin(tmp_path: Path) -> 
 
 
 def test_a_file_over_the_upload_cap_is_refused_naming_the_limit(tmp_path: Path) -> None:
-    """Files are read into memory with one named 50 MB cap (task 327)."""
+    """Files are read into memory under one named 48 MB total cap (task 327)."""
 
     async def run() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = _service(tmp_path)
         tools = BrowserTools(service, fixture.gate)
-        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         full_auto = fixture.run("full_auto")
         downloads = tmp_path / "runs" / full_auto.run_id / "downloads"
         downloads.mkdir(parents=True)
@@ -514,7 +526,7 @@ def test_a_file_over_the_upload_cap_is_refused_naming_the_limit(tmp_path: Path) 
             refused = await files.upload(
                 full_auto, {"files": ["big.bin"], "ref": _ref(view, "button", "Attachment")}
             )
-            assert refused.is_error and "larger than 50.0 MB" in refused.text
+            assert refused.is_error and "together are larger than 48.0 MB" in refused.text
             assert "nothing chosen" in (await tools.look(full_auto, {})).text
         finally:
             await service.close()
@@ -528,7 +540,7 @@ def test_a_tall_element_screenshot_is_clipped_to_the_viewport(tmp_path: Path) ->
     async def run() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = _service(tmp_path)
-        files = BrowserFileTools(service, fixture.gate, tmp_path, tmp_path / "data")
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         page = tmp_path / "tall.html"
         page.write_text(_TALL)
         try:
@@ -593,5 +605,350 @@ def test_a_timed_out_background_open_closes_the_target(
                 assert await _chrome_targets(browser) == before
             finally:
                 await browser.close()
+
+    asyncio.run(run())
+
+
+def _serve_pair() -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, str]:
+    inner_server = ThreadingHTTPServer(("127.0.0.1", 0), _InnerSite)
+    threading.Thread(target=inner_server.serve_forever, daemon=True).start()
+    _OuterSite.inner_port = inner_server.server_address[1]
+    outer_server = ThreadingHTTPServer(("127.0.0.1", 0), _OuterSite)
+    threading.Thread(target=outer_server.serve_forever, daemon=True).start()
+    return inner_server, outer_server, f"http://127.0.0.1:{outer_server.server_address[1]}"
+
+
+async def _wait_attachment(service: BrowserService, run: RunContext) -> str:
+    async with asyncio.timeout(10):
+        while "Attachment" not in (view := await service.view(run.run_id).look()):
+            await asyncio.sleep(0.05)
+    return view
+
+
+def test_a_chooser_from_a_cross_origin_iframe_names_the_iframe(tmp_path: Path) -> None:
+    """The bug (task 327 review): a chooser card named the top page, but a
+    cross-origin iframe's input opens the same chooser and the iframe
+    receives the file. The card names the iframe's origin, and the iframe
+    navigating while the owner decides refuses the upload."""
+
+    async def run() -> None:
+        inner_server, outer_server, outer_url = _serve_pair()
+        try:
+            fixture = PolicyFixture(tmp_path, 5)
+            service = _service(tmp_path)
+            tools = BrowserTools(service, fixture.gate)
+            files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+            notes = tmp_path / "Documents" / "notes.txt"
+            notes.parent.mkdir()
+            notes.write_text("owner's own notes")
+            try:
+                full_auto = fixture.run("full_auto")
+                await service.session()
+                await service.view(full_auto.run_id).navigate(outer_url + "/")
+                view = await _wait_attachment(service, full_auto)
+                opened = await tools.act(
+                    full_auto,
+                    {"steps": [{"action": "click", "ref": _ref(view, "button", "Attachment")}]},
+                )
+                assert not opened.is_error, opened.text
+                asking = asyncio.create_task(files.upload(full_auto, {"files": [str(notes)]}))
+                approval = await _wait_pending(fixture)
+                rows = {row.label: row.value for row in approval.details}
+                assert rows["Site"] == f"http://localhost:{_OuterSite.inner_port}"
+                assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+                sent = await asking
+                assert not sent.is_error, sent.text
+                assert "notes.txt:17" in await service.view(full_auto.run_id).look()
+                # Again, but the iframe navigates while the owner decides.
+                view = await _wait_attachment(service, full_auto)
+                opened = await tools.act(
+                    full_auto,
+                    {"steps": [{"action": "click", "ref": _ref(view, "button", "Attachment")}]},
+                )
+                assert not opened.is_error, opened.text
+                asking = asyncio.create_task(files.upload(full_auto, {"files": [str(notes)]}))
+                approval = await _wait_pending(fixture)
+                session = await service.session()
+                page = session.page_of(full_auto.run_id)
+                assert page is not None
+                await page.evaluate(
+                    f"document.querySelector('iframe').src = "
+                    f"'http://localhost:{_OuterSite.inner_port}/other.html'"
+                )
+                async with asyncio.timeout(10):
+                    while not any(frame.url.endswith("/other.html") for frame in page.frames):
+                        await asyncio.sleep(0.05)
+                await _wait_attachment(service, full_auto)
+                assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+                refused = await asking
+                assert refused.is_error and "changed while waiting" in refused.text
+                assert "nothing chosen" in await service.view(full_auto.run_id).look()
+            finally:
+                await service.close()
+        finally:
+            inner_server.shutdown()
+            outer_server.shutdown()
+
+    asyncio.run(run())
+
+
+def test_an_opaque_origin_frame_is_refused_before_the_gate(tmp_path: Path) -> None:
+    """A sandboxed frame has no site of its own (task 327 review): its
+    origin is opaque, so there is nothing truthful to put on the card and
+    the upload is refused before the owner is asked."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = _service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        notes = tmp_path / "Documents" / "notes.txt"
+        notes.parent.mkdir()
+        notes.write_text("owner's own notes")
+        page = tmp_path / "sandboxed.html"
+        page.write_text(
+            "<!doctype html><title>Outer</title>"
+            '<iframe sandbox="allow-scripts" srcdoc="'
+            "<label>Attachment <input type=file></label>"
+            '"></iframe>'
+        )
+        try:
+            ask_risky = fixture.run("ask_risky")
+            view = await _open(service, ask_risky, page)
+            view = await _wait_attachment(service, ask_risky)
+            refused = await files.upload(
+                ask_risky, {"files": [str(notes)], "ref": _ref(view, "button", "Attachment")}
+            )
+            assert refused.is_error and "no site of its own" in refused.text
+            assert fixture.store.list(["pending"], 10) == []
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_an_about_blank_iframe_shows_its_parents_origin(tmp_path: Path) -> None:
+    """An about:blank iframe reports its parent's origin (task 327
+    review), and that origin is the one on the card."""
+
+    async def run() -> None:
+        inner_server, outer_server, outer_url = _serve_pair()
+        try:
+            fixture = PolicyFixture(tmp_path, 5)
+            service = _service(tmp_path)
+            files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+            notes = tmp_path / "Documents" / "notes.txt"
+            notes.parent.mkdir()
+            notes.write_text("owner's own notes")
+            try:
+                full_auto = fixture.run("full_auto")
+                await service.session()
+                await service.view(full_auto.run_id).navigate(outer_url + "/blank.html")
+                view = await _wait_attachment(service, full_auto)
+                asking = asyncio.create_task(
+                    files.upload(
+                        full_auto,
+                        {"files": [str(notes)], "ref": _ref(view, "button", "Attachment")},
+                    )
+                )
+                approval = await _wait_pending(fixture)
+                rows = {row.label: row.value for row in approval.details}
+                assert rows["Site"] == outer_url
+                assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+                sent = await asking
+                assert not sent.is_error, sent.text
+                assert "notes.txt" in await service.view(full_auto.run_id).look()
+            finally:
+                await service.close()
+        finally:
+            inner_server.shutdown()
+            outer_server.shutdown()
+
+    asyncio.run(run())
+
+
+def test_a_name_the_card_cannot_show_exactly_is_refused(tmp_path: Path) -> None:
+    """The bug (task 327 review): the card cleans labels, so a double
+    space or a tab in a path was approved spelled differently from the
+    file sent. Such a name is refused before the gate."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = _service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        folder = tmp_path / "Documents"
+        folder.mkdir()
+        page = tmp_path / "form.html"
+        page.write_text(_FORM)
+        try:
+            ask_risky = fixture.run("ask_risky")
+            view = await _open(service, ask_risky, page)
+            attachment = _ref(view, "button", "Attachment")
+            for name in ("two  spaces.txt", "tab\tname.txt"):
+                odd = folder / name
+                odd.write_text("odd")
+                refused = await files.upload(ask_risky, {"files": [str(odd)], "ref": attachment})
+                assert refused.is_error and "cannot show" in refused.text
+            assert fixture.store.list(["pending"], 10) == []
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_a_fifo_upload_is_refused_without_asking(tmp_path: Path) -> None:
+    """The bug (task 327 review): naming a FIFO froze the engine on an
+    open that waits for a writer. It is refused at once, before the gate."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = _service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        fifo = tmp_path / "Documents" / "pipe"
+        fifo.parent.mkdir()
+        os.mkfifo(fifo)
+        page = tmp_path / "form.html"
+        page.write_text(_FORM)
+        try:
+            ask_risky = fixture.run("ask_risky")
+            view = await _open(service, ask_risky, page)
+            refused = await asyncio.wait_for(
+                files.upload(
+                    ask_risky,
+                    {"files": [str(fifo)], "ref": _ref(view, "button", "Attachment")},
+                ),
+                10,
+            )
+            assert refused.is_error and "no file" in refused.text
+            assert fixture.store.list(["pending"], 10) == []
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_a_held_read_refuses_the_upload_and_uploads_nothing(tmp_path: Path) -> None:
+    """The bug (task 327 review): the read ran on the event loop, where a
+    macOS privacy dialog could freeze the engine. A held reader times
+    out, the refusal names the likely dialog, and nothing is uploaded."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = _service(tmp_path)
+        tools = BrowserTools(service, fixture.gate)
+        held = threading.Event()
+        started = threading.Event()
+
+        def held_read(files: Sequence[NamedFile], cap: int) -> str:
+            started.set()
+            held.wait(60)
+            return "read finished"
+
+        adapter = UploadFiles(tmp_path, tmp_path / "data", 1024, 5.0, 0.05, held_read)
+        files = BrowserFileTools(service, fixture.gate, adapter)
+        notes = tmp_path / "Documents" / "notes.txt"
+        notes.parent.mkdir()
+        notes.write_text("owner's own notes")
+        page = tmp_path / "form.html"
+        page.write_text(_FORM)
+        try:
+            ask_risky = fixture.run("ask_risky")
+            view = await _open(service, ask_risky, page)
+            asking = asyncio.create_task(
+                files.upload(
+                    ask_risky,
+                    {"files": [str(notes)], "ref": _ref(view, "button", "Attachment")},
+                )
+            )
+            approval = await _wait_pending(fixture)
+            assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+            async with asyncio.timeout(10):
+                while not started.is_set():
+                    await asyncio.sleep(0.001)
+            # The loop keeps serving another coroutine while the read is held.
+            served = asyncio.Event()
+            asyncio.get_running_loop().call_soon(served.set)
+            await asyncio.wait_for(served.wait(), 10)
+            refused = await asyncio.wait_for(asking, 10)
+            assert refused.is_error and "could not read the file in time" in refused.text
+            assert "allow access on the Mac" in refused.text
+            held.set()
+            assert "nothing chosen" in (await tools.look(ask_risky, {})).text
+        finally:
+            held.set()
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_two_files_over_the_total_cap_are_refused_together(tmp_path: Path) -> None:
+    """The cap is on the call's total (task 327 review), judged before the
+    gate from the planned sizes: two small downloads over a small cap
+    passed in by the test are refused naming the limit."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = _service(tmp_path)
+        tools = BrowserTools(service, fixture.gate)
+        adapter = UploadFiles(
+            tmp_path,
+            tmp_path / "data",
+            10,
+            5.0,
+            30.0,
+            read_payloads,
+        )
+        files = BrowserFileTools(service, fixture.gate, adapter)
+        page = tmp_path / "form.html"
+        page.write_text(_FORM)
+        try:
+            full_auto = fixture.run("full_auto")
+            downloads = tmp_path / "runs" / full_auto.run_id / "downloads"
+            downloads.mkdir(parents=True)
+            (downloads / "one.bin").write_bytes(b"x" * 6)
+            (downloads / "two.bin").write_bytes(b"y" * 6)
+            view = await _open(service, full_auto, page)
+            refused = await files.upload(
+                full_auto,
+                {"files": ["one.bin", "two.bin"], "ref": _ref(view, "button", "Attachment")},
+            )
+            assert refused.is_error and "together are larger than 10 bytes" in refused.text
+            assert fixture.store.list(["pending"], 10) == []
+            assert "nothing chosen" in (await tools.look(full_auto, {})).text
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_an_element_screenshot_ignores_a_redefined_viewport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bug (task 327 review): with no Playwright viewport (headed
+    Chrome, simulated here) the clip size came from window.innerWidth in
+    the page's own world, which the page can redefine. CDP layout metrics
+    give the tab's real size."""
+    monkeypatch.setattr(Page, "viewport_size", property(lambda self: None))
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        service = _service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        page = tmp_path / "tall.html"
+        page.write_text(
+            "<!doctype html><title>Tall</title><script>"
+            "Object.defineProperty(window, 'innerWidth', {get: () => 10});"
+            "Object.defineProperty(window, 'innerHeight', {get: () => 10});"
+            "</script>"
+            '<div style="width: 120px; height: 5000px; background: teal" '
+            'role="img" aria-label="Tall"></div>'
+        )
+        try:
+            full_auto = fixture.run("full_auto")
+            view = await _open(service, full_auto, page)
+            shot = await files.screenshot(full_auto, {"ref": _ref(view, "img", "Tall")})
+            assert not shot.is_error, shot.text
+            assert _png_size(shot.images[0].data) == (120, 800)
+        finally:
+            await service.close()
 
     asyncio.run(run())

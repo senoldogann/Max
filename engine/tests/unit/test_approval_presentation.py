@@ -173,3 +173,30 @@ def test_stored_rows_derive_a_card_and_saved_cards_round_trip() -> None:
     derived = presentation_from_stored("browser_act", "payment", titled)
     assert derived.title_key == "browser_submit_form"
     assert "Allow Max" not in str(derived)
+
+
+def test_an_upload_card_shows_the_origin_not_the_bare_host() -> None:
+    """The bug (task 327 review): the Site row was the bare host, so
+    http://site:8080 and https://site read as the same site on the card
+    the owner approves a send on."""
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("http://site.example:8080", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "http://site.example:8080"
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("https://site.example", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "https://site.example"
+    # A default port is not spelled; other cards keep the bare host.
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("https://site.example:443", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "https://site.example"
+    rows = _rows("browser_act", "send", ToolTarget("http://site.example:8080/x", "click"))
+    assert rows["Site"] == "site.example"

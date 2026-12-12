@@ -46,8 +46,30 @@ _LOG = logging.getLogger(__name__)
 _START_POLL_S = 0.02
 
 _IS_FILE_INPUT = "(node) => node instanceof HTMLInputElement && node.type === 'file'"
+# window.origin is the document's origin: an about:blank iframe inherits
+# its parent's there, while location.origin is "null" for its opaque URL.
+# A file: frame is the reverse (window.origin "null", location.origin
+# "file://"), so the opaque one falls back to the other; a sandboxed or
+# data: frame is "null" in both and is refused by the tool.
+_FRAME_IDENTITY = (
+    "() => [window.location.href, "
+    "window.origin !== 'null' ? window.origin : window.location.origin]"
+)
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
+
+
+@dataclass(frozen=True, slots=True)
+class InputFrame:
+    """The frame holding a file input: its URL and its origin (task 327).
+
+    The origin is the frame document's origin read in that frame, so a
+    cross-origin iframe names itself, an about:blank iframe names its
+    parent, and a sandboxed or data: frame reports the opaque ``"null"``.
+    """
+
+    url: str
+    origin: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +85,15 @@ def _bytes(value: JsonValue) -> int:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return 0
     return int(value)
+
+
+def _input_frame(raw: object, what: str) -> InputFrame:
+    """An evaluated ``[href, origin]`` pair as an ``InputFrame``, or a driver error."""
+    if isinstance(raw, list):
+        pair = cast("list[object]", raw)
+        if len(pair) == 2 and isinstance(pair[0], str) and isinstance(pair[1], str):
+            return InputFrame(pair[0], pair[1])
+    raise BrowserDriverError(f"{what} has no page URL; look again")
 
 
 def _logged[T](task: "asyncio.Task[T]") -> None:
@@ -184,14 +215,7 @@ class RunFiles:
         box = await locator.bounding_box(timeout=self._timeout_ms)
         if box is None:
             raise BrowserDriverError(f"ref {ref} has no box on the page; look again")
-        viewport = page.viewport_size
-        if viewport is None:
-            width, height = cast(
-                "tuple[int, int]",
-                await page.evaluate("() => [window.innerWidth, window.innerHeight]"),
-            )
-        else:
-            width, height = viewport["width"], viewport["height"]
+        width, height = await self._viewport(page)
         clipped = clip_to_viewport(
             (box["x"], box["y"], box["width"], box["height"]), float(width), float(height)
         )
@@ -204,17 +228,51 @@ class RunFiles:
             clip={"x": x, "y": y, "width": clip_width, "height": clip_height},
         )
 
-    async def input_frame_url(self, page: Page, ref: str, issued: ElementRef) -> str:
-        """The URL of the frame holding the element ``ref`` names (task 327).
+    async def _viewport(self, page: Page) -> tuple[float, float]:
+        """The tab's viewport in CSS pixels, from CDP (task 327).
+
+        ``window.innerWidth`` is the page's own world and a page can
+        redefine it; the layout metrics cannot be talked into a size the
+        tab does not have, with or without a Playwright viewport.
+        """
+        cdp = await page.context.new_cdp_session(page)
+        try:
+            metrics = await cast(_Send, cdp.send)("Page.getLayoutMetrics", {})
+        finally:
+            with suppress(PlaywrightError):
+                await cdp.detach()
+        viewport = metrics.get("cssLayoutViewport")
+        if not isinstance(viewport, dict):
+            raise BrowserDriverError("the browser did not report the tab's size; look again")
+        width, height = viewport.get("clientWidth"), viewport.get("clientHeight")
+        if not isinstance(width, int | float) or not isinstance(height, int | float):
+            raise BrowserDriverError("the browser did not report the tab's size; look again")
+        return float(width), float(height)
+
+    async def input_frame(self, page: Page, ref: str, issued: ElementRef) -> InputFrame:
+        """The frame holding the element ``ref`` names (task 327).
 
         The locator evaluates in its own frame, so a file input inside a
-        cross-origin iframe reports the iframe's URL, not the top page's.
+        cross-origin iframe reports the iframe, not the top page.
         """
         locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
-        url = await locator.evaluate("() => window.location.href", timeout=self._timeout_ms)
-        if not isinstance(url, str):
-            raise BrowserDriverError(f"ref {ref} has no page URL; look again")
-        return url
+        raw = await locator.evaluate(_FRAME_IDENTITY, timeout=self._timeout_ms)
+        return _input_frame(raw, f"ref {ref}")
+
+    async def chooser_frame(self, chooser: FileChooser) -> InputFrame:
+        """The frame holding the input that opened ``chooser`` (task 327).
+
+        A cross-origin iframe's input opens the same page-level chooser as
+        the top page's, and the iframe is what receives the file, so the
+        frame is read through the chooser's element, never the top page.
+        """
+        try:
+            raw = await asyncio.wait_for(
+                chooser.element.evaluate(_FRAME_IDENTITY), self._timeout_ms / 1000
+            )
+        except (PlaywrightError, TimeoutError) as error:
+            raise BrowserDriverError("the file chooser's frame is gone; open it again") from error
+        return _input_frame(raw, "the file chooser")
 
     async def fill_file_input(
         self, page: Page, ref: str, issued: ElementRef, files: list[FilePayload]

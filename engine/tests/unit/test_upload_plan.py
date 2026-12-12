@@ -139,3 +139,20 @@ def test_naming_a_folder_is_not_a_run_file(entry: str) -> None:
     assert isinstance(named, tuple) and len(named) == 1
     refused = upload_refusal(_file(named[0]), _ROOTS)
     assert refused is not None and "data folder" in refused
+
+
+def test_a_composed_name_against_a_decomposed_root_is_still_judged() -> None:
+    """The bug (task 327 review): folding compared case only, so an NFC
+    name against the NFD spelling macOS stores did not match its root and
+    a data-folder file could sort as a send instead of being refused."""
+    import unicodedata
+
+    data_nfd = Path(unicodedata.normalize("NFD", "/Users/owner/Library/Café/Max"))
+    downloads_nfd = data_nfd / "runs" / "run-1" / "downloads"
+    roots = UploadRoots(downloads_nfd, data_nfd)
+    secret_nfc = Path(unicodedata.normalize("NFC", str(data_nfd / "maxd.sqlite3")))
+    refused = upload_refusal(NamedFile(secret_nfc, secret_nfc, 0), roots)
+    assert refused is not None and "data folder" in refused
+    mine_nfc = Path(unicodedata.normalize("NFC", str(downloads_nfd / "report.csv")))
+    plan = sort_upload([NamedFile(mine_nfc, mine_nfc, 0)], roots)
+    assert isinstance(plan, UploadPlan) and len(plan.browsing_files) == 1

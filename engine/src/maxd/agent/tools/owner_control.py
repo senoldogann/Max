@@ -158,7 +158,7 @@ def controlled_tools(
     tools = (
         BrowserTools(browser, controlled)
         .registry()
-        .combined(BrowserFileTools(browser, controlled, home, data_dir).registry())
+        .combined(BrowserFileTools.on_this_mac(browser, controlled, home, data_dir).registry())
         .combined(DesktopTools(desktop, controlled).registry())
     )
     return guard_tools(tools, control)

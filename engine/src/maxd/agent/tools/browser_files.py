@@ -7,12 +7,14 @@ Only a file the run itself downloaded goes as web browsing; any other file
 is a send the owner approves, one per call (see
 ``maxd.agent.tools.upload_plan``), and it always asks, Full Auto included.
 Hidden files and Max's own data are refused, and a link is judged by its
-target. A screenshot is a look: the whole tab, or one element of the latest
-view cropped by its ref. Refusing a screenshot while the page holds a
-password the vault filled is not applied here; task 310 applies it (PR #321).
+target. The card names the origin of the frame holding the input, read
+through the chooser's element or the ref, and that frame is checked again
+after the decision, under the same lock as the upload. A screenshot is a
+look: the whole tab, or one element of the latest view cropped by its ref.
+Refusing a screenshot while the page holds a password the vault filled is
+not applied here; task 310 applies it (PR #321).
 """
 
-import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, cast
@@ -26,19 +28,11 @@ from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.browser_read import changed, gated_read
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
-from maxd.agent.tools.upload_plan import (
-    NamedFile,
-    UploadPlan,
-    UploadRoots,
-    name_files,
-    sort_upload,
-)
-from maxd.agent.tools.upload_read import (
-    MAX_UPLOAD_BYTES,
-    on_disk_path,
-    read_payloads,
-)
+from maxd.agent.tools.upload_plan import UploadPlan
+from maxd.agent.tools.upload_read import UploadFiles
+from maxd.approvals.summary import clean_label, site_origin
 from maxd.browser.driver import BrowserDriverError, ElementRef, StaleRefError
+from maxd.browser.driver.files import InputFrame
 from maxd.browser.driver.files_logic import format_size
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
@@ -51,6 +45,14 @@ _NO_CHOOSER = (
 
 
 _NOT_ISSUED = "Look again and use an element from the latest browser view."
+_NO_SITE = (
+    "The frame holding the file input has no site of its own, so Max cannot "
+    "show where the file would go and will not upload to it."
+)
+_UNSHOWABLE = (
+    "That file name has characters Max cannot show on the approval card "
+    "exactly as they are, so Max will not upload it."
+)
 _REF = Field(
     default=None,
     min_length=1,
@@ -76,62 +78,54 @@ class _Screenshot(_NoArguments):
 
 @dataclass(frozen=True, slots=True)
 class _Start:
-    """What the upload saw before the gate: the epoch, chooser, page and input frame."""
+    """What the upload saw before the gate: epoch, chooser, top page and input frame.
+
+    ``top_url`` is the top page the decision is tied to (the issued page
+    for a ref, the chooser's page for a chooser) and ``frame`` is the
+    frame holding the input, whose origin the card shows. Both are read
+    again after the decision, under the same lock hold as the upload.
+    """
 
     epoch: int
     chooser: FileChooser | None
     downloads: Path
-    url: str
+    top_url: str
     element: ElementRef | None
     ref: str | None
-    frame_url: str | None
-
-    def page_url(self) -> str:
-        """The URL the gate judges: the chooser's page, the input's frame, or the issued page."""
-        if self.element is None and self.chooser is not None:
-            return self.chooser.page.url
-        if self.frame_url is not None:
-            return self.frame_url
-        return self.url
+    frame: InputFrame
 
 
 def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
     return ToolSpec(name, description, cast(JsonObject, model.model_json_schema()))
 
 
-def _target(url: str, plan: UploadPlan, element: ElementRef | None) -> ToolTarget:
+def _target(origin: str, plan: UploadPlan, element: ElementRef | None) -> ToolTarget:
     """The gate's view of an upload: a send for any file outside the run's downloads.
 
-    The card names the file's whole resolved path and its size; the frame
-    holding the input is the site the file goes to.
+    The card names the file's whole resolved path and its size; the origin
+    of the frame holding the input is the site the file goes to.
     """
     role = "file chooser" if element is None else element.role
     if plan.other_files:
         only = plan.other_files[0]
-        return ToolTarget(url, "upload", role, f"{only.real} ({format_size(only.size)})")
+        return ToolTarget(origin, "upload", role, f"{only.real} ({format_size(only.size)})")
     names = ", ".join(file.real.name for file in plan.browsing_files)
-    return ToolTarget(url, "upload_run_file", role, names)
+    return ToolTarget(origin, "upload_run_file", role, names)
 
 
-def _resolved(named: tuple[Path, ...]) -> list[NamedFile] | str:
-    """Where each named file is on disk, as the disk spells it; each must be a regular file."""
-    files: list[NamedFile] = []
-    for path in named:
-        try:
-            real = on_disk_path(path.resolve(strict=True))
-        except (FileNotFoundError, NotADirectoryError):
-            return f"There is no file at {path}."
-        except (OSError, RuntimeError):
-            # No permission, or a link loop: nothing Max can give the page.
-            return f"Max cannot read the file at {path}."
-        try:
-            info = real.stat()
-        except OSError:
-            return f"Max cannot read the file at {path}."
-        if not stat.S_ISREG(info.st_mode):
-            return f"There is no file at {path}."
-        files.append(NamedFile(path, real, info.st_size))
-    return files
+def _unshowable(plan: UploadPlan) -> str | None:
+    """Why the card cannot show a file exactly as it would be sent, or ``None``.
+
+    The card cleans labels (a double space, a tab or a control character
+    does not survive), so a path or name the cleaning would change is
+    refused before the gate: the owner must approve the file that is sent,
+    spelled as it is sent (task 327).
+    """
+    shown = [str(file.real) for file in plan.other_files]
+    shown += [file.real.name for file in plan.browsing_files]
+    if any(clean_label(text, 300) != text for text in shown):
+        return _UNSHOWABLE
+    return None
 
 
 def _uploaded(payloads: list[FilePayload], element: str | None) -> str:
@@ -144,11 +138,16 @@ def _uploaded(payloads: list[FilePayload], element: str | None) -> str:
 
 
 class BrowserFileTools:
-    def __init__(self, browser: BrowserService, gate: Gate, home: Path, data_dir: Path) -> None:
+    def __init__(self, browser: BrowserService, gate: Gate, files: UploadFiles) -> None:
         self._browser = browser
         self._gate = gate
-        self._home = home
-        self._data_dir = data_dir
+        self._files = files
+
+    @classmethod
+    def on_this_mac(
+        cls, browser: BrowserService, gate: Gate, home: Path, data_dir: Path
+    ) -> "BrowserFileTools":
+        return cls(browser, gate, UploadFiles.on_this_mac(home, data_dir))
 
     def registry(self) -> ToolRegistry:
         return ToolRegistry(
@@ -210,19 +209,6 @@ class BrowserFileTools:
             take,
         )
 
-    def _plan(self, entries: list[str], downloads: Path) -> UploadPlan | str:
-        named = name_files(entries, downloads, self._home)
-        if isinstance(named, str):
-            return named
-        files = _resolved(named)
-        if isinstance(files, str):
-            return files
-        roots = UploadRoots(
-            run_downloads=downloads.resolve(),
-            data_dir=self._data_dir.resolve(),
-        )
-        return sort_upload(files, roots)
-
     async def _capture(
         self, view: BrowserView, run: RunContext, parsed: _Upload
     ) -> _Start | ToolResult:
@@ -231,30 +217,40 @@ class BrowserFileTools:
             epoch = view.epoch
             chooser = view.chooser()
             downloads = view.downloads_dir()
-            url = view.issued_url()
             element = None if parsed.ref is None else view.issued_ref(parsed.ref)
-            frame_url = None
             if parsed.ref is not None:
                 if element is None:
                     return ToolResult(_NOT_ISSUED, True)
+                top_url = view.issued_url()
                 try:
-                    frame_url = await view.input_frame_url(parsed.ref, element)
+                    frame = await view.input_frame(parsed.ref, element)
                 except StaleRefError:
                     return ToolResult(_NOT_ISSUED, True)
                 except BrowserDriverError as error:
                     return ToolResult(f"The browser could not read this page: {error}.", True)
-        if parsed.ref is None and chooser is None:
-            return ToolResult(_NO_CHOOSER, True)
-        return _Start(epoch, chooser, downloads, url, element, parsed.ref, frame_url)
+            elif chooser is not None:
+                top_url = chooser.page.url
+                try:
+                    frame = await view.chooser_frame(chooser)
+                except BrowserDriverError as error:
+                    return ToolResult(f"The browser could not read this page: {error}.", True)
+            else:
+                return ToolResult(_NO_CHOOSER, True)
+        if site_origin(frame.origin) != frame.origin:
+            # An opaque origin ("null": sandboxed, data:) or one Max cannot
+            # spell: there is no site to put on the card, so no upload.
+            return ToolResult(_NO_SITE, True)
+        return _Start(epoch, chooser, downloads, top_url, element, parsed.ref, frame)
 
     async def _recheck(
-        self, view: BrowserView, start: _Start, page_url: str, decision: GateDecision
+        self, view: BrowserView, start: _Start, decision: GateDecision
     ) -> ToolResult | None:
         """The post-decision checks, under the same lock hold as the upload.
 
-        The page may have navigated while the gate waited: the current URL
+        The page may have navigated while the gate waited: the top page
         must still be the one the decision saw, and the frame holding the
-        input must still be the one on the card. Anything else is the
+        input (by ref or through the chooser's element) must still be the
+        frame on the card, URL and origin alike. Anything else is the
         target-changed result, and nothing is uploaded.
         """
         if view.epoch != start.epoch or (
@@ -267,16 +263,18 @@ class BrowserFileTools:
             current = await view.current_url()
         except BrowserDriverError:
             return changed()
-        if start.element is not None and start.ref is not None:
-            if current != start.url:
+        if current != start.top_url:
+            return changed()
+        try:
+            if start.element is not None and start.ref is not None:
+                frame = await view.input_frame(start.ref, start.element)
+            elif start.chooser is not None:
+                frame = await view.chooser_frame(start.chooser)
+            else:
                 return changed()
-            try:
-                frame = await view.input_frame_url(start.ref, start.element)
-            except BrowserDriverError:
-                return changed()
-            if frame != start.frame_url:
-                return changed()
-        elif current != page_url:
+        except BrowserDriverError:
+            return changed()
+        if frame != start.frame:
             return changed()
         return None
 
@@ -289,24 +287,22 @@ class BrowserFileTools:
         start = await self._capture(view, run, parsed)
         if isinstance(start, ToolResult):
             return start
-        plan = self._plan(parsed.files, start.downloads)
+        plan = await self._files.plan(parsed.files, start.downloads)
         if isinstance(plan, str):
             return ToolResult(plan, True)
-        page_url = start.page_url()
+        if unshowable := _unshowable(plan):
+            return ToolResult(unshowable, True)
         decision = await self._gate.check(
-            run, "browser_upload", _target(page_url, plan, start.element)
+            run, "browser_upload", _target(start.frame.origin, plan, start.element)
         )
         async with self._browser.actions(run.run_id):
-            if refused := await self._recheck(view, start, page_url, decision):
+            if refused := await self._recheck(view, start, decision):
                 return refused
             # The files are judged again: one may have moved or become a link meanwhile.
-            again = self._plan(parsed.files, start.downloads)
+            again = await self._files.plan(parsed.files, start.downloads)
             if again != plan:
                 return ToolResult(again if isinstance(again, str) else _MOVED, True)
-            payloads = read_payloads(
-                [file.real for file in (*plan.browsing_files, *plan.other_files)],
-                MAX_UPLOAD_BYTES,
-            )
+            payloads = await self._files.payloads(plan)
             if isinstance(payloads, str):
                 return ToolResult(payloads, True)
             try:

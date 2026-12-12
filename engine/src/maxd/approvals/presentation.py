@@ -14,7 +14,7 @@ card shows that text, or a short diff for a rewrite, bounded.
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.summary import clean_label, punycode_host
+from maxd.approvals.summary import clean_label, punycode_host, site_origin
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -115,7 +115,9 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         ApprovalTitleArgs(site=host),
         _site_icon(host),
         _rows(
-            _row("Site", host),
+            # The origin, not the bare host: scheme and a non-default port
+            # are part of which site receives the file (task 327).
+            _row("Site", site_origin(target.url)),
             _row("Action", "upload"),
             _row("Files", clean_label(target.name, 300)),
             _category(category),
