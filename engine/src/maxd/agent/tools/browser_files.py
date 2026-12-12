@@ -17,14 +17,18 @@ and the read, immediately before the upload, under the same lock, and
 the upload fills the same handle, so no ref is resolved after the gate
 and an iframe that navigated to another origin cannot receive the file
 under the same ref (task 327 round 5). Several files to an input that
-takes one are refused before the approval card, from the input's
-``multiple`` read at capture, and judged again in the recheck (round
-8). Every wait in the fill and the chooser answer is bounded, the live
-refusal is read again between the fill's two bounded steps, and a
-failure after the bytes may have left says the page may already have
-the files, never that nothing was uploaded (rounds 7 and 8). After the
-last refusal check a file can still land within one bounded step, and
-the result is then never a plain success. A screenshot is a look: the whole
+takes one and a folder (``webkitdirectory``) input are refused before
+the approval card, from the input check at capture on both paths, and
+judged again in the recheck, where an input re-rendered while the
+card waited is target-changed (rounds 8 and 9). Every wait in the
+fill and the chooser answer is bounded, the live refusal is read
+again between the fill's two bounded steps, and a failure after the
+bytes may have left says the page may already have the files, never
+that nothing was uploaded (rounds 7 and 8). After the last refusal
+check a file can still land within one bounded step. A take-over
+during that step puts its note on the result. A Stop cancels the call
+(the file may still land). A policy change to Block in that window
+is not reported. A screenshot is a look: the whole
 tab, or one element of the latest view cropped by its ref.
 Refusing a screenshot while the page holds a password the vault filled is
 not applied here; task 310 applies it (PR #321).

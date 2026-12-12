@@ -67,9 +67,7 @@ def _run_files(tmp_path: Path) -> RunFiles:
     return RunFiles(config, lambda run_id, note: None)
 
 
-def _fill(
-    tmp_path: Path, handle: _Handle, refusal: UploadRefusal = _NO_REFUSAL
-) -> Exception | None:
+def _fill(tmp_path: Path, handle: _Handle, refusal: UploadRefusal) -> Exception | None:
     try:
         asyncio.run(
             _run_files(tmp_path).fill_file_input(cast(ElementHandle, handle), _FILES, refusal)
@@ -83,14 +81,16 @@ def test_a_fill_step_timeout_is_unconfirmed_not_target_changed(tmp_path: Path) -
     """Round 7: the bytes may have left, so the result must not say
     the page changed and nothing was uploaded. Fails on 49733308:
     ApprovalTargetChangedError."""
-    error = _fill(tmp_path, _Handle(None, PlaywrightTimeoutError("Timeout 50ms exceeded.")))
+    error = _fill(
+        tmp_path, _Handle(None, PlaywrightTimeoutError("Timeout 50ms exceeded.")), _NO_REFUSAL
+    )
     assert error is not None and not isinstance(error, ApprovalTargetChangedError)
     assert "may already have the files" in str(error)
 
 
 def test_an_owner_frame_failure_is_target_changed(tmp_path: Path) -> None:
     """Round 7: failing before the fill step means nothing was sent."""
-    error = _fill(tmp_path, _Handle(PlaywrightError("frame detached"), None))
+    error = _fill(tmp_path, _Handle(PlaywrightError("frame detached"), None), _NO_REFUSAL)
     assert isinstance(error, ApprovalTargetChangedError)
 
 
@@ -100,7 +100,7 @@ def test_a_closed_browser_during_the_fill_is_the_closed_result(tmp_path: Path) -
     ApprovalTargetChangedError. Round 8: the close is a
     TargetClosedError, decided by type, not by its text."""
     for handle in (_Handle(_CLOSED, None), _Handle(None, _CLOSED)):
-        error = _fill(tmp_path, handle)
+        error = _fill(tmp_path, handle, _NO_REFUSAL)
         assert error is not None and not isinstance(error, ApprovalTargetChangedError)
         assert "browser closed" in str(error) and "browser_navigate" in str(error)
 

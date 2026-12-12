@@ -27,10 +27,20 @@ from maxd.browser.driver.types import (
 )
 from maxd.browser.failures import closed_hint, is_closed, log_browser_failure
 
-#: ``multiple`` for a file input, ``null`` for anything else (round 8:
-#: the count check needs the one fact, read in the same evaluate).
-_FILE_INPUT_MULTIPLE = (
-    "(node) => node instanceof HTMLInputElement && node.type === 'file' ? node.multiple : null"
+#: One bounded read of a file input (rounds 8 and 9): its
+#: ``multiple``, or ``"folder"`` for a ``webkitdirectory`` input, or
+#: ``"detached"`` for one no longer in the document, or ``null`` for
+#: anything that is not a file input. Playwright refuses a buffer
+#: upload to a folder input before setting anything, and a detached
+#: input must not be filled at all; neither may read as unconfirmed.
+#: The facts are read in the page's main world, so a page that
+#: overrides the getters can lie about them (round 9, finding 5,
+#: accepted): a false ``multiple`` or ``webkitdirectory`` only
+#: refuses, and a true one costs the pre-set error below, not safety.
+_FILE_INPUT_CHECK = (
+    "(node) => !(node instanceof HTMLInputElement) || node.type !== 'file' ? null"
+    " : !node.isConnected ? 'detached'"
+    " : node.webkitdirectory ? 'folder' : node.multiple"
 )
 _UNCONFIRMED = (
     "The browser did not confirm the upload; the page may already have the "
@@ -126,27 +136,38 @@ class FileInputs:
     async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
         """Refuse unless ``handle`` is still a file input; return its ``multiple``.
 
-        Run at capture (so several files to a one-file input are
-        refused before the approval card, round 8) and again in the
-        recheck, before the live refusal: evaluate has no timeout, so
-        a busy frame could hold it past a take-over and the fill would
-        still deliver. Bounded like ``handle_frame_url``. ``ref`` is
-        ``None`` on the chooser path, whose element is checked live in
-        the recheck too: Playwright raises "Non-multiple file input
-        can only accept single file" and "Node is not an
-        HTMLInputElement" before anything is set, and those errors
-        must not read as "the page may already have the files".
+        Run at capture on both paths (so several files to a one-file
+        input and a folder input are refused before the approval
+        card, rounds 8 and 9) and again in the recheck, before the
+        live refusal: evaluate has no timeout, so a busy frame could
+        hold it past a take-over and the fill would still deliver.
+        Bounded like ``handle_frame_url``. ``ref`` is ``None`` on the
+        chooser path, whose element is checked live in the recheck
+        too: Playwright raises "Non-multiple file input can only
+        accept single file", "Node is not an HTMLInputElement" and
+        "[webkitdirectory] input requires passing a path to a
+        directory" before anything is set, and those errors must not
+        read as "the page may already have the files". An input
+        re-rendered while the card waited is detached: its handle
+        still evaluates as a file input, so ``isConnected`` is read
+        in the same evaluate and a detached input is target-changed
+        (round 9).
         """
         try:
-            multiple = await asyncio.wait_for(
-                handle.evaluate(_FILE_INPUT_MULTIPLE), self._timeout_s
-            )
+            checked = await asyncio.wait_for(handle.evaluate(_FILE_INPUT_CHECK), self._timeout_s)
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
                 raise _closed(reason) from error
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
-        if not isinstance(multiple, bool):
+        if checked == "detached":
+            raise ApprovalTargetChangedError(TARGET_CHANGED)
+        if checked == "folder":
+            raise TargetNotActionableError(
+                "this input takes a folder; Max uploads files only. "
+                "Choose an input that takes files, then call browser_upload again"
+            )
+        if not isinstance(checked, bool):
             if ref is None:
                 raise TargetNotActionableError(
                     "the file chooser's input is not a file input any more; open it again"
@@ -155,7 +176,7 @@ class FileInputs:
                 f"ref {ref} is not a file input; click it with browser_act to open its file "
                 "chooser, then call browser_upload without a ref"
             )
-        return multiple
+        return checked
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
         """Release an element handle; a page already gone is not an error."""
@@ -201,9 +222,11 @@ class FileInputs:
         already have set the files and only its ``change`` dispatch
         is still running. The rule that is really met: after the last
         refusal check a file can still land within one bounded step
-        (the fill's own inner frame wait is page-holdable too), and
-        the result is then never a plain success — a take-over during
-        that step puts its note on the result. Buffers, never paths.
+        (the fill's own inner frame wait is page-holdable too). A
+        take-over during that step puts its note on the result. A
+        Stop cancels the call (the file may still land). A policy
+        change to Block in that window is not reported. Buffers,
+        never paths.
         """
         if await self._owner_frame(handle) is None:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
@@ -229,8 +252,10 @@ class FileInputs:
         whose failure may mean the page already has the files. The
         live ``refusal`` is read again between the steps (round 8),
         under the same rule as the fill: after that last check a
-        file can still land within one bounded step, and the result
-        is then never a plain success. Buffers, never paths: the
+        file can still land within one bounded step. A take-over
+        during that step puts its note on the result. A Stop cancels
+        the call (the file may still land). A policy change to Block
+        in that window is not reported. Buffers, never paths: the
         tool read them after the gate, so what the page gets is what
         was checked.
         """
