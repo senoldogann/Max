@@ -29,6 +29,7 @@ from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RunLimits, timed_out_message
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.input import Step
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -235,6 +236,7 @@ def test_a_failing_history_build_marks_the_scheduled_run_error(
             _limits(60, 60),
             SystemClock().now,
             None,
+            disabled_keep_awake(),
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
@@ -310,6 +312,7 @@ def _launcher(
         limits,
         SystemClock().now,
         None,
+        disabled_keep_awake(),
     )
 
 
@@ -401,6 +404,7 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             _limits(60, 0.2),
             SystemClock().now,
             None,
+            disabled_keep_awake(),
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(

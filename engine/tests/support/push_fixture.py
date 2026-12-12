@@ -17,6 +17,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.registry import ToolRegistry, ToolResult, ToolSpec
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.notify.notifier import PushNotifier, drain
@@ -151,6 +152,7 @@ def build(
         RUN_LIMITS,
         lambda: DUE,
         None,
+        disabled_keep_awake(),
     )
     return PushFixture(settings, devices, schedules, sender, notifier, broker, launcher, device_id)
 
