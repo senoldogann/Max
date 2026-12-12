@@ -86,6 +86,10 @@ extension IOSRootView {
 
     /// Opens the drawer and loads its side chats for the chat that is open now.
     func openDrawer() {
+        // The composer is covered by the drawer in this same update, and a field
+        // hidden in that update kept the keyboard up over the drawer. Resign it
+        // here, before the drawer covers it (task 301).
+        KeyboardDismissal.resignFirstResponder()
         isDrawerPresented = true
         Task { await loadDrawerChats() }
     }
@@ -116,9 +120,15 @@ extension IOSRootView {
 /// A black dim over the live screen while the drawer is open, light in light mode and strong in
 /// dark mode, so the pushed-aside screen reads as inactive in both. The screen stays visible at
 /// the right edge and never turns into a grey blur. It is the accessible "Close the menu" button.
+///
+/// A tap anywhere closes the drawer, but the accessibility element covers only the visible strip
+/// beside the drawer: with a whole-screen frame, an automated tap on its label landed on a drawer
+/// row under it (task 301).
 struct DrawerScrim: View {
     let onClose: () -> Void
     @Environment(\.colorScheme) private var colorScheme
+    /// The strip the drawer leaves in view, measured from this view's width.
+    @State private var stripWidth: CGFloat = 0
 
     private var dim: Double {
         DrawerLayout.scrimOpacity(for: colorScheme)
@@ -130,10 +140,25 @@ struct DrawerScrim: View {
             .ignoresSafeArea()
             .contentShape(Rectangle())
             .onTapGesture(perform: onClose)
+            .overlay(alignment: .trailing) { closeTarget }
+            .onGeometryChange(
+                for: CGFloat.self,
+                of: { DrawerLayout.visibleStripWidth(containerWidth: $0.size.width) }
+            ) { width in
+                stripWidth = width
+            }
+            .transition(.opacity)
+    }
+
+    /// The "Close the menu" element, over the visible strip only.
+    private var closeTarget: some View {
+        Color.clear
+            .frame(width: stripWidth)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onClose)
             .accessibilityElement()
             .accessibilityLabel("Close the menu")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onClose() }
-            .transition(.opacity)
     }
 }
