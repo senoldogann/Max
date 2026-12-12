@@ -39,3 +39,27 @@ extension EnvironmentValues {
     /// circles, the avatar and the composer) hides, so only the dimmed content strip shows.
     @Entry public var maxIsBehindDrawer = false
 }
+
+/// Which of the live screen's floating controls an open drawer covers: the top
+/// chrome (the menu circle, the avatar and the context circle) and the composer.
+///
+/// A covered control keeps its place, so the screen never moves, but it leaves
+/// the accessibility tree, so VoiceOver reaches only the drawer and the
+/// scrim's "Close the menu" action (task 301). The rule is pure, so a test pins
+/// it without a screen.
+public enum DrawerCoveredControl: String, CaseIterable, Sendable {
+    case topChrome
+    case composer
+
+    /// Whether this control is out of the accessibility tree.
+    public func isCovered(drawerOpen: Bool) -> Bool {
+        drawerOpen
+    }
+
+    /// Whether the composer keeps or takes the keyboard focus. A covered field
+    /// that stayed first responder also stayed in the accessibility tree, so a
+    /// covered composer never holds the keyboard.
+    public static func keepsComposerFocus(drawerOpen: Bool) -> Bool {
+        !drawerOpen
+    }
+}
