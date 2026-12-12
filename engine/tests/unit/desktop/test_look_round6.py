@@ -3,7 +3,7 @@
 Found by the PR #319 sixth re-check. A window's own toolbar or tab bar
 holds only controls, so it counted as acting beside the labelled sections
 next to it, and every change in a section widened to the whole view. The
-single bar directly in the window no longer counts.
+bar no longer counts when it is the only toolbar or tab group in the window.
 
 The ``test_known_limit_…`` tests pin shapes the rule does not cover yet:
 item 0's Delete keeps its ref and is not printed when item 0's data
@@ -144,7 +144,7 @@ def _labelled_actions(label: str) -> tuple[AxNode, AxNode]:
 def test_known_limit_a_control_wrapped_with_a_label_text(label: str) -> None:
     """A Delete wrapped together with a label, badge or shortcut text: the
     wrapper shows text, so it is not an acting sibling, and only the
-    changed text prints. Task 396 withdraws the Delete's ref."""
+    changed text prints. Task 396 will withdraw the Delete's ref."""
     shown, delete_ref = _look_twice(*_labelled_actions(label))
     _assert_known_limit(shown, delete_ref, 2)
 
@@ -182,7 +182,7 @@ def _two_row_records(role: str, first: str) -> AxNode:
 def test_known_limit_a_record_that_spans_two_rows(role: str) -> None:
     """A record whose data is one row and whose Delete is the next row: a
     row is a unit of its own, so the changed row prints without its
-    record's second row. Task 396 withdraws the Delete's ref."""
+    record's second row. Task 396 will withdraw the Delete's ref."""
     shown, delete_ref = _look_twice(
         _two_row_records(role, "Invoice 0"), _two_row_records(role, "Invoice 99")
     )
@@ -213,7 +213,7 @@ def _expanded_outline(first: str) -> AxNode:
 
 def test_known_limit_an_expanded_outline_row_whose_detail_row_holds_the_control() -> None:
     """Row 0 is expanded and its detail row holds Delete: the changed row
-    prints without the detail row. Task 396 withdraws the Delete's ref."""
+    prints without the detail row. Task 396 will withdraw the Delete's ref."""
     shown, delete_ref = _look_twice(_expanded_outline("Invoice 0"), _expanded_outline("Invoice 99"))
     _assert_known_limit(shown, delete_ref, 5)
 
@@ -238,7 +238,7 @@ def _rename_in_place(first: str) -> AxNode:
 def test_known_limit_a_field_editing_one_item_of_a_text_list() -> None:
     """A focused field that is one item's editor in a pruned list whose
     other items are plain text: with no other text-entry sibling it is a
-    composer to the rule, and prints alone. Task 396 withdraws the
+    composer to the rule, and prints alone. Task 396 will withdraw the
     Delete's ref."""
     shown, delete_ref = _look_twice(_rename_in_place("Invoice 0"), _rename_in_place("Invoice 99"))
     _assert_known_limit(shown, delete_ref, 2)

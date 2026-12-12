@@ -29,9 +29,9 @@ table (its items are always two cells, so the placement is the same as a
 bare Delete in the second cell). 5 x 4 x 7 x 3 = 420 combinations, 36
 skipped, 384 run.
 
-"Controls" here are what :func:`maxd.desktop.view.context.is_control`
-says: the desktop service acts on any issued ref whatever its role, so a
-pressable cell is checked like a button.
+"Controls" here are what the model can click (:func:`_actable`): the
+desktop service acts on any issued ref whatever its role, so a pressable
+cell is checked like a button.
 """
 
 from dataclasses import dataclass
@@ -39,7 +39,7 @@ from dataclasses import dataclass
 import pytest
 
 from maxd.desktop.view import AxNode, DesktopView, Presentation, present
-from maxd.desktop.view.context import is_control
+from maxd.desktop.view.nodes import INTERACTIVE_ROLES, ViewNode
 from unit.desktop.test_look import view_of
 
 CONTAINERS: tuple[str, ...] = ("list", "table", "outline", "scroll", "cells")
@@ -197,6 +197,14 @@ def _item_zero(view: DesktopView) -> tuple[str, ...]:
     return tuple(f"a{node.ref}" for node in view.nodes if 1000 <= node.key < 1000 + _ITEM_KEYS)
 
 
+def _actable(node: ViewNode) -> bool:
+    """What the model can act on. It mirrors what ``native_input.click``
+    accepts (``native_input.py:68-84``: ``AXPress``, or an interactive
+    role), not the diff rule's own predicate, so narrowing that rule
+    cannot narrow this check with it."""
+    return node.role in INTERACTIVE_ROLES or "AXPress" in node.actions
+
+
 def assert_item_zero_controls_shown(outcome: Outcome) -> None:
     """Every control of item 0 the model can still act on is printed, or
     the look is a full view."""
@@ -205,7 +213,7 @@ def assert_item_zero_controls_shown(outcome: Outcome) -> None:
     controls: tuple[str, ...] = tuple(
         f"a{node.ref}"
         for node in outcome.view.nodes
-        if 1000 <= node.key < 1000 + _ITEM_KEYS and is_control(node)
+        if 1000 <= node.key < 1000 + _ITEM_KEYS and _actable(node)
     )
     unshown: list[str] = [
         ref

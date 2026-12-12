@@ -8,8 +8,9 @@ top-level control is never hidden) and a region is read by expanding its ref.
 A repeat look at the same window is presented as a diff when the existing
 :func:`~maxd.desktop.view.diff.prefers_delta` rule says the diff is clearly
 smaller. Refs a presentation shows become actable; a diff also keeps the
-previously issued refs whose context (see diff.py) is unchanged, so
-the model can still act on what it saw before without looking again.
+refs issued before whose element is still there and that it does not print
+(see diff.py), so the model can still act on what it saw before without
+looking again.
 
 Every presentation fits ``view.limits.max_chars`` whole, marker included. The
 marker is Max's own instruction line, kept apart in

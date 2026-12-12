@@ -22,22 +22,25 @@ prints and those issued before whose element is still there. The rule lives in
   the changed line sits directly in it); with no such container, the outermost group below
   the window; then the enclosing cell or column.
 - A control is an element with an interactive role or one that supports ``AXPress`` (a
-  pressable cell). A node acts beside data when it is a control, or when it holds a control
-  and no data at any depth: a toolbar, an "Actions" group, a cell of buttons. Data is a
-  static text, a non-control's value, or a text-entry control's typed value; a group's or a
-  control's own label is not data. A node holding both data and controls does not act
-  beside data (it is taken for another item, row or card), nor does a row, whatever it
-  holds, so a sidebar's action rows do not widen a change in the row next to them. The one
-  toolbar or tab group directly in the window does not act beside data either: it acts on
-  the window or the selection.
+  pressable cell). A node acts beside data when it has an interactive role, or when it holds
+  a control and no data at any depth: a toolbar, an "Actions" group, a cell of buttons, a
+  pressable "Delete" cell. Data is a static text, a non-control's value, or a text-entry
+  control's typed value; a group's or a control's own label is not data. A node holding
+  both data and controls does not act beside data (it is taken for another item, row or
+  card), nor does a pressable item, row or text that holds data, nor a row, whatever it
+  holds, so a sidebar's action rows do not widen a change in the row next to them. When the
+  window holds exactly one toolbar or tab group in all, directly in the window after
+  pruning, that bar does not act beside data either, whatever it holds: it is taken to act
+  on the window or the selection.
 - A candidate is accepted only when neither it nor any of its ancestors below the
   outermost enclosing container (below the window when there is none) has a sibling that
   acts beside data in the built view; otherwise the context widens one level at a time, to
   the whole view at the top. Unlabelled item groups emit no line, so what remains of an
   item can sit beside its Delete in the built view, bare or in an "Actions" group or a
   toolbar, sometimes a level or two up; widening then puts that Delete inside the printed
-  context. A table whose cells are its direct children (no rows) is covered the same way:
-  a cell of buttons beside the changed cell widens the context to the table.
+  context, unless that toolbar is the window's only bar (see the known limits). A table
+  whose cells are its direct children (no rows) is covered the same way: a cell of buttons
+  beside the changed cell widens the context to the table.
 - When nothing encloses the changed line at all, the context is the whole view, except for
   a focused text-entry control (text field, text area, combo box, search field), the
   typing case. Its siblings are cut into units at each text-entry sibling. With no other
@@ -50,15 +53,19 @@ prints and those issued before whose element is still there. The rule lives in
 Known limits. Above the outermost container the rule stops, so any control beside the
 outermost list, table or outline (a toolbar's Delete, a bare Delete, a Send) is carried
 over when a row inside changes; such a control is taken to act on the selection or on the
-whole window, not on a row, and the diff's marker says the selection is not shown. The
-same holds for a one-item pruned list whose item toolbar ends up as the window's only
-toolbar. A focused field's typing context looks only at the field's own siblings, not at
-its ancestors'. In three more shapes a changed item's control keeps its ref and is not
-printed: a control wrapped together with a label, badge or shortcut text (the wrapper
-shows text, so it does not act beside data); a record that spans two rows, and an
-expanded outline row whose detail row holds the control (each row is a unit of its own);
-a text field that is one item's editor in a list whose other items are plain text (the
-field has no text-entry sibling, so it prints alone). Task 396 withdraws such refs.
+whole window, not on a row, and the diff's marker says the selection is not shown. When
+the window holds exactly one toolbar or tab group in all, directly in the window after
+pruning, that bar is taken to act on the selection or the hovered item whatever it holds,
+so a change beside it does not widen; an item's own toolbar that is the only bar at window
+level, such as a hover toolbar, keeps its refs and is not printed. A focused field's typing
+context looks only at the field's own siblings, not at its ancestors'. In four more shapes
+a changed item's control keeps its ref and is not printed: a control wrapped together with
+a label, badge or shortcut text (the wrapper shows text, so it does not act beside data);
+an item whose text is itself pressable (a pressable text is data, so the item's other
+pressable text does not act beside the changed one); a record that spans two rows, and an
+expanded outline row whose detail row holds the control (each row is a unit of its own); a
+text field that is one item's editor in a list whose other items are plain text (the field
+has no text-entry sibling, so it prints alone). Task 396 will withdraw such refs.
 """
 
 from dataclasses import dataclass, replace

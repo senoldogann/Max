@@ -18,15 +18,18 @@ _CONTAINER_ROLES: frozenset[str] = frozenset(
 _TEXT_ENTRY_ROLES: frozenset[str] = frozenset(
     {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
 )
-# The bars a window carries above its content: one of them, directly in the
-# window, acts on the window or its selection, not beside an item's data.
+# The bars a window carries above its content: when the window holds exactly
+# one of them in all, directly in it, that bar is taken to act on the window
+# or its selection, not beside an item's data.
 _BAR_ROLES: frozenset[str] = frozenset({"AXToolbar", "AXTabGroup"})
 
 
-def is_control(node: ViewNode) -> bool:
+def _is_control(node: ViewNode) -> bool:
     """Whether a node can be acted on: an interactive role, or any element
     that supports ``AXPress`` (a pressable cell or group), since the
-    desktop service acts on any issued ref whatever its role."""
+    desktop service acts on any issued ref whatever its role. It decides
+    what a subtree holds; a pressable node that is not an interactive role
+    acts beside data only when it holds no data (see :class:`ViewIndex`)."""
     return node.role in INTERACTIVE_ROLES or "AXPress" in node.actions
 
 
@@ -46,18 +49,22 @@ class ViewIndex:
     """What the context rule needs, computed in one pass over the view.
 
     ``parents``: each node's parent in the built view, -1 at the top level.
-    ``acting``: whether a node acts beside data — it is a control, or it
-    holds a control and no data at any depth (a toolbar, an "Actions"
-    group, a cell of buttons). A node that holds both data and controls
-    is a unit of its own (another item, row or card): its controls act on
-    its own data. A row is always a unit of its own, even one holding
+    ``acting``: whether a node acts beside data — it has an interactive
+    role, or it holds a control (an interactive role or ``AXPress``, itself
+    included) and no data at any depth (a toolbar, an "Actions" group, a
+    cell of buttons, a pressable "Delete" cell). A node that holds both
+    data and controls is a unit of its own (another item, row or card):
+    its controls act on its own data; so is a pressable item, row or text
+    that holds data. A row is always a unit of its own, even one holding
     only a button (a sidebar's Refresh row), so a sidebar's action rows do
     not widen a change in a neighbouring row. Known limit: a record that
     spans two rows (its data in one, its Delete in the next, or an
     expanded outline row's detail row) keeps that Delete issued and not
-    printed when the data changes (task 396). A single toolbar or tab
-    group directly in the window (or at the top of an untitled one) does
-    not act beside data either: it acts on the window or the selection.
+    printed when the data changes (task 396). When the window holds
+    exactly one toolbar or tab group in all, directly in the window (or at
+    the top of an untitled one) after pruning, that bar does not act
+    beside data either, whatever it holds: it is taken to act on the
+    window or the selection.
     ``acting_children`` and ``children`` are indexed by parent + 1, so
     the top level has its own entry. Rescanning a subtree
     per changed line to ask what it held made the diff quadratic on a big
@@ -79,7 +86,7 @@ def index_of(nodes: tuple[ViewNode, ...]) -> ViewIndex:
         del stack[node.indent :]
         parents.append(stack[-1] if stack else -1)
         stack.append(at)
-    holds_control: list[bool] = [is_control(node) for node in nodes]
+    holds_control: list[bool] = [_is_control(node) for node in nodes]
     holds_data: list[bool] = [shows_data(node) for node in nodes]
     for at in range(len(nodes) - 1, -1, -1):
         parent: int = parents[at]
@@ -90,7 +97,8 @@ def index_of(nodes: tuple[ViewNode, ...]) -> ViewIndex:
     acting: tuple[bool, ...] = tuple(
         at != bar
         and (
-            is_control(node) or (holds_control[at] and not holds_data[at] and node.role != "AXRow")
+            node.role in INTERACTIVE_ROLES
+            or (holds_control[at] and not holds_data[at] and node.role != "AXRow")
         )
         for at, node in enumerate(nodes)
     )
@@ -111,7 +119,8 @@ def _window_bar(nodes: tuple[ViewNode, ...], parents: list[int]) -> int:
     """The window's own toolbar or tab group: the only one whose parent is
     the window (or the top level of an untitled window); -1 when there is
     none or more than one. Twenty items' toolbars pruned up to the window
-    are not one bar; a one-item pruned list's toolbar is (a known limit)."""
+    are not one bar; one item's toolbar that is the only bar at window
+    level, such as a hover toolbar, is (a known limit, task 396)."""
     bars: tuple[int, ...] = tuple(
         at
         for at, node in enumerate(nodes)
