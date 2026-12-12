@@ -164,6 +164,11 @@ success_output=$(wait_for_maxd $$ 5 "$work/slow.log" true 2>&1) && success_statu
 check_status "a check that passes makes the wait return 0" "$success_status" 0
 check_empty "a passing wait prints nothing" "$success_output"
 
+# The phase runner's wait has the same success path (re-check 2, finding 3).
+outer_success=$(wait_for_start_script $$ 5 "$work/slow.log" true 2>&1) && outer_status=0 || outer_status=$?
+check_status "a check that passes makes the outer wait return 0" "$outer_status" 0
+check_empty "a passing outer wait prints nothing" "$outer_success"
+
 sleeping_check() {
   sleep 1
   false

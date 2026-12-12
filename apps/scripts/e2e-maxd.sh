@@ -85,7 +85,11 @@ cleanup() {
     rm -rf "$data_dir"
   fi
 }
-trap cleanup EXIT INT TERM
+# A signal ends the script. With cleanup as the signal's handler the shell
+# went back into the start wait afterwards, which then said "exited before it
+# was ready" about a start that was interrupted (task 475 re-check 2).
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 cd "$repo_root/engine"
 log_file="$data_dir/maxd.log"

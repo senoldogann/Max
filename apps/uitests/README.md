@@ -76,19 +76,20 @@ Mac the first run asks for the owner's password.
 The script builds the engine environment once, before the phases, with
 `uv sync --frozen --compile-bytecode` in `engine/`, and logs how long it
 took. Each phase then starts maxd with `--no-sync`, so no phase builds the
-environment inside its start wait. Both start waits (the script's and the
-phase runner's) are deadlines of 90 s against the clock, not a count of
-sleeps (`MAX_E2E_START_SECONDS` changes them). A start that runs out or
-exits prints the tail of `<data-dir>/maxd.log`; "exited" is said only when
-the process is gone. A cold run therefore pays the build once, not per
-phase.
+environment inside its start wait. Both start waits are deadlines against
+the clock, not a count of sleeps: 90 s for the start script's, and 10 s more
+for the phase runner's (`MAX_E2E_START_SECONDS` changes both). A start that
+runs out or exits prints the tail of `<data-dir>/maxd.log`; "exited" is said
+only when the process is gone. A cold run therefore pays the build once, not
+per phase.
 
 maxd's output goes to `<data-dir>/maxd.log`, and the script prints that log
 into the job log before it removes the data directory, so a failed phase's
 maxd is still readable afterwards. A hand run of `e2e-maxd.sh` without a data
 directory prints the same log when it exits, just before it deletes it. The
-readiness check has a 2 s connect and total timeout, and
-`MAX_E2E_START_SECONDS` must be a whole number of seconds.
+readiness check has a 2 s connect and total timeout. `run-ui-tests.sh`
+refuses a `MAX_E2E_START_SECONDS` that is not a whole number of seconds or
+has a leading zero; a hand run of `e2e-maxd.sh` does not check it.
 
 On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
 `MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in
