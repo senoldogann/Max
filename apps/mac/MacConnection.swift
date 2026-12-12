@@ -31,9 +31,11 @@ enum MacConnection {
     /// Reads the device token and starts the chat, whose first round is also
     /// this connect's one version check: the version, the chat list and the
     /// cached chat's messages load together. A connection failure still
-    /// opens the chat, on its cached history.
+    /// opens the chat, on its cached history. `handover` is what the chat
+    /// being replaced hands over, nil at launch; it prepares the new chat
+    /// before its start.
     @MainActor
-    static func connect() async -> MacConnection {
+    static func connect(handover: ChatSessionHandover?) async -> MacConnection {
         guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
         guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
             preconditionFailure("the engine URL literal is invalid")
@@ -41,7 +43,7 @@ enum MacConnection {
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
-            return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
+            return await connect(client: client, token: token, liveBaseURL: liveBaseURL, handover: handover)
         } catch {
             return .unavailable(localEngineProblem(for: error))
         }
@@ -51,8 +53,13 @@ enum MacConnection {
     /// keeps the chat on its cached history; any other failure, or another
     /// API version, leaves the app unavailable and stops the chat.
     @MainActor
-    private static func connect(client: MaxClient, token: String, liveBaseURL: URL) async -> MacConnection {
+    private static func connect(
+        client: MaxClient, token: String, liveBaseURL: URL, handover: ChatSessionHandover?
+    ) async -> MacConnection {
         let session = chatSession(client: client)
+        if let handover {
+            session.prepare(replacing: handover)
+        }
         let server: VersionOut
         switch await session.start() {
         case .success(let info):

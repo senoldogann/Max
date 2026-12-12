@@ -162,8 +162,13 @@ extension ChatSession {
     /// answer from maxd stops the retries after `reloadAttemptLimit`
     /// attempts and goes live as it is: the roots then replace the session
     /// and its start shows the failure the normal way.
-    /// Returns false when the return is abandoned and nothing changed.
+    /// Only one return runs at a time: a second one while the first is
+    /// still leaving a chat waits for the next poll. Returns false when the
+    /// return is abandoned and nothing changed.
     private func returnLive() async -> Bool {
+        guard !isReturningLive else { return false }
+        isReturningLive = true
+        defer { isReturningLive = false }
         let reload = await reloadAfterReconnect()
         switch reload {
         case .abandoned:

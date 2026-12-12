@@ -35,13 +35,15 @@ extension ChatSession {
         dropPendingPosts(conversationID: id)
     }
 
-    /// A chat is gone on maxd.
+    /// A chat is gone on maxd. A discarded session does nothing: the live
+    /// session that replaced it owns the journal and the screen.
     ///
     /// - The drawer of this device is deleting it: the drawer's own path.
     /// - It had unsent text: that text, oldest first, goes into the message
-    ///   field after the draft already there, and a new chat opens, so text
-    ///   written for the deleted chat is never sent into another one by
-    ///   reflex. The notice says where the text is.
+    ///   field after the draft already there, its journal entries stay
+    ///   marked recovered, and a new chat opens, so text written for the
+    ///   deleted chat is never sent into another one by reflex. The notice
+    ///   says where the text is, and whether the deleted chat was open.
     /// - It is the chat being opened while another one is open: that one
     ///   stays, with the notice.
     /// - It is the open chat, or the one opening with none open: the
@@ -49,24 +51,24 @@ extension ChatSession {
     ///   the notice.
     /// - A chat the owner already left only leaves the cache and the queue.
     func leaveDeletedChat(id: String) async {
+        guard !isDiscarded else { return }
         if conversationsDeletedHere.contains(id) {
             await conversationWasDeleted(id: id)
             return
         }
-        if let unsent = unsentText(of: id, posts: posts, underReview: retryPost) {
-            restoreDraft(draftAppending(unsent, to: draft), dictated: false)
-            forgetDeletedConversation(id: id)
-            notice = .chatDeletedElsewhereWithUnsentText
+        let wasOpen = (selectingConversationID ?? conversationID) == id
+        if recoverUnsentText(of: id) {
+            forgetCachedConversation(id: id)
+            notice = wasOpen ? .chatDeletedElsewhereWithUnsentText : .writtenChatDeletedElsewhere
             startNewConversation()
             return
         }
-        let isOpening = selectingConversationID == id
-        if isOpening, let open = conversationID, open != id {
+        if selectingConversationID == id, let open = conversationID, open != id {
             forgetDeletedConversation(id: id)
             notice = .chatDeletedElsewhere
             return
         }
-        if (selectingConversationID ?? conversationID) == id {
+        if wasOpen {
             notice = .chatDeletedElsewhere
         }
         await conversationWasDeleted(id: id)
@@ -88,22 +90,4 @@ extension ChatSession {
             return true
         }
     }
-}
-
-/// The text of one chat's unsent messages, oldest first, separated by a
-/// blank line; nil when there is none. The message under review is left
-/// out: its text is in the draft already.
-func unsentText(
-    of conversationID: String, posts: [PendingChatSend], underReview: PendingChatSend?
-) -> String? {
-    let texts = posts
-        .filter { $0.conversationID == conversationID && $0.id != underReview?.id }
-        .sorted { $0.date < $1.date }
-        .map(\.text)
-    return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
-}
-
-/// The draft with recovered text after it, a blank line between them.
-func draftAppending(_ text: String, to draft: String) -> String {
-    draft.isEmpty ? text : draft + "\n\n" + text
 }

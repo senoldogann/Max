@@ -225,6 +225,53 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
         try await assertCache(store, holds: "B", texts: ["from B"], after: session)
     }
 
+    /// The reply stream of a run in A answers 404 "run not found" because
+    /// A was deleted with it: the chat's own load confirms the deletion and
+    /// the chat is left (review round 2, item 4).
+    func testARunEventsNotFoundLeavesAChatThatIsGone() async throws {
+        let (session, _) = try makeSession()
+        try await openRunningAnsweringNotFound(session)
+        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        try await held("GET /v1/conversations").answer("[]")
+        await until("A was left") { session.openConversationID == nil && session.replyTask == nil }
+
+        XCTAssertEqual(session.notice, .chatDeletedElsewhere)
+    }
+
+    /// The same 404 for a run of a chat that still exists: the load answers,
+    /// and the chat stays (review round 2, item 4).
+    func testARunEventsNotFoundKeepsAChatThatStillExists() async throws {
+        let (session, _) = try makeSession()
+        try await openRunningAnsweringNotFound(session)
+        try await held("GET /v1/conversations/A/messages").answer(messagesJSON("A", text: "from A"))
+        await until("the reply ended") { session.replyTask == nil }
+
+        XCTAssertEqual(session.openConversationID, "A")
+        XCTAssertNil(session.notice)
+        XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
+    }
+
+    /// A second return starts while the first is still leaving the gone
+    /// chat: it does nothing, so A is loaded once and the notice set once
+    /// (review round 2, item 8).
+    func testASecondReturnWhileTheFirstIsLeavingDoesNothing() async throws {
+        let (session, _) = try makeSession()
+        try await open(session, "A")
+        await loseConnection(session)
+        let first = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
+        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        let list = try await held("GET /v1/conversations")
+
+        let second = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
+        await settle(second, "the second return ended")
+        XCTAssertFalse(requests.hasArrived("GET /v1/conversations/A/messages"), "A was loaded twice")
+
+        list.answer("[]")
+        await settle(first, "the first return ended")
+        XCTAssertEqual(session.notice, .chatDeletedElsewhere)
+        assertLive(session)
+    }
+
     // MARK: - Helpers
 
     /// Three reloads that fail with this answer, then live with the chat
@@ -248,5 +295,19 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
         await session.applyConnectionSignal(.reachable, error: nil, saveCache: true)
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations/A/messages"), "A was loaded a fourth time")
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
+    }
+
+    /// Opens A with a reply running, and answers its event stream with
+    /// maxd's 404 for a run it does not have.
+    private func openRunningAnsweringNotFound(_ session: ChatSession) async throws {
+        let opening = Task { await session.open(conversationID: "A") }
+        try await answerMode("A")
+        try await held("GET /v1/conversations/A/messages").answer(
+            HeldEngine.runningMessagesJSON(
+                conversationID: "A", text: "from A", hexID: String(repeating: "a", count: 32), runID: "run-a"
+            )
+        )
+        await opening.value
+        try await held("GET /v1/runs/run-a/events").answer(status: 404, body: #"{"detail":"run not found"}"#)
     }
 }

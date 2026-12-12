@@ -5,12 +5,16 @@ struct PendingChatSend: Codable, Equatable, Sendable {
         case waiting
         case postedWithID
         case review
+        /// The chat was deleted on another device: the text went back to
+        /// the composer, and the entry stays only so the text survives
+        /// until the owner sends it or empties the composer. Never posted.
+        case recovered
 
         func mayPost(queueSupported: Bool) -> Bool {
             switch self {
             case .waiting: true
             case .postedWithID: queueSupported
-            case .review: false
+            case .review, .recovered: false
             }
         }
     }

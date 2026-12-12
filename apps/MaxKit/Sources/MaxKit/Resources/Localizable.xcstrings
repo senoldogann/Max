@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazdığın bir sohbet başka bir cihazda silindi. Gönderilmemiş metnin bu yeni sohbetin mesaj alanında."
+          }
+        }
+      }
+    },
     "Action" : {
       "localizations" : {
         "en" : {

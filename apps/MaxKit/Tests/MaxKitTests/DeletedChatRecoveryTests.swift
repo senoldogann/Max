@@ -12,11 +12,13 @@ import XCTest
 final class DeletedChatRecoveryTests: DeletedChatTestCase {
 
     /// Two queued messages of A, oldest first, land in the composer of a
-    /// new chat; the journal and A's cache are empty, and no chat list loads.
+    /// new chat; A's cache is empty, no chat list loads, and the journal
+    /// keeps both, marked recovered, so the text survives the app being
+    /// killed (review round 2, item 2); none of them is ever posted.
     func testQueuedMessagesOfAGoneChatComeBackInANewChat() async throws {
         let (session, store) = try makeSession()
         try await open(session, "A")
-        let journal = try addUnsentMessages(["first", "second"], to: session, in: "A")
+        let journal = try await addUnsentMessages(["first", "second"], to: session, in: "A")
         await loseConnection(session)
 
         let reload = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
@@ -28,8 +30,9 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
         XCTAssertEqual(session.draft, "first\n\nsecond")
         XCTAssertFalse(session.draftIsDictated)
         XCTAssertEqual(session.notice, .chatDeletedElsewhereWithUnsentText)
-        XCTAssertTrue(session.posts.isEmpty)
-        XCTAssertTrue(try journal.load().isEmpty)
+        XCTAssertFalse(session.posts.contains { $0.phase.mayPost(queueSupported: true) })
+        XCTAssertEqual(try journal.load().map(\.text), ["first", "second"])
+        XCTAssertEqual(try journal.load().map(\.phase), [.recovered, .recovered])
         XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
         assertLive(session)
         await session.cacheWrite?.value
@@ -41,7 +44,7 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
     func testRecoveredTextFollowsTheDraftAlreadyThere() async throws {
         let (session, _) = try makeSession()
         try await open(session, "A")
-        _ = try addUnsentMessages(["unsent"], to: session, in: "A")
+        _ = try await addUnsentMessages(["unsent"], to: session, in: "A")
         await loseConnection(session)
         session.setDraft("typing")
 
@@ -79,7 +82,7 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
         XCTAssertTrue(session.transcript.messages.isEmpty)
         XCTAssertFalse(session.transcript.messages.contains { $0.needsSendReview })
         XCTAssertNil(session.transcript.failure)
-        XCTAssertTrue(session.posts.isEmpty)
+        XCTAssertFalse(session.posts.contains { $0.phase.mayPost(queueSupported: true) })
         XCTAssertNil(session.retryPost)
         XCTAssertEqual(session.notice, .chatDeletedElsewhereWithUnsentText)
         assertLive(session)
@@ -92,7 +95,7 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
     func testADrawerDeleteStillDropsUnsentMessages() async throws {
         let (session, _) = try makeSession()
         try await open(session, "A")
-        let journal = try addUnsentMessages(["unsent"], to: session, in: "A")
+        let journal = try await addUnsentMessages(["unsent"], to: session, in: "A")
 
         let deleting = Task { await session.conversationWasDeleted(id: "A") }
         try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("B"))]")
@@ -113,7 +116,7 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
     func testANotFoundForAChatThisDeviceIsDeletingShowsNoNotice() async throws {
         let (session, _) = try makeSession()
         try await open(session, "A")
-        let journal = try addUnsentMessages(["unsent"], to: session, in: "A")
+        let journal = try await addUnsentMessages(["unsent"], to: session, in: "A")
         await loseConnection(session)
         session.deletionStarted(id: "A")
 
@@ -147,5 +150,84 @@ final class DeletedChatRecoveryTests: DeletedChatTestCase {
         await reload.value
 
         XCTAssertEqual(session.notice, .chatDeletedElsewhere)
+    }
+
+    /// Only a message that failed to send, back in the composer for
+    /// review, when the chat is found gone: it is unsent text too. A new
+    /// chat opens with the text once and the recovery notice, and the
+    /// journal keeps it (review round 2, item 3).
+    func testAFailedMessageAloneIsRecoveredOnce() async throws {
+        let (session, _) = try makeSession()
+        try await failOneSend(session, text: "hi")
+        XCTAssertEqual(session.draft, "hi")
+
+        await loseConnection(session)
+        try await reconnectFindingAGone(session)
+
+        XCTAssertNil(session.openConversationID)
+        XCTAssertEqual(session.draft, "hi")
+        XCTAssertNil(session.retryPost)
+        XCTAssertEqual(session.notice, .chatDeletedElsewhereWithUnsentText)
+        XCTAssertEqual(try XCTUnwrap(session.pendingStore).load().map(\.phase), [.recovered])
+        XCTAssertFalse(requests.hasArrived("GET /v1/conversations"), "the chats were listed")
+    }
+
+    /// The owner rewrote the failed message in the composer before the
+    /// chat was found gone: the original text, no longer in the draft, is
+    /// appended after the rewrite, never lost (review round 2, item 3).
+    func testAFailedMessageEditedInTheComposerIsAppended() async throws {
+        let (session, _) = try makeSession()
+        try await failOneSend(session, text: "hi")
+        session.setDraft("hello there")
+
+        await loseConnection(session)
+        try await reconnectFindingAGone(session)
+
+        XCTAssertNil(session.openConversationID)
+        XCTAssertEqual(session.draft, "hello there\n\nhi")
+        XCTAssertEqual(session.notice, .chatDeletedElsewhereWithUnsentText)
+    }
+
+    /// A queued message of X, a chat the owner is not in, answers 404: the
+    /// owner lands in a new chat with the text, and the notice says it was
+    /// a chat they wrote in, not the one on screen (review round 2, item 6).
+    func testUnsentTextOfAChatThatIsNotOpenSaysWhichChatWasDeleted() async throws {
+        let (session, _) = try makeSession()
+        try await open(session, "A")
+        await session.loadPendingPosts()
+        let post = PendingChatSend(
+            id: UUID(), conversationID: "X", text: "for X", date: .now,
+            spokenLanguage: nil, dictated: false, phase: .waiting
+        )
+        try XCTUnwrap(session.pendingStore).save(post)
+        session.posts.append(post)
+        session.engineHasQueue = true
+
+        session.setForegroundActive(true)
+        try await held("PUT /v1/conversations/X/messages/\(post.id.uuidString)")
+            .answer(status: 404, body: notFound)
+        await until("X left and the send ended") {
+            session.openConversationID == nil && session.postTask == nil
+        }
+
+        XCTAssertEqual(session.draft, "for X")
+        XCTAssertEqual(session.notice, .writtenChatDeletedElsewhere)
+    }
+
+    // MARK: - Helpers
+
+    /// Opens A and sends one message that maxd refuses with a 500: it waits
+    /// for review in the composer.
+    private func failOneSend(_ session: ChatSession, text: String) async throws {
+        try await open(session, "A")
+        session.engineHasQueue = true
+        session.setDraft(text)
+        await session.send(spoken: false, language: "en")
+        let post = try XCTUnwrap(session.posts.first)
+        session.setForegroundActive(true)
+        try await held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+            .answer(status: 500, body: #"{"detail":"boom"}"#)
+        await until("the send failed") { session.postTask == nil && session.retryPost != nil }
+        session.setForegroundActive(false)
     }
 }

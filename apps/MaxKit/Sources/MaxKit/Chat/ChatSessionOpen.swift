@@ -30,14 +30,16 @@ extension ChatSession {
         let ticket = beginSelection()
         isLoading = true
         defer { endLoading(ticket) }
-        let cache = await readChatCache()
+        await loadPendingPosts()
+        let startsNew = takeStartOnNewConversation() || recoverUnheldText()
+        // A new chat paints and opens nothing cached.
+        let cache = startsNew ? LoadedChatCache(load: .none, messages: nil) : await readChatCache()
         if applies(ticket) {
             paintCachedHistory(cache)
         }
-        await loadPendingPosts()
-        let round = await fetchChatStart(
-            cachedConversationID: cache.load.conversationID, calls: .live(client)
-        )
+        let round = startsNew
+            ? await fetchNewChatStart(calls: .live(client))
+            : await fetchChatStart(cachedConversationID: cache.load.conversationID, calls: .live(client))
         if case .success(let info) = round.server {
             guard updateSide(compatibility(server: info, client: .current)) == nil else {
                 return round.server
@@ -77,6 +79,7 @@ extension ChatSession {
         case .live(let messages):
             detachReply()
             conversationID = opened?.id
+            landedOnNewConversation = opened == nil
             transcript = .idle(messages: messages)
             restorePendingBubbles()
             approvalMode = opened?.approvalMode
@@ -160,6 +163,7 @@ extension ChatSession {
         detachReply()
         stopSpeaking()
         conversationID = id
+        landedOnNewConversation = false
         approvalMode = fetched.opened.approvalMode
         approvalModeError = nil
         transcript = .idle(messages: messages)
@@ -217,6 +221,13 @@ extension ChatSession {
         } else {
             startNewConversation()
         }
+    }
+
+    /// Whether a replaced session asked this start to open a new chat;
+    /// the request holds for one start.
+    private func takeStartOnNewConversation() -> Bool {
+        defer { startsOnNewConversation = false }
+        return startsOnNewConversation
     }
 
     /// Shows the cached history while the first start refreshes it. Only a

@@ -56,6 +56,14 @@ func isConversationNotFound(_ body: String) -> Bool {
     return answer.detail == conversationNotFoundDetail
 }
 
+/// Whether the answer was a 404 of any kind: from maxd, with any detail,
+/// or from something in front of it. Only where a 404 leads to a load that
+/// confirms the deletion with maxd's own answer; see `leaveChatIfGone`.
+func isNotFoundAnswer(_ error: any Error) -> Bool {
+    guard let clientError = error as? MaxClientError, case .http(404, _) = clientError else { return false }
+    return true
+}
+
 /// Whether maxd answered 503 because it is shutting down.
 func isEngineStopping(_ error: Error) -> Bool {
     guard let clientError = error as? MaxClientError, case .http(503, _) = clientError else { return false }
@@ -86,6 +94,9 @@ public enum ChatSessionNotice: Equatable, Sendable {
     /// The same, and what the owner had not sent yet in that chat is back
     /// in the message field of a new chat.
     case chatDeletedElsewhereWithUnsentText
+    /// A chat that was not open, but still had unsent text, was deleted on
+    /// another device; the text is in the message field of a new chat.
+    case writtenChatDeletedElsewhere
 
     /// The sentence the notice shows, in the current locale.
     public var text: String {
@@ -95,6 +106,11 @@ public enum ChatSessionNotice: Equatable, Sendable {
         case .chatDeletedElsewhereWithUnsentText:
             String(
                 localized: "This chat was deleted on another device. Your unsent text is in the message field.",
+                bundle: .module
+            )
+        case .writtenChatDeletedElsewhere:
+            String(
+                localized: "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field.",
                 bundle: .module
             )
         }

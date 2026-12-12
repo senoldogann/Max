@@ -29,7 +29,7 @@ extension ChatSession {
         guard !text.isEmpty, !isReadOnly else { return }
         let conversationID: String
         do {
-            guard let ensured = try await ensureConversationID() else { return }
+            guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
             conversationID = ensured
         } catch {
             if isConnectionError(error) {
@@ -40,7 +40,9 @@ extension ChatSession {
             return
         }
         await loadPendingPosts()
-        guard self.conversationID == conversationID,
+        // A session the root replaced meanwhile sends nothing: the text is
+        // still in the draft it handed over.
+        guard !isDiscarded, self.conversationID == conversationID,
               draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, !isReadOnly
         else { return }
         guard loadedPendingPosts else {
@@ -60,6 +62,8 @@ extension ChatSession {
             transcript.failure = pendingSaveError()
             return
         }
+        // The recovered text this draft held now lives in the new post.
+        acknowledgeRecoveredDraft()
         if let retry {
             if retry.id != post.id { acknowledgePending(retry.id) }
             posts.removeAll { $0.id == retry.id }
@@ -73,7 +77,7 @@ extension ChatSession {
     }
 
     func restorePendingBubbles() {
-        for post in posts where post.conversationID == conversationID {
+        for post in posts where post.conversationID == conversationID && post.phase != .recovered {
             if transcript.messages.contains(where: { $0.id == post.id && $0.runID != nil }) {
                 acknowledgePending(post.id)
                 continue
@@ -88,9 +92,10 @@ extension ChatSession {
     }
 
     /// Drops the deleted chat's unaccepted sends, journal included, so the
-    /// queue never posts into a conversation maxd no longer has.
+    /// queue never posts into a conversation maxd no longer has. Text
+    /// already recovered into the composer stays until the owner is done.
     func dropPendingPosts(conversationID id: String) {
-        for post in posts where post.conversationID == id {
+        for post in posts where post.conversationID == id && post.phase != .recovered {
             acknowledgePending(post.id)
         }
         if retryPost?.conversationID == id {
@@ -155,7 +160,9 @@ extension ChatSession {
             return
         }
         acknowledgePending(post.id)
-        guard conversationID == post.conversationID else { return }
+        // A discarded session leaves the screen and the shared cache to
+        // the live one.
+        guard !isDiscarded, conversationID == post.conversationID else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
             transcript.messages[index].runID = accepted.runID
@@ -180,27 +187,7 @@ extension ChatSession {
         writeCache()
     }
 
-    /// A post maxd did not accept. Into a chat maxd no longer has, the chat
-    /// is left as a deleted one, and this message, still in the queue,
-    /// comes back to the composer with the rest of that chat's unsent
-    /// text. Otherwise the message waits for review and the draft offers
-    /// it again.
-    private func postFailed(_ post: PendingChatSend, attempt: PendingChatSend, error: any Error) async {
-        if chatLoadFailure(for: error) == .gone {
-            await leaveDeletedChat(id: post.conversationID)
-            return
-        }
-        deferPendingForReview(attempt)
-        if conversationID == post.conversationID, draft.isEmpty {
-            restoreDraft(post.text, dictated: post.dictated)
-            retryPost = post
-        }
-        if isConnectionError(error) || isEngineStopping(error) {
-            await applyConnectionSignal(.unreachable, error: error, saveCache: false)
-        }
-    }
-
-    private func acknowledgePending(_ id: UUID) {
+    func acknowledgePending(_ id: UUID) {
         posts.removeAll { $0.id == id }
         do {
             try pendingStore?.acknowledge(id)
@@ -209,7 +196,7 @@ extension ChatSession {
         }
     }
 
-    private func deferPendingForReview(_ post: PendingChatSend) {
+    func deferPendingForReview(_ post: PendingChatSend) {
         var held = post
         held.phase = .review
         do {
@@ -230,7 +217,7 @@ extension ChatSession {
         transcript.messages[index].needsSendReview = true
     }
 
-    private func updatePending(_ post: PendingChatSend) {
+    func updatePending(_ post: PendingChatSend) {
         if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }
     }
 
@@ -297,8 +284,9 @@ extension ChatSession {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else {
                 transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
-                // A run maxd no longer has may have gone with its chat.
-                if chatLoadFailure(for: error) == .gone,
+                // A run maxd no longer has may have gone with its chat: any
+                // 404 here asks the chat's own load, which knows.
+                if isNotFoundAnswer(error),
                     await leaveChatIfGone(id: id, generation: generation)
                 {
                     return

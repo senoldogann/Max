@@ -92,6 +92,19 @@ public final class ChatSession {
     /// them is this device's own delete, so it shows no notice and keeps
     /// nothing of the chat.
     var conversationsDeletedHere: Set<String> = []
+    /// Journal entries recovered from a chat deleted on another device
+    /// whose text the draft holds: acknowledged once the owner sends the
+    /// draft or empties the composer, and handed to a replacing session.
+    var draftRecoveredIDs: Set<UUID> = []
+    /// The owner is on a new chat with no conversation yet, chosen or
+    /// landed on; see `handover()`.
+    var landedOnNewConversation = false
+    /// Set by `prepare(replacing:)`: the next start opens a new chat
+    /// instead of the newest one. The start clears it.
+    var startsOnNewConversation = false
+    /// A return from a lost engine is running; a second one waits for the
+    /// next poll instead of loading the chat again.
+    var isReturningLive = false
     var replyTask: Task<Void, Never>?
     var replyGeneration = UUID()
     var postTask: Task<Void, Never>?
@@ -183,6 +196,7 @@ public final class ChatSession {
         detachReply()
         stopSpeaking()
         conversationID = nil
+        landedOnNewConversation = true
         approvalMode = nil
         approvalModeError = nil
         transcript = .idle(messages: [])
@@ -202,6 +216,10 @@ public final class ChatSession {
         draft = newValue
         if newValue != lastDictatedDraft {
             draftIsDictated = false
+        }
+        if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // The owner emptied the composer: recovered text goes with it.
+            acknowledgeRecoveredDraft()
         }
     }
 
