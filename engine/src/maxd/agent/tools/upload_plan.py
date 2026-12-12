@@ -50,6 +50,10 @@ class NamedFile:
     #: Bytes at resolve time; the card shows it, and the re-plan after the gate
     #: refuses a file whose size moved. The read after the gate enforces the cap.
     size: int
+    #: The file's identity at resolve time: a same-size file swapped in
+    #: before the read is a different inode and is refused (task 327 round 4).
+    device: int
+    inode: int
 
 
 @dataclass(frozen=True, slots=True)

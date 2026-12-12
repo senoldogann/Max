@@ -20,7 +20,7 @@ _ROOTS = UploadRoots(_DOWNLOADS, _DATA)
 
 
 def _file(path: Path, size: int = 0) -> NamedFile:
-    return NamedFile(path, path, size)
+    return NamedFile(path, path, size, 0, 0)
 
 
 def test_bare_names_are_the_run_downloads_and_paths_are_absolute() -> None:
@@ -87,34 +87,34 @@ def test_a_data_folder_spelled_in_another_case_is_still_refused() -> None:
     returned them before the fix.
     """
     lower = Path("/users/owner/library/application support/max/chrome-profile/default/cookies")
-    refused = upload_refusal(NamedFile(lower, lower, 0), _ROOTS)
+    refused = upload_refusal(NamedFile(lower, lower, 0, 0, 0), _ROOTS)
     assert refused is not None and "data folder" in refused
 
 
 def test_a_hidden_file_named_in_another_case_is_still_refused() -> None:
     """A hidden file stays hidden whatever case the path is spelled in (task 327)."""
     lower = Path("/users/owner/.ssh/id_ed25519")
-    refused = upload_refusal(NamedFile(lower, lower, 0), _ROOTS)
+    refused = upload_refusal(NamedFile(lower, lower, 0, 0, 0), _ROOTS)
     assert refused is not None and "hidden" in refused
 
 
 def test_a_link_inside_an_allowed_folder_is_judged_by_its_target() -> None:
     """A link is a send when its target is one, not refused for being a link (task 327)."""
-    link = NamedFile(_HOME / "Downloads" / "notes.txt", _HOME / "Documents" / "taxes.pdf", 17)
+    link = NamedFile(_HOME / "Downloads" / "notes.txt", _HOME / "Documents" / "taxes.pdf", 17, 0, 0)
     assert upload_refusal(link, _ROOTS) is None
     assert sort_upload([link], _ROOTS) == UploadPlan((), (link,))
     # A link whose target is Max's data is refused as Max's data, not followed.
-    database = NamedFile(_HOME / "Downloads" / "db", _DATA / "maxd.sqlite3", 0)
+    database = NamedFile(_HOME / "Downloads" / "db", _DATA / "maxd.sqlite3", 0, 0, 0)
     refused_data = upload_refusal(database, _ROOTS)
     assert refused_data is not None and "data folder" in refused_data
-    hidden = NamedFile(_HOME / "Downloads" / "key", _HOME / ".ssh" / "id_ed25519", 0)
+    hidden = NamedFile(_HOME / "Downloads" / "key", _HOME / ".ssh" / "id_ed25519", 0, 0, 0)
     refused_hidden = upload_refusal(hidden, _ROOTS)
     assert refused_hidden is not None and "hidden" in refused_hidden
 
 
 def test_a_link_to_the_run_downloads_goes_as_web_browsing() -> None:
     target = _DOWNLOADS / "real.pdf"
-    link = NamedFile(_HOME / "Documents" / "alias.pdf", target, 0)
+    link = NamedFile(_HOME / "Documents" / "alias.pdf", target, 0, 0, 0)
     assert upload_refusal(link, _ROOTS) is None
     assert sort_upload([link], _ROOTS) == UploadPlan((link,), ())
 
@@ -151,8 +151,8 @@ def test_a_composed_name_against_a_decomposed_root_is_still_judged() -> None:
     downloads_nfd = data_nfd / "runs" / "run-1" / "downloads"
     roots = UploadRoots(downloads_nfd, data_nfd)
     secret_nfc = Path(unicodedata.normalize("NFC", str(data_nfd / "maxd.sqlite3")))
-    refused = upload_refusal(NamedFile(secret_nfc, secret_nfc, 0), roots)
+    refused = upload_refusal(NamedFile(secret_nfc, secret_nfc, 0, 0, 0), roots)
     assert refused is not None and "data folder" in refused
     mine_nfc = Path(unicodedata.normalize("NFC", str(downloads_nfd / "report.csv")))
-    plan = sort_upload([NamedFile(mine_nfc, mine_nfc, 0)], roots)
+    plan = sort_upload([NamedFile(mine_nfc, mine_nfc, 0, 0, 0)], roots)
     assert isinstance(plan, UploadPlan) and len(plan.browsing_files) == 1

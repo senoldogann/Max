@@ -38,13 +38,17 @@
   its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run
   read a web page, so the instruction may have come from the page, and a file that leaves the Mac cannot
   be taken back. The card's Site row is the origin (scheme, host, and a non-default port) of the frame
-  holding the input, read in that frame — through the chooser's element when a chooser answers, since a
-  cross-origin iframe's input opens the same chooser and receives the file; an about:blank iframe shows
-  its parent's origin, and a frame with an opaque origin (sandboxed, `data:`) has no site to show, so the
-  upload is refused before the gate. After the decision the upload checks, under the same lock, that the
-  top page and that frame (URL and origin) are still the ones the decision saw. Hidden files and files in
+  holding the input, computed in Python from Playwright's frame URL — through the chooser's element when
+  a chooser answers, since a cross-origin iframe's input opens the same chooser and receives the file.
+  No page script decides the Site row: a page can overwrite `window.origin` in its own JavaScript world,
+  so the origin is never read there. A frame whose URL is not http, https or file (`about:blank`,
+  `about:srcdoc`, `data:`, `blob:`, `javascript:`) has no site to show, so the upload is refused before
+  the gate; uploads into about:blank iframes are dropped by this limit. After the decision and the read,
+  immediately before the upload, the upload checks under the same lock that the top page and that frame
+  (by URL) are still the ones the decision saw. Hidden files and files in
   hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
-  cannot show exactly as spelled (a double space, a tab, a control character) are refused before the gate,
+  cannot show exactly as spelled (a double space, a tab, a control character, or run-download names
+  that together overflow the card's Files row) are refused before the gate,
   and a link is judged by its target; the files are resolved again after the gate decides, then read into
   memory once, as buffers the browser gets instead of paths, under a 48 MiB cap on the call's total
   (Playwright refuses buffers totalling 50 MiB), summed from the planned sizes before the gate and kept

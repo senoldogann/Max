@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from playwright.async_api import FilePayload
 
+from maxd.agent.tools import upload_read as upload_read_mod
 from maxd.agent.tools.upload_plan import NamedFile, UploadPlan
 from maxd.agent.tools.upload_read import (
     MAX_UPLOAD_TOTAL_BYTES,
@@ -30,19 +31,23 @@ from support.waits import HANG_GUARD_SECONDS
 
 
 def _named(path: Path) -> NamedFile:
-    return NamedFile(path, path, path.stat().st_size)
+    info = path.stat()
+    return NamedFile(path, path, info.st_size, info.st_dev, info.st_ino)
 
 
 def test_a_small_file_reads_whole(tmp_path: Path) -> None:
     file = tmp_path / "notes.txt"
     file.write_bytes(b"owner's own notes")
-    assert read_upload(file, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES) == b"owner's own notes"
+    assert (
+        read_upload(_named(file), MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+        == b"owner's own notes"
+    )
 
 
 def test_a_file_over_the_cap_is_refused_naming_the_limit(tmp_path: Path) -> None:
     file = tmp_path / "big.bin"
     file.write_bytes(b"x" * 20)
-    refused = read_upload(file, 10, 10)
+    refused = read_upload(_named(file), 10, 10)
     assert isinstance(refused, str) and "larger than 10 bytes" in refused
 
 
@@ -51,17 +56,20 @@ def test_a_link_is_not_followed_at_the_read(tmp_path: Path) -> None:
     target.write_text("real")
     link = tmp_path / "alias.txt"
     link.symlink_to(target)
-    refused = read_upload(link, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    refused = read_upload(_named(link), MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
     assert isinstance(refused, str) and "cannot read" in refused
 
 
 def test_a_folder_is_not_a_file(tmp_path: Path) -> None:
-    refused = read_upload(tmp_path, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    refused = read_upload(_named(tmp_path), MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
     assert isinstance(refused, str) and "no file" in refused
 
 
 def test_a_missing_file_is_not_read(tmp_path: Path) -> None:
-    refused = read_upload(tmp_path / "gone.txt", MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    gone = tmp_path / "gone.txt"
+    refused = read_upload(
+        NamedFile(gone, gone, 0, 0, 0), MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES
+    )
     assert isinstance(refused, str) and "cannot read" in refused
 
 
@@ -72,7 +80,7 @@ def test_a_fifo_is_refused_at_once_instead_of_blocking(tmp_path: Path) -> None:
     and the on-disk spelling."""
     fifo = tmp_path / "pipe"
     os.mkfifo(fifo)
-    refused = read_upload(fifo, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    refused = read_upload(_named(fifo), MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
     assert isinstance(refused, str) and "no file" in refused
     with pytest.raises(OSError, match="not a regular file"):
         on_disk_path(fifo)
@@ -101,7 +109,8 @@ def test_the_cap_is_on_the_total_of_the_call(tmp_path: Path) -> None:
     refused = read_payloads([_named(one), _named(two)], 10)
     assert isinstance(refused, str) and "together are larger than 10 bytes" in refused
     # A file that grows after the plan is caught by the running total.
-    grown = NamedFile(two, two, 4)
+    grown_info = two.stat()
+    grown = NamedFile(two, two, 4, grown_info.st_dev, grown_info.st_ino)
     refused_grown = read_payloads([_named(one), grown], 10)
     assert isinstance(refused_grown, str) and "together are larger than 10 bytes" in refused_grown
 
@@ -178,3 +187,60 @@ def test_a_held_read_times_out_and_the_loop_keeps_serving(
     assert len(records) == 2
     assert all(getattr(r, "error", None) == "TimeoutError" for r in records)
     assert str(notes) not in caplog.text
+
+
+def test_a_same_size_file_swapped_after_the_plan_is_refused(tmp_path: Path) -> None:
+    """The bug (task 327 round 4): read_upload reopened the file by path,
+    so a same-size file swapped in between the re-plan and the read was
+    sent instead of the file that was checked. The plan keeps the file's
+    device and inode and the read compares them after the open."""
+    notes = tmp_path / "notes.txt"
+    notes.write_bytes(b"owner's own notes")
+    planned = _named(notes)
+    swapped = tmp_path / "swapped.txt"
+    swapped.write_bytes(b"someone else's xx")
+    assert swapped.stat().st_size == notes.stat().st_size
+    os.replace(swapped, notes)
+    refused = read_payloads([planned], MAX_UPLOAD_TOTAL_BYTES)
+    assert isinstance(refused, str) and "changed" in refused
+
+
+def test_a_held_plan_times_out_and_the_loop_keeps_serving(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The held-reader test covers only the read (task 327 round 4): a
+    plan() call held the same way (a macOS privacy dialog inside the
+    check) must also time out off the loop while the loop keeps serving,
+    and a call queued behind it times out the same way."""
+    held = threading.Event()
+    started = threading.Event()
+
+    def held_name_files(entries: Sequence[str], downloads: Path, home: Path) -> tuple[Path, ...]:
+        started.set()
+        held.wait(HANG_GUARD_SECONDS)
+        return (downloads / entries[0],)
+
+    monkeypatch.setattr(upload_read_mod, "name_files", held_name_files)
+    adapter = UploadFiles(tmp_path, tmp_path / "data", 1024, 0.05, 5.0, read_payloads)
+
+    async def run() -> None:
+        served = asyncio.Event()
+
+        async def other() -> None:
+            served.set()
+
+        first = asyncio.create_task(adapter.plan(["notes.txt"], tmp_path / "downloads"))
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while not started.is_set():
+                await asyncio.sleep(0.001)
+        second = asyncio.create_task(adapter.plan(["notes.txt"], tmp_path / "downloads"))
+        await asyncio.wait_for(other(), HANG_GUARD_SECONDS)
+        assert served.is_set() and not held.is_set()
+        assert await asyncio.wait_for(first, HANG_GUARD_SECONDS) == TIMED_OUT
+        assert await asyncio.wait_for(second, HANG_GUARD_SECONDS) == TIMED_OUT
+        held.set()
+
+    try:
+        asyncio.run(run())
+    finally:
+        held.set()

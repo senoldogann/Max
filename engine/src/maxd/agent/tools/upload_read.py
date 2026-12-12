@@ -107,16 +107,19 @@ def _over_total(cap: int) -> str:
     return f"Those files together are larger than {format_size(cap)}; Max cannot upload them."
 
 
-def read_upload(path: Path, allowance: int, cap: int) -> bytes | str:
+def read_upload(file: NamedFile, allowance: int, cap: int) -> bytes | str:
     """The file's bytes, read once from its own inode; or why it cannot go.
 
     The resolved path is stated first and must be a regular file, so a
     FIFO or device swapped in after the checks is refused instead of
-    blocking the open. The open pins the inode, so a swap of the path
-    cannot change what is sent; the size is checked on the open file, and
-    the read never takes more than ``allowance`` bytes of the call's
-    ``cap`` total.
+    blocking the open. The open pins the inode, and the open file's
+    device and inode must be the ones the plan checked, so a same-size
+    file swapped in after the re-plan is refused instead of sent (task
+    327 round 4); the size is checked on the open file, and the read
+    never takes more than ``allowance`` bytes of the call's ``cap``
+    total.
     """
+    path = file.real
     try:
         info = path.stat()
     except OSError:
@@ -135,6 +138,9 @@ def read_upload(path: Path, allowance: int, cap: int) -> bytes | str:
     if not stat.S_ISREG(opened.st_mode):
         os.close(fd)
         return f"There is no file at {path}."
+    if (opened.st_dev, opened.st_ino) != (file.device, file.inode):
+        os.close(fd)
+        return f"The file at {path} changed while Max was checking it; call browser_upload again."
     if opened.st_size > allowance:
         os.close(fd)
         return _over_total(cap)
@@ -160,7 +166,7 @@ def read_payloads(files: Sequence[NamedFile], cap: int) -> list[FilePayload] | s
     payloads: list[FilePayload] = []
     sent = 0
     for file in files:
-        data = read_upload(file.real, cap - sent, cap)
+        data = read_upload(file, cap - sent, cap)
         if isinstance(data, str):
             return data
         sent += len(data)
@@ -192,7 +198,7 @@ def _resolved(named: tuple[Path, ...]) -> list[NamedFile] | str:
             spelled = on_disk_path(real)
         except OSError:
             return f"Max cannot read the file at {path}."
-        files.append(NamedFile(path, spelled, info.st_size))
+        files.append(NamedFile(path, spelled, info.st_size, info.st_dev, info.st_ino))
     return files
 
 

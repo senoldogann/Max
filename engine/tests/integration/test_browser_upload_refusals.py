@@ -13,6 +13,7 @@ from pathlib import Path
 
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.registry import JsonObject
 from maxd.agent.tools.upload_plan import NamedFile
 from maxd.agent.tools.upload_read import UploadFiles, read_payloads
 from support.browser_verify import FORM, make_service, open_page, ref, wait_pending
@@ -68,6 +69,7 @@ def test_a_name_the_card_cannot_show_exactly_is_refused(tmp_path: Path) -> None:
                 odd.write_text("odd")
                 refused = await files.upload(ask_risky, {"files": [str(odd)], "ref": attachment})
                 assert refused.is_error and "cannot show" in refused.text
+                assert "rename or copy" in refused.text
             assert fixture.store.list(["pending"], 10) == []
         finally:
             await service.close()
@@ -194,6 +196,43 @@ def test_two_files_over_the_total_cap_are_refused_together(tmp_path: Path) -> No
             assert refused.is_error and "together are larger than 10 bytes" in refused.text
             assert fixture.store.list(["pending"], 10) == []
             assert "nothing chosen" in (await tools.look(full_auto, {})).text
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_run_download_names_that_together_overflow_the_card_are_refused(
+    tmp_path: Path,
+) -> None:
+    """The bug (task 327 round 4): several run-download names are joined
+    into one Files row that the card cuts at 300 characters, and each
+    name was only checked alone, so the owner could approve a row that
+    hides the last names. The joined row is checked as shown."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = make_service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        full_auto = fixture.run("full_auto")
+        downloads = tmp_path / "runs" / full_auto.run_id / "downloads"
+        downloads.mkdir(parents=True)
+        names = [f"{letter * 80}.txt" for letter in "abcd"]
+        for name in names:
+            (downloads / name).write_text("x")
+        page = tmp_path / "form.html"
+        page.write_text(FORM)
+        try:
+            view = await open_page(service, full_auto, page)
+            arguments: JsonObject = {
+                "files": [name for name in names],
+                "ref": ref(view, "button", "Attachment"),
+            }
+            refused = await files.upload(full_auto, arguments)
+            assert refused.is_error and "cannot show" in refused.text, refused.text
+            assert "rename or copy" in refused.text
+            assert fixture.store.list(["pending"], 10) == []
+            assert "nothing chosen" in await service.view(full_auto.run_id).look()
         finally:
             await service.close()
 
