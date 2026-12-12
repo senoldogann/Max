@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.calendar.adapter import authorization
 from support.gates import FullAutoGate
@@ -36,7 +36,7 @@ pytestmark = [
 
 def test_reads_todays_events_and_open_reminders() -> None:
     tools = CalendarTools.on_this_mac(FullAutoGate()).registry()
-    run = RunContext("calendar-mac-test", "full_auto", None)
+    run = RunContext("calendar-mac-test", "full_auto", None, ConversationTaint(False))
     today = datetime.now().astimezone().date()
     events = asyncio.run(
         tools.call(

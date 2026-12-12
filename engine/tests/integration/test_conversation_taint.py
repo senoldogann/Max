@@ -28,6 +28,7 @@ from maxd.api import create_app
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_limits import RunLimits
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, ToolCall
 from maxd.schedules.scheduler import SystemClock
@@ -172,6 +173,7 @@ def test_a_web_search_in_the_stream_taints_the_conversation(tmp_path: Path) -> N
             limits,
             SystemClock().now,
             None,
+            disabled_keep_awake(),
         )
         chat = ConversationStore(settings.database_path).create_conversation("search")
         taint = ConversationTaintStore(settings.database_path)
