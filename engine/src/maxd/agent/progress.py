@@ -15,8 +15,13 @@ A call that breaks the pattern (a different approach, a success, a changed
 result while polling or scrolling) clears it: every pattern reads only
 the suffix of the history. Scrolling a long page and looking at each new
 screen alternates two calls, but the look's result changes every round,
-so it is progress, not a cycle; at the end of the page, where the same
-scroll keeps returning the same screen, it is a cycle again.
+so it is progress, not a cycle.
+
+Results are compared as the tool returned them. A browser or desktop view
+carries a fresh nonce on every call, so two views are never the identical
+result: for those tools the rules catch a call that keeps failing and a
+streak of failures, and a loop of looks that succeed is left to the run's
+time limit.
 """
 
 import json

@@ -123,3 +123,63 @@ def test_a_stream_that_ends_normally_logs_no_pending_failure(
         events = asyncio.run(scenario())
     assert events == [TextDelta("done")]
     assert caplog.records == []
+
+
+def test_a_provider_failure_reaches_the_caller_and_is_not_logged_as_a_cleanup_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Task 339 round-3 review: a provider error went to the caller and
+    was also logged on the way out as a pending-read failure, so one
+    error was logged twice, the first time under the name of a cleanup
+    failure."""
+
+    async def stream() -> AsyncIterator[StreamEvent]:
+        yield TextDelta("one")
+        raise RuntimeError("provider failed")
+
+    async def scenario() -> list[StreamEvent]:
+        return [
+            event async for event in watched_events(stream(), RunActivity(), _never, _LIMIT_SECONDS)
+        ]
+
+    with (
+        caplog.at_level("WARNING", logger="maxd.api.run_silence"),
+        pytest.raises(RuntimeError, match="provider failed"),
+    ):
+        asyncio.run(scenario())
+    assert caplog.records == []
+
+
+def test_a_cancel_during_the_silence_exit_still_reads_the_pending_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Task 339 round-3 review: a cancellation landing while the exit
+    waited for the pending read left before that read had ended, so the
+    failure it ended with was never retrieved. It is read and logged
+    whenever the read ends."""
+
+    async def scenario() -> list[dict[str, object]]:
+        unretrieved: list[dict[str, object]] = []
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(lambda _loop, context: unretrieved.append(context))
+        stream = _HangingStream(ValueError("provider cleanup failed"))
+        run = asyncio.create_task(_consume(stream))
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await stream.cleanup_started.wait()
+        run.cancel()
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await asyncio.wait({run})
+        assert run.cancelled()
+        # Only now does the cleanup end, with its own failure.
+        stream.release.set()
+        for _ in range(10):
+            await asyncio.sleep(0)
+        del run
+        gc.collect()
+        for _ in range(10):
+            await asyncio.sleep(0)
+        return unretrieved
+
+    with caplog.at_level("WARNING", logger="maxd.api.run_silence"):
+        assert asyncio.run(scenario()) == []
+    assert [record.message for record in caplog.records] == ["silence_watch_pending_failed"]

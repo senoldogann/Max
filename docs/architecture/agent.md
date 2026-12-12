@@ -65,9 +65,12 @@
   reason, kept in the stored detail and the log; the apps word `no_progress`
   from their own catalog, so the reason's tool names stay out of the chat
   bubble, the Activity row and the push. A changed approach, a success, or a
-  changed result while polling clears the pattern: scrolling and looking at
-  each new screen is progress, and only the same scroll returning the same
-  screen at the end of the page is a cycle. Separately, a silence watch
+  changed result while polling clears the pattern, so scrolling and looking
+  at each new screen is progress. Results are compared as returned, and a
+  browser or desktop view carries a fresh nonce on every call: for those
+  tools the watchdog catches a call that keeps failing and a streak of
+  failures, while a loop of looks that succeed ends only at the run's time
+  limit. Separately, a silence watch
   fails a run after 600 seconds with no provider output and no tool working
   (`timed_out`, with a `timed_out_silent` error detail so the apps word it
   apart from a wall-clock timeout); approval waits never count toward it.

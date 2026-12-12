@@ -5,7 +5,7 @@ history. A nudge or an ask is appended to that result, so the next thing
 the model reads carries it. A stop marks the run: the result becomes an
 error carrying the reason, later tool calls are refused without running,
 and the run's stream ends with the reason as its terminal error (see
-``run_execute``), which is what Activity shows.
+``run_execute``). The apps show their own ``no_progress`` line in its place.
 """
 
 from dataclasses import replace

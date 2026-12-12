@@ -51,32 +51,44 @@ async def watched_events(
                     silent_for += elapsed
                     if silent_for >= limit_seconds:
                         raise SilenceTimeout
+            # The read is over: what it ended with goes to the caller, so
+            # the exit below has nothing left of it to cancel or to log.
+            finished, pending = pending, None
             try:
-                event = pending.result()
+                event = finished.result()
             except StopAsyncIteration:
                 return
-            pending = None
             silent_for = 0.0
             yield event
     finally:
         if pending is not None:
-            if not pending.done():
+            if pending.done():
+                _read_abandoned(pending)
+            else:
+                # Read from a callback, so the read's failure is retrieved
+                # even when the wait below is itself cancelled.
+                pending.add_done_callback(_read_abandoned)
                 pending.cancel()
                 # Wait without awaiting the task itself: an outer
                 # cancellation landing here must propagate, not be
                 # swallowed as the pending task's own cancellation.
                 await asyncio.wait({pending})
-            if not pending.cancelled():
-                # Read whatever the pending event ended with so it is
-                # never left unretrieved. The watch has already decided
-                # this run's outcome, so a provider cleanup failure is
-                # logged, not raised over it.
-                failure = pending.exception()
-                if failure is not None and not isinstance(failure, StopAsyncIteration):
-                    logger.warning(
-                        "silence_watch_pending_failed",
-                        extra={"error": type(failure).__name__},
-                        exc_info=failure,
-                    )
         if isinstance(stream, AsyncGenerator):
             await stream.aclose()
+
+
+def _read_abandoned(pending: asyncio.Task[StreamEvent]) -> None:
+    """Read what an abandoned read ended with, so it is never left unretrieved.
+
+    The watch has already decided this run's outcome, so a provider cleanup
+    failure is logged, not raised over it.
+    """
+    if pending.cancelled():
+        return
+    failure = pending.exception()
+    if failure is not None and not isinstance(failure, StopAsyncIteration):
+        logger.warning(
+            "silence_watch_pending_failed",
+            extra={"error": type(failure).__name__},
+            exc_info=failure,
+        )

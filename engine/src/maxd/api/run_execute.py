@@ -216,11 +216,12 @@ async def _stream_run(
 
 def _stopped_outcome(run: RunContext) -> _Outcome | None:
     """The watchdog's stop as the run's outcome, else None: whatever the
-    model says next, the run ends with that reason, as Activity shows."""
+    model says next, the run ends with that reason."""
     stopped = run.activity.stop_reason()
     if stopped is None:
         return None
-    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id})
+    # The reason names tools and counts only, never arguments or results.
+    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id, "reason": stopped})
     return _Outcome(Error("no_progress", stopped), "")
 
 

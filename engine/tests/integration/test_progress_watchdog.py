@@ -142,7 +142,9 @@ class _RepeatingProvider:
         yield Done()
 
 
-def test_repeated_failing_calls_nudge_ask_and_stop_the_run(tmp_path: Path) -> None:
+def test_repeated_failing_calls_nudge_ask_and_stop_the_run(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     settings = _settings(tmp_path)
     tokens = RunTokens()
     tool = _FailingTool()
@@ -158,7 +160,8 @@ def test_repeated_failing_calls_nudge_ask_and_stop_the_run(tmp_path: Path) -> No
         await launcher.close()
         return run_id
 
-    run_id = asyncio.run(scenario())
+    with caplog.at_level("WARNING", logger="maxd.api.run_execute"):
+        run_id = asyncio.run(scenario())
     texts = [result.text for result in provider.results]
     assert "Progress check" not in texts[0] and "Progress check" not in texts[1]
     assert "Progress check" in texts[2] and "ask the owner" not in texts[2]
@@ -170,6 +173,8 @@ def test_repeated_failing_calls_nudge_ask_and_stop_the_run(tmp_path: Path) -> No
     assert reason.startswith("Stopped:") and "fixture_click" in reason
     [item] = ActivityStore(settings.database_path).list_items(10)
     assert item.state == "failed" and item.detail == reason
+    [stop] = [row for row in caplog.records if row.message == "run_stopped_no_progress"]
+    assert getattr(stop, "run_id", None) == run_id and getattr(stop, "reason", None) == reason
 
 
 @asynccontextmanager
