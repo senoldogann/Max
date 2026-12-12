@@ -257,7 +257,7 @@ public actor ReportOutbox {
             // Clear the handle first: `flush` cancels the scheduled
             // retry, and it must not cancel this task itself, or the
             // request it makes would be cancelled with it.
-            await self.clearScheduledRetry()
+            self.clearScheduledRetry()
             guard !Task.isCancelled else { return }
             _ = await self.flush(client: client, versionsMatch: true, now: .now)
         }

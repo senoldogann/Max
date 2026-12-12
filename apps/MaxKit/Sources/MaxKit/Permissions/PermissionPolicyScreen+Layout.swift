@@ -112,7 +112,7 @@ extension PermissionPolicyScreen {
                     ForEach(rows, id: \.id) { category in
                         phonePolicyRow(category, revision: policy.revision)
                         if category.id != rows.last?.id {
-                            phoneDivider
+                            PermissionPhoneDivider()
                         }
                     }
                 }
@@ -137,7 +137,7 @@ extension PermissionPolicyScreen {
             ForEach(rows) { row in
                 phoneGrantRow(row)
                 if row.id != rows.last?.id {
-                    phoneDivider
+                    PermissionPhoneDivider()
                 }
             }
         }
@@ -224,11 +224,21 @@ extension PermissionPolicyScreen {
         )
     }
 
-    private var phoneDivider: some View {
-        Rectangle()
-            .fill(MaxTheme.ColorToken.separator.color)
-            .frame(height: 1)
-            .padding(.leading, MaxTheme.Spacing.screenMargin)
-    }
     #endif
 }
+
+#if os(iOS)
+/// The hairline between two rows of one phone card: one pixel at any scale, inset
+/// 16 pt from both edges, the same line the Appearance page draws (task 217).
+private struct PermissionPhoneDivider: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle()
+            .fill(MaxTheme.ColorToken.separator.color)
+            .frame(height: 1 / displayScale)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .accessibilityHidden(true)
+    }
+}
+#endif
