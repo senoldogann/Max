@@ -1,0 +1,50 @@
+{
+  "name": "goal_create",
+  "description": "Create a goal for the owner. Give a one-line title and category; status defaults to tracking.",
+  "input_schema": {
+    "$defs": {
+      "GoalStatus": {
+        "enum": [
+          "tracking",
+          "active",
+          "done"
+        ],
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "title": {
+        "maxLength": 160,
+        "minLength": 1,
+        "pattern": "^[^\\r\\n]+$",
+        "title": "Title",
+        "type": "string"
+      },
+      "category": {
+        "maxLength": 160,
+        "minLength": 1,
+        "pattern": "^[^\\r\\n]+$",
+        "title": "Category",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/$defs/GoalStatus",
+        "default": "tracking"
+      },
+      "progress_note": {
+        "default": "",
+        "maxLength": 300,
+        "pattern": "^[^\\r\\n]*$",
+        "title": "Progress Note",
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "category"
+    ],
+    "title": "GoalSpec",
+    "type": "object"
+  }
+}
