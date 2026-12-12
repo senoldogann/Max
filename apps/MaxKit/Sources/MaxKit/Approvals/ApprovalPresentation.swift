@@ -184,6 +184,27 @@ public func approvalDetailRows(
     }
 }
 
+/// Whether a notification for this title kind may offer Allow, or must
+/// offer Open and Deny only (task 319 round 2). The notification body
+/// is only the summary, so an approval whose card promises the whole
+/// stored text -- a memory, goal or schedule write, the SOUL.md write
+/// among them -- is opened and read on the card, never allowed from
+/// the summary. The generic card and any kind this build does not know
+/// (including a missing kind from an older engine, and
+/// `schedule_create`, which this build does not know yet) open too:
+/// only the kinds whose summary names the whole action offer Allow.
+/// The engine applies the same rule to the push category; both apps
+/// apply it here, the Mac when posting, iOS when an Allow arrives.
+public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bool {
+    switch titleKey {
+    case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
+        .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
+        return true
+    case .memoryAppend, .memoryEdit, .goalUpdate, .generic, .unknown, nil:
+        return false
+    }
+}
+
 private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     let key: String.LocalizationValue?
     switch label {
@@ -197,6 +218,13 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Typed text": key = "Typed text"
     case "File": key = "File"
     case "Goal": key = "Goal"
+    case "Title": key = "Title"
+    case "Prompt": key = "Prompt"
+    case "Progress note": key = "Progress note"
+    case "When": key = "When"
+    case "Timezone": key = "Timezone"
+    case "Goal category": key = "Goal category"
+    case "Status": key = "Status"
     case "Category": key = "Category"
     default: key = nil
     }

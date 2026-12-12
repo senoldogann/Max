@@ -299,16 +299,29 @@ def record_schedule_outcome(
         return None
 
 
-async def _run_context(settings: Settings, record: Run) -> RunContext:
-    """The run's fixed context, its taint read from the conversation (task 319).
-
-    An unreadable flag fails the run rather than starting it untainted.
-    """
-    store = ConversationTaintStore(settings.database_path)
-    tainted = await asyncio.to_thread(store.is_tainted, record.conversation_id)
-    return RunContext(
-        record.id, record.approval_mode, record.schedule_id, ConversationTaint(tainted)
-    )
+async def _start_context(
+    settings: Settings, record: Run, failure: StartFailure | None
+) -> tuple[RunContext, StartFailure | None]:
+    """The run's context, its taint read from the conversation (task 319).
+    An unreadable flag fails closed as a start failure, so the run still
+    finalizes and a scheduled run still feeds its failure streak and
+    pushes; the latch is set, though no provider runs on it."""
+    try:
+        store = ConversationTaintStore(settings.database_path)
+        tainted = await asyncio.to_thread(store.is_tainted, record.conversation_id)
+        run = RunContext(
+            record.id, record.approval_mode, record.schedule_id, ConversationTaint(tainted)
+        )
+        return run, failure
+    except (sqlite3.Error, OSError, ConversationMissingError) as error:
+        logger.error(
+            "run_taint_unreadable",
+            extra={"run_id": record.id, "error": type(error).__name__},
+        )
+        run = RunContext(
+            record.id, record.approval_mode, record.schedule_id, ConversationTaint(True)
+        )
+        return run, StartFailure("maxd could not start this run", False)
 
 
 async def execute_run(
@@ -322,21 +335,7 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
 ) -> None:
-    try:
-        run = await _run_context(settings, record)
-    except (sqlite3.Error, OSError, ConversationMissingError) as error:
-        # The taint flag could not be read: fail closed, but as a start
-        # failure, so the run still finalizes and a scheduled run still
-        # feeds its failure streak and pushes (task 319). The latch is
-        # set, never cleared, though no provider runs on it.
-        logger.error(
-            "run_taint_unreadable",
-            extra={"run_id": record.id, "error": type(error).__name__},
-        )
-        failure = StartFailure("maxd could not start this run", False)
-        run = RunContext(
-            record.id, record.approval_mode, record.schedule_id, ConversationTaint(True)
-        )
+    run, failure = await _start_context(settings, record, failure)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")

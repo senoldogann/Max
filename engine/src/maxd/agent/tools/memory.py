@@ -54,7 +54,8 @@ _SOUL_TOO_LARGE = (
     "This SOUL.md change is too large for the owner to see in full on the approval "
     "card, or it hides characters the card cannot show, so nothing was written. "
     "Make one small SOUL.md change per memory_write: add, edit or remove one "
-    "short line with no hidden or control characters, then write the next change."
+    "short line of plain text with no hidden or control characters, then write "
+    "the next change."
 )
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."

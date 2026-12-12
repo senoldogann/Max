@@ -26,15 +26,17 @@ public func hexPushToken(_ token: Data) -> String {
 /// the lead in the post office decision on payload keys: every payload carries `kind`
 /// (`approval`, `run_finished`, `run_blocked`, `run_failed` or
 /// `schedule_disabled`) at the top level, next to
-/// `aps`; an approval also carries a string `approval_id` and `summary`,
-/// and its `aps.category` is `APPROVAL`; the run kinds carry a string
+/// `aps`; an approval also carries a string `approval_id`, `summary` and
+/// `title_key`, and its `aps.category` is `APPROVAL`, or `APPROVAL_OPEN`
+/// (Open and Deny, no Allow) when the card's whole stored text is what
+/// the owner approves; the run kinds carry a string
 /// `run_id`, and a finished run's `aps.category` is `RUN_FINISHED` while
 /// a blocked run's is `RUN_BLOCKED`, so the lock screen hides their text
 /// behind the placeholder the app registered for each category.
 /// Decoding lives here alone, so a key change on the engine
 /// side is a one-file change.
 public enum PushKind: Equatable, Sendable {
-    case approval(id: String, summary: String?)
+    case approval(id: String, summary: String?, titleKey: ApprovalTitleKey?)
     case runFinished
     case runBlocked
     /// A scheduled run's first failure after a success.
@@ -68,5 +70,6 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
 
 private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
     guard let id = userInfo["approval_id"] as? String, !id.isEmpty else { return nil }
-    return .approval(id: id, summary: userInfo["summary"] as? String)
+    let titleKey = (userInfo["title_key"] as? String).map(ApprovalTitleKey.init(rawValue:))
+    return .approval(id: id, summary: userInfo["summary"] as? String, titleKey: titleKey)
 }

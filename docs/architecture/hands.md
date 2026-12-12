@@ -49,6 +49,18 @@ below Ask, and a Block still refuses; a tainted goal or schedule write carries t
 check, and a tainted write whose stored text does not fit the card whole (280 characters per field, no
 hidden or control characters) is refused before the gate. The conversation routes carry `tainted: bool`.
 
+Hidden means default-ignorable or blank-rendering, not only Unicode category C (`maxd.hidden_text`, one
+rule for the card check and the prompt): variation selectors, Hangul fillers and the blank Braille pattern
+are refused too, so a payload spelled in variation selectors after an emoji cannot reach MEMORY.md. That
+also refuses an emoji written with U+FE0F while tainted, and a ZWJ emoji sequence with it; the cost is
+accepted, and the refusal tells the model to write plain text. The prompt copy of SOUL.md and MEMORY.md
+strips the same set, so text stored before this check, or written by hand, cannot carry it into a later
+chat either. A stored-text approval (memory, goal and schedule writes, the SOUL.md write among them) has
+no Allow action on a notification, whose body is only the summary: its notification category offers Open
+and Deny only, on the Mac and in the push payload, and so does any title kind the app does not know; an
+older app that does not know the new category shows the notification with no action buttons. The card
+collapses whitespace, so a multi-line goal note shows as one line on it; that is left as it is.
+
 ## The `run_commands` permission category (task 320)
 
 The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 22); no tool

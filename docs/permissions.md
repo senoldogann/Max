@@ -52,7 +52,9 @@ schedule write carries the Memory category for that check (only while tainted; u
 no category of their own), so a Memory Block refuses it. Their card shows the full text that will be stored
 (the goal title and progress note, the schedule prompt), so the owner sees what an injected page is trying
 to save; a tainted write whose text does not fit the card whole (280 characters per field, no hidden or
-control characters) is refused before any card, memory writes included. Full Auto's Default therefore does
+control characters) is refused before any card, memory writes included. Such a card is also the only
+place it can be allowed: its notification offers Open and Deny only, never Allow from the summary alone.
+Full Auto's Default therefore does
 not allow everything in a chat that has read outside content; the permissions footnote in the apps says so.
 
 Memory Block also skips a nightly consolidation before dispatch and supersedes any

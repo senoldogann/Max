@@ -25,8 +25,10 @@ enum PushDestination {
 /// view shows a short explanation row, and only its button raises the
 /// system prompt. Registration then sends the hex token to maxd, and again
 /// whenever iOS hands over a new one. The APPROVAL category's Allow and
-/// Deny actions decide the approval in the background; tapping the body
-/// asks the root view to open the matching screen.
+/// Deny actions decide the approval in the background; the APPROVAL_OPEN
+/// category offers Open and Deny only, for an approval whose card shows
+/// the whole stored text the owner approves (task 319 round 2); tapping
+/// the body asks the root view to open the matching screen.
 @MainActor
 @Observable
 final class PushRegistrar: NSObject {
@@ -51,7 +53,12 @@ final class PushRegistrar: NSObject {
 
     /// The category maxd puts in `aps.category` for an approval push.
     private static let categoryID = "APPROVAL"
+    /// Open and Deny only, no Allow (task 319 round 2). An older build
+    /// that never registered this category shows such a push with no
+    /// action buttons, which is the safe side.
+    private static let openCategoryID = "APPROVAL_OPEN"
     private static let allowActionID = "APPROVAL_ALLOW"
+    private static let openActionID = "APPROVAL_OPEN_ACTION"
     private static let denyActionID = "APPROVAL_DENY"
     /// The categories maxd puts in `aps.category` for a finished and a
     /// blocked run. Neither has actions: their placeholder hides the
@@ -86,6 +93,17 @@ final class PushRegistrar: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        let open = UNNotificationAction(
+            identifier: Self.openActionID,
+            title: String(localized: "Open"),
+            options: [.foreground]
+        )
+        let openCategory = UNNotificationCategory(
+            identifier: Self.openCategoryID,
+            actions: [open, deny],
+            intentIdentifiers: [],
+            options: []
+        )
         let finishedCategory = UNNotificationCategory(
             identifier: Self.finishedCategoryID,
             actions: [],
@@ -104,7 +122,9 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        center.setNotificationCategories([category, finishedCategory, blockedCategory])
+        center.setNotificationCategories(
+            [category, openCategory, finishedCategory, blockedCategory]
+        )
     }
 
     /// The connection to decide approvals and store the token through.
@@ -293,11 +313,22 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         Task { @MainActor in
             switch actionID {
             case Self.allowActionID:
-                if case .approval(let id, _) = kind {
-                    await self.decide(id: id, allow: true)
+                if case .approval(let id, _, let titleKey) = kind {
+                    // The same rule that chose the category, checked
+                    // again here: a stored-text approval is opened and
+                    // read on its card, never allowed from the summary.
+                    if approvalNotificationOffersAllow(titleKey) {
+                        await self.decide(id: id, allow: true)
+                    } else {
+                        self.open(.approvals)
+                    }
+                }
+            case Self.openActionID:
+                if case .approval = kind {
+                    self.open(.approvals)
                 }
             case Self.denyActionID:
-                if case .approval(let id, _) = kind {
+                if case .approval(let id, _, _) = kind {
                     await self.decide(id: id, allow: false)
                 }
             case UNNotificationDefaultActionIdentifier:

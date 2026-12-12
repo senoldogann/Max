@@ -155,6 +155,8 @@ class ApprovalGate:
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         tainted = run.taint.is_set()
+        categories: tuple[CategoryId, ...]
+        primary: CategoryId | None
         categories, primary = _applicable(tool, target, tainted)
         mode = run.approval_mode
 
@@ -174,8 +176,15 @@ class ApprovalGate:
         if tool == "desktop_act" and target.app_bundle_id in PROTECTED_APP_BUNDLE_IDS:
             # Hard deny: native input into a protected app, always (task 226).
             return GateDecision(False, PROTECTED_INPUT_DENIED)
-        if primary is None:
+        forced = _always_asks(tool, target) or asks_when_tainted(tool, tainted)
+        if primary is None and not forced:
             return GateDecision(True, live=live)
+        if primary is None:
+            # A tainted-ask tool with no category of its own still asks
+            # (task 319 round 2): it carries Memory for that check, like
+            # the goal and schedule writes, so it can never skip the card.
+            memory: CategoryId = "memory"
+            categories, primary = (memory,), memory
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
@@ -191,7 +200,6 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
-        forced = _always_asks(tool, target) or asks_when_tainted(tool, tainted)
         if not forced and ("ask" not in results.values() or _never_asks(tool)):
             if not live():
                 return GateDecision(False, _ENDED)

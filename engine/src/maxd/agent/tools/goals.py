@@ -160,7 +160,7 @@ class GoalTools:
         run: RunContext,
         tool: str,
         name: str | None,
-        stored: tuple[tuple[str, str], ...] = (),
+        stored: tuple[tuple[str, str], ...],
     ) -> ToolResult | None:
         # ``stored`` is the full text the write will save: while the
         # conversation is tainted the card shows it whole (task 319).
@@ -173,7 +173,7 @@ class GoalTools:
             _List.model_validate(arguments)
         except ValidationError:
             return ToolResult("Listing goals takes no arguments.", True)
-        if denied := await self._authorize(run, "goal_list", None):
+        if denied := await self._authorize(run, "goal_list", None, ()):
             return denied
         goals = await asyncio.to_thread(self._store.list)
         payload = [goal.model_dump(mode="json") for goal in goals]
@@ -221,7 +221,7 @@ class GoalTools:
             args = _ScheduleList.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give no arguments, or one goal ID to filter by.", True)
-        if denied := await self._authorize(run, "schedule_list", args.goal_id):
+        if denied := await self._authorize(run, "schedule_list", args.goal_id, ()):
             return denied
         schedules = await asyncio.to_thread(self._schedules.list, args.goal_id)
         payload = [schedule.model_dump(mode="json") for schedule in schedules]

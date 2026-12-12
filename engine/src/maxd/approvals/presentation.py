@@ -27,6 +27,7 @@ from maxd.approvals.types import (
     icon_of,
     title_key_of,
 )
+from maxd.hidden_text import is_hidden_character
 from maxd.json_types import JsonObject, JsonValue
 from maxd.memory.diff import LineChange, LineCounts, change_counts
 
@@ -166,8 +167,15 @@ def stored_text_fits_card(text: str) -> bool:
     only its whitespace collapsed: ``clean_label`` also drops control
     and format characters (direction overrides, zero-width and Unicode
     tag characters), and a text whose cleaning removed anything could
-    hide characters the owner never sees (task 319).
+    hide characters the owner never sees (task 319). Default-ignorable
+    and blank-rendering characters in other Unicode categories --
+    variation selectors, Hangul fillers, the blank Braille pattern --
+    survive ``clean_label``, so they are refused by the shared hidden
+    rule as well (task 319 round 2); that also refuses an emoji written
+    with U+FE0F while tainted, an accepted cost.
     """
+    if any(is_hidden_character(char) for char in text):
+        return False
     cleaned = clean_label(text, _EXCERPT_LIMIT + 1)
     return len(cleaned) <= _EXCERPT_LIMIT and cleaned == " ".join(text.split())
 

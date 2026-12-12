@@ -71,8 +71,9 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
 TAINTED_CARD_REFUSAL = (
     "This conversation has read outside content, so the owner must be able to "
     "read the whole text on the approval card before it is saved. Nothing was "
-    "saved. Keep each field to at most 280 characters with no hidden or "
-    "control characters, or tell the owner to ask for this in a new conversation."
+    "saved. Keep each field to at most 280 characters of plain text, with "
+    "no hidden or control characters (write an emoji without a variation "
+    "selector), or tell the owner to ask for this in a new conversation."
 )
 
 #: Tools that ask the owner while the conversation is tainted, in every

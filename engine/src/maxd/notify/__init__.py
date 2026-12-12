@@ -3,6 +3,7 @@
 from maxd.notify.notifier import BLOCKED_CODES, PushNotifier
 from maxd.notify.payloads import (
     APPROVAL_CATEGORY,
+    APPROVAL_OPEN_CATEGORY,
     MAX_PAYLOAD_BYTES,
     approval_payload,
     blocked_payload,
@@ -24,6 +25,7 @@ from maxd.notify.token import (
 
 __all__ = [
     "APPROVAL_CATEGORY",
+    "APPROVAL_OPEN_CATEGORY",
     "BLOCKED_CODES",
     "MAX_PAYLOAD_BYTES",
     "MIN_REFRESH_SECONDS",

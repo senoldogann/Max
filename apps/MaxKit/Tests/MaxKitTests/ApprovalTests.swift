@@ -349,6 +349,51 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(rows[2], ApprovalDetailRow(label: "Custom", value: "kept"))
     }
 
+    func testNotificationOffersAllowOnlyWhenTheSummaryNamesTheAction() {
+        // Task 319 round 2: a stored-text approval (memory, goal and
+        // schedule writes, the SOUL.md write among them) opens its card
+        // instead of offering Allow from the notification summary, and
+        // so does any kind this build does not know.
+        for key: ApprovalTitleKey in [
+            .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
+            .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead,
+        ] {
+            XCTAssertTrue(approvalNotificationOffersAllow(key), key.rawValue)
+        }
+        for key: ApprovalTitleKey in [
+            .memoryAppend, .memoryEdit, .goalUpdate, .generic,
+            .unknown("schedule_create"), .unknown("a_newer_kind"),
+        ] {
+            XCTAssertFalse(approvalNotificationOffersAllow(key), key.rawValue)
+        }
+        XCTAssertFalse(approvalNotificationOffersAllow(nil))
+        XCTAssertFalse(
+            approvalNotificationOffersAllow(ApprovalTitleKey(rawValue: "schedule_create"))
+        )
+    }
+
+    func testStoredTextDetailLabelsLocalize() {
+        let labels = [
+            "Title", "Prompt", "Progress note", "When", "Timezone", "Goal category", "Status",
+        ]
+        let rows = approvalDetailRows(
+            labels.map { ApprovalDetail(label: $0, value: "x") },
+            locale: Locale(identifier: "tr")
+        )
+        XCTAssertEqual(
+            rows.map(\.label),
+            [
+                "Başlık", "İstem", "İlerleme notu", "Ne zaman", "Saat dilimi",
+                "Hedef kategorisi", "Durum",
+            ]
+        )
+        let english = approvalDetailRows(
+            labels.map { ApprovalDetail(label: $0, value: "x") },
+            locale: Locale(identifier: "en_US")
+        )
+        XCTAssertEqual(english.map(\.label), labels)
+    }
+
     func testTranscriptCarriesTheCardPresentation() {
         let transcript = applying(
             .approvalRequested(

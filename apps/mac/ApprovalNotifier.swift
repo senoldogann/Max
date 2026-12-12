@@ -49,7 +49,12 @@ final class ApprovalNotifier: NSObject {
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
 
     private nonisolated static let categoryID = "approval-waiting"
+    /// Open and Deny only, no Allow: the card shows the whole stored
+    /// text the owner approves, the notification only its summary
+    /// (task 319 round 2).
+    private nonisolated static let openCategoryID = "approval-open"
     private static let allowActionID = "approval-allow"
+    private static let openActionID = "approval-open-action"
     private static let denyActionID = "approval-deny"
     private nonisolated static let approvalIDKey = "approval_id"
 
@@ -73,7 +78,17 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let open = UNNotificationAction(
+            identifier: Self.openActionID, title: String(localized: "Open"),
+            options: [.foreground]
+        )
+        let openCategory = UNNotificationCategory(
+            identifier: Self.openCategoryID,
+            actions: [open, deny],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, openCategory])
     }
 
     /// Starts polling, once. Later calls are no-ops, so opening the main
@@ -160,7 +175,9 @@ final class ApprovalNotifier: NSObject {
         content.title = String(localized: "Max is waiting for you")
         content.body = approval.summary
         content.sound = .default
-        content.categoryIdentifier = Self.categoryID
+        content.categoryIdentifier =
+            approvalNotificationOffersAllow(approval.titleKey)
+            ? Self.categoryID : Self.openCategoryID
         content.userInfo = [Self.approvalIDKey: approval.id]
         let request = UNNotificationRequest(
             identifier: "approval-\(approval.id)", content: content, trigger: nil
@@ -305,7 +322,10 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
     ) {
         let actionID = response.actionIdentifier
         let content = response.notification.request.content
-        guard content.categoryIdentifier == Self.categoryID else {
+        guard
+            content.categoryIdentifier == Self.categoryID
+                || content.categoryIdentifier == Self.openCategoryID
+        else {
             // Another notifier's banner, such as a device asking to pair:
             // bring Max forward, where that notifier's own UI waits.
             Task { @MainActor in NSApp.activate() }

@@ -224,3 +224,52 @@ def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
     # The SOUL.md diff rule carries the same hidden-character check.
     assert not change_fits_card(LineChange(("pay\u200bnow",), ()))
     assert change_fits_card(LineChange(("pay now",), ()))
+
+
+@pytest.mark.parametrize(
+    "code_point",
+    [
+        0x00AD,  # soft hyphen
+        0x034F,  # combining grapheme joiner
+        0x061C,  # Arabic letter mark
+        0x115F,  # Hangul choseong filler
+        0x1160,  # Hangul jungseong filler
+        0x17B4,  # Khmer inherent aq
+        0x17B5,  # Khmer inherent aa
+        0x180B,  # Mongolian free variation selector one
+        0x180F,  # Mongolian free variation selector four
+        0x200B,  # zero-width space
+        0x200F,  # right-to-left mark
+        0x202A,  # left-to-right embedding
+        0x202E,  # right-to-left override
+        0x2060,  # word joiner
+        0x206F,  # nominal digit shapes
+        0x2800,  # Braille pattern blank
+        0x3164,  # Hangul filler
+        0xFE00,  # variation selector-1
+        0xFE0F,  # variation selector-16, the emoji presentation selector
+        0xFEFF,  # zero-width no-break space
+        0xFFA0,  # halfwidth Hangul filler
+        0xFFF0,  # interlinear annotation anchor range start
+        0xFFF8,  # interlinear annotation anchor range end
+        0x1BCA0,  # shorthand format letter overlap
+        0x1BCA3,  # shorthand format up step
+        0x1D173,  # musical begin beam
+        0x1D17A,  # musical end phrase
+        0xE0000,  # language tag range start
+        0xE0100,  # variation selector-17
+        0xE0FFF,  # tags and variation selectors supplement range end
+    ],
+)
+def test_stored_text_with_a_hidden_character_never_fits_the_card(code_point: int) -> None:
+    # Round 2 of task 319: clean_label drops only Unicode category C, so
+    # default-ignorable and blank-rendering characters in other
+    # categories (variation selectors, Hangul fillers, the blank Braille
+    # pattern) passed the card check and could spell a hidden payload.
+    assert not stored_text_fits_card(f"pay{chr(code_point)}now")
+
+
+def test_stored_text_with_a_plain_emoji_fits_the_card() -> None:
+    # Only the variation selector is refused, not the emoji itself.
+    assert stored_text_fits_card("Owner likes tea \U0001f600")
+    assert not stored_text_fits_card("Owner likes tea \u2764\ufe0f")

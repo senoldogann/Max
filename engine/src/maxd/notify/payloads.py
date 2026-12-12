@@ -11,6 +11,28 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
+#: The category the apps register for Open and Deny only, no Allow: an
+#: approval whose card promises the whole stored text must be opened
+#: and read there, never allowed from the summary alone (task 319
+#: round 2). An older app that does not know this category shows the
+#: push with no action buttons, which is the safe side.
+APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
+#: The title keys whose notification may offer Allow: the summary
+#: names the whole action. Every other key -- memory, goal and
+#: schedule writes, the generic card, and any key this engine does not
+#: know -- opens the card instead.
+_ALLOW_TITLE_KEYS = frozenset(
+    {
+        "browser_open_site",
+        "browser_read_site",
+        "browser_use_control",
+        "browser_submit_form",
+        "desktop_read_app",
+        "desktop_control_app",
+        "settings_change",
+        "goal_read",
+    }
+)
 #: The categories the apps register so the lock screen hides a finished
 #: run's reply and a blocked run's message behind a placeholder.
 FINISHED_CATEGORY = "RUN_FINISHED"
@@ -68,15 +90,22 @@ def _aps(alert: JsonObject, category: str | None) -> JsonObject:
     return aps
 
 
-def approval_payload(approval_id: str, summary: str) -> JsonObject:
-    """An actionable push: the app shows Allow and Deny for this approval."""
+def approval_category(title_key: str) -> str:
+    """The notification category for an approval with this title key."""
+    return APPROVAL_CATEGORY if title_key in _ALLOW_TITLE_KEYS else APPROVAL_OPEN_CATEGORY
+
+
+def approval_payload(approval_id: str, summary: str, title_key: str) -> JsonObject:
+    """An actionable push: Allow and Deny, or Open and Deny when the
+    card's whole stored text is what the owner approves."""
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
     return {
-        "aps": _aps(alert, APPROVAL_CATEGORY),
+        "aps": _aps(alert, approval_category(title_key)),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,
+        "title_key": title_key,
     }
 
 

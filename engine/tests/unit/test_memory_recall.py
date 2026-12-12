@@ -4,11 +4,14 @@ import asyncio
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from maxd.agent.prompt import build_system_prompt, cap_memory_text
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import MAX_RESULT_CHARS, RecallTools
+from maxd.agent.tools.taint import WITHHELD
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFiles
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.conversation_delete import delete_conversation
@@ -210,3 +213,27 @@ def test_recall_from_a_tainted_chat_taints_this_one(tmp_path: Path) -> None:
     assert "hedef sayfa" in result.text
     assert run.taint.is_set()
     assert ConversationTaintStore(db).is_tainted(current)
+
+
+def test_recall_withholds_the_result_when_the_mark_cannot_be_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Task 319: an excerpt from a tainted chat marks this conversation
+    # before it returns; when the mark cannot be stored the excerpt is
+    # withheld, never handed over unmarked.
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    past = _chat(db, "Browsed", ["hedef sayfa"])
+    _chat(db, "Current", ["şimdi"], run_id="current-run")
+    ConversationTaintStore(db).mark_run(f"run-{past}")
+
+    def fail(store: ConversationTaintStore, run_id: str) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
+    tools = RecallTools(db, FullAutoGate()).registry()
+    run = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+    result = asyncio.run(tools.call(run, "memory_recall", {"query": "hedef"}))
+    assert result.is_error
+    assert result.text == WITHHELD
+    assert "hedef sayfa" not in result.text
