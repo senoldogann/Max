@@ -13,6 +13,10 @@ the text comes back on its stdout, and a worker that runs past the deadline,
 or whose caller is cancelled, is killed and waited for. A refusal the worker
 can name comes back as text; anything else is reported as a PDF that could
 not be read, and the engine keeps running.
+
+No answer here carries an address: the address a PDF came from can be a
+redirect's ``Location``, which the server chose, so the texts name "that
+PDF" alone.
 """
 
 import asyncio
@@ -31,13 +35,13 @@ WORKER_TIMEOUT_SECONDS = 20
 _ENVIRONMENT_KEYS: tuple[str, ...] = ("HOME", "LANG", "LC_ALL", "PATH", "TMPDIR")
 
 #: The worker's answer for a PDF it could not read here, and the sentences the
-#: owner reads for each one. A refusal never carries page text.
+#: owner reads for each one. A refusal never carries page text or an address.
 _REFUSALS: dict[str, str] = {
     "unavailable": (
         "PDF reading uses the Mac's own PDFKit, and this engine is not running on a Mac."
     ),
-    "unreadable": "The PDF at {url} could not be opened.",
-    "locked": "The PDF at {url} is password protected, so it was not read.",
+    "unreadable": "That PDF could not be opened.",
+    "locked": "That PDF is password protected, so it was not read.",
 }
 
 
@@ -55,16 +59,14 @@ def worker_environment(environment: Mapping[str, str]) -> dict[str, str]:
     return {key: environment[key] for key in _ENVIRONMENT_KEYS if key in environment}
 
 
-async def pdf_to_text(data: bytes, url: str) -> str:
-    """The text layer of the PDF ``data``, which was read from ``url``."""
+async def pdf_to_text(data: bytes) -> str:
+    """The text layer of the PDF ``data``."""
     if sys.platform != "darwin":
         raise PdfUnavailable(_REFUSALS["unavailable"])
-    return await read_pdf_in_worker(worker_command(), data, url, WORKER_TIMEOUT_SECONDS)
+    return await read_pdf_in_worker(worker_command(), data, WORKER_TIMEOUT_SECONDS)
 
 
-async def read_pdf_in_worker(
-    command: Sequence[str], data: bytes, url: str, timeout_seconds: float
-) -> str:
+async def read_pdf_in_worker(command: Sequence[str], data: bytes, timeout_seconds: float) -> str:
     """Runs ``command`` on ``data`` and returns the text it printed.
 
     The worker reads page by page and stops at its page and character limits.
@@ -81,16 +83,12 @@ async def read_pdf_in_worker(
             env=worker_environment(os.environ),
         )
     except OSError as error:
-        raise PdfUnavailable(
-            f"The PDF at {url} could not be read: its reader did not start."
-        ) from error
+        raise PdfUnavailable("That PDF could not be read: its reader did not start.") from error
     try:
         async with asyncio.timeout(timeout_seconds):
             stdout, stderr = await process.communicate(data)
     except TimeoutError as expired:
-        raise PdfUnavailable(
-            f"The PDF at {url} took too long to read, so it was not read."
-        ) from expired
+        raise PdfUnavailable("That PDF took too long to read, so it was not read.") from expired
     finally:
         if process.returncode is None:
             process.kill()
@@ -99,8 +97,8 @@ async def read_pdf_in_worker(
         refusal = stderr.decode("utf-8", "replace").strip()
         template = _REFUSALS.get(refusal)
         if template is None:
-            raise PdfUnavailable(f"The PDF at {url} could not be read.")
-        raise PdfUnavailable(template.format(url=url))
+            raise PdfUnavailable("That PDF could not be read.")
+        raise PdfUnavailable(template)
     if process.returncode != 0:
-        raise PdfUnavailable(f"The PDF at {url} could not be read.")
+        raise PdfUnavailable("That PDF could not be read.")
     return stdout.decode("utf-8", "replace")

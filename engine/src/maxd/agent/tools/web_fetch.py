@@ -7,8 +7,11 @@ to a private or local address; that guard is shared with the fetch guard of
 task 273, so both read one set of rules.
 
 There is no fallback: a fetch that fails returns its error and its status
-code, and the browser is not opened in its place. The answer is fenced like
-web content, because a page's words are data, not instructions.
+code, and the browser is not opened in its place. The answer goes in the
+same ``web_content`` fence the browser tools use (``fence_untrusted``),
+because a page's words are data, not instructions. An error names no address
+and no part of the server's own header text: both can come from a redirect
+or a ``Content-Type`` the server chose.
 """
 
 import asyncio
@@ -21,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.browser.snapshot.text import fence_untrusted
 from maxd.net.fetch import (
     MAX_BYTES,
     MAX_REDIRECTS,
@@ -41,10 +45,16 @@ MAX_RESULT_CHARS = 60_000
 PDF_TIMEOUT_SECONDS = 30.0
 #: The longest header line the answer keeps, so the fence always has room.
 MAX_HEADER_CHARS = 300
+#: The longest media type the answer may name: a short token, never a sentence.
+MAX_MEDIA_TYPE_CHARS = 80
+#: One RFC 9110 type/subtype token, which is all of a ``Content-Type`` an answer names.
+_MEDIA_TYPE_TOKEN: re.Pattern[str] = re.compile(
+    r"^[a-z0-9!#$%&'*+\-.^_`|~]+/[a-z0-9!#$%&'*+\-.^_`|~]+$"
+)
 
 
 class PdfReader(Protocol):
-    async def __call__(self, data: bytes, url: str) -> str: ...
+    async def __call__(self, data: bytes) -> str: ...
 
 
 class _Request(BaseModel):
@@ -53,18 +63,32 @@ class _Request(BaseModel):
     mode: str = Field(pattern=r"^(text|extract)$")
 
 
-def _fenced(body: str, budget: int) -> str:
-    """``body`` inside the web fence, fitted to ``budget`` characters."""
+def _named_media_type(media_type: str) -> str | None:
+    """``media_type`` when it is a short type/subtype token, else ``None``.
+
+    The header is the server's own text: a type this fetch does not know may
+    be a sentence, so only a token is ever named in the answer.
+    """
+    if len(media_type) > MAX_MEDIA_TYPE_CHARS or not _MEDIA_TYPE_TOKEN.match(media_type):
+        return None
+    return media_type
+
+
+def _fenced(address: str, heading: str, body: str, budget: int) -> str:
+    """``body`` inside the browser tools' fence, fitted to ``budget`` characters.
+
+    The fence breaks every closing tag in the text, which makes the text
+    longer, so the cut is measured on the fenced result and not on the text.
+    """
     nonce = token_hex(8)
-    opening = f'<web nonce="{nonce}">\n'
-    closing = f'\n</web nonce="{nonce}">'
-    # Break every closing web tag in the body, whatever its case, so only the
-    # fence's own end closes it.
-    safe = re.sub(r"</(?=web)", r"<\\/", body, flags=re.IGNORECASE)
-    room = max(0, budget - len(opening) - len(closing))
-    if len(safe) > room:
-        safe = safe[: room - 1].rstrip() + "…" if room > 1 else ""
-    return f"{opening}{safe}{closing}"
+    inside = f"# {heading}\n\n{body}" if heading else body
+    empty = fence_untrusted(address, "", nonce)
+    fenced = fence_untrusted(address, inside, nonce)
+    room = budget - len(empty) - 1
+    while len(fenced) > budget and room > 0:
+        fenced = fence_untrusted(address, inside[:room].rstrip() + "…", nonce)
+        room -= max(1, len(fenced) - budget)
+    return fenced if len(fenced) <= budget else empty
 
 
 def _header_line(line: str) -> str:
@@ -135,15 +159,19 @@ class WebFetchTools:
         head = fetched.body[:4096]
         kind = document_kind(fetched.media_type, head)
         if kind == "binary":
+            named = _named_media_type(fetched.media_type)
+            if named is None:
+                return ToolResult(
+                    "That address is a file that is not text, so it was not read.", True
+                )
             return ToolResult(
-                f"That address is a file of type {fetched.media_type or 'unknown'}, "
-                "not text that web_fetch can read.",
+                f"That address is a file of type {named}, not text that web_fetch can read.",
                 True,
             )
         if kind == "pdf":
             try:
                 async with asyncio.timeout(PDF_TIMEOUT_SECONDS):
-                    found = await self._pdf_reader(fetched.body, fetched.url)
+                    found = await self._pdf_reader(fetched.body)
             except PdfUnavailable as error:
                 return ToolResult(_header_line(str(error)), True)
             except TimeoutError:
@@ -160,13 +188,11 @@ class WebFetchTools:
             body = decode_body(fetched.body, fetched.charset)
             heading = ""
         if not body.strip():
-            return ToolResult(
-                _header_line(f"That address gave no readable text: {fetched.url}."), True
-            )
+            return ToolResult("That address gave no readable text.", True)
         return ToolResult(self._result(heading, fetched, body), False)
 
     def _result(self, heading: str, fetched: Fetched, body: str) -> str:
-        """The notes about the read, then the fenced text with its address line.
+        """The notes about the read, then the fenced text.
 
         The final address, the title and the text all go inside the fence: an
         address up to 300 characters was chosen by the server, and it reaches
@@ -182,5 +208,4 @@ class WebFetchTools:
             )
         prefix = "\n".join(notes) + "\n\n" if notes else ""
         address = _header_line(fetched.url)
-        inside = f"{address}\n\n# {heading}\n\n{body}" if heading else f"{address}\n\n{body}"
-        return prefix + _fenced(inside, MAX_RESULT_CHARS - len(prefix))
+        return prefix + _fenced(address, heading, body, MAX_RESULT_CHARS - len(prefix))

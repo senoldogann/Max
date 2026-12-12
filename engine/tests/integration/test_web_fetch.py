@@ -98,7 +98,7 @@ def site() -> Iterator[_Site]:
 
 
 def _tools(allow: frozenset[str], pdf_text: str) -> WebFetchTools:
-    async def read(data: bytes, url: str) -> str:
+    async def read(data: bytes) -> str:
         """The stand-in PDF reader: awaited, as the real worker is."""
         return pdf_text
 

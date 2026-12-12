@@ -26,8 +26,6 @@ from maxd.web.pdf import (
 )
 from maxd.web.pdf_worker import MAX_PAGES, MAX_TEXT_CHARS, PAGE_BREAK, PdfRefused, read_document
 
-_URL = "https://example.com/a.pdf"
-
 
 def _python(code: str) -> tuple[str, ...]:
     """A worker command that runs ``code`` in this interpreter."""
@@ -41,7 +39,7 @@ def _refusal(command_code: str, token: str) -> tuple[str, ...]:
 
 def _run(command: Sequence[str], data: bytes, timeout_seconds: float) -> str:
     """Read ``data`` through ``command`` on a fresh loop, as the tool does."""
-    return asyncio.run(read_pdf_in_worker(command, data, _URL, timeout_seconds))
+    return asyncio.run(read_pdf_in_worker(command, data, timeout_seconds))
 
 
 class _Document:
@@ -157,7 +155,7 @@ def test_a_cancelled_call_kills_its_worker(tmp_path: Path) -> None:
     command = (sys.executable, "-c", code, str(pid_file))
 
     async def cancelled() -> None:
-        task = asyncio.create_task(read_pdf_in_worker(command, b"%PDF-1.7\n", _URL, 30))
+        task = asyncio.create_task(read_pdf_in_worker(command, b"%PDF-1.7\n", 30))
         while not pid_file.exists() or not pid_file.read_text():
             await asyncio.sleep(0.02)
         task.cancel()
@@ -179,7 +177,7 @@ def test_a_crashing_worker_is_reported() -> None:
     command = _python("raise SystemExit(7)")
     with pytest.raises(PdfUnavailable) as refused:
         _run(command, b"%PDF-1.7\n", 10)
-    assert str(refused.value) == f"The PDF at {_URL} could not be read."
+    assert str(refused.value) == "That PDF could not be read."
 
 
 def test_a_worker_that_does_not_start_is_reported() -> None:
@@ -192,14 +190,14 @@ def test_a_worker_refusal_names_the_problem() -> None:
     command = _refusal("import sys", "locked")
     with pytest.raises(PdfUnavailable) as refused:
         _run(command, b"%PDF-1.7\n", 10)
-    assert str(refused.value) == f"The PDF at {_URL} is password protected, so it was not read."
+    assert str(refused.value) == "That PDF is password protected, so it was not read."
 
 
 def test_an_unknown_worker_refusal_stays_generic() -> None:
     command = _refusal("import sys", "nonsense")
     with pytest.raises(PdfUnavailable) as refused:
         _run(command, b"%PDF-1.7\n", 10)
-    assert str(refused.value) == f"The PDF at {_URL} could not be read."
+    assert str(refused.value) == "That PDF could not be read."
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="on the Mac the worker would read the PDF")
@@ -214,7 +212,7 @@ def test_the_real_worker_refuses_off_the_mac() -> None:
 @pytest.mark.skipif(sys.platform == "darwin", reason="on the Mac PDFKit is installed")
 def test_a_pdf_is_refused_off_the_mac() -> None:
     with pytest.raises(PdfUnavailable) as refused:
-        asyncio.run(pdf_to_text(b"%PDF-1.7\n", _URL))
+        asyncio.run(pdf_to_text(b"%PDF-1.7\n"))
     assert str(refused.value) == (
         "PDF reading uses the Mac's own PDFKit, and this engine is not running on a Mac."
     )
