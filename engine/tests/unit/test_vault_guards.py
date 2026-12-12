@@ -76,3 +76,37 @@ def test_debug_env_is_only_read_by_the_guard() -> None:
         if '"DEBUG"' in path.read_text(encoding="utf-8")
     ]
     assert readers == ["main.py"]
+
+
+def test_debug_with_every_known_pw_namespace_disabled_still_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Disabling each known pw: namespace one by one must not smuggle
+    # a broad pattern past the guard: "*" still enables a future
+    # pw: namespace the fixed list does not know, and the made-up
+    # probe namespace catches it (second review, finding 9).
+    disables = ",".join(
+        f"-pw:{name}"
+        for name in (
+            "adb",
+            "android",
+            "api",
+            "browser",
+            "channel",
+            "cli",
+            "dispatcher",
+            "electron",
+            "frame",
+            "headless",
+            "mcp",
+            "page",
+            "protocol",
+            "server",
+            "tools",
+        )
+    )
+    monkeypatch.setenv("DEBUG", f"*,-pw:,{disables}")
+    assert debug_enables_password_logging()
+    # Disabling the whole pw: family takes the probe out too.
+    monkeypatch.setenv("DEBUG", "*,-pw:*")
+    assert not debug_enables_password_logging()

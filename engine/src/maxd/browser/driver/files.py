@@ -156,11 +156,17 @@ class RunFiles:
         del self._choosers[run_id]
         await chooser.set_files(files, timeout=self._timeout_ms)
 
-    async def screenshot(self, page: Page, mask: list[Locator] | None = None) -> bytes:
-        """A PNG of the page's viewport, as the owner would see the tab.
+    async def screenshot(self, page: Page) -> bytes:
+        """A PNG of the page's viewport, as the owner would see the tab."""
+        return await page.screenshot(type="png", timeout=self._timeout_ms)
+
+    async def screenshot_masked(self, page: Page, mask: list[Locator]) -> bytes:
+        """A PNG of the page's viewport with the secret fields covered.
 
         ``mask`` covers the secret fields (task 310): a masked shot
-        never shows a filled value, even one the page rendered.
+        never shows a filled value, even one the page rendered. The
+        mask is required, never optional: an unmasked shot of a run
+        with a registered secret is a different call, not a default.
         """
         return await page.screenshot(type="png", timeout=self._timeout_ms, mask=mask)
 

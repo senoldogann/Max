@@ -24,9 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_failures import log_browser_failure
-from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import BrowserDriverError, StaleRefError
+from maxd.browser.driver.types import ElementRef
 from maxd.browser.service import BrowserService
 from maxd.providers.base import VaultFill
 from maxd.store.runs import RunStore
@@ -95,6 +96,7 @@ FILL_REFUSALS: dict[str, str] = {
         "error [owner_has_control]: The owner has taken control of this run's live view, "
         "so the saved login was not filled."
     ),
+    "run_ended": ("error [vault_run_ended]: This run has ended. The action was not taken."),
 }
 
 
@@ -181,57 +183,80 @@ class VaultTools:
         if issued is None:
             return ToolResult("Look again and use an element from the latest browser view.", True)
         async with self._browser.actions(run.run_id):
-            try:
-                session = await self._browser.session()
-                url = await session.current_url(run.run_id)
-            except BrowserDriverError as error:
-                _LOG.warning(
-                    "fill_secret_no_page",
-                    extra={"run_id": run.run_id, "error": type(error).__name__},
-                )
-                return ToolResult("Open a page first.", True)
-            # A fill can sign in, so it goes through the gate like any
-            # browser act: category web_browsing, target the top-level
-            # host. Ask mode and per-host Block rules apply, and the
-            # gate is checked before the secret is read from the helper.
-            decision = await self._gate.check(
-                run, "fill_secret", ToolTarget(url, "fill_secret", issued.role, issued.name)
+            return await self._fill_checked(run, args, issued)
+
+    async def _fill_checked(
+        self, run: RunContext, args: _FillSecret, issued: ElementRef
+    ) -> ToolResult:
+        """The fill after the ref check: gate, helper read, then the browser fill.
+
+        The gate is checked before the secret is read from the helper,
+        and the gate's ``live`` check is re-checked inside the browser
+        fill (see :meth:`BrowserService.fill_secret`), so a Stop or a
+        policy change to Block that arrives during the helper read
+        refuses the fill instead of filling it.
+        """
+        try:
+            session = await self._browser.session()
+            url = await session.current_url(run.run_id)
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "fill_secret_no_page",
+                extra={"run_id": run.run_id, "error": type(error).__name__},
             )
-            if denied := decision.refusal("Max did not allow this fill."):
-                return ToolResult(denied, True)
-            loaded = await self._load_password(args.ref)
-            if isinstance(loaded, ToolResult):
-                return loaded
-            _, secret, host = loaded
-            # Remember the value for run-long redaction BEFORE the fill,
-            # so a refused fill — or a cancellation after the setter
-            # ran — still redacts a page echo of it.
-            run.activity.add_secret(secret)
-            try:
-                outcome = await self._browser.fill_secret(
-                    run.run_id, args.field, issued, host, secret
-                )
-            except StaleRefError:
-                return ToolResult(
-                    "Look again and use an element from the latest browser view.", True
-                )
-            except BrowserDriverError as error:
-                _LOG.warning(
-                    "fill_secret_failed",
-                    extra={"run_id": run.run_id, "error": type(error).__name__},
-                )
+            return ToolResult("Open a page first.", True)
+        # A fill can sign in, so it goes through the gate like any
+        # browser act: category web_browsing, target the top-level
+        # host. Ask mode and per-host Block rules apply, and the
+        # gate is checked before the secret is read from the helper.
+        decision = await self._gate.check(
+            run, "fill_secret", ToolTarget(url, "fill_secret", issued.role, issued.name)
+        )
+        if denied := decision.refusal("Max did not allow this fill."):
+            return ToolResult(denied, True)
+        loaded = await self._load_password(args.ref)
+        if isinstance(loaded, ToolResult):
+            return loaded
+        _, secret, host = loaded
+        # Remember the value for run-long redaction BEFORE the fill,
+        # so a refused fill — or a cancellation after the setter
+        # ran — still redacts a page echo of it.
+        run.activity.add_secret(secret)
+        return await self._run_fill(run, args, issued, decision, host, secret)
+
+    async def _run_fill(
+        self,
+        run: RunContext,
+        args: _FillSecret,
+        issued: ElementRef,
+        decision: GateDecision,
+        host: str,
+        secret: str,
+    ) -> ToolResult:
+        """The browser fill and its fixed-code outcome as a tool result."""
+        try:
+            outcome = await self._browser.fill_secret(
+                run.run_id, args.field, issued, host, secret, decision.live
+            )
+        except StaleRefError:
+            return ToolResult("Look again and use an element from the latest browser view.", True)
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "fill_secret_failed",
+                extra={"run_id": run.run_id, "error": type(error).__name__},
+            )
+            return ToolResult(FILL_REFUSALS["fill_failed"], True)
+        except PlaywrightError as error:
+            log_browser_failure("fill_secret", error)
+            return ToolResult(FILL_REFUSALS["fill_failed"], True)
+        if not outcome.ok:
+            if outcome.code is None or outcome.code not in FILL_REFUSALS:
                 return ToolResult(FILL_REFUSALS["fill_failed"], True)
-            except PlaywrightError as error:
-                log_browser_failure("fill_secret", error)
-                return ToolResult(FILL_REFUSALS["fill_failed"], True)
-            if not outcome.ok:
-                if outcome.code is None or outcome.code not in FILL_REFUSALS:
-                    return ToolResult(FILL_REFUSALS["fill_failed"], True)
-                return ToolResult(FILL_REFUSALS[outcome.code], True)
-            if outcome.length is None:
-                return ToolResult(FILL_REFUSALS["fill_failed"], True)
-            await self._record_fill(run, args.ref, host, issued.role, outcome.length)
-            return ToolResult(json.dumps({"filled": True, "kind": "password", "host": host}), False)
+            return ToolResult(FILL_REFUSALS[outcome.code], True)
+        if outcome.length is None:
+            return ToolResult(FILL_REFUSALS["fill_failed"], True)
+        await self._record_fill(run, args.ref, host, issued.role, outcome.length)
+        return ToolResult(json.dumps({"filled": True, "kind": "password", "host": host}), False)
 
     async def _load_password(self, ref: str) -> tuple[VaultEntry, str, str] | ToolResult:
         """The password entry, its secret and its host for ``ref``, or the refusal.

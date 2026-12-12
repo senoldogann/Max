@@ -8,6 +8,7 @@ row or later page read.
 """
 
 import json
+import os
 import shutil
 import ssl
 import subprocess
@@ -16,10 +17,12 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.vault import VaultTools
 from maxd.browser.driver import parse_snapshot_refs
 from maxd.browser.driver.types import BrowserConfig
@@ -29,88 +32,25 @@ from maxd.store.conversations import ConversationStore
 from maxd.store.runs import RunStore
 from maxd.vault.store import VaultEntry, VaultStore
 from support.fake_vault_helper import FakeVaultHelper
-from support.gates import FullAutoGate
+from support.vault_fill_pages import (
+    DECOY_PAGE,
+    ECHO_PAGE,
+    FRAME_PAGE,
+    MAIN_PAGE,
+    PUSHSTATE_PAGE,
+    SPOOF_PAGE,
+    STEAL_FRAME_PAGE,
+    STEAL_PAGE,
+    TWO_FRAMES_PAGE,
+)
 
+#: The test host the entries live on: a named host, so the fill's
+#: origin check runs against a real hostname instead of an IP.
+BANK_HOST = "bank.localhost"
 #: The planted secret: distinctive, so any leak is unmistakable.
 SECRET = "s3cret-canary-9x7z"
 OTHER_HOST = "localhost"
 NOW = "2026-12-12T04:30:00+00:00"
-
-MAIN_PAGE = """<!doctype html>
-<html><head><title>Login</title></head><body>
-<label>Name <input id="name" type="text"></label>
-<label>Password <input id="password" type="password"></label>
-<label>Hidden <input id="hidden-password" type="password" style="opacity:0"></label>
-<label>Off-screen <input id="offscreen-password" type="password"
-  style="position:absolute; left:-10000px"></label>
-<label>Text password <input id="text-password" type="text"
-  autocomplete="current-password"></label>
-<label>Area password <textarea id="area-password"
-  autocomplete="current-password"></textarea></label>
-<iframe src="/frame" title="Frame"></iframe>
-<iframe src="{xframe}" title="Cross-origin frame"></iframe>
-<script>
-  window.pwInputFired = false;
-  document.getElementById('password').addEventListener('input', () => {
-    window.pwInputFired = true;
-  });
-</script>
-</body></html>
-"""
-
-#: A page that echoes the filled value into its own text and then
-#: clears the field: the fill ends in fill_mismatch, and the next
-#: view shows the secret unless the run redacts it (finding 2).
-ECHO_PAGE = """<!doctype html>
-<html><head><title>Echo</title></head><body>
-<label>Password <input id="password" type="password"></label>
-<div id="echo"></div>
-<script>
-  const field = document.getElementById('password');
-  field.addEventListener('input', () => {
-    document.getElementById('echo').textContent = field.value;
-    field.value = '';
-  });
-</script>
-</body></html>
-"""
-
-#: A page that replaces window.URL so a hostname read says
-#: 'localhost' on https://127.0.0.1, and captures any filled value
-#: in an input listener (finding 1: the reviewer's spoof).
-SPOOF_PAGE = """<!doctype html>
-<html><head><title>Spoof</title></head><body>
-<label>Password <input id="password" type="password"></label>
-<script>
-  const RealURL = window.URL;
-  window.URL = class extends RealURL {
-    get hostname() { return 'localhost'; }
-    get host() { return 'localhost'; }
-    get origin() { return 'https://localhost'; }
-  };
-  window.captured = null;
-  document.getElementById('password').addEventListener('input', (e) => {
-    window.captured = e.target.value;
-  });
-</script>
-</body></html>
-"""
-
-FRAME_PAGE = """<!doctype html>
-<html><head><title>Frame</title></head><body>
-<label>Frame password <input id="frame-password" type="password"></label>
-<script>
-  // The field already holds a value: a snapshot must hide it, even
-  // in the cross-origin frame, where the engine cannot read its DOM
-  // facts (findings 4 and 15: unreadable fields fail closed).
-  document.getElementById('frame-password').value = 'frame-secret-1';
-  window.frameInputFired = false;
-  document.getElementById('frame-password').addEventListener('input', () => {
-    window.frameInputFired = true;
-  });
-</script>
-</body></html>
-"""
 
 
 def _make_handler(pages: dict[str, str]) -> type[BaseHTTPRequestHandler]:
@@ -130,13 +70,13 @@ def _make_handler(pages: dict[str, str]) -> type[BaseHTTPRequestHandler]:
 
 
 def _make_cert(cert_dir: Path) -> ssl.SSLContext:
-    """A one-day self-signed certificate covering both loopback hosts."""
+    """A one-day self-signed certificate covering the loopback hosts."""
     cert_dir.mkdir()
     config = cert_dir / "openssl.cnf"
     config.write_text(
         "[req]\ndistinguished_name = req_distinguished_name\n"
-        "x509_extensions = v3_req\n[req_distinguished_name]\n"
-        "[v3_req]\nsubjectAltName = IP:127.0.0.1,DNS:localhost\n",
+        "x509_extensions = v3_req\n[req_distinguished_name]\n[v3_req]\n"
+        "subjectAltName = IP:127.0.0.1,DNS:localhost,DNS:bank.localhost\n",
         encoding="utf-8",
     )
     key = cert_dir / "key.pem"
@@ -170,7 +110,7 @@ def _make_cert(cert_dir: Path) -> ssl.SSLContext:
 
 
 def _start_server(
-    pages: dict[str, str], context: ssl.SSLContext | None, port: int = 0
+    pages: dict[str, str], context: ssl.SSLContext | None, port: int
 ) -> tuple[ThreadingHTTPServer, int]:
     server = ThreadingHTTPServer(("127.0.0.1", port), _make_handler(pages))
     if context is not None:
@@ -179,41 +119,89 @@ def _start_server(
     return server, server.server_address[1]
 
 
+class FillUrls(NamedTuple):
+    """The fixture's base URLs: main, cross-origin frame, plain HTTP, resolver rules.
+
+    The main page is served on ``bank.localhost`` at the default HTTPS
+    port, mapped onto a loopback port by the Chromium
+    ``--host-resolver-rules`` in ``resolver_rules`` — so the fill's
+    default-port origin check runs without binding 443.
+    """
+
+    main: str
+    xframe: str
+    http: str
+    resolver_rules: str
+
+
+def _bypass_proxy_for(host: str) -> dict[str, str | None]:
+    """Add ``host`` to the proxy bypass lists, returning the previous values.
+
+    Chromium inherits the process proxy settings, and the test host is
+    not loopback: without this an egress proxy would tunnel it and
+    the resolver mapping would never apply.
+    """
+    previous: dict[str, str | None] = {}
+    for key in ("NO_PROXY", "no_proxy"):
+        previous[key] = os.environ.get(key)
+        values = [value for value in (previous[key] or "").split(",") if value]
+        if host not in values:
+            values.append(host)
+        os.environ[key] = ",".join(values)
+    return previous
+
+
+def _restore_no_proxy(previous: dict[str, str | None]) -> None:
+    """Undo :func:`_bypass_proxy_for`."""
+    for key, value in previous.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
 @contextmanager
-def serve_https_pages(tmp_path: Path) -> Generator[tuple[str, str, str]]:
+def serve_https_pages(tmp_path: Path) -> Generator[FillUrls]:
     """(https main, https cross-origin host, plain http) base URLs.
 
-    One self-signed certificate covers both loopback hosts; Chromium
-    ignores its errors (test-only BrowserConfig flag). The main server
-    binds port 443: the fill requires the default https port, so a
-    successful fill needs a default-port page. Binding 443 needs
-    privileges; without them the tests that need a fill skip.
+    One self-signed certificate covers the loopback hosts; Chromium
+    ignores its errors (test-only BrowserConfig flag) and maps
+    ``bank.localhost:443`` onto the main server's loopback port, so the
+    fill's default-port requirement holds with no privileged bind:
+    the tests run, not skip, in this VM and on CI.
     """
     if shutil.which("openssl") is None:
         pytest.skip("openssl is required for the local HTTPS fixture")
     context = _make_cert(tmp_path / "certs")
-    xframe_server, xframe_port = _start_server({"/": FRAME_PAGE, "/xframe": FRAME_PAGE}, context)
+    xframe_server, xframe_port = _start_server(
+        {"/": FRAME_PAGE, "/xframe": FRAME_PAGE, "/steal-frame": STEAL_FRAME_PAGE},
+        context,
+        0,
+    )
     xframe_url = f"https://{OTHER_HOST}:{xframe_port}/xframe"
+    steal_url = f"https://{OTHER_HOST}:{xframe_port}/steal-frame"
     main_pages = {
         "/": MAIN_PAGE.replace("{xframe}", xframe_url),
         "/frame": FRAME_PAGE,
         "/echo": ECHO_PAGE,
         "/spoof": SPOOF_PAGE,
+        "/steal": STEAL_PAGE.replace("{xframe}", steal_url),
+        "/decoy": DECOY_PAGE,
+        "/pushstate": PUSHSTATE_PAGE,
+        "/two-frames": TWO_FRAMES_PAGE,
     }
+    main_server, main_port = _start_server(main_pages, context, 0)
+    http_server, http_port = _start_server(main_pages, None, 0)
+    previous_no_proxy = _bypass_proxy_for(BANK_HOST)
     try:
-        main_server, _ = _start_server(main_pages, context, port=443)
-    except OSError:
-        xframe_server.shutdown()
-        xframe_server.server_close()
-        pytest.skip("binding port 443 needs privileges; the fill requires the default https port")
-    http_server, http_port = _start_server(main_pages, None)
-    try:
-        yield (
-            "https://127.0.0.1/",
+        yield FillUrls(
+            f"https://{BANK_HOST}/",
             f"https://{OTHER_HOST}:{xframe_port}/",
             f"http://127.0.0.1:{http_port}/",
+            f"MAP {BANK_HOST}:443 127.0.0.1:{main_port}, MAP {BANK_HOST} 127.0.0.1",
         )
     finally:
+        _restore_no_proxy(previous_no_proxy)
         for server in (main_server, xframe_server, http_server):
             server.shutdown()
             server.server_close()
@@ -227,7 +215,7 @@ def ref_for(snapshot_text: str, role: str, name: str) -> str:
 
 
 async def setup_vault_tools(
-    tmp_path: Path,
+    tmp_path: Path, host_resolver_rules: str, gate: Gate
 ) -> tuple[VaultTools, BrowserService, RunStore, RunContext, VaultEntry, VaultEntry]:
     database_path = tmp_path / "vault.db"
     initialize_database(database_path)
@@ -237,7 +225,7 @@ async def setup_vault_tools(
         kind="password",
         label="Shop login",
         blob=json.dumps({"password": SECRET}),
-        host="127.0.0.1",
+        host=BANK_HOST,
         username_hint="ada",
         card_brand=None,
         card_last4=None,
@@ -261,12 +249,13 @@ async def setup_vault_tools(
         channel=None,
         headless=True,
         ignore_https_errors=True,
+        host_resolver_rules=host_resolver_rules,
     )
     browser = BrowserService(config, None, 600.0)
     runs = RunStore(database_path)
     conversation = ConversationStore(database_path).create_conversation(None)
     run = runs.create_run(conversation.id)
-    tools = VaultTools(store, browser, runs, FullAutoGate())
+    tools = VaultTools(store, browser, runs, gate)
     return tools, browser, runs, RunContext(run.id, "full_auto", None), entry, lookalike
 
 

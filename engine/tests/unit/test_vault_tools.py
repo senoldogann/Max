@@ -7,6 +7,7 @@ fake session stands in for it, recording only the secret's length.
 
 import asyncio
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -34,14 +35,23 @@ class _FakeSession:
         self.outcome = FillSecretResult(True, None, 16)
         #: What the last fill call received: (ref, host, secret length).
         self.fills: list[tuple[str, str, int]] = []
+        #: The live check the last fill call received.
+        self.received_live: Callable[[], bool] | None = None
 
     async def current_url(self, run_id: str) -> str:
         return self.url
 
     async def fill_secret(
-        self, run_id: str, ref: str, expected: ElementRef | None, host: str, secret: str
+        self,
+        run_id: str,
+        ref: str,
+        expected: ElementRef | None,
+        host: str,
+        secret: str,
+        live: Callable[[], bool] | None,
     ) -> FillSecretResult:
         self.fills.append((ref, host, len(secret)))
+        self.received_live = live
         return self.outcome
 
 
@@ -77,10 +87,16 @@ class _FakeService:
         return self._session
 
     async def fill_secret(
-        self, run_id: str, ref: str, expected: ElementRef | None, host: str, secret: str
+        self,
+        run_id: str,
+        ref: str,
+        expected: ElementRef | None,
+        host: str,
+        secret: str,
+        live: Callable[[], bool] | None,
     ) -> FillSecretResult:
         assert self._session is not None
-        return await self._session.fill_secret(run_id, ref, expected, host, secret)
+        return await self._session.fill_secret(run_id, ref, expected, host, secret, live)
 
 
 def _password_view() -> _FakeView:
@@ -135,6 +151,19 @@ class _RecordingGate:
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         self.calls.append((tool, target))
         return GateDecision(True)
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
+
+class _LiveGate:
+    """A gate that allows and carries a live check the run can end."""
+
+    def live(self) -> bool:
+        return True
+
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        return GateDecision(True, live=self.live)
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         return False
@@ -288,6 +317,26 @@ def test_fill_secret_goes_through_the_gate_before_the_browser(tmp_path: Path) ->
         assert refused.is_error
         assert refused.text.startswith("Blocked by permissions: web_browsing.")
         assert session.fills == []
+
+    asyncio.run(run())
+
+
+def test_fill_secret_passes_the_gate_live_check_to_the_browser(tmp_path: Path) -> None:
+    """The fill passes the gate's live check through to the browser
+    service, so the service can re-check it under the session lock
+    next to the owner-control check (second review, finding 5)."""
+
+    async def run() -> None:
+        store, runs, session, entry, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
+        run_context = _run(run_id)
+        gate = _LiveGate()
+        service = cast(BrowserService, _FakeService(session, _password_view()))
+        tools = VaultTools(store, service, runs, gate)
+        result = await tools.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+        assert not result.is_error, result.text
+        assert session.received_live is not None
+        assert session.received_live == gate.live
+        assert session.received_live() is True
 
     asyncio.run(run())
 

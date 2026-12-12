@@ -86,3 +86,38 @@ def test_redaction_is_idempotent() -> None:
 def test_several_secrets_redact_together() -> None:
     text = redact_text("first s3cret-value-123 then hunter2", ["s3cret-value-123", "hunter2"])
     assert text == f"first {REDACTED} then {REDACTED}"
+
+
+def test_chromes_form_encoding_is_redacted() -> None:
+    # Chrome's form encoding differs from Python's quote_plus: it
+    # encodes "~" as "%7E" and leaves "*". A GET form submit leaves
+    # the value in the URL in that form (second review, finding 4).
+    assert redact_text("p=pa+ss%7Eword", ["pa ss~word"]) == "p=[redacted]"
+    assert redact_text("p=Tr0ub4dor*%7Ex", ["Tr0ub4dor*~x"]) == "p=[redacted]"
+    assert redact_text("p=pa+ss%7eword", ["pa ss~word"]) == "p=[redacted]"
+
+
+def test_an_unquoted_url_token_is_redacted() -> None:
+    # A value can reach a URL in an encoding no fixed form predicts
+    # ("%20" for a space where the form encoding writes "+"), so a
+    # URL-encoded token is redacted after unquote_plus when the
+    # decoded token holds the value (second review, finding 4).
+    assert redact_text("p=pa%20ss%7Eword", ["pa ss~word"]) == "p=[redacted]"
+    assert redact_text("https://shop.example/login?p=pa%20ss%7Eword&next=2", ["pa ss~word"]) == (
+        "https://shop.example/login?p=[redacted]&next=2"
+    )
+
+
+def test_a_non_utf8_encoding_is_not_covered() -> None:
+    # A Latin-1 page encodes "ä" as %E4, not as the UTF-8 %C3%A4:
+    # the bytes do not decode to the value under UTF-8, so the
+    # redactor does not match them. The docs say non-UTF-8 charsets
+    # are not covered (second review, finding 4).
+    assert redact_text("p=p%E4ssw%F6rd-1", ["pässwörd-1"]) == "p=p%E4ssw%F6rd-1"
+
+
+def test_url_tokens_do_not_over_redact_plain_text() -> None:
+    # A token with no encoding evidence is left alone, and an
+    # encoded token that decodes to something else survives.
+    assert redact_text("100%+tax due", ["pa ss~word"]) == "100%+tax due"
+    assert redact_text("p=pa%20ssword", ["pa ss~word"]) == "p=pa%20ssword"

@@ -3,13 +3,14 @@
 import asyncio
 import contextlib
 import logging
+from collections.abc import Sequence
 from typing import TypedDict, cast
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 from maxd.browser.driver.types import RawSnapshot
-from maxd.browser.snapshot import filled_fields, parse_snapshot
+from maxd.browser.snapshot import SnapshotLine, filled_fields, parse_snapshot
 
 _LOG = logging.getLogger(__name__)
 
@@ -122,21 +123,8 @@ def _checked_facts(raw: object) -> list[_FieldFacts] | None:
     return facts
 
 
-async def secret_field_refs(page: Page, snapshot_text: str, timeout_ms: int) -> frozenset[str]:
-    """The refs of the secret fields that show a value in ``snapshot_text``.
-
-    Only fields with a value can leak one, so only those are checked —
-    one evaluate for the whole snapshot. A field whose facts cannot be
-    read — the evaluate failed, its shape is wrong, or its box matches
-    no field the page let us read (a cross-origin frame, a field that
-    moved) — is secret: hiding a value that is not one only loses
-    information, while showing a secret leaks it. A box shared by two
-    fields is ambiguous the same way, so both are secret.
-    """
-    lines = parse_snapshot(snapshot_text)
-    filled = filled_fields(lines)
-    if not filled:
-        return frozenset()
+async def _read_field_facts(page: Page, timeout_ms: int) -> list[_FieldFacts] | None:
+    """The DOM facts of every field on the page, or ``None`` when they cannot be read."""
     try:
         # Page.evaluate takes no timeout; bound it here instead.
         raw: object = await asyncio.wait_for(
@@ -148,10 +136,22 @@ async def secret_field_refs(page: Page, snapshot_text: str, timeout_ms: int) -> 
             "secret_field_facts_failed",
             extra={"error": type(error).__name__},
         )
-        return frozenset(line.ref for line in filled if line.ref is not None)
+        return None
     if facts is None:
         _LOG.warning("secret_field_facts_failed", extra={"error": "malformed facts"})
-        return frozenset(line.ref for line in filled if line.ref is not None)
+        return None
+    return facts
+
+
+def _match_secret_refs(filled: Sequence[SnapshotLine], facts: list[_FieldFacts]) -> frozenset[str]:
+    """The refs of the filled fields the facts mark secret.
+
+    A field whose facts cannot be read — no readable field at its
+    box, or two fields sharing it — is secret: hiding a value that
+    is not one only loses information, while showing a secret leaks
+    it. A box shared by two filled fields is ambiguous the same way,
+    so both are secret.
+    """
     by_box: dict[tuple[int, int, int, int], list[_FieldFacts]] = {}
     for fact in facts:
         box = (fact["x"], fact["y"], fact["width"], fact["height"])
@@ -189,6 +189,27 @@ async def secret_field_refs(page: Page, snapshot_text: str, timeout_ms: int) -> 
         if any(_is_secret_field_facts(match) for match in matches):
             refs.add(line.ref)
     return frozenset(refs)
+
+
+async def secret_field_refs(page: Page, snapshot_text: str, timeout_ms: int) -> frozenset[str]:
+    """The refs of the secret fields that show a value in ``snapshot_text``.
+
+    Only fields with a value can leak one, so only those are checked —
+    one evaluate for the whole snapshot. A field whose facts cannot be
+    read — the evaluate failed, its shape is wrong, or its box matches
+    no field the page let us read (a cross-origin frame, a field that
+    moved) — is secret: hiding a value that is not one only loses
+    information, while showing a secret leaks it. A box shared by two
+    fields is ambiguous the same way, so both are secret.
+    """
+    lines = parse_snapshot(snapshot_text)
+    filled = filled_fields(lines)
+    if not filled:
+        return frozenset()
+    facts = await _read_field_facts(page, timeout_ms)
+    if facts is None:
+        return frozenset(line.ref for line in filled if line.ref is not None)
+    return _match_secret_refs(filled, facts)
 
 
 async def read_snapshot(page: Page, timeout_ms: int, served_from: str | None) -> RawSnapshot:

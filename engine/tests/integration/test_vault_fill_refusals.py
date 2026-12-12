@@ -9,8 +9,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from maxd.browser.driver import parse_snapshot_refs
+from support.gates import FullAutoGate
 from support.vault_fill_fixture import (
+    BANK_HOST,
     SECRET,
+    FillUrls,
     field_length,
     ref_for,
     serve_https_pages,
@@ -19,8 +22,10 @@ from support.vault_fill_fixture import (
 
 
 def test_a_lookalike_host_is_refused(tmp_path: Path) -> None:
-    async def run(urls: tuple[str, str, str]) -> None:
-        tools, browser, _, run_context, _, lookalike = await setup_vault_tools(tmp_path)
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, _, lookalike = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
         view = browser.view(run_context.run_id)
         try:
             first = await view.navigate(urls[0])
@@ -47,8 +52,10 @@ def test_a_lookalike_host_is_refused(tmp_path: Path) -> None:
 
 
 def test_hidden_fields_are_refused(tmp_path: Path) -> None:
-    async def run(urls: tuple[str, str, str]) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(tmp_path)
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
         view = browser.view(run_context.run_id)
         try:
             first = await view.navigate(urls[0])
@@ -90,8 +97,10 @@ def test_hidden_fields_are_refused(tmp_path: Path) -> None:
 
 
 def test_a_cross_origin_iframe_is_refused(tmp_path: Path) -> None:
-    async def run(urls: tuple[str, str, str]) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(tmp_path)
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
         view = browser.view(run_context.run_id)
         try:
             first = await view.navigate(urls[0])
@@ -119,13 +128,15 @@ def test_a_non_default_https_port_is_refused(tmp_path: Path) -> None:
     """The spec compares origins, and a port is part of one: a page on
     a non-default https port is another origin than the entry's host."""
 
-    async def run(urls: tuple[str, str, str]) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(tmp_path)
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
         view = browser.view(run_context.run_id)
         try:
             port = urlsplit(urls[1]).port
             assert port is not None and port != 443
-            first = await view.navigate(f"https://127.0.0.1:{port}/")
+            first = await view.navigate(f"https://{BANK_HOST}:{port}/")
             password_ref = ref_for(first, "textbox", "Frame password")
             result = await tools.fill_secret(run_context, {"ref": entry.id, "field": password_ref})
             assert result.is_error
@@ -147,8 +158,10 @@ def test_a_text_field_with_a_password_autocomplete_is_refused(tmp_path: Path) ->
     """wrong_field needs input type=password: a current-password
     autocomplete on a text input or a textarea is refused."""
 
-    async def run(urls: tuple[str, str, str]) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(tmp_path)
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
         view = browser.view(run_context.run_id)
         try:
             first = await view.navigate(urls[0])
@@ -177,8 +190,10 @@ def test_a_text_field_with_a_password_autocomplete_is_refused(tmp_path: Path) ->
 
 
 def test_an_http_page_is_refused(tmp_path: Path) -> None:
-    async def run(urls: tuple[str, str, str]) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(tmp_path)
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
         view = browser.view(run_context.run_id)
         try:
             first = await view.navigate(urls[2])
@@ -186,6 +201,36 @@ def test_an_http_page_is_refused(tmp_path: Path) -> None:
             result = await tools.fill_secret(run_context, {"ref": entry.id, "field": password_ref})
             assert result.is_error
             assert result.text.startswith("error [vault_not_https]:"), result.text
+            assert SECRET not in result.text
+        finally:
+            await browser.close()
+
+    with serve_https_pages(tmp_path) as urls:
+        asyncio.run(run(urls))
+
+
+def test_two_frames_at_one_url_fail_closed(tmp_path: Path) -> None:
+    """Two same-origin frames share one URL: no URL match can tell
+    them apart, so the frame stays ambiguous and the fill fails
+    closed instead of filling the wrong frame (second review,
+    finding 2)."""
+
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
+        view = browser.view(run_context.run_id)
+        try:
+            first = await view.navigate(f"{urls[0]}two-frames")
+            refs = [
+                ref
+                for ref, element in parse_snapshot_refs(first).items()
+                if element.role == "textbox" and element.name == "Frame password"
+            ]
+            assert len(refs) == 2, first
+            result = await tools.fill_secret(run_context, {"ref": entry.id, "field": refs[0]})
+            assert result.is_error
+            assert result.text.startswith("error [vault_fill_failed]:"), result.text
             assert SECRET not in result.text
         finally:
             await browser.close()

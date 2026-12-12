@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 
 from playwright.async_api import Page
 
@@ -68,7 +69,13 @@ class BrowserService:
             return self._session
 
     async def fill_secret(
-        self, run_id: str, ref: str, expected: ElementRef, host: str, secret: str
+        self,
+        run_id: str,
+        ref: str,
+        expected: ElementRef,
+        host: str,
+        secret: str,
+        live: Callable[[], bool] | None,
     ) -> FillSecretResult:
         """Fill a saved password into the field ``ref`` points at (task 310).
 
@@ -78,13 +85,18 @@ class BrowserService:
         owner may have taken control after the gate passed, so control
         is re-checked inside ``on_page`` — under the session lock,
         right before the evaluate — and a fill under owner control is
-        refused instead of filled.
+        refused instead of filled. The gate's ``live`` check is
+        re-checked next to it: a Stop, or a policy change to Block
+        that arrived while the secret was being read, refuses the
+        fill the same way instead of filling it.
         """
         session = await self.session()
 
         async def _fill(page: Page) -> FillSecretResult:
             if self.owner_control.get(run_id).owners:
                 return FillSecretResult(False, "owner_control", None)
+            if live is not None and not live():
+                return FillSecretResult(False, "run_ended", None)
             return await fill_secret_field(
                 page, ref, {ref: expected}, self._config.action_timeout_ms, host, secret
             )

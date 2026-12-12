@@ -174,19 +174,24 @@ class BrowserView:
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
 
-    async def screenshot(self, mask_refs: frozenset[str] | None = None) -> Screenshot:
-        """A PNG of the run's current tab, saved in the run's folder; it never opens a tab.
+    async def screenshot(self) -> Screenshot:
+        """A PNG of the run's current tab, saved in the run's folder; it never opens a tab."""
+        files = self._session.files
+        png = await self._session.on_page(self._run_id, files.screenshot)
+        return Screenshot(png, files.save_screenshot(self._run_id, png))
 
-        ``mask_refs`` covers the secret fields (task 310): the mask is
-        built from the refs of the snapshot that just read them, so a
-        filled value never reaches the model through a screenshot.
+    async def screenshot_masked(self, mask_refs: frozenset[str]) -> Screenshot:
+        """A PNG of the run's current tab with the secret fields covered (task 310).
+
+        The mask is built from the refs of the snapshot that just read
+        them, so a filled value never reaches the model through a
+        screenshot. The mask is required, never optional: an unmasked
+        shot is the plain :meth:`screenshot`, not a default.
         """
         files = self._session.files
 
         async def take(page: Page) -> bytes:
-            if mask_refs is None:
-                return await files.screenshot(page)
-            return await files.screenshot(
+            return await files.screenshot_masked(
                 page, [page.locator(f"aria-ref={ref}") for ref in sorted(mask_refs)]
             )
 

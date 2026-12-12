@@ -138,7 +138,7 @@ class BrowserFileTools:
                         True,
                     )
                 try:
-                    shot = await view.screenshot(mask_refs=snapshot.secret_refs)
+                    shot = await view.screenshot_masked(snapshot.secret_refs)
                 except (BrowserDriverError, PlaywrightError) as error:
                     _LOG.warning(
                         "screenshot_mask_failed",

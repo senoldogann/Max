@@ -49,7 +49,7 @@ class _FailingBrowser:
     engine_ports: tuple[int, ...] = ()
 
     @asynccontextmanager
-    async def actions(self, run_id: str):  # type: ignore[no-untyped-def]
+    async def actions(self, run_id: str):  # type: ignore[no-untyped-def] # test double: untyped context manager
         yield
 
     def view(self, run_id: str) -> _FailingView:

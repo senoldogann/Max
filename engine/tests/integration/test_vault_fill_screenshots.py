@@ -15,6 +15,7 @@ from maxd.browser.snapshot import parse_snapshot
 from support.gates import FullAutoGate
 from support.vault_fill_fixture import (
     SECRET,
+    FillUrls,
     field_length,
     ref_for,
     serve_https_pages,
@@ -84,8 +85,10 @@ def _colors_in(png: bytes, box: tuple[float, float, float, float]) -> set[tuple[
 
 
 def test_a_screenshot_after_a_fill_masks_the_password_field(tmp_path: Path) -> None:
-    async def run(urls: tuple[str, str, str]) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(tmp_path)
+    async def run(urls: FillUrls) -> None:
+        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
+            tmp_path, urls.resolver_rules, FullAutoGate()
+        )
         files = BrowserFileTools(browser, FullAutoGate(), tmp_path)
         view = browser.view(run_context.run_id)
         try:

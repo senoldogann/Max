@@ -4,43 +4,50 @@ The model passes only an entry ref and a target element ref; the
 secret itself never reaches the model. The fill first checks the
 top-level origin in Python, from ``page.main_frame.url`` — the
 browser's own URL, which page script cannot forge — requiring https,
-the entry host and the default https port. It then runs the fill in
-an isolated world (CDP ``Page.createIsolatedWorld``), where the page's
+the entry host and the default https port. It then checks the
+resolved element's own frame in Python (``owner_frame``): the
+element must live in the main frame, or in a frame whose URL passes
+the same origin check. Only then does the fill run in an isolated
+world (CDP ``Page.createIsolatedWorld``), where the page's
 replacements of ``window.URL`` and friends do not apply, and the
 isolated script requires ``window.top.location.href`` to equal the
 exact href Python checked, with a plain ``===``. The same evaluate
 asserts that the frame is not a blank or embedded frame, that its
 origin is not opaque, that the field is a password field and visible
 — and only then sets the value with the native setter, dispatches
-``input`` and ``change``, and checks the final length. One evaluate
-closes the check-to-type race of key-by-key typing after one focus.
+``input`` and ``change``, and checks the final length.
 
-When the isolated world cannot be set up, the fill falls back to one
-main-world ``locator.evaluate`` with the same Python check and the
-same ``===`` assertion; the fallback is logged. Errors are fixed
-codes, never Playwright text: the evaluate returns a small object,
-and a Playwright failure around it is ``fill_failed``. The result
-carries the filled length only — never the value.
+The fill fails closed: when the isolated world cannot be set up, or
+the frame cannot be found, the fill is ``fill_failed`` — there is no
+main-world fallback, so the secret never travels through a
+Playwright evaluate argument a page setter could intercept. The
+marker that finds the element is random per fill and removed
+afterwards; the isolated world fills only when exactly one element
+carries it and that element matches the resolved one. Errors are
+fixed codes, never Playwright text, and the result carries the
+filled length only — never the value.
 """
 
-import contextlib
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
+from typing import TypedDict, cast
 from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
+from maxd.browser.driver.isolated import (
+    IsolatedWorldError,
+    call_in_isolated_world,
+    create_isolated_world,
+)
 from maxd.browser.driver.types import ElementRef
-from maxd.json_types import JsonObject
+from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
-
-type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 
 #: Fixed codes the evaluate can return; the tool maps each to one
 #: model-readable sentence.
@@ -53,6 +60,7 @@ FILL_SECRET_CODES: frozenset[str] = frozenset(
         "host_mismatch",
         "bad_port",
         "owner_control",
+        "run_ended",
         "wrong_field",
         "not_visible",
         "fill_mismatch",
@@ -64,67 +72,49 @@ FILL_SECRET_CODES: frozenset[str] = frozenset(
 #: the value is random per fill, and the marker is removed afterwards.
 _MARKER_ATTRIBUTE = "data-max-fill"
 
-# The checks the fill runs in the element's own frame. ``args``
-# carries the secret and the exact top href Python checked (never
-# interpolated into the source, so a failure cannot echo the value).
-# The top href is compared with a plain ``===``: no page-replaceable
-# call stands between the check and the fill. The field must be an
-# ``input type=password``; a ``current-password`` autocomplete on a
-# text input or a textarea is refused as the wrong field.
-_FILL_SCRIPT = """(element, args) => {
-    const fail = code => ({ok: false, code});
-    const href = window.location.href;
-    if (href.startsWith('about:') || href.startsWith('data:') || href.startsWith('blob:')) {
-        return fail('bad_frame');
-    }
-    if (window.origin === 'null') return fail('opaque_origin');
-    let topHref;
-    try { topHref = window.top.location.href; } catch (e) { return fail('cross_origin_frame'); }
-    if (topHref !== args.topHref) return fail('host_mismatch');
-    const tag = (element.tagName || '').toLowerCase();
-    const type = (element.getAttribute('type') || '').toLowerCase();
-    if (tag !== 'input' || type !== 'password') return fail('wrong_field');
-    const visible = (() => {
-        if (element.disabled) return false;
-        let node = element;
-        while (node && node !== document.documentElement) {
-            const style = getComputedStyle(node);
-            if (style.display === 'none' || style.visibility === 'hidden'
-                || parseFloat(style.opacity || '1') === 0) return false;
-            node = node.parentElement;
-        }
-        if (element.offsetParent === null
-            && getComputedStyle(element).position !== 'fixed') return false;
-        const rects = element.getClientRects();
-        if (rects.length === 0) return false;
-        const rect = rects[0];
-        if (rect.width <= 0 || rect.height <= 0) return false;
-        return rect.bottom > 0 && rect.right > 0
-            && rect.top < window.innerHeight && rect.left < window.innerWidth;
-    })();
-    if (!visible) return fail('not_visible');
-    const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype, 'value').set;
-    setter.call(element, args.secret);
-    element.dispatchEvent(new Event('input', {bubbles: true}));
-    element.dispatchEvent(new Event('change', {bubbles: true}));
-    if (element.value.length !== args.secret.length) return fail('fill_mismatch');
-    return {ok: true, length: args.secret.length};
+# Mark the resolved element and read the facts that identify it, in
+# one main-world evaluate: the marker and the facts are taken
+# together, so a page script cannot slip a decoy between them. A
+# throwing ``setAttribute`` fails the fill closed (see
+# :func:`fill_secret_field`); the facts are plain strings and
+# numbers, never the secret.
+_MARK_SCRIPT = """(el, marker) => {
+    el.setAttribute('data-max-fill', marker);
+    const rect = el.getBoundingClientRect();
+    return {
+        tag: (el.tagName || '').toLowerCase(),
+        type: (el.getAttribute('type') || '').toLowerCase(),
+        autocomplete: (el.getAttribute('autocomplete') || '').toLowerCase(),
+        x: Math.round(rect.x), y: Math.round(rect.y),
+        width: Math.round(rect.width), height: Math.round(rect.height),
+    };
 }"""
 
-# The same fill, run in an isolated world: it finds the element by
-# the marker the main world set (never by a selector the page could
-# steer), then runs the same checks. ``secret``, ``topHref`` and
-# ``marker`` arrive as call arguments, never in the source.
-_ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker) {
+# The fill, run in an isolated world: it finds the element by the
+# marker the main world set (never by a selector the page could
+# steer), then runs the same checks. ``secret``, ``topHref``,
+# ``marker`` and ``facts`` arrive as call arguments, never in the
+# source. Exactly one element may carry the marker, and it must
+# match the facts read when the marker was set: a page script that
+# copies the marker onto a decoy field fails the fill instead of
+# steering it. The field must be an ``input type=password``; a
+# ``current-password`` autocomplete on a text input or a textarea is
+# refused as the wrong field.
+_ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker, facts) {
     const fail = code => ({ok: false, code});
-    const element = (() => {
-        for (const candidate of document.querySelectorAll('[data-max-fill]')) {
-            if (candidate.getAttribute('data-max-fill') === marker) return candidate;
-        }
-        return null;
-    })();
-    if (!element) return fail('fill_failed');
+    const marked = [];
+    for (const candidate of document.querySelectorAll('[data-max-fill]')) {
+        if (candidate.getAttribute('data-max-fill') === marker) marked.push(candidate);
+    }
+    if (marked.length !== 1) return fail('fill_failed');
+    const element = marked[0];
+    const rect = element.getBoundingClientRect();
+    if ((element.tagName || '').toLowerCase() !== facts.tag
+        || (element.getAttribute('type') || '').toLowerCase() !== facts.type
+        || (element.getAttribute('autocomplete') || '').toLowerCase() !== facts.autocomplete
+        || Math.round(rect.x) !== facts.x || Math.round(rect.y) !== facts.y
+        || Math.round(rect.width) !== facts.width
+        || Math.round(rect.height) !== facts.height) return fail('fill_failed');
     const href = window.location.href;
     if (href.startsWith('about:') || href.startsWith('data:') || href.startsWith('blob:')) {
         return fail('bad_frame');
@@ -167,8 +157,14 @@ _ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker) {
 }"""
 
 
-class _IsolatedWorldError(Exception):
-    """The isolated world could not be set up; the caller falls back."""
+class _ElementFacts(TypedDict):
+    tag: str
+    type: str
+    autocomplete: str
+    x: int
+    y: int
+    width: int
+    height: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,23 +218,76 @@ def _result_from(raw: object) -> FillSecretResult:
     return FillSecretResult(False, "fill_failed", None)
 
 
-def _frame_id(tree: JsonObject, url: str) -> str | None:
-    """The id of the frame at ``url`` in a CDP frame tree, or ``None`` when ambiguous."""
-    found: list[str] = []
+def _checked_facts(raw: object) -> _ElementFacts | None:
+    """The mark evaluate's result as element facts, or ``None`` when its shape is wrong."""
+    if not isinstance(raw, dict):
+        return None
+    fields = cast(dict[str, object], raw)
+    tag, type_, autocomplete = fields.get("tag"), fields.get("type"), fields.get("autocomplete")
+    if not isinstance(tag, str) or not isinstance(type_, str) or not isinstance(autocomplete, str):
+        return None
+    box: list[int] = []
+    for key in ("x", "y", "width", "height"):
+        value = fields.get(key)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        box.append(int(value))
+    return {
+        "tag": tag,
+        "type": type_,
+        "autocomplete": autocomplete,
+        "x": box[0],
+        "y": box[1],
+        "width": box[2],
+        "height": box[3],
+    }
 
-    def walk(node: JsonObject) -> None:
-        frame = node.get("frame")
-        if isinstance(frame, dict):
-            if frame.get("url") == url and isinstance(frame.get("id"), str):
-                found.append(cast(str, frame["id"]))
-            children = node.get("childFrames")
-            if isinstance(children, list):
-                for child in children:
-                    if isinstance(child, dict):
-                        walk(cast(JsonObject, child))
 
-    walk(tree)
-    return found[0] if len(found) == 1 else None
+async def _mark_element(locator: Locator, marker: str, timeout_ms: int) -> _ElementFacts:
+    """Mark the resolved element and read its identity facts, in one evaluate.
+
+    Raises :class:`IsolatedWorldError` when the marker cannot be
+    set or the facts are malformed; the caller fails closed.
+    """
+    try:
+        raw = await locator.evaluate(_MARK_SCRIPT, marker, timeout=timeout_ms)
+    except PlaywrightError as error:
+        raise IsolatedWorldError from error
+    facts = _checked_facts(raw)
+    if facts is None:
+        raise IsolatedWorldError
+    return facts
+
+
+async def _element_frame_url(locator: Locator, timeout_ms: int) -> str:
+    """The resolved element's frame URL, from the element itself.
+
+    Raises :class:`IsolatedWorldError` when it cannot be read.
+    """
+    try:
+        frame_url = await locator.evaluate(
+            "(el) => el.ownerDocument.defaultView.location.href",
+            timeout=timeout_ms,
+        )
+    except PlaywrightError as error:
+        raise IsolatedWorldError from error
+    if not isinstance(frame_url, str):
+        raise IsolatedWorldError
+    return frame_url
+
+
+async def _unmark(locator: Locator, timeout_ms: int) -> None:
+    """Remove the marker, whatever the fill did; a failure is logged, not silent."""
+    try:
+        await locator.evaluate(
+            "(el) => el.removeAttribute('data-max-fill')",
+            timeout=timeout_ms,
+        )
+    except PlaywrightError as error:
+        _LOG.warning(
+            "fill_secret_marker_cleanup_failed",
+            extra={"error": type(error).__name__},
+        )
 
 
 async def _fill_isolated(
@@ -250,74 +299,59 @@ async def _fill_isolated(
 ) -> FillSecretResult:
     """Fill in an isolated world of the element's own frame.
 
-    Raises :class:`_IsolatedWorldError` when the world could not be
-    set up, so the caller can fall back; a script outcome (including
-    a refusal) is returned as is, never retried in the main world.
+    Raises :class:`IsolatedWorldError` when the world could not be
+    set up; the caller fails closed, never in another world. A
+    script outcome (including a refusal) is returned as is.
     """
     marker = secrets.token_hex(8)
+    facts = await _mark_element(locator, marker, timeout_ms)
     try:
-        await locator.evaluate(
-            "(el, marker) => el.setAttribute('data-max-fill', marker)",
-            marker,
-            timeout=timeout_ms,
-        )
-    except PlaywrightError as error:
-        raise _IsolatedWorldError from error
-    try:
-        try:
-            frame_url = await locator.evaluate(
-                "(el) => el.ownerDocument.defaultView.location.href",
-                timeout=timeout_ms,
-            )
-        except PlaywrightError as error:
-            raise _IsolatedWorldError from error
-        if not isinstance(frame_url, str):
-            raise _IsolatedWorldError
+        frame_url = await _element_frame_url(locator, timeout_ms)
         cdp: CDPSession = await page.context.new_cdp_session(page)
         try:
-            send = cast(_Send, cdp.send)
-            tree = await send("Page.getFrameTree", {})
-            frame_tree = tree.get("frameTree")
-            if not isinstance(frame_tree, dict):
-                raise _IsolatedWorldError
-            frame_id = _frame_id(frame_tree, frame_url)
-            if frame_id is None:
-                raise _IsolatedWorldError
-            world = await send(
-                "Page.createIsolatedWorld",
-                {"frameId": frame_id, "worldName": "max-fill"},
+            context_id = await create_isolated_world(cdp, frame_url)
+            arguments: list[JsonObject] = [
+                {"value": secret},
+                {"value": top_href},
+                {"value": marker},
+                {"value": cast(JsonValue, dict(facts))},
+            ]
+            raw = await call_in_isolated_world(
+                cdp,
+                context_id,
+                _ISOLATED_FILL_SCRIPT,
+                arguments,
             )
-            context_id = world.get("executionContextId")
-            if not isinstance(context_id, int) or isinstance(context_id, bool):
-                raise _IsolatedWorldError
-            called = await send(
-                "Runtime.callFunctionOn",
-                {
-                    "functionDeclaration": _ISOLATED_FILL_SCRIPT,
-                    "arguments": [
-                        {"value": secret},
-                        {"value": top_href},
-                        {"value": marker},
-                    ],
-                    "executionContextId": context_id,
-                    "returnByValue": True,
-                },
-            )
-            if "exceptionDetails" in called:
-                return FillSecretResult(False, "fill_failed", None)
-            result = called.get("result")
-            if not isinstance(result, dict):
-                return FillSecretResult(False, "fill_failed", None)
-            return _result_from(result.get("value"))
+            return _result_from(raw)
         finally:
             await cdp.detach()
     finally:
-        # Leave no marker behind, whatever the fill did.
-        with contextlib.suppress(PlaywrightError):
-            await locator.evaluate(
-                "(el) => el.removeAttribute('data-max-fill')",
-                timeout=timeout_ms,
-            )
+        await _unmark(locator, timeout_ms)
+
+
+async def _element_frame_refusal(page: Page, locator: Locator, host: str) -> str | None:
+    """The refusal when the resolved element's frame is not the entry's origin.
+
+    The frame comes from Playwright in Python, before the secret
+    leaves Python: the element must live in the main frame, or in a
+    frame whose own URL passes the origin check. A frame that cannot
+    be read fails closed.
+    """
+    try:
+        handle = await locator.element_handle()
+    except PlaywrightError:
+        return "fill_failed"
+    try:
+        frame = await handle.owner_frame()
+    except PlaywrightError:
+        return "fill_failed"
+    if frame is None:
+        return "fill_failed"
+    if frame is page.main_frame:
+        return None
+    if _origin_refusal(frame.url, host) is not None:
+        return "cross_origin_frame"
+    return None
 
 
 async def fill_secret_field(
@@ -331,34 +365,26 @@ async def fill_secret_field(
     """Resolve ``ref`` against its issuing snapshot, then fill it in one evaluate.
 
     A stale ref raises ``StaleRefError`` like any other act step; a
-    Playwright failure around the evaluate is ``fill_failed``.
+    Playwright failure around the evaluate is ``fill_failed``. The
+    fill fails closed: any isolated-world setup failure is
+    ``fill_failed``, never a main-world retry.
     """
     refusal = _origin_refusal(page.main_frame.url, host)
     if refusal is not None:
         return FillSecretResult(False, refusal, None)
     top_href = page.main_frame.url
     locator: Locator = await resolve_ref(page, ref, issued_refs, timeout_ms)
+    frame_refusal = await _element_frame_refusal(page, locator, host)
+    if frame_refusal is not None:
+        return FillSecretResult(False, frame_refusal, None)
     try:
         return await _fill_isolated(page, locator, secret, top_href, timeout_ms)
-    except _IsolatedWorldError as error:
+    except (IsolatedWorldError, PlaywrightError) as error:
         _LOG.warning(
             "fill_secret_isolated_failed",
-            extra={"error": type(error).__name__},
-        )
-    except PlaywrightError as error:
-        _LOG.warning(
-            "fill_secret_isolated_failed",
-            extra={"error": type(error).__name__},
-        )
-    try:
-        raw = await locator.evaluate(_FILL_SCRIPT, {"secret": secret, "topHref": top_href})
-    except PlaywrightError as error:
-        _LOG.warning(
-            "fill_secret_failed",
             extra={"error": type(error).__name__},
         )
         return FillSecretResult(False, "fill_failed", None)
-    return _result_from(raw)
 
 
 __all__ = ["FILL_SECRET_CODES", "FillSecretResult", "fill_secret_field"]

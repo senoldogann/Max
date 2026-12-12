@@ -78,6 +78,10 @@ class BrowserConfig:
     #: Accept pages with certificate errors. Tests only, for a local HTTPS
     #: fixture with a self-signed certificate; production never sets it.
     ignore_https_errors: bool = False
+    #: Chromium ``--host-resolver-rules`` (``MAP host:port ip:port, ...``).
+    #: Tests only, so a local HTTPS fixture can serve a named host on
+    #: the default port without binding 443; production never sets it.
+    host_resolver_rules: str | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:

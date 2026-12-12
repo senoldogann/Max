@@ -59,8 +59,10 @@
   values. The engine speaks one JSON object per invocation over stdin/stdout (see
   `engine/src/maxd/vault/protocol.py`); values never appear in argv or in any log line.
   `vault_list` returns metadata for the current tab's top-level host only, and `fill_secret(ref, field)`
-  fills a saved password in one `frame.evaluate` in the element's own frame, after checking the frame,
-  the top-level host over https, the DOM type/autocomplete and visibility; the model never sees the
+  fills a saved password in an isolated world (`Page.createIsolatedWorld`, world `max-fill`) in the
+  element's own frame, which Python resolved and origin-checked first; the fill fails closed on any
+  setup failure, with no main-world fallback, and re-checks the gate's live check under the session
+  lock before filling. The model never sees the
   value, its length or the account. A filled value is redacted out of every model-bound string for the
   rest of the run, password and card-field values are hidden in every page read, maxd refuses to start
   with `DEBUG` containing `pw:`, and Playwright tracing is never enabled. Each fill writes one
