@@ -21,6 +21,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalRequest
+from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
@@ -151,6 +152,9 @@ class ApprovalGate:
         if tool == "desktop_act" and target.app_bundle_id in MAX_BUNDLE_IDS:
             # Hard deny: no policy choice or approval overrides it.
             return GateDecision(False, SELF_CONTROL_DENIED)
+        if tool == "desktop_act" and target.app_bundle_id in PROTECTED_APP_BUNDLE_IDS:
+            # Hard deny: native input into a protected app, always (task 226).
+            return GateDecision(False, PROTECTED_INPUT_DENIED)
         if primary is None:
             return GateDecision(True, live=live)
         try:
