@@ -14,8 +14,9 @@
   decoder, at least every 100 ms while receiving. At most five desktop frames are in flight. A full window
   drops new frames; after 500 ms without ACK progress the host waits until outstanding frames are acknowledged.
   A `request_key_frame` tells the host the client dropped what it had in flight; the host stops waiting for
-  those ACKs and answers with a fresh key frame. A resync sooner than 0.5 s after the previous one is ignored,
-  so a client cannot switch off the window's back-pressure. Delivery after a gap starts with a forced key frame.
+  those ACKs and answers with a fresh key frame. A resync sooner than 0.5 s after the previous one does not
+  reset the window again, so a client cannot switch off its back-pressure; the key frame is still requested,
+  and a window that is still blocked drops it. Delivery after a gap starts with a forced key frame.
   Invalid, backwards or future ACKs close with 1008.
   **Owner control:** a connection sends `{"control":"owner","run_id":…}` to take control of one run and
   `{"control":"agent","run_id":…}` to hand it back; the host answers `{"control":holder,"run_id":…}` with who
