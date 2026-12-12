@@ -10,9 +10,16 @@ The ``test_known_limit_…`` tests pin shapes the rule does not cover yet:
 a control of the changed item keeps its ref and is not printed. They pass
 today by design and show today's exact result, so task 396 (withdraw
 every ref the diff does not print) changes them on purpose.
+
+The eighth re-check measured how wide two of those limits are: a
+pressable "Delete" that shows text (a text button, a pressable group
+holding its own text) is carried like an item's own pressable text, and
+only bars directly in the window count toward the window's one bar.
 """
 
 from collections.abc import Callable
+
+import pytest
 
 from maxd.desktop.view import AxNode, DesktopView, Presentation, present
 from maxd.desktop.view.nodes import INTERACTIVE_ROLES, ViewNode
@@ -128,35 +135,38 @@ def test_a_pressable_row_does_not_widen_a_change() -> None:
     assert not _unshown(shown, view, range(_base(0), _base(1))), shown.text
 
 
-def _sections_beside_back(first: str) -> AxNode:
-    def section(at: int) -> AxNode:
-        boxes = tuple(
-            AxNode(
-                role="AXCheckBox",
-                key=1000 + at * 100 + box + 1,
-                title=f"Option {at}.{box}",
-                value=0.0,
-            )
-            for box in range(6)
+def _section(first: str, at: int) -> AxNode:
+    """A labelled section of one text and six checkboxes; section 0's text
+    is ``first``."""
+    boxes = tuple(
+        AxNode(
+            role="AXCheckBox",
+            key=1000 + at * 100 + box + 1,
+            title=f"Option {at}.{box}",
+            value=0.0,
         )
-        text = AxNode(
-            role="AXStaticText",
-            key=1000 + at * 100 + 50,
-            value=first if at == 0 else f"Explains section {at}",
-        )
-        return AxNode(
-            role="AXGroup",
-            key=1000 + at * 100,
-            description=f"Section {at}",
-            children=(text, *boxes),
-        )
+        for box in range(6)
+    )
+    text = AxNode(
+        role="AXStaticText",
+        key=1000 + at * 100 + 50,
+        value=first if at == 0 else f"Explains section {at}",
+    )
+    return AxNode(
+        role="AXGroup",
+        key=1000 + at * 100,
+        description=f"Section {at}",
+        children=(text, *boxes),
+    )
 
+
+def _sections_beside_back(first: str) -> AxNode:
     back = AxNode(role="AXStaticText", key=5, value="Back", actions=("AXPress",))
     return AxNode(
         role="AXWindow",
         key=1,
         title="Settings",
-        children=(back, *(section(at) for at in range(4))),
+        children=(back, *(_section(first, at) for at in range(4))),
     )
 
 
@@ -217,6 +227,70 @@ def test_known_limit_an_item_whose_text_is_itself_pressable() -> None:
     assert f"[{second}]" not in shown.text
 
 
+def _text_button(index: int) -> AxNode:
+    return AxNode(role="AXStaticText", key=_base(index) + 10, value="Delete", actions=("AXPress",))
+
+
+def _group_holding_its_text(index: int) -> AxNode:
+    return AxNode(
+        role="AXGroup",
+        key=_base(index) + 10,
+        description="Delete",
+        actions=("AXPress",),
+        children=(AxNode(role="AXStaticText", key=_base(index) + 11, value="Delete"),),
+    )
+
+
+def _items_with(delete: Callable[[int], AxNode]) -> Callable[[str], AxNode]:
+    """A labelled list of unlabelled items, each a plain text and the
+    ``delete`` control."""
+
+    def build(first: str) -> AxNode:
+        items = tuple(
+            AxNode(
+                role="AXGroup",
+                key=_base(index),
+                children=(
+                    AxNode(
+                        role="AXStaticText",
+                        key=_base(index) + 1,
+                        value=first if index == 0 else f"Invoice {index}",
+                    ),
+                    delete(index),
+                ),
+            )
+            for index in range(_ITEMS)
+        )
+        body = AxNode(role="AXList", key=2, title="Items", children=items)
+        return AxNode(role="AXWindow", key=1, title="W", children=(body,))
+
+    return build
+
+
+@pytest.mark.parametrize(
+    ("delete", "nodes"),
+    [(_text_button, 42), (_group_holding_its_text, 62)],
+    ids=["text-button", "group-holding-its-text"],
+)
+def test_known_limit_a_pressable_delete_that_shows_text(
+    delete: Callable[[int], AxNode], nodes: int
+) -> None:
+    """Re-check 8, finding 1 (S1, S3b): in a pruned list whose items are a
+    plain text and a pressable "Delete" that shows text (a web text
+    button, or a pressable group holding its own text), that Delete is
+    data, not an acting sibling, so the changed text prints alone and the
+    item's Delete keeps its ref unprinted. Task 396 will withdraw that
+    ref."""
+    shown, view = _look_twice(_items_with(delete))
+
+    assert len(view.nodes) == nodes
+    assert shown.kind == "diff"
+    assert len(shown.text.splitlines()) == 2, shown.text
+    assert "Invoice 99" in shown.text
+    kept: str = next(f"a{node.ref}" for node in view.nodes if node.key == _base(0) + 10)
+    assert _unshown(shown, view, range(_base(0), _base(1))) == (kept,)
+
+
 def _hover_toolbar(first: str) -> AxNode:
     cards = tuple(
         AxNode(
@@ -264,5 +338,54 @@ def test_known_limit_an_item_toolbar_that_is_the_only_bar_at_window_level() -> N
     controls: tuple[str, ...] = tuple(
         f"a{node.ref}" for node in view.nodes if node.key in (_base(0) + 10, _base(0) + 11)
     )
+    assert len(controls) == 2
+    assert all(ref in shown.issued and f"[{ref}]" not in shown.text for ref in controls)
+
+
+def _toolbar_and_nested_tab_group(first: str) -> AxNode:
+    bar = AxNode(
+        role="AXToolbar",
+        key=2,
+        children=(
+            AxNode(role="AXButton", key=10, title="Delete"),
+            AxNode(role="AXButton", key=11, title="New"),
+        ),
+    )
+    tabs = AxNode(
+        role="AXTabGroup",
+        key=8,
+        children=tuple(
+            AxNode(role="AXRadioButton", key=80 + tab, title=f"Tab {tab}", value=float(tab == 0))
+            for tab in range(3)
+        ),
+    )
+    panel = AxNode(
+        role="AXGroup",
+        key=7,
+        description="Panel",
+        children=(tabs, AxNode(role="AXStaticText", key=9, value="panel body")),
+    )
+    return AxNode(
+        role="AXWindow",
+        key=1,
+        title="Prefs",
+        children=(bar, *(_section(first, at) for at in range(4)), panel),
+    )
+
+
+def test_a_bar_nested_below_the_window_is_not_a_second_window_bar() -> None:
+    """Re-check 8, finding 2: only bars directly in the window count. A
+    tab group inside a labelled "Panel" group does not make two bars, so
+    the window's toolbar is still its one bar and is taken to act on the
+    selection: the changed section prints alone, and the toolbar's Delete
+    and New keep their refs and are not printed."""
+    shown, view = _look_twice(_toolbar_and_nested_tab_group)
+
+    assert len(view.nodes) == 42
+    assert shown.kind == "diff"
+    assert len(shown.text.splitlines()) == 9, shown.text
+    assert "Invoice 99" in shown.text
+    assert "Section 1" not in shown.text
+    controls: tuple[str, ...] = tuple(f"a{node.ref}" for node in view.nodes if node.key in (10, 11))
     assert len(controls) == 2
     assert all(ref in shown.issued and f"[{ref}]" not in shown.text for ref in controls)

@@ -27,18 +27,20 @@ prints and those issued before whose element is still there. The rule lives in
   pressable "Delete" cell. Data is a static text, a non-control's value, or a text-entry
   control's typed value; a group's or a control's own label is not data. A node holding
   both data and controls does not act beside data (it is taken for another item, row or
-  card), nor does a pressable item, row or text that holds data, nor a row, whatever it
-  holds, so a sidebar's action rows do not widen a change in the row next to them. When the
-  window holds exactly one toolbar or tab group in all, directly in the window after
-  pruning, that bar does not act beside data either, whatever it holds: it is taken to act
-  on the window or the selection.
+  card), nor does a pressable node that is not an interactive role and holds data (an
+  item, a row, a text, a group holding its text), nor a row, whatever it holds, so a
+  sidebar's action rows do not widen a change in the row next to them. When exactly one
+  toolbar or tab group, counted together, sits directly in the window after pruning (a bar
+  nested deeper is not counted), that bar does not act beside data either, whatever it
+  holds: it is taken to act on the window or the selection.
 - A candidate is accepted only when neither it nor any of its ancestors below the
   outermost enclosing container (below the window when there is none) has a sibling that
   acts beside data in the built view; otherwise the context widens one level at a time, to
   the whole view at the top. Unlabelled item groups emit no line, so what remains of an
   item can sit beside its Delete in the built view, bare or in an "Actions" group or a
   toolbar, sometimes a level or two up; widening then puts that Delete inside the printed
-  context, unless that toolbar is the window's only bar (see the known limits). A table
+  context, unless that toolbar is the window's only bar or that Delete is a pressable part
+  that shows text (see the known limits). A table
   whose cells are its direct children (no rows) is covered the same way: a cell of buttons
   beside the changed cell widens the context to the table.
 - When nothing encloses the changed line at all, the context is the whole view, except for
@@ -54,15 +56,17 @@ Known limits. Above the outermost container the rule stops, so any control besid
 outermost list, table or outline (a toolbar's Delete, a bare Delete, a Send) is carried
 over when a row inside changes; such a control is taken to act on the selection or on the
 whole window, not on a row, and the diff's marker says the selection is not shown. When
-the window holds exactly one toolbar or tab group in all, directly in the window after
+exactly one toolbar or tab group, counted together, sits directly in the window after
 pruning, that bar is taken to act on the selection or the hovered item whatever it holds,
 so a change beside it does not widen; an item's own toolbar that is the only bar at window
 level, such as a hover toolbar, keeps its refs and is not printed. A focused field's typing
 context looks only at the field's own siblings, not at its ancestors'. In four more shapes
 a changed item's control keeps its ref and is not printed: a control wrapped together with
 a label, badge or shortcut text (the wrapper shows text, so it does not act beside data);
-an item whose text is itself pressable (a pressable text is data, so the item's other
-pressable text does not act beside the changed one); a record that spans two rows, and an
+a pressable part of an item that shows text: the item's own pressable text, a text button
+such as a pressable static text "Delete", or a pressable group holding its own text (a
+pressable node that shows text is data, so it does not act beside the changed text); a
+record that spans two rows, and an
 expanded outline row whose detail row holds the control (each row is a unit of its own); a
 text field that is one item's editor in a list whose other items are plain text (the field
 has no text-entry sibling, so it prints alone). Task 396 will withdraw such refs.

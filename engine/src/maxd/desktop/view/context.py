@@ -18,9 +18,9 @@ _CONTAINER_ROLES: frozenset[str] = frozenset(
 _TEXT_ENTRY_ROLES: frozenset[str] = frozenset(
     {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
 )
-# The bars a window carries above its content: when the window holds exactly
-# one of them in all, directly in it, that bar is taken to act on the window
-# or its selection, not beside an item's data.
+# The bars a window carries above its content: when exactly one of them,
+# counted together, sits directly in the window, that bar is taken to act on
+# the window or its selection, not beside an item's data.
 _BAR_ROLES: frozenset[str] = frozenset({"AXToolbar", "AXTabGroup"})
 
 
@@ -54,15 +54,16 @@ class ViewIndex:
     included) and no data at any depth (a toolbar, an "Actions" group, a
     cell of buttons, a pressable "Delete" cell). A node that holds both
     data and controls is a unit of its own (another item, row or card):
-    its controls act on its own data; so is a pressable item, row or text
-    that holds data. A row is always a unit of its own, even one holding
+    its controls act on its own data; so is a pressable node that is not
+    an interactive role and holds data (an item, a row, a text, a group
+    holding its text). A row is always a unit of its own, even one holding
     only a button (a sidebar's Refresh row), so a sidebar's action rows do
     not widen a change in a neighbouring row. Known limit: a record that
     spans two rows (its data in one, its Delete in the next, or an
     expanded outline row's detail row) keeps that Delete issued and not
-    printed when the data changes (task 396). When the window holds
-    exactly one toolbar or tab group in all, directly in the window (or at
-    the top of an untitled one) after pruning, that bar does not act
+    printed when the data changes (task 396). When exactly one toolbar or
+    tab group, counted together, sits directly in the window (or at the
+    top of an untitled one) after pruning, that bar does not act
     beside data either, whatever it holds: it is taken to act on the
     window or the selection.
     ``acting_children`` and ``children`` are indexed by parent + 1, so
