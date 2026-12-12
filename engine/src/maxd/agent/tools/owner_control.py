@@ -145,19 +145,20 @@ class OwnerControlGate:
 
 
 def controlled_tools(
-    browser: BrowserService, desktop: DesktopService, gate: Gate, *, home: Path
+    browser: BrowserService, desktop: DesktopService, gate: Gate, *, home: Path, data_dir: Path
 ) -> ToolRegistry:
     """The browser, browser file and desktop tools, refused while the owner holds a run's control.
 
     The board is the browser service's, which the live route shares. ``home`` is
-    where an upload's absolute paths may come from.
+    where an upload's absolute paths may come from; ``data_dir`` is Max's own
+    data, which no upload reads.
     """
     control = browser.owner_control
     controlled = OwnerControlGate(gate, control)
     tools = (
         BrowserTools(browser, controlled)
         .registry()
-        .combined(BrowserFileTools(browser, controlled, home).registry())
+        .combined(BrowserFileTools.on_this_mac(browser, controlled, home, data_dir).registry())
         .combined(DesktopTools(desktop, controlled).registry())
     )
     return guard_tools(tools, control)
