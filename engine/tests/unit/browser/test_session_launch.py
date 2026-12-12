@@ -1,8 +1,10 @@
 """Unit test: ChromeSession launch kwargs are exact (task 178, part D).
 
-The one ignored default stops Chrome announcing automation. Asserting the
-whole kwargs dict means a later stealth flag, script, or user-agent change
-added to the launch call fails here instead of slipping in.
+The ignored defaults stop Chrome announcing automation and drop
+Playwright's mock-keychain switches, so the profile uses the real macOS
+Keychain key (task 305). Asserting the whole kwargs dict means a later
+stealth flag, script, or user-agent change added to the launch call fails
+here instead of slipping in.
 """
 
 import asyncio
@@ -95,7 +97,23 @@ def test_launch_kwargs_are_exactly_the_production_ones(
         "viewport": {"width": 1280, "height": 800},
         "accept_downloads": True,
         "chromium_sandbox": True,
-        "ignore_default_args": ["--enable-automation"],
+        "ignore_default_args": [
+            "--enable-automation",
+            "--use-mock-keychain",
+            "--password-store=basic",
+        ],
     }
     assert context.closed
     assert playwright.stopped
+
+
+def test_branded_chrome_drops_the_mock_keychain_flags() -> None:
+    assert launch_module.ignored_default_args("chrome") == [
+        "--enable-automation",
+        "--use-mock-keychain",
+        "--password-store=basic",
+    ]
+
+
+def test_bundled_chromium_keeps_the_mock_keychain() -> None:
+    assert launch_module.ignored_default_args(None) == ["--enable-automation"]

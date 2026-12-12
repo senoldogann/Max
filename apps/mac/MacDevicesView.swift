@@ -199,7 +199,7 @@ func macDeviceSubtitle(device: Device, row: DeviceRowPresentation) -> String {
     switch device.kind {
     case .local:
         return row.kindText
-    case .paired:
+    case .paired, .unknown:
         guard device.lastSeenAt != nil else { return row.lastSeenText }
         return String(localized: "Last seen \(row.lastSeenText)")
     }

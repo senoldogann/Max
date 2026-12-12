@@ -341,16 +341,6 @@
         }
       }
     },
-    "Finished scheduled work shows up here." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biten zamanlanmış işler burada görünür."
-          }
-        }
-      }
-    },
     "This scheduled run failed." : {
       "localizations" : {
         "en" : {
@@ -519,6 +509,38 @@
         }
       }
     },
+    "Max can’t start right now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max can’t start right now"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max şimdilik başlayamıyor"
+          }
+        }
+      }
+    },
+    "Max finished a task for you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max finished a task for you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senin için bir işi bitirdi"
+          }
+        }
+      }
+    },
     "Max is blocked" : {
       "localizations" : {
         "en" : {
@@ -547,16 +569,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max seni bekliyor"
-          }
-        }
-      }
-    },
-    "Max suggests work here from your goals." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max hedeflerine göre burada iş önerir."
           }
         }
       }
@@ -1927,6 +1939,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rapor gönderildi"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sil"
+          }
+        }
+      }
+    },
+    "Delete chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete chat"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbeti sil"
           }
         }
       }

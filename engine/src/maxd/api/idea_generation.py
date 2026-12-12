@@ -94,7 +94,7 @@ class IdeaGeneration:
         except FileNotFoundError:
             return ""
 
-    def offer_routine(self, now: datetime, zone: str) -> bool:
+    async def offer_routine(self, now: datetime, zone: str) -> bool:
         """Offer the morning summary starter once per local day, unless the owner
         already has a similar schedule or has seen it (open or dismissed).
 
@@ -109,7 +109,8 @@ class IdeaGeneration:
         if has_morning_summary(schedules):
             return False
         idea = morning_summary_idea(self.locale())
-        return self.store.offer(idea, MORNING_SUMMARY_VARIANTS, now, zone)
+        # The write fsyncs; keep it off the event loop, under the store lock.
+        return await asyncio.to_thread(self.store.offer, idea, MORNING_SUMMARY_VARIANTS, now, zone)
 
     def _job(self, manual: bool, now: datetime, zone: str) -> TextJob | None:
         memory = self._memory()
@@ -123,7 +124,7 @@ class IdeaGeneration:
             IDEAS_PROMPT, "ideas", system, _input(goals, memory), partial(self._save, zone)
         )
 
-    def start(self, now: datetime, manual: bool) -> str | None:
+    async def start(self, now: datetime, manual: bool) -> str | None:
         zone = self.zone()
         local = now.astimezone(ZoneInfo(zone))
         day = local.date()
@@ -148,9 +149,14 @@ class IdeaGeneration:
             # an owner who writes memory later still gets today's ideas.
             self.checked_day = previous_day
             return None
-        reserved = self.store.reserve(day, manual)
+        # The slot write fsyncs; keep it off the event loop, under the store lock.
+        reserved = await asyncio.to_thread(self.store.reserve, day, manual)
         if not reserved:
             return None
+        # A manual refresh may have started a job while the slot was written.
+        active = self._active_run()
+        if active is not None:
+            return active
         self.current_run = self.launcher.text_job(job)
         return self.current_run
 
@@ -173,31 +179,34 @@ class IdeaGeneration:
         self.current_run = self.launcher.text_job(job)
         return self.current_run
 
-    def daily(self, now: datetime) -> None:
+    async def daily(self, now: datetime) -> None:
         """Check the internal daily slot and the morning summary starter on the
         existing scheduler heartbeat. The starter goes first and on its own, so
-        neither one's failure holds the other back."""
-        self._daily_routine(now)
+        neither one's failure holds the other back. It runs as its own task:
+        awaiting its write first would let the owner's goals or memory change
+        under the daily decision, which ``start`` takes before it suspends."""
+        routine = asyncio.create_task(self._daily_routine(now))
         try:
-            self.start(now, False)
+            await self.start(now, False)
         except Exception as error:
             # UTC, because an unreadable zone is one of the failures.
             day = now.astimezone(UTC).date()
-            if self.warned_day == day:
-                return
-            self.warned_day = day
-            # exc_info keeps the failing path in the traceback.
-            _LOG.warning(
-                "idea_daily_unavailable",
-                extra={"error": type(error).__name__},
-                exc_info=True,
-            )
+            if self.warned_day != day:
+                self.warned_day = day
+                # exc_info keeps the failing path in the traceback.
+                _LOG.warning(
+                    "idea_daily_unavailable",
+                    extra={"error": type(error).__name__},
+                    exc_info=True,
+                )
+        finally:
+            await routine
 
-    def _daily_routine(self, now: datetime) -> None:
+    async def _daily_routine(self, now: datetime) -> None:
         """Offer the starter; a failure is logged with its cause, at most once a
         local day because the day is taken before the store is read."""
         try:
-            _ = self.offer_routine(now, self.zone())
+            _ = await self.offer_routine(now, self.zone())
         except Exception as error:
             _LOG.warning(
                 "idea_routine_unavailable",

@@ -44,6 +44,7 @@ _DOWNLOADED = "The address started a download instead of opening a page; see the
 
 _HINTS: dict[str, str] = {
     "stale_ref": "look again and use a ref from the new view",
+    "secret_field": "ask the owner to type it themselves, or use a saved login",
     "target_not_actionable": "look again; the target may have moved, hidden or changed",
     "navigation_timeout": "check the URL, or try navigating again",
     "browser_error": "look again to see the current page",

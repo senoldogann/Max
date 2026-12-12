@@ -53,7 +53,7 @@ owns that work. This note leaves it alone:
 
 ## Today's model and its limits
 
-- `messages` (`engine/src/maxd/store/db.py`) holds `id`, `conversation_id`, `role`, `text`,
+- `messages` (`engine/src/maxd/store/migrations.py`) holds `id`, `conversation_id`, `role`, `text`,
   `created_at`, `run_id` and the two search columns. The assistant row is written once, at the end
   of the run (`engine/src/maxd/api/run_execute.py`). Nothing in the row says what the text means.
 - `CreateMessageBody` (`api/routes.py`) carries `text` and an optional `message_id`; `PUT
@@ -445,7 +445,7 @@ runs after its target is stored.
   an old app ignores what it does not decode; a new app on an old engine sees no `items` and keeps
   the text. Version 4 is needed only if a field changes meaning or `text` stops being the fallback.
 - `engine/scripts/generate_openapi.py` gets the item union: `MessageItem` with one model per type,
-  and a fallback model for an unknown `type`. Swift models stay generated.
+  and a fallback model for an unknown `type`. Swift models stay hand-written.
 - `preview` on a conversation stays the first line of `text`.
 
 ## Rendering plan

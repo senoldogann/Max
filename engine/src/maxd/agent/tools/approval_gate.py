@@ -21,6 +21,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalRequest
+from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
@@ -69,6 +70,12 @@ def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], 
         risk = _RISK.get(classify(classifier_target(tool, target)).category)
     found = {category for category in (own, risk) if category is not None}
     return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def _never_asks(tool: str) -> bool:
+    """``memory_recall`` reads the owner's own past chats: a Memory
+    Block refuses it, but an Ask never turns the read into a card."""
+    return tool == "memory_recall"
 
 
 def _always_asks(tool: str, target: ToolTarget) -> bool:
@@ -145,6 +152,9 @@ class ApprovalGate:
         if tool == "desktop_act" and target.app_bundle_id in MAX_BUNDLE_IDS:
             # Hard deny: no policy choice or approval overrides it.
             return GateDecision(False, SELF_CONTROL_DENIED)
+        if tool == "desktop_act" and target.app_bundle_id in PROTECTED_APP_BUNDLE_IDS:
+            # Hard deny: native input into a protected app, always (task 226).
+            return GateDecision(False, PROTECTED_INPUT_DENIED)
         if primary is None:
             return GateDecision(True, live=live)
         try:
@@ -162,7 +172,7 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
-        if "ask" not in results.values() and not _always_asks(tool, target):
+        if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
             if not live():
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)

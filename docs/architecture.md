@@ -93,9 +93,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **API:** FastAPI. Except for health and pairing exchange, requests carry a device token. Loopback is not
   exempt, because `tailscale serve` delivers phone traffic on loopback too. The Mac app reads its own token from a 0600 file maxd writes. Run events have a
   monotonic id in SQLite and SSE resumes from `Last-Event-ID`, because iOS kills streams in the background. The
-  OpenAPI schema can be written offline (`engine/scripts/generate_openapi.py`), but no generation step feeds
-  the apps: the MaxKit models are hand-written and mirror the wire shapes by hand, and generating them from
-  the schema is planned, not built. The apps stop runs through
+  OpenAPI schema is committed as `engine/openapi.json`, the accepted API contract: a test fails when the
+  schema the engine generates (`engine/scripts/generate_openapi.py`) drifts from it, and a breaking removal
+  (path, field or enum value) against the previous committed schema passes only when
+  `engine/accepted-breaking-changes.md` lists it with a reason; regenerating alone does not accept it.
+  No generation step feeds the apps: the MaxKit models are hand-written and mirror the wire shapes by hand.
+  The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules. A
   run that has not finished within its time limit, counted from its start (approval waits included), is
@@ -121,12 +124,19 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   They are read-time hints, not stored fields. The apps localize them without changing raw
   `text` or `preview`, and do not infer them from later messages or literal chats. The tidy prompt
   shows a short label rather than internal instructions; neither that label nor the history contains
-  memory contents. A new hint the app does not know fails decoding, while an omitted hint leaves
+  memory contents. A new hint the app does not know reads as unknown, while an omitted hint leaves
   the literal text alone.
   `PATCH /v1/conversations/{conversation_id}` takes a new `title`, a new `approval_mode` (`full_auto` or
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/conversations/{conversation_id}`
   returns one conversation as the list shows it, even before its first message, so an app opening a chat reads
-  its approval mode alongside its messages instead of fetching the whole list. `GET /v1/approvals?status=pending` lists
+  its approval mode alongside its messages instead of fetching the whole list.
+  `DELETE /v1/conversations/{conversation_id}` deletes a chat and, in one transaction, everything that belongs
+  to it — messages, runs, run events and approvals — answering 204, 404 for an unknown id, and 409 while the
+  chat has a queued or running run (the client stops it first). That check and the deletes share one write
+  transaction, so a send accepted meanwhile either refuses the delete or finds no chat. Activity and Feed rows
+  are read from runs, so a deleted scheduled chat leaves them too; stream readers of its runs are woken and
+  end. No files belong to a conversation under the data dir, so the rows are all of it.
+  `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   `status` repeats, so one request lists several statuses newest first across them all.
   Each approval carries its run's `conversation_id` and `conversation_title` (the schedule's prompt for
@@ -236,15 +246,20 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   one of the engine's own fallbacks (`scheduled` and `chat` when no prompt is left, `restarted` when a
   restart cut the run short, `memory_tidy` for the memory tidy run). The apps format the fallbacks from
   their catalog and show a prompt title as it arrived; `title` keeps the English text for older clients.
-  A row without its `title_kind`, or with one the apps do not know, fails to decode instead of falling
-  back to English.
+  A row without its `title_kind` still fails to decode; a `title_kind` the
+  apps do not know reads as unknown and shows the row's title as it arrived
+  (see Versions).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
-  "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. A cookie
+  "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. Max's
+  Chrome uses the real macOS Keychain key (`Chrome Safe Storage`): the launch drops Playwright's default
+  `--use-mock-keychain` and `--password-store=basic` switches, so the profile's cookies are not encrypted
+  with the public mock key and copied owner cookies decrypt under the shared key. A cookie
   import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
-  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Attaching
-  to the owner's running Chrome is **planned**. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
+  does not attach to the owner's running Chrome: runs stay in Max's own profile, one tab per run under the
+  one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
@@ -287,6 +302,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   typing or a scroll. A separate focus step brings a running app forward, and so does input while Max itself is
   frontmost; either way the app the owner had in front is put back after the batch unless the owner moved on.
   Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
+  There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
+  gate.
   The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
@@ -371,6 +388,11 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   chat, the schedule's zone for a scheduled run, and the Mac's locale (`NSLocale`, cached by Foundation, so a
   change needs a maxd restart). A zone that cannot be read fails the run with an `unavailable` error that says
   why, rather than a guess.
+  A daily-rhythm line in the block tells the model to fit the reply to that hour (early morning
+  brief, midday plain, evening wrap-up, late night short and quiet) without announcing it or assuming from
+  the clock alone that the owner is awake, asleep or working. Tone scenarios (filler, preaching,
+  over-asking) are pinned by `tests/support/tone.py`: scripted-provider tests prove the checker catches
+  the bad shapes, and the same scenarios marked `live` grade the real provider's replies.
   The agent edits them through two tools and tells the owner when it changes SOUL.md; the first SOUL.md change
   in a run also sends a `soul_changed` push with a fixed title and none of the file's text. `memory_append` adds
   one bullet to MEMORY.md. When the owner corrects Max, or a run fails through Max's own mistake, the prompt has
@@ -399,7 +421,18 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The Mac's Soul and Memory inspector lets the owner read each Markdown document and save an edit. The
   device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
   not merged or overwritten. Owner edits are logged by file and byte count only.
-  A search index is added only when MEMORY.md no longer fits the budget.
+  A search index is added only when MEMORY.md no longer fits the budget. The prompt copy of
+  MEMORY.md is capped at that 16 KiB budget: over it, the first 75% and last 25% stay, cut on line
+  boundaries around a marker naming the omitted bytes, and a whole-file `memory_write` is first
+  handed the full current text and its revision (writing nothing) so the middle is never dropped
+  silently; the next write naming that revision proceeds. Under budget the prompt is unchanged.
+  `memory_recall(query)` searches past chats over the folded message text (migration 15, Turkish
+  folding included): terms must all match in a chat, falling back to any term; at most five chats,
+  newest activity first, each with its live title, last-activity date and up to three short
+  snippets, the whole result fenced as untrusted excerpts and capped at 6,000 characters. The
+  current chat, scheduled-run chats and engine conversations (tidy, ideas) are excluded. It is in
+  the Memory category, so a Memory Block refuses it, but it never asks. No summaries are stored;
+  they become a later version only if recall quality falls short.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
   APNs environment of its build with its push token, so
@@ -415,8 +448,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
   earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's
   prompt or the engine's own fallback when no prompt is left; the apps format the fallback from their catalog,
-  and `title` keeps the English text for older clients. A row without its `title_kind`, or with one the apps
-  do not know, fails to decode instead of falling back to English. The Claude CLI stream puts a blank line
+  and `title` keeps the English text for older clients. A row without its `title_kind` still fails to decode;
+  a `title_kind` the apps do not know reads as unknown and shows the row's title as it arrived (see Versions). The Claude CLI stream puts a blank line
   between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
   recorded without turn markers keep their existing summaries.
   Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
@@ -498,6 +531,22 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `{"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}`
   and closes with code 4426 before reading any token. Conversation responses carry
   `title_kind`. A mismatch is handled before loading conversation data.
+  Open enums: the engine may grow an enum without the apps shipping a new
+  build, so every enum the engine owns decodes an unknown raw value into an
+  `unknown` case instead of failing the whole response, and the apps show a
+  neutral localized fallback for it: `ConversationOrigin`, `ChatRunState`,
+  `ApprovalResolution`, `ApprovalStatus`, `ConversationTitleKind`,
+  `EngineMessageKind`, `ActiveRun.Status`, `FeedStatus`, `FeedTitleKind`,
+  `IdeaKind`, `GoalStatus`, `ScheduleKind`, `ApprovalMode`, `ProviderName`,
+  `DeviceKind`, `PermissionState`, `ActivityKind`, `ActivityIcon`,
+  `ActivityState`, `ActivityTitleKind`, `ActivityActionKind`,
+  `ApprovalIcon` and `ApprovalTitleKey`. An `unknown` value is never sent
+  back to the engine as the literal string "unknown": an enum that is also
+  encoded for requests encodes its original raw value back, and a value
+  the apps never send (such as an approval mode the chat did not set)
+  stays unset. Run error codes were already open (`RunErrorCode` keeps any
+  raw string), and approval categories and permission-policy ids already
+  decoded unknown values instead of failing.
   Database migrations add tables, columns or indexes and keep existing data. A migration that must change a
   constraint rebuilds its table in SQLite's documented order and copies every row (the approvals rebuild for
   permission categories is the only one so far). An older maxd refuses a newer `user_version` (see Store), so

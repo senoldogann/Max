@@ -126,8 +126,18 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     public static let strokeWidth: CGFloat = 1.75
 
     /// The icon as a template image that follows the surrounding foreground style.
+    ///
+    /// Decorative: VoiceOver skips it rather than reading the asset name
+    /// ("clock-3", "ellipsis"). A control whose only content is an icon
+    /// carries its own `accessibilityLabel`, or uses `image(label:)`.
     public var image: Image {
-        Image(assetName, bundle: .module)
+        Image(decorative: assetName, bundle: .module)
+    }
+
+    /// The icon as a template image that VoiceOver reads as `label`, for
+    /// a place where the image itself is the element, such as a tab item.
+    public func image(label: Text) -> Image {
+        Image(assetName, bundle: .module, label: label)
     }
 
     /// The icon scaled to a square of `size` points. The asset's intrinsic

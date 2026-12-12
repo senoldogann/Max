@@ -106,7 +106,8 @@ struct MacRootView: View {
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
                         onOpen: openSideChat,
-                        onRename: renameSideChat
+                        onRename: renameSideChat,
+                        onDelete: deleteSideChat
                     )
                 } header: {
                     MaxTheme.text("Chats", style: .sectionHeader)
@@ -174,6 +175,18 @@ struct MacRootView: View {
     /// The list owns the reload and any rename failure.
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
+    }
+
+    /// Deletes one chat; when it was the open one, the session opens the
+    /// newest remaining chat or a new one, and the list reloads so the
+    /// open chat's row is marked again.
+    private func deleteSideChat(id: String) {
+        Task {
+            if await sideChatList?.delete(id: id) == true {
+                await connection.session?.conversationWasDeleted(id: id)
+                await reloadSideChats()
+            }
+        }
     }
 
     // MARK: - Connection

@@ -42,9 +42,9 @@ def is_blank_page(url: str) -> bool:
     """Whether ``url`` is a blank page.
 
     A fresh shared browser sits on ``about:blank`` until a run navigates
-    somewhere; that is the only URL that counts as blank. An unreadable
-    URL is not passed here: the hub keeps the last known state instead
-    of guessing, so a failed probe never flips idle on or off.
+    somewhere; that is the only URL that counts as blank. A navigation
+    event with no usable URL is not passed here: the hub keeps the last
+    known state instead of guessing, so it never flips idle on or off.
     """
     return url in ("", "about:blank")
 

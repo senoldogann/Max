@@ -60,6 +60,10 @@ def test_context_block_gives_local_date_weekday_zone_and_locale() -> None:
         "A [Current time: HH:MM] line at the start of the owner's latest message is the\n"
         "local time it was sent. Read dates and times the owner gives, such as\n"
         '"tomorrow at 8", in this time zone unless they name another.\n'
+        "Daily rhythm: fit the reply to the [Current time] hour without announcing it:\n"
+        "early morning brief and forward-looking, midday plain and task-focused, evening\n"
+        "wrap up loose ends, late at night short and quiet unless the owner asks for more.\n"
+        "Never assume from the clock alone that the owner is awake, asleep or working.\n"
         "</context>"
     )
     assert current_time_line(now, "Europe/Istanbul") == "[Current time: 09:05]"
@@ -222,6 +226,13 @@ def test_the_claude_cli_searches_with_its_own_tool_not_a_browser_search_engine()
     assert "use your WebSearch tool, not a search engine in the browser" in how
     assert "duckduckgo" not in how
     assert "bing.com" not in how
+
+
+def test_the_base_prompt_writes_the_sources_heading_in_the_owners_language() -> None:
+    for provider in ("claude-subscription", "opencode-go", "scripted"):
+        how = base_system_prompt(provider)
+        assert "write the heading in the owner's language too" in how
+        assert '"Kaynaklar:" in Turkish, not "Sources:"' in how
 
 
 def test_providers_without_web_search_search_in_the_browser() -> None:

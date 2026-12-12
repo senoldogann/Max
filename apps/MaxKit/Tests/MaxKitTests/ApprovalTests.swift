@@ -289,16 +289,17 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(single[0].value, "Send")
     }
 
-    func testUnknownApprovalIconDecodesAsGeneric() throws {
+    func testUnknownApprovalIconDecodesAsUnknown() throws {
         let icon = try JSONDecoder().decode(ApprovalIcon.self, from: Data(#""hologram""#.utf8))
-        XCTAssertEqual(icon, .generic)
+        XCTAssertEqual(icon, .unknown("hologram"))
+        XCTAssertEqual(approvalIconGlyph(icon), .shieldCheck)
     }
 
-    func testUnknownApprovalTitleKeyDecodesAsGeneric() throws {
+    func testUnknownApprovalTitleKeyDecodesAsUnknown() throws {
         let key = try JSONDecoder().decode(
             ApprovalTitleKey.self, from: Data(#""browser_frobnicate""#.utf8)
         )
-        XCTAssertEqual(key, .generic)
+        XCTAssertEqual(key, .unknown("browser_frobnicate"))
     }
 
     func testTitleTextWordsTheKindInEnglishAndTurkish() {

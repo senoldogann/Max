@@ -7,12 +7,14 @@ import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 import httpx
 from fastapi import FastAPI
 
+from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.goals import GoalTools
@@ -20,6 +22,7 @@ from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
+from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import (
     MemoryMaintenance,
@@ -45,9 +48,9 @@ from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
-from maxd.store.db import MIGRATIONS
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
+from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
 
 logger = logging.getLogger(__name__)
@@ -131,8 +134,23 @@ def _tool_registry(
 ) -> ToolRegistry:
     return (
         controlled_tools(browser, desktop, gate, home=Path.home())
-        .combined(GoalTools(GoalStore(settings.database_path), gate).registry())
+        .combined(
+            GoalTools(
+                GoalStore(settings.database_path),
+                gate,
+                ScheduleStore(settings.database_path),
+                # Only claude-subscription reaches this registry:
+                # provider_config (above) sends opencode-go and
+                # scripted to their own runners, and _run_claude is
+                # the sole _tool_registry caller. A schedule created
+                # here is pinned to that provider.
+                provider="claude-subscription",
+                owner_zone=system_zone,
+                now=lambda: datetime.now(UTC),
+            ).registry()
+        )
         .combined(memory_tools.registry())
+        .combined(RecallTools(settings.database_path, gate).registry())
         .combined(PresentItems().registry())
     )
 
@@ -140,7 +158,7 @@ def _tool_registry(
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    desktop = DesktopService(MacDriver())
+    desktop = DesktopService(MacDriver(settings.data_dir))
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)

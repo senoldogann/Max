@@ -137,6 +137,23 @@ extension ChatSession {
         flushPendingPosts()
     }
 
+    /// A chat was deleted on maxd: it leaves the cache, and when it was the
+    /// open one, the newest remaining chat opens in its place, or a new
+    /// chat when none is left. A list that cannot load also lands on a new
+    /// chat: the deleted transcript must not stay on screen.
+    public func conversationWasDeleted(id: String) async {
+        forgetCachedConversation(id: id)
+        dropPendingPosts(conversationID: id)
+        guard conversationID == id else { return }
+        if let conversations = try? await client.conversations(query: nil),
+            let newest = mainChatConversation(from: conversations)
+        {
+            await open(conversationID: newest.id)
+        } else {
+            startNewConversation()
+        }
+    }
+
     /// Shows the cached history while the first start refreshes it. Only a
     /// session with nothing on screen paints: a retry from the read-only
     /// chat keeps the transcript it already shows.

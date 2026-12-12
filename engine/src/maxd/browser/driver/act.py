@@ -11,6 +11,11 @@ from playwright.async_api import Locator, Page
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity, matches_identity
 from maxd.browser.driver.identity import focused, form_fields, point_identity
+from maxd.browser.driver.secret_guard import (
+    key_produces_text,
+    refuse_secret_field,
+    refuse_secret_press,
+)
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
 from maxd.browser.driver.types import (
     ActResult,
@@ -254,6 +259,8 @@ async def _execute(page: Page, step: Step, locator: Locator | None, timeout_ms: 
             await _type_text(page, locator, _require(step.text, "type needs text"), timeout_ms)
         case "press":
             key = _require(step.key, "press needs a key")
+            if key_produces_text(key):
+                await refuse_secret_press(page, locator, timeout_ms)
             if locator is None:
                 await page.keyboard.press(key)
             else:
@@ -332,6 +339,7 @@ async def _resolve(
 
 
 async def _type_text(page: Page, locator: Locator, text: str, action_timeout_ms: int) -> None:
+    await refuse_secret_field(locator, action_timeout_ms)
     await locator.focus(timeout=action_timeout_ms)
     if len(text) <= INSERT_OVER_CHARS:
         await locator.press_sequentially(text, timeout=action_timeout_ms)
