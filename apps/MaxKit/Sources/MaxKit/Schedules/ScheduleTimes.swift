@@ -54,6 +54,8 @@ public func scheduleNextRun(_ schedule: Schedule, now: Date, calendar: Calendar)
     case .cron:
         guard let cron = schedule.cron, let recurrence = scheduleRecurrence(cron: cron) else { return nil }
         return nextRun(recurrence, after: now, calendar: calendar)
+    case .unknown:
+        return nil
     }
 }
 

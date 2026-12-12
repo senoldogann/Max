@@ -93,6 +93,20 @@ final class ScheduleDraftTests: XCTestCase {
         XCTAssertEqual(custom.customCron, "*/30 * * * *")
     }
 
+    func testUnknownKindEditsOnlyThePrompt() throws {
+        // A kind from a newer engine reads as custom, and an edit sends the
+        // prompt alone, never a timing the editor cannot express.
+        let stored = makeSchedule(kind: .unknown("interval"), cron: nil, runAt: nil)
+        var draft = ScheduleDraft.editing(stored, now: now, calendar: calendar)
+        XCTAssertEqual(draft.repeats, .custom)
+        XCTAssertNil(draft.patch(for: stored, now: now, timeZone: utc))
+        draft.prompt = "New prompt"
+        let patch = try XCTUnwrap(draft.patch(for: stored, now: now, timeZone: utc))
+        XCTAssertEqual(patch.prompt, "New prompt")
+        XCTAssertNil(patch.kind)
+        XCTAssertNil(scheduleNextRun(stored, now: now, calendar: calendar))
+    }
+
     func testUnchangedEditSendsNothing() {
         let stored = makeSchedule(kind: .cron, cron: "0 9 * * 1,2,3,4,5", runAt: nil)
         let draft = ScheduleDraft.editing(stored, now: now, calendar: calendar)
