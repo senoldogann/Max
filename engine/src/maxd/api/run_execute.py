@@ -403,12 +403,24 @@ async def _commit_outcome(
 async def _finish_private_reply(
     run_id: str, outcome: _Outcome, finish: Callable[[], str]
 ) -> _Outcome:
-    """Commit a text job's validated reply (the ideas store fsyncs) off the loop."""
+    """Commit a text job's validated reply (the ideas store fsyncs) off the loop.
+
+    A commit that cannot write ends the run with that reason: the provider
+    answered and maxd keeps running, so neither "provider failed" nor
+    "interrupted" would be true.
+    """
     try:
         reply = await asyncio.to_thread(finish)
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run_id})
         return _Outcome(Error("malformed", str(error)), "")
+    except OSError as error:
+        logger.error(
+            "text_job_commit_failed",
+            extra={"run_id": run_id, "error": type(error).__name__},
+            exc_info=error,
+        )
+        return _Outcome(Error("transient", "the result could not be saved"), "")
     return _Outcome(outcome.event, reply, outcome.items)
 
 

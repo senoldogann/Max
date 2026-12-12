@@ -178,7 +178,8 @@ class RunLauncher:
         still fires at its next slot. A stop that fails does not end the
         loop: every other run is still stopped, the chats of the failed
         runs are not advanced (their queued messages belong to the stop),
-        and one ``StopAllIncomplete`` names the failed runs at the end. A
+        nor retried by an advance that was already waiting to retry, and
+        one ``StopAllIncomplete`` names the failed runs at the end. A
         later stop of a failed run retries it and advances its chat.
         """
         stopped: list[str] = []
@@ -196,7 +197,10 @@ class RunLauncher:
                     stopped.append(run.id)
         finally:
             self._stopping_all -= 1
-            self._resume_queue_except(frozenset(run.conversation_id for run, _ in failed))
+            held = frozenset(run.conversation_id for run, _ in failed)
+            for conversation_id in held:
+                self.advances.cancel(conversation_id)
+            self._resume_queue_except(held)
         if failed:
             raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped

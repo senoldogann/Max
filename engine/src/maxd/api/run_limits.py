@@ -25,11 +25,13 @@ slot order and start as running ones end. Chat, tidy and text-job runs do not
 count toward it and are never held back by it.
 """
 
-ADVANCE_RETRY_SECONDS = (0.25, 1.0, 5.0)
+ADVANCE_RETRY_SECONDS = (1.0, 5.0, 15.0)
 """Delays before each retry of a chat queue advance that failed on a store error.
 
 The advance runs on the event loop and a claim can already block it for the
-store's busy timeout, so a failed advance is retried later, never in a loop.
+store's busy timeout (5 s), so a failed advance is retried later, never in a
+loop, and the delays grow past that timeout: the writer holding the lock gets
+room to finish and the loop is not stalled back to back.
 """
 
 _MINUTES: dict[RunKind, int] = {

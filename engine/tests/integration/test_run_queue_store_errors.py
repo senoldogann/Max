@@ -12,10 +12,12 @@ import logging
 import sqlite3
 from pathlib import Path
 
+import pytest
 from pytest import MonkeyPatch
 
 from maxd.api import run_launch
 from maxd.api.run_limits import RunLimits
+from maxd.providers.base import Error
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import accept_chat_message
@@ -259,6 +261,73 @@ def test_close_cancels_a_pending_advance_retry(tmp_path: Path, monkeypatch: Monk
         finally:
             logger.removeHandler(retried)
             provider.release_all()
+            await launcher.close()
+
+    asyncio.run(scenario())
+
+
+def test_stop_all_drops_the_pending_retry_of_a_chat_it_could_not_stop(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider({"waiting"}, False, False)
+        # The retry is an hour out, so only stop-all can end it.
+        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        chat = ConversationStore(settings.database_path).create_conversation("chat")
+        waiting = accept_chat_message(
+            settings.database_path, chat.id, "waiting", settings.provider, None
+        )
+        assert waiting is not None
+        _ = FlakyClaim(monkeypatch, frozenset({1}))
+        end_run = RunStore.try_end_run
+
+        def failing_end(store: RunStore, run_id: str, event: Error) -> bool:
+            if run_id == waiting:
+                raise sqlite3.OperationalError("disk I/O error")
+            return end_run(store, run_id, event)
+
+        try:
+            launcher.resume_queue()
+            assert launcher.advances.retrying() == frozenset({chat.id})
+            monkeypatch.setattr(RunStore, "try_end_run", failing_end)
+            with pytest.raises(run_launch.StopAllIncomplete) as raised:
+                await launcher.stop_all()
+            assert raised.value.run_ids == (waiting,)
+            # The message stop-all could not stop must not start later from
+            # a retry that was already scheduled.
+            assert launcher.advances.retrying() == frozenset()
+            assert _status(settings, waiting) == "queued"
+            assert provider.prompts == []
+        finally:
+            provider.release_all()
+            await launcher.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_defect_in_the_advance_is_raised_not_retried(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        chat = ConversationStore(settings.database_path).create_conversation("chat")
+        waiting = accept_chat_message(
+            settings.database_path, chat.id, "waiting", settings.provider, None
+        )
+        assert waiting is not None
+
+        def broken(_path: Path, _conversation_id: str) -> Run | None:
+            raise sqlite3.ProgrammingError("Incorrect number of bindings supplied")
+
+        monkeypatch.setattr(run_launch, "claim_next_chat_message", broken)
+        try:
+            with pytest.raises(sqlite3.ProgrammingError):
+                launcher.resume_queue()
+            assert launcher.advances.retrying() == frozenset()
+        finally:
             await launcher.close()
 
     asyncio.run(scenario())

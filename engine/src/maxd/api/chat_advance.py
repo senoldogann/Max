@@ -25,7 +25,12 @@ class ChatAdvances:
     At most one retry is pending per conversation; a later failure while
     one is pending leaves it in place. A retry while the launcher is
     paused starts nothing, because ``advance`` checks the pause itself;
-    ``close`` cancels every pending retry.
+    ``cancel`` drops one chat's pending retry (stop everything uses it for
+    a chat whose stop failed) and ``close`` cancels every pending retry.
+
+    Only a transient store error is retried: ``sqlite3.OperationalError``
+    (locked, busy, disk) and ``OSError``. Any other error is a defect and
+    is raised to the caller as before.
     """
 
     def __init__(self, advance: Callable[[str], None], delays: tuple[float, ...]) -> None:
@@ -42,6 +47,12 @@ class ChatAdvances:
         """The conversations with a retry scheduled."""
         return frozenset(self._pending)
 
+    def cancel(self, conversation_id: str) -> None:
+        """Drop the pending retry of ``conversation_id``, if there is one."""
+        handle = self._pending.pop(conversation_id, None)
+        if handle is not None:
+            handle.cancel()
+
     def close(self) -> None:
         """Cancel every pending retry; shutdown starts no new work."""
         for handle in self._pending.values():
@@ -55,10 +66,12 @@ class ChatAdvances:
     def _attempt(self, conversation_id: str, attempt: int) -> None:
         try:
             self._advance(conversation_id)
-        except (sqlite3.Error, OSError) as error:
+        except (sqlite3.OperationalError, OSError) as error:
             self._failed(conversation_id, attempt, error)
 
-    def _failed(self, conversation_id: str, attempt: int, error: sqlite3.Error | OSError) -> None:
+    def _failed(
+        self, conversation_id: str, attempt: int, error: sqlite3.OperationalError | OSError
+    ) -> None:
         fields = {
             "conversation_id": conversation_id,
             "attempt": attempt,

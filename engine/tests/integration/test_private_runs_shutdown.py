@@ -7,6 +7,7 @@ outcome together. Real SQLite, gates on events, no sleeps.
 """
 
 import asyncio
+import errno
 import logging
 import threading
 from datetime import UTC, datetime, timedelta
@@ -175,3 +176,34 @@ def test_a_stop_during_a_text_job_commit_keeps_outcome_and_ideas_together(
             await launcher.close()
 
     asyncio.run(scenario())
+
+
+def test_a_text_job_whose_commit_cannot_write_ends_with_that_reason(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def full_disk(_text: str) -> str:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        job = TextJob("Ideas", "ideas", "You suggest ideas.", "the data", full_disk)
+        try:
+            run_id = launcher.text_job(job)
+            assert run_id is not None
+            await asyncio.gather(*launcher.tasks, return_exceptions=True)
+            events = run_events(settings, run_id)
+            # The provider answered and maxd kept running: neither
+            # "provider failed" nor "interrupted" would be true.
+            assert [event for event in events if event[0] in ("done", "error")] == [
+                ("error", "transient")
+            ]
+        finally:
+            await launcher.close()
+
+    with caplog.at_level(logging.ERROR, logger="maxd.api"):
+        asyncio.run(scenario())
+    messages = [record.getMessage() for record in caplog.records]
+    assert messages.count("text_job_commit_failed") == 1
+    assert "run_task_failed" not in messages

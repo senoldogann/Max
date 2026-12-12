@@ -175,6 +175,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
+  If one run cannot be stopped, every other run is still stopped, the request answers 500, and that run's
+  chat starts none of its waiting messages until the run is stopped. A queue advance that fails on a store
+  error is tried again after 1, 5 and 15 seconds, then logged as `chat_advance_failed`.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a
