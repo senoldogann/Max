@@ -17,7 +17,7 @@
   in the built view that acts beside data: a control, or a node holding controls and no data (a toolbar,
   an "Actions" group, a cell of buttons; data is static text, a non-control's value or a typed value,
   never a group's or control's own label). A sibling holding both data and controls is another item and
-  does not count. So pruned item grouping (unlabelled groups emit no line) cannot leave a Delete outside
+  does not count, nor does a sibling row, whatever it holds. So pruned item grouping (unlabelled groups emit no line) cannot leave a Delete outside
   the printed context, bare or wrapped, even a level or two above the changed data, and a table whose
   cells are its direct children prints whole when a cell of buttons sits beside the changed cell. When
   nothing encloses the changed line the context is the whole view, except for a focused text-entry

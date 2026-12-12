@@ -24,7 +24,8 @@ its context changed. The rule lives in :mod:`maxd.desktop.view.context`:
   any depth: a toolbar, an "Actions" group, a cell of buttons. Data is text the model reads
   that names nothing actable: a static text, a non-control's value, a text-entry control's
   typed value; a group's or a control's own label is not data. A node holding both data and
-  controls is a unit of its own (another item, row or card) and does not act beside data.
+  controls is a unit of its own (another item, row or card) and does not act beside data,
+  and so is a row, whatever it holds: its line is emitted, so pruning never merges it.
 - A candidate is accepted only when neither it nor any of its ancestors below the
   outermost enclosing container (below the window when there is none) has a sibling that
   acts beside data in the built view; otherwise the context widens one level at a time, to

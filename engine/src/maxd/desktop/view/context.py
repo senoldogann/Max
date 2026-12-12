@@ -40,8 +40,11 @@ class ViewIndex:
     holds a control and no data at any depth (a toolbar, an "Actions"
     group, a cell of buttons). A node that holds both data and controls
     is a unit of its own (another item, row or card): its controls act on
-    its own data. ``acting_children`` and ``children`` are indexed by
-    parent + 1, so the top level has its own entry. Rescanning a subtree
+    its own data. A row is always a unit of its own, even one holding
+    only a button (a sidebar's Refresh row): the row is emitted, so no
+    pruning can put its button beside another row's data.
+    ``acting_children`` and ``children`` are indexed by parent + 1, so
+    the top level has its own entry. Rescanning a subtree
     per changed line to ask what it held made the diff quadratic on a big
     group of moved lines (task 250 round 4)."""
 
@@ -69,7 +72,8 @@ def index_of(nodes: tuple[ViewNode, ...]) -> ViewIndex:
             holds_control[parent] = holds_control[parent] or holds_control[at]
             holds_data[parent] = holds_data[parent] or holds_data[at]
     acting: tuple[bool, ...] = tuple(
-        node.role in INTERACTIVE_ROLES or (holds_control[at] and not holds_data[at])
+        node.role in INTERACTIVE_ROLES
+        or (holds_control[at] and not holds_data[at] and node.role != "AXRow")
         for at, node in enumerate(nodes)
     )
     acting_children: list[int] = [0] * (len(nodes) + 1)
