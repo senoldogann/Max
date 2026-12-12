@@ -223,6 +223,8 @@ async def _stream_run(
     # One provider line per stream, whatever ends it. A raise gets the run's own code
     # (execute_run's ``malformed`` or ``transient``); a stop, watchdog or shutdown
     # cancel is ``interrupted``, and ``run_finalized`` says which of the three.
+    # A reply that the commit step rejects or cannot save leaves this line
+    # without a code: the provider answered, and ``run_finalized`` has the reason.
     code: ErrorCode | None = None
     try:
         async with cleanup as stream:

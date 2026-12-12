@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from maxd.api.run_launch import RunLauncher
-from maxd.api.text_job import TextJob
+from maxd.api.text_job import TextJob, TextJobInvalid
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
 from maxd.providers.base import (
@@ -160,6 +160,25 @@ def test_a_rejected_text_job_writes_malformed_on_both_lines(tmp_path: Path) -> N
     [call] = [line for line in lines if line["kind"] == "provider_call"]
     [final] = [line for line in lines if line["kind"] == "run_finalized"]
     assert (call["code"], final["code"]) == ("malformed", "malformed")
+
+
+def _reject(text: str) -> str:
+    raise TextJobInvalid("The reply was not what the job asked for.")
+
+
+def _rejected_at_commit(launcher: RunLauncher, conversation_id: str) -> str | None:
+    return launcher.text_job(TextJob("ideas", "ideas", "Suggest.", "suggest", _reject))
+
+
+def test_a_reply_rejected_at_its_commit_leaves_the_provider_line_without_a_code(
+    tmp_path: Path,
+) -> None:
+    """The provider answered, so its line is clean; the job's own check
+    rejected the answer in the commit step, so the end line has the reason."""
+    lines = _run_with(tmp_path, HeldProvider(set(), False, False), _rejected_at_commit)
+    [call] = [line for line in lines if line["kind"] == "provider_call"]
+    [final] = [line for line in lines if line["kind"] == "run_finalized"]
+    assert (call["code"], final["status"], final["code"]) == (None, "failed", "malformed")
 
 
 def test_a_stopped_stream_writes_an_interrupted_provider_line(tmp_path: Path) -> None:
