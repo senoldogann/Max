@@ -189,14 +189,24 @@ class RunStore:
         return errors
 
     def append_event(self, run_id: str, event: EventPayload) -> int:
-        """Persist one event and return its monotonic event id."""
+        """Persist one event and return its monotonic event id.
+
+        Returns 0 when the run is already terminal (or gone): no stream
+        event may land after the terminal event. The status check shares
+        the insert's transaction, so a stop ending the run and a late
+        delta racing it cannot both write, in either order.
+        """
         self.initialize()
         data = event_to_dict(event)
         with closing(connect(self.database_path)) as connection, connection:
             cursor = connection.execute(
-                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-                (run_id, data["type"], json.dumps(data), _utc_now()),
+                "INSERT INTO run_events (run_id, type, data, created_at)"
+                " SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs"
+                " WHERE id = ? AND status IN ('queued', 'running'))",
+                (run_id, data["type"], json.dumps(data), _utc_now(), run_id),
             )
+            if cursor.rowcount == 0:
+                return 0
             event_id = cursor.lastrowid
         if event_id is None:
             raise RuntimeError("run event insert returned no row id")
