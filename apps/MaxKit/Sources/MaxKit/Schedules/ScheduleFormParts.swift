@@ -24,16 +24,30 @@ struct ScheduleFormCard<Content: View>: View {
     }
 }
 
-/// One form row: the label on the left, its control on the right.
+/// One form row: the label on the left, its control on the right. At the
+/// accessibility text sizes the two no longer fit side by side, so the
+/// control goes under its label instead of running over the next row.
 struct ScheduleFormRow<Control: View>: View {
     let label: LocalizedStringResource
     @ViewBuilder let control: () -> Control
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            MaxTheme.text(label, style: .body)
-            Spacer(minLength: 8)
-            control()
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    MaxTheme.text(label, style: .body)
+                    control()
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    MaxTheme.text(label, style: .body)
+                    Spacer(minLength: 8)
+                    control()
+                }
+            }
         }
         .frame(minHeight: ScheduleFormMetrics.rowHeight)
     }
