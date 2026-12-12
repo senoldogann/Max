@@ -25,7 +25,7 @@ from pathlib import Path
 from live_browser import live_server
 from websockets.asyncio.client import connect
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
@@ -33,7 +33,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 
 CLICKS = 50
 RUN = "bench-act"
-_CONTEXT = RunContext(RUN, "full_auto", None)
+_CONTEXT = RunContext(RUN, "full_auto", None, ConversationTaint(False))
 
 
 class _AllowEveryAction:

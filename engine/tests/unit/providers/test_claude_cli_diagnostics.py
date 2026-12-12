@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -95,7 +95,7 @@ def test_browser_failure_logs_action_and_trace_without_typed_values(
         BrowserTools(browser, FullAutoGate())
         .registry()
         .call(
-            RunContext("fixture", "full_auto", None),
+            RunContext("fixture", "full_auto", None, ConversationTaint(False)),
             "browser_navigate",
             {"url": "https://example.test/"},
         )

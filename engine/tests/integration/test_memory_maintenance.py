@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
@@ -38,7 +38,7 @@ from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("owner-chat", "full_auto", None)
+_RUN = RunContext("owner-chat", "full_auto", None, ConversationTaint(False))
 
 
 class WaitingProvider:
@@ -127,7 +127,7 @@ async def _scenario(tmp_path: Path) -> None:
         assert len(app.state.run_tasks) == 1
         [tidy_run] = RunStore(settings.database_path).list_in_flight()
         edit = await setup.restricted.call(
-            RunContext(tidy_run.id, "full_auto", None),
+            RunContext(tidy_run.id, "full_auto", None, ConversationTaint(False)),
             "memory_write",
             {"file": "memory", "content": "stale rewrite"},
         )
@@ -190,7 +190,9 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         connection = provider.connections[0]
         assert connection is not None
         limited = {"X-Max-API": "3", "Authorization": f"Bearer {connection.token}"}
-        chat_token = setup.mcp.tokens.mint(RunContext("chat-run", "full_auto", None))
+        chat_token = setup.mcp.tokens.mint(
+            RunContext("chat-run", "full_auto", None, ConversationTaint(False))
+        )
         broad = {"X-Max-API": "3", "Authorization": f"Bearer {chat_token}"}
         assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
         assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401

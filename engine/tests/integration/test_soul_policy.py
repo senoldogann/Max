@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.memory import MemoryTools
@@ -47,7 +47,7 @@ class _Fixture:
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
         )
         assert record is not None
-        run = RunContext(record.id, "full_auto", None)
+        run = RunContext(record.id, "full_auto", None, ConversationTaint(False))
         _ = self.tokens.mint(run)
         return run
 

@@ -71,7 +71,7 @@ class PushNotifier:
         """Tell every device that this approval waits, until the approval expires."""
         expires = int(time.time() + self._approval_seconds)
         self._start(
-            lambda: approval_payload(approval.id, approval.summary),
+            lambda: approval_payload(approval.id, approval.summary, approval.title_key),
             PushOptions(expires, approval.id),
         )
 

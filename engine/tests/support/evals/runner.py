@@ -23,7 +23,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from maxd.agent.prompt import base_system_prompt, current_time_line, with_current_time
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -250,7 +250,9 @@ async def run_case(provider: Provider, case: ToolCase, scratch: Path) -> tuple[T
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{listener.getsockname()[1]}{MCP_PATH}"
-        token = mcp.tokens.mint(RunContext(f"eval-{case.id}", "full_auto", None))
+        token = mcp.tokens.mint(
+            RunContext(f"eval-{case.id}", "full_auto", None, ConversationTaint(False))
+        )
         connection = McpConnection(url, token, web_search=True)
         async with _served(listener, mcp), asyncio.timeout(CASE_TIMEOUT_SECONDS):
             events = provider.stream(case_history(case), system, connection)

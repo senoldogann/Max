@@ -8,7 +8,7 @@ from typing import cast
 import httpx
 from fastapi.testclient import TestClient
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api import create_app
 from maxd.settings import Settings
@@ -43,11 +43,37 @@ def test_get_policy_returns_the_catalog_with_a_strong_etag(tmp_path: Path) -> No
         "send",
         "delete",
         "system_settings",
+        "run_commands",
     ]
     assert {row["choice"] for row in body["categories"]} == {"inherit"}
     by_id = {row["id"]: row for row in body["categories"]}
     assert by_id["payment"]["effective"] == {"ask_risky": "ask", "full_auto": "allow"}
     assert by_id["web_browsing"]["effective"] == {"ask_risky": "allow", "full_auto": "allow"}
+    assert by_id["run_commands"]["effective"] == {"ask_risky": "ask", "full_auto": "allow"}
+
+
+def test_patch_tightens_run_commands_and_refuses_to_loosen_it(tmp_path: Path) -> None:
+    """Task 320: the new category is a full policy row on the wire."""
+    client, _, headers = _client(tmp_path)
+    with client:
+        asked = client.patch(
+            "/v1/policy/categories/run_commands",
+            json={"choice": "ask"},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert asked.status_code == 200
+        row = next(r for r in asked.json()["categories"] if r["id"] == "run_commands")
+        assert row == {
+            "id": "run_commands",
+            "choice": "ask",
+            "effective": {"ask_risky": "ask", "full_auto": "ask"},
+        }
+        loosened = client.patch(
+            "/v1/policy/categories/run_commands",
+            json={"choice": "allow"},
+            headers={**headers, "If-Match": '"2"'},
+        )
+        assert loosened.status_code == 403
 
 
 def test_patch_tightens_and_bumps_the_revision(tmp_path: Path) -> None:
@@ -152,7 +178,7 @@ def test_run_pending_and_revoked_credentials_never_reach_the_routes(
 ) -> None:
     client, settings, headers = _client(tmp_path)
     store = DeviceTokenStore(settings.database_path)
-    run_token = RunTokens().mint(RunContext("fixture", "full_auto", None))
+    run_token = RunTokens().mint(RunContext("fixture", "full_auto", None, ConversationTaint(False)))
     _, pending_token = store.create_pending(
         "Phone", None, datetime.now(UTC), approval_seconds=600, proof_public_key=None
     )

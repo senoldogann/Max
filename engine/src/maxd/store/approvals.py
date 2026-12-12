@@ -25,8 +25,8 @@ from maxd.approvals.types import (
 from maxd.json_types import JsonObject
 from maxd.providers.base import event_to_dict
 from maxd.store.approval_credential import decision_credential
+from maxd.store.conversation_rows import LEGACY_SCHEDULED_TITLE
 from maxd.store.conversation_text import display_title
-from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof
 from maxd.store.run_wake import notify_run_changed

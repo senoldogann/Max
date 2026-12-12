@@ -39,6 +39,10 @@ class ConversationOut(BaseModel):
     #: conversation a scheduled slot created. Derived from the runs.
     origin: ConversationOrigin
     title_kind: ConversationTitleKind
+    #: Untrusted text (a web page, a web search, another app's window) has
+    #: entered this conversation, so memory writes ask (task 319). It never
+    #: clears. Additive: older apps ignore it.
+    tainted: bool
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )

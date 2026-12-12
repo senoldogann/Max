@@ -1,6 +1,7 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 319–323).
+Everything on this page is **planned** (tasks 316 and 321–323), except conversation taint for its current sources
+and memory writes (task 319) and the `run_commands` category (task 320).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -19,18 +20,85 @@ A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
   - every `browser_*` tool, `web_search` and `web_fetch`;
-  - `desktop_look` text;
-  - `file_read` outside the Max workspace;
-  - memory written while the conversation is tainted.
+  - `desktop_look` text, and the same view `desktop_act` returns after its steps;
+  - `calendar_events` and `reminders_list`, whose results may carry other people's words;
+  - a `memory_recall` excerpt from a conversation that is itself tainted;
+  - `file_read` outside the Max workspace (**planned**, with the file tools);
+  - memory written while the conversation is tainted (**planned**).
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
-  - every shell command outside the allowlist asks, even in full_auto;
-  - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
-  - memory writes ask.
+  - every shell command outside the allowlist asks, even in full_auto (**planned**, with the shell);
+  - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration (**planned**);
+  - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
+
+**Built.** `conversations.tainted` (migration 21, 0 or 1) is the stored flag; it never clears. The migration
+taints existing conversations whose stored tool calls name a source. Every registered tool is classified
+trusted, untrusted or conditional in `maxd.agent.taint.TOOL_TRUST`; an unknown tool counts as untrusted, and a test walks
+the registry `main.py` builds so a new tool cannot land unclassified. Max's own tools mark through a registry
+wrapper before their handler runs, so an exception or an error result cannot skip the mark; when the mark
+cannot be stored the handler does not run and the result is withheld. `memory_recall` marks conditionally,
+when a hit comes from a tainted conversation. The CLI's `web_search` never reaches Max's tools, so the run
+marks when the call appears in the stream. That marking is a timing property, not a guarantee: the CLI runs
+the search itself, so Max cannot promise the mark lands before the results reach the model's next step, only
+that it marks as soon as the call appears in the stream it reads. A run starts from the stored flag, and
+`RunContext.taint` is a latch the gate and the tools read; when the flag cannot be read at run start the run
+fails closed through the same path as any other failed run, so a scheduled run still counts toward its
+failure streak and pushes. While the latch is set, `memory_append`, `memory_write`, `goal_create`,
+`goal_update_progress` and `schedule_create` ask in every mode: an Allow or Full Auto cannot relax them
+below Ask, and a Block still refuses; a tainted goal or schedule write carries the Memory category for that
+check, and a tainted write whose stored text does not fit the card whole (280 characters per field, one
+line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry `tainted: bool`.
+
+Hidden means default-ignorable or blank-rendering, not only Unicode category C (`maxd.hidden_text`, one
+rule for the card check and the prompt): variation selectors, Hangul fillers and the blank Braille pattern
+are refused too, so a payload spelled in variation selectors after an emoji cannot reach MEMORY.md. That
+also refuses an emoji written with U+FE0F while tainted, and a ZWJ emoji sequence with it; the cost is
+accepted, and the refusal tells the model to write plain text. Two more emoji costs while tainted, also
+accepted: a keycap emoji (1️⃣, which carries U+FE0F) and a subdivision flag (built from tag characters)
+are refused, as is U+FE0E; country flags, skin tones and plain emoji pass. Whitespace is held to the same
+rule (round 3): the card collapses every whitespace run to one space, so while tainted the stored text
+must be exactly what the card shows -- one line, single spaces between words, nothing at either end -- and
+a multi-line note or schedule prompt is refused, with the refusal telling the model to write one line
+with single spaces; that cost is accepted too. A tainted whole-file `memory_write` holds each added line
+to that rule by itself, checks removed lines by length only (they are never stored, so an indented, a
+double-space or a U+FE0F line can be removed or replaced), and refuses new content with a whitespace-only
+line the old content does not have or a line separator other than a newline (U+2028, U+2029, VT, FF,
+FS, GS, RS, NEL, or a CR the old content does not already have on that line), because the card's diff
+never shows those (round 4, `maxd.approvals.card_fit`). In a file with CRLF line ends that also refuses a
+tainted edit that keeps the CR on a line it changes or adds; the same edit written with plain newlines
+gets a card, and the refusal names the line break. The control stops outside text from storing what a
+model reads directly and the card does not show. Channels that need a decoder agreed in advance are
+accepted and not checked: how many empty lines a file has, where a whitespace-only line it already has
+sits, a trailing newline, the choice between synonyms, the order of bullets. A conversation that is not
+tainted keeps the rule memory had before taint: a SOUL.md change must fit the card with its added lines
+compared whitespace-collapsed (hidden and control characters still refused) and its removed lines by
+length; MEMORY.md, `memory_append`, goal and schedule writes are not checked. So the emoji costs above
+apply to a SOUL.md addition that is not tainted too: ❤️ and a keycap (1️⃣) must be written without
+U+FE0F, and a ZWJ sequence, a subdivision flag, a private-use character or an emoji newer than the
+engine's Unicode version cannot be added to SOUL.md by the agent at all. Each `memory_write` refusal
+names its reason; `memory_append`, goal and schedule refusals share one text that lists every rule. The
+prompt copy strips more than it shows, so any rewrite from it, or from the copy a revision conflict
+returns, drops characters from the file on disk without the owner seeing it: a MEMORY.md write that is
+not tainted (no card unless Memory is set to Ask), a tainted one and a SOUL.md write (whose card shows
+`I ❤️ tea` removed and `I ❤ tea` added, which look alike). The nightly tidy drops them too: it
+rewrites from its own copy, which strips the hidden set. ❤️ becomes ❤, and from the prompt copy
+private-use characters and emoji newer than the engine's Unicode version are lost. A replace and a tidy
+each keep a backup of the file they replace. Every prompt read of SOUL.md and MEMORY.md strips the
+hidden set -- the system prompt copy strips Unicode category C as well, except newline and tab -- so text
+stored before this check, or written by hand, cannot carry it into a later chat either. A stored-text
+approval (memory, goal and schedule writes, the SOUL.md write among them) has no Allow action on a
+notification, whose body is only the summary: its notification category offers Open and Deny only, on the
+Mac and in the push payload, and so does any title kind the app does not know; an older app that does not
+know the new category shows the notification with no action buttons. Open lands on the approvals list, so
+for those kinds the list row shows the card's detail rows in full before its Allow, on iOS and the Mac
+(round 3); and the Mac re-checks the title kind a notification carries when Allow arrives, so a
+notification an older app posted opens the app instead of allowing from the summary.
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit".
+The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 22); no tool
+resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
+(`maxd.store.policy.gate_result`); Block still refuses.
 
 - In ask_risky it asks (`_ASK_RISKY_ASKS`).
 - Reads resolve to no category, so they never ask.

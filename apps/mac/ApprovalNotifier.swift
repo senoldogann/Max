@@ -49,9 +49,17 @@ final class ApprovalNotifier: NSObject {
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
 
     private nonisolated static let categoryID = "approval-waiting"
+    /// Open and Deny only, no Allow: the card shows the whole stored
+    /// text the owner approves, the notification only its summary
+    /// (task 319 round 2).
+    private nonisolated static let openCategoryID = "approval-open"
     private static let allowActionID = "approval-allow"
+    private static let openActionID = "approval-open-action"
     private static let denyActionID = "approval-deny"
     private nonisolated static let approvalIDKey = "approval_id"
+    /// The approval's title kind, carried so the Allow action can be
+    /// re-checked when it arrives (task 319 round 3).
+    private nonisolated static let titleKeyKey = "title_key"
 
     override init() {
         super.init()
@@ -73,7 +81,17 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let open = UNNotificationAction(
+            identifier: Self.openActionID, title: String(localized: "Open"),
+            options: [.foreground]
+        )
+        let openCategory = UNNotificationCategory(
+            identifier: Self.openCategoryID,
+            actions: [open, deny],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, openCategory])
     }
 
     /// Starts polling, once. Later calls are no-ops, so opening the main
@@ -160,8 +178,14 @@ final class ApprovalNotifier: NSObject {
         content.title = String(localized: "Max is waiting for you")
         content.body = approval.summary
         content.sound = .default
-        content.categoryIdentifier = Self.categoryID
-        content.userInfo = [Self.approvalIDKey: approval.id]
+        content.categoryIdentifier =
+            approvalNotificationOffersAllow(approval.titleKey)
+            ? Self.categoryID : Self.openCategoryID
+        var userInfo: [AnyHashable: Any] = [Self.approvalIDKey: approval.id]
+        if let titleKey = approval.titleKey {
+            userInfo[Self.titleKeyKey] = titleKey.rawValue
+        }
+        content.userInfo = userInfo
         let request = UNNotificationRequest(
             identifier: "approval-\(approval.id)", content: content, trigger: nil
         )
@@ -305,7 +329,10 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
     ) {
         let actionID = response.actionIdentifier
         let content = response.notification.request.content
-        guard content.categoryIdentifier == Self.categoryID else {
+        guard
+            content.categoryIdentifier == Self.categoryID
+                || content.categoryIdentifier == Self.openCategoryID
+        else {
             // Another notifier's banner, such as a device asking to pair:
             // bring Max forward, where that notifier's own UI waits.
             Task { @MainActor in NSApp.activate() }
@@ -313,10 +340,22 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             return
         }
         let approvalID = content.userInfo[Self.approvalIDKey] as? String
+        let titleKeyRawValue = content.userInfo[Self.titleKeyKey] as? String
         Task { @MainActor in
             switch actionID {
             case Self.allowActionID:
-                if let approvalID { await self.decide(id: approvalID, allow: true) }
+                // The same rule that chose the category, checked again
+                // here, as iOS does (task 319 round 3): a notification
+                // an older app posted carries no title kind, and a
+                // stored-text approval is opened and read on its card,
+                // never allowed from the summary.
+                if let approvalID,
+                    approvalNotificationAllowPermitted(titleKeyRawValue: titleKeyRawValue)
+                {
+                    await self.decide(id: approvalID, allow: true)
+                } else {
+                    self.openApprovals()
+                }
             case Self.denyActionID:
                 if let approvalID { await self.decide(id: approvalID, allow: false) }
             default:

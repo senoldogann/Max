@@ -11,7 +11,7 @@ from time import monotonic, sleep
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.desktop.mac import MacDriver
@@ -66,7 +66,9 @@ def _open_own_textedit(document: Path) -> int:
 async def _wait_editor_ref(tools: ToolRegistry, token: str) -> str | None:
     end = monotonic() + 8
     while monotonic() < end:
-        view = await tools.call(RunContext("fixture", "full_auto", None), "desktop_look", {})
+        view = await tools.call(
+            RunContext("fixture", "full_auto", None, ConversationTaint(False)), "desktop_look", {}
+        )
         if not view.is_error:
             for line in view.text.splitlines():
                 if "textarea" in line and token in line:
@@ -112,7 +114,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref(tools, marker)
             result = await tools.call(
-                RunContext("fixture", "full_auto", None),
+                RunContext("fixture", "full_auto", None, ConversationTaint(False)),
                 "desktop_act",
                 {
                     "steps": [
@@ -156,7 +158,7 @@ def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> N
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref_or_skip(tools, marker)
             result = await tools.call(
-                RunContext("fixture", "full_auto", None),
+                RunContext("fixture", "full_auto", None, ConversationTaint(False)),
                 "desktop_act",
                 {"steps": [{"action": "type", "ref": ref, "text": "max-test-entered"}]},
             )

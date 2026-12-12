@@ -13,7 +13,7 @@ import pytest
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.gate.classifier import classify
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
@@ -25,7 +25,7 @@ from maxd.browser.view import BrowserView
 from support.gates import ApprovingAskRiskyGate, FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
 
 # The driver integration test's fixture page, plus a second page to navigate to.
 _PAGE = """<!doctype html>
@@ -412,7 +412,7 @@ def test_the_tools_close_a_runs_tab_at_run_end_and_keep_the_others(tmp_path: Pat
         tools = BrowserTools(service, FullAutoGate())
         try:
             assert not (await tools.navigate(_RUN, {"url": url})).is_error
-            other = RunContext("other", "full_auto", None)
+            other = RunContext("other", "full_auto", None, ConversationTaint(False))
             assert not (await tools.navigate(other, {"url": url + "second"})).is_error
             session = await service.session()
             assert session.has_page("fixture") and session.has_page("other")

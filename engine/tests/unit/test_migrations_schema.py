@@ -11,7 +11,7 @@ from pathlib import Path
 
 from maxd.store import db, migrations
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema_migration_20.sql"
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema_migration_22.sql"
 
 
 def _schema_dump(connection: sqlite3.Connection) -> str:
@@ -30,5 +30,5 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
     with sqlite3.connect(":memory:") as connection:
         db.migrate(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        assert version == len(migrations.MIGRATIONS) == 20
+        assert version == len(migrations.MIGRATIONS) == 22
         assert _schema_dump(connection) == FIXTURE.read_text()

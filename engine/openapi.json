@@ -2207,7 +2207,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ApprovalDetailEvent": {
@@ -2599,6 +2600,7 @@
           "memory_edit",
           "goal_read",
           "goal_update",
+          "schedule_create",
           "generic"
         ]
       },
@@ -2742,7 +2744,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ChallengeOut": {
@@ -2853,6 +2856,10 @@
             ],
             "title": "Title Kind"
           },
+          "tainted": {
+            "type": "boolean",
+            "title": "Tainted"
+          },
           "preview_kind": {
             "anyOf": [
               {
@@ -2880,7 +2887,8 @@
           "preview",
           "approval_mode",
           "origin",
-          "title_kind"
+          "title_kind",
+          "tainted"
         ],
         "title": "ConversationOut",
         "description": "One conversation, as returned by the conversation routes."

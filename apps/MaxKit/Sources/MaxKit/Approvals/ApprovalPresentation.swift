@@ -25,6 +25,7 @@ public func approvalCategoryIcon(_ category: ApprovalCategory) -> MaxIcon {
     case .send: return .send
     case .delete: return .fileText
     case .systemSettings: return .settings
+    case .runCommands: return .laptop
     case .unknown: return .more
     }
 }
@@ -183,6 +184,46 @@ public func approvalDetailRows(
     }
 }
 
+/// Whether a notification for this title kind may offer Allow, or must
+/// offer Open and Deny only (task 319 round 2). The notification body
+/// is only the summary, so an approval whose card promises the whole
+/// stored text -- a memory, goal or schedule write, the SOUL.md write
+/// among them -- is opened and read on the card, never allowed from
+/// the summary. The generic card and any kind this build does not know
+/// (including a missing kind from an older engine, and
+/// `schedule_create`, which this build does not know yet) open too:
+/// only the kinds whose summary names the whole action offer Allow.
+/// The engine applies the same rule to the push category; both apps
+/// apply it here, the Mac when posting, iOS when an Allow arrives.
+public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bool {
+    switch titleKey {
+    case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
+        .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
+        return true
+    case .memoryAppend, .memoryEdit, .goalUpdate, .generic, .unknown, nil:
+        return false
+    }
+}
+
+/// Whether a pending-approval list row shows the approval's detail rows
+/// in full before its Allow button (task 319 round 3). A notification's
+/// Open lands on the approvals list, not the chat card, so for every
+/// kind whose notification may not offer Allow -- the summary alone
+/// does not name the whole action -- the list row itself must show
+/// what the owner is allowing, uncut, exactly as the card does.
+public func approvalListRowShowsDetails(_ titleKey: ApprovalTitleKey?) -> Bool {
+    !approvalNotificationOffersAllow(titleKey)
+}
+
+/// Whether an Allow tapped on a notification may decide the approval,
+/// from the title kind the notification carries (task 319 round 3).
+/// The Mac re-checks this when the action arrives, as iOS does: a
+/// notification an older app posted, with no title kind in it, opens
+/// the app instead of allowing from the summary alone.
+public func approvalNotificationAllowPermitted(titleKeyRawValue: String?) -> Bool {
+    approvalNotificationOffersAllow(titleKeyRawValue.map { ApprovalTitleKey(rawValue: $0) })
+}
+
 private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     let key: String.LocalizationValue?
     switch label {
@@ -196,6 +237,13 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Typed text": key = "Typed text"
     case "File": key = "File"
     case "Goal": key = "Goal"
+    case "Title": key = "Title"
+    case "Prompt": key = "Prompt"
+    case "Progress note": key = "Progress note"
+    case "When": key = "When"
+    case "Timezone": key = "Timezone"
+    case "Goal category": key = "Goal category"
+    case "Status": key = "Status"
     case "Category": key = "Category"
     default: key = nil
     }

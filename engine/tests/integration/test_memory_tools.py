@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from maxd.agent.prompt import base_system_prompt, build_system_prompt
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.memory import MemoryTools
 from maxd.memory import MemoryFiles
 from maxd.memory.files import MemoryFile, MemorySnapshot
@@ -33,7 +33,7 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         assert f'<soul revision="{read.soul_revision}">' in build_system_prompt("Base.", read, "")
 
         written = await registry.call(
-            RunContext("fixture", "full_auto", None),
+            RunContext("fixture", "full_auto", None, ConversationTaint(False)),
             "memory_write",
             {"file": "soul", "revision": read.soul_revision, "content": "Answer in verse."},
         )
@@ -41,7 +41,7 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         assert "Tell the owner what changed in one sentence" in written.text
 
         appended = await registry.call(
-            RunContext("fixture", "full_auto", None),
+            RunContext("fixture", "full_auto", None, ConversationTaint(False)),
             "memory_append",
             {"text": "The owner likes tea."},
         )
@@ -93,7 +93,7 @@ def test_memory_tool_writes_fsync_off_the_event_loop(
         files = MemoryFiles(tmp_path / "data", _templates(tmp_path))
         files.ensure_seeded()
         registry = MemoryTools(files, FullAutoGate(), tmp_path / "backups").registry()
-        run = RunContext("fixture", "full_auto", None)
+        run = RunContext("fixture", "full_auto", None, ConversationTaint(False))
         revision = files.snapshot("memory").revision
         written = await registry.call(
             run, "memory_write", {"file": "memory", "revision": revision, "content": "# M"}

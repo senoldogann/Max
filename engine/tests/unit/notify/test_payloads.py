@@ -2,9 +2,12 @@
 
 from typing import cast
 
+import pytest
+
 from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     APPROVAL_CATEGORY,
+    APPROVAL_OPEN_CATEGORY,
     BLOCKED_CATEGORY,
     FINISHED_CATEGORY,
     MAX_PAYLOAD_BYTES,
@@ -38,7 +41,7 @@ def test_a_single_long_word_is_cut_at_the_limit() -> None:
 
 
 def test_an_approval_matches_the_contract_exactly() -> None:
-    payload = approval_payload("approval-1", "Send: Send reply to Ada")
+    payload = approval_payload("approval-1", "Send: Send reply to Ada", "browser_submit_form")
     assert payload == {
         "aps": {
             "alert": {
@@ -51,13 +54,14 @@ def test_an_approval_matches_the_contract_exactly() -> None:
         "kind": "approval",
         "approval_id": "approval-1",
         "summary": "Send: Send reply to Ada",
+        "title_key": "browser_submit_form",
     }
-    assert set(payload) == {"aps", "kind", "approval_id", "summary"}
+    assert set(payload) == {"aps", "kind", "approval_id", "summary", "title_key"}
     assert set(_alert(payload)) == {"title-loc-key", "body"}
 
 
 def test_a_long_summary_is_cut_and_stays_inside_the_size_limit() -> None:
-    payload = approval_payload("approval-1", "çok uzun bir özet " * 500)
+    payload = approval_payload("approval-1", "çok uzun bir özet " * 500, "browser_submit_form")
     body = _alert(payload)["body"]
     assert isinstance(body, str) and body.endswith("…")
     assert "\n" not in body
@@ -155,3 +159,41 @@ def test_a_disabled_schedule_pushes_the_final_localized_body() -> None:
     }
     assert payload["kind"] == "schedule_disabled"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+@pytest.mark.parametrize(
+    "title_key",
+    [
+        "memory_append",
+        "memory_edit",
+        "goal_update",
+        "schedule_create",
+        "generic",
+        "a_title_key_from_a_newer_engine",
+    ],
+)
+def test_a_stored_text_approval_push_has_no_allow_category(title_key: str) -> None:
+    # Round 2 of task 319: the push body is only the summary, so an
+    # approval whose card promises the whole stored text (and any title
+    # key this engine does not know) opens the card instead of offering
+    # Allow from the notification.
+    payload = approval_payload("approval-1", "Memory: memory_append", title_key)
+    assert _aps(payload)["category"] == APPROVAL_OPEN_CATEGORY
+
+
+@pytest.mark.parametrize(
+    "title_key",
+    [
+        "browser_open_site",
+        "browser_read_site",
+        "browser_use_control",
+        "browser_submit_form",
+        "desktop_read_app",
+        "desktop_control_app",
+        "settings_change",
+        "goal_read",
+    ],
+)
+def test_an_ordinary_approval_push_keeps_the_allow_category(title_key: str) -> None:
+    payload = approval_payload("approval-1", "Send: Send reply to Ada", title_key)
+    assert _aps(payload)["category"] == APPROVAL_CATEGORY

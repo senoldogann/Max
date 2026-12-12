@@ -19,8 +19,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictBool, Validatio
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.approvals.card_fit import stored_text_fits_card
 from maxd.schedules.models import (
     Cron,
     GoalSpec,
@@ -142,8 +144,27 @@ class GoalTools:
             )
         )
 
-    async def _authorize(self, run: RunContext, tool: str, name: str | None) -> ToolResult | None:
-        decision = await self._gate.check(run, tool, ToolTarget("", tool, name=name))
+    def _card_refusal(
+        self, run: RunContext, stored: tuple[tuple[str, str], ...]
+    ) -> ToolResult | None:
+        """Refuse a tainted write whose stored text the card cannot show
+        whole, before the gate: no card is created for it (task 319)."""
+        if not run.taint.is_set():
+            return None
+        if all(stored_text_fits_card(value) for _, value in stored):
+            return None
+        return ToolResult(TAINTED_CARD_REFUSAL, True)
+
+    async def _authorize(
+        self,
+        run: RunContext,
+        tool: str,
+        name: str | None,
+        stored: tuple[tuple[str, str], ...],
+    ) -> ToolResult | None:
+        # ``stored`` is the full text the write will save: while the
+        # conversation is tainted the card shows it whole (task 319).
+        decision = await self._gate.check(run, tool, ToolTarget("", tool, name=name, stored=stored))
         denied = decision.refusal("Goal access denied.")
         return ToolResult(denied, True) if denied else None
 
@@ -152,7 +173,7 @@ class GoalTools:
             _List.model_validate(arguments)
         except ValidationError:
             return ToolResult("Listing goals takes no arguments.", True)
-        if denied := await self._authorize(run, "goal_list", None):
+        if denied := await self._authorize(run, "goal_list", None, ()):
             return denied
         goals = await asyncio.to_thread(self._store.list)
         payload = [goal.model_dump(mode="json") for goal in goals]
@@ -167,7 +188,15 @@ class GoalTools:
                 "(tracking, active or done) and an optional progress note.",
                 True,
             )
-        if denied := await self._authorize(run, "goal_create", args.title):
+        stored = (
+            ("Title", args.title),
+            ("Goal category", args.category),
+            ("Status", args.status),
+            ("Progress note", args.progress_note),
+        )
+        if refused := self._card_refusal(run, stored):
+            return refused
+        if denied := await self._authorize(run, "goal_create", args.title, stored):
             return denied
         goal = await asyncio.to_thread(self._store.create, args)
         return ToolResult(f"Goal created.\n{_wrapped('goal', goal.model_dump(mode='json'))}", False)
@@ -179,7 +208,10 @@ class GoalTools:
             return ToolResult(
                 "Give a goal ID and a one-line progress note of up to 300 characters.", True
             )
-        if denied := await self._authorize(run, "goal_update_progress", args.goal_id):
+        stored = (("Progress note", args.note),)
+        if refused := self._card_refusal(run, stored):
+            return refused
+        if denied := await self._authorize(run, "goal_update_progress", args.goal_id, stored):
             return denied
         updated = await asyncio.to_thread(self._store.set_progress, args.goal_id, args.note)
         return ToolResult("Progress updated." if updated else "Goal not found.", not updated)
@@ -189,7 +221,7 @@ class GoalTools:
             args = _ScheduleList.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give no arguments, or one goal ID to filter by.", True)
-        if denied := await self._authorize(run, "schedule_list", args.goal_id):
+        if denied := await self._authorize(run, "schedule_list", args.goal_id, ()):
             return denied
         schedules = await asyncio.to_thread(self._schedules.list, args.goal_id)
         payload = [schedule.model_dump(mode="json") for schedule in schedules]
@@ -200,8 +232,6 @@ class GoalTools:
             args = _ScheduleCreate.model_validate(arguments)
         except ValidationError as error:
             return ToolResult(f"Invalid schedule: {_first_error(error)}", True)
-        if denied := await self._authorize(run, "schedule_create", args.prompt[:100]):
-            return denied
         timezone = args.timezone
         if timezone is None:
             try:
@@ -226,6 +256,16 @@ class GoalTools:
             )
         except ValidationError as error:
             return ToolResult(f"Invalid schedule: {_first_error(error)}", True)
+        when = spec.cron if spec.kind == "cron" else str(spec.run_at)
+        stored = (
+            ("Prompt", spec.prompt),
+            ("When", f"{spec.kind}: {when}"),
+            ("Timezone", spec.timezone),
+        )
+        if refused := self._card_refusal(run, (("Prompt", spec.prompt),)):
+            return refused
+        if denied := await self._authorize(run, "schedule_create", spec.prompt[:100], stored):
+            return denied
         try:
             schedule = await asyncio.to_thread(self._schedules.create, spec, self._now())
         except UnknownGoalError:

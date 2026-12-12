@@ -4,7 +4,9 @@ The gate reads the policy fresh on every check (docs/permissions.md):
 the applicable categories are the tool's own category plus the resolved
 risk category, and Block beats Ask, which beats Allow, across them. An
 explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
-saved mode deciding. A SOUL.md write always asks unless blocked. An
+saved mode deciding. A SOUL.md write always asks unless blocked, and so
+does a memory, goal or schedule write in a tainted conversation, which
+then carries the Memory category for that check (task 319). An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
 multi-step act.
@@ -15,6 +17,7 @@ from collections.abc import Callable
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
@@ -31,6 +34,7 @@ from maxd.store.policy import (
     PolicyCorruptError,
     PolicyStore,
     effective_result,
+    gate_result,
 )
 
 _RISK: dict[RiskCategory, CategoryId] = {
@@ -43,8 +47,16 @@ _RISK: dict[RiskCategory, CategoryId] = {
 _ENDED = "This run has ended. The action was not taken."
 
 
-def _tool_category(tool: str) -> CategoryId | None:
-    """The tool's own category; goal tools have none, risk only.
+#: Goal and schedule writes have no category of their own; while the
+#: conversation is tainted they take Memory for that check, because a
+#: goal or a schedule is something Max keeps beyond this chat and the
+#: danger is outside text saving itself (lead decision, task 319).
+_TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "schedule_create"})
+
+
+def _tool_category(tool: str, tainted: bool) -> CategoryId | None:
+    """The tool's own category; goal and schedule tools have none of
+    their own (risk only), except a tainted write, which is Memory.
 
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
@@ -55,17 +67,21 @@ def _tool_category(tool: str) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
+    if tainted and tool in _TAINTED_MEMORY_TOOLS:
+        return "memory"
     return None
 
 
-def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
+def _applicable(
+    tool: str, target: ToolTarget, tainted: bool
+) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
     """Applicable categories in catalog order, and the most specific one.
 
     The most specific is the resolved risk category when there is one,
     else the tool category; it drives the card's summary and the single
     ``category`` older readers see.
     """
-    own = _tool_category(tool)
+    own = _tool_category(tool, tainted)
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
         # of memory, so a Block on either refuses it.
@@ -128,19 +144,24 @@ class ApprovalGate:
         risk = _RISK.get(classify(classifier_target(tool, target)).category)
         if risk is None:
             return False
-        categories, _ = _applicable(tool, target)
+        categories, _ = _applicable(tool, target, run.taint.is_set())
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
             return False
         results = {
-            category: effective_result(category, policy.choice_for(category), run.approval_mode)
+            category: gate_result(
+                category, policy.choice_for(category), run.approval_mode, run.taint.is_set()
+            )
             for category in categories
         }
         return results.get(risk) == "ask" and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        categories, primary = _applicable(tool, target)
+        tainted = run.taint.is_set()
+        categories: tuple[CategoryId, ...]
+        primary: CategoryId | None
+        categories, primary = _applicable(tool, target, tainted)
         mode = run.approval_mode
 
         def live() -> bool:
@@ -159,8 +180,15 @@ class ApprovalGate:
         if tool == "desktop_act" and target.app_bundle_id in PROTECTED_APP_BUNDLE_IDS:
             # Hard deny: native input into a protected app, always (task 226).
             return GateDecision(False, PROTECTED_INPUT_DENIED)
-        if primary is None:
+        forced = _always_asks(tool, target) or asks_when_tainted(tool, tainted)
+        if primary is None and not forced:
             return GateDecision(True, live=live)
+        if primary is None:
+            # A tainted-ask tool with no category of its own still asks
+            # (task 319 round 2): it carries Memory for that check, like
+            # the goal and schedule writes, so it can never skip the card.
+            memory: CategoryId = "memory"
+            categories, primary = (memory,), memory
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
@@ -170,13 +198,13 @@ class ApprovalGate:
                 f"({categories[0]}). Do not retry this or an equivalent action.",
             )
         results: dict[CategoryId, EffectiveResult] = {
-            category: effective_result(category, policy.choice_for(category), mode)
+            category: gate_result(category, policy.choice_for(category), mode, tainted)
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
-        if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
+        if not forced and ("ask" not in results.values() or _never_asks(tool)):
             if not live():
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)

@@ -12,7 +12,7 @@ from maxd.store.policy import (
 )
 
 _MODES: tuple[ApprovalMode, ...] = ("ask_risky", "full_auto")
-# Inherit under Ask Risky asks only for these four; Full Auto allows all.
+# Inherit under Ask Risky asks only for these five; Full Auto allows all.
 _INHERIT_ASK_RISKY: dict[CategoryId, EffectiveResult] = {
     "web_browsing": "allow",
     "desktop_control": "allow",
@@ -21,6 +21,7 @@ _INHERIT_ASK_RISKY: dict[CategoryId, EffectiveResult] = {
     "send": "ask",
     "delete": "ask",
     "system_settings": "ask",
+    "run_commands": "ask",
 }
 
 
@@ -39,7 +40,7 @@ def test_effective_result_covers_the_whole_table() -> None:
                     category, choice, mode
                 ), (category, choice, mode)
                 checked += 1
-    assert checked == 7 * 4 * 2
+    assert checked == 8 * 4 * 2
 
 
 def test_explicit_ask_and_block_win_in_full_auto() -> None:

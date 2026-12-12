@@ -9,7 +9,7 @@ public enum PermissionPolicySurface: Sendable {
     case mac
 }
 
-/// Settings → Permissions, the same screen on iPhone and Mac: the seven
+/// Settings → Permissions, the same screen on iPhone and Mac: the eight
 /// policy rows in catalog order, each with what it covers and a menu to
 /// change it, one footer that says what Default means, then the macOS
 /// grant report. The phone lays it out as grouped cards; the Mac as a

@@ -153,6 +153,9 @@ struct ApprovalsInspector: View {
 
     // MARK: - Waiting and history
 
+    /// One waiting approval. When the summary alone does not name the
+    /// whole action, the card's detail rows stand in full before Allow
+    /// (task 319 round 3): a notification's Open lands here.
     private func pendingRow(_ approval: Approval) -> some View {
         let presentation = approvalRowPresentation(for: approval)
         return VStack(alignment: .leading, spacing: 10) {
@@ -169,6 +172,26 @@ struct ApprovalsInspector: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            if approvalListRowShowsDetails(approval.titleKey) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(
+                        Array(
+                            approvalDetailRows(approval.details ?? [], locale: .current)
+                                .enumerated()
+                        ), id: \.offset
+                    ) { _, row in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            MaxTheme.verbatim(row.label, style: .caption)
+                                .frame(width: 96, alignment: .leading)
+                            MaxTheme.verbatim(row.value, style: .caption, color: .textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }

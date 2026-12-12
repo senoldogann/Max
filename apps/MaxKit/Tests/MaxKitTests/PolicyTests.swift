@@ -35,6 +35,28 @@ final class PolicyTests: XCTestCase {
         XCTAssertFalse(id.isRisky)
     }
 
+    /// Task 320: `run_commands` decodes as its own risky category, in the
+    /// policy and on an approval, instead of reading as unknown.
+    func testRunCommandsDecodesInThePolicyAndOnAnApproval() throws {
+        let wire = #"""
+        {"revision":2,"categories":[
+          {"id":"run_commands","choice":"inherit","effective":{"ask_risky":"ask","full_auto":"allow"}}]}
+        """#
+        let policy = try JSONDecoder().decode(PermissionPolicy.self, from: Data(wire.utf8))
+        let row = try XCTUnwrap(policy.category(.runCommands))
+        XCTAssertEqual(row.id.rawValue, "run_commands")
+        XCTAssertTrue(row.id.isRisky)
+        XCTAssertEqual(row.effective.askRisky, .ask)
+        XCTAssertEqual(PolicyCategoryID.catalogOrder.last, .runCommands)
+
+        let category = try JSONDecoder().decode(
+            ApprovalCategory.self, from: Data(#""run_commands""#.utf8)
+        )
+        XCTAssertEqual(category, .runCommands)
+        XCTAssertFalse(category.isUnknown)
+        XCTAssertEqual(category.rawValue, "run_commands")
+    }
+
     func testUnknownChoiceDecodesAsInvalid() throws {
         let wire = #"""
         {"revision":1,"categories":[
@@ -59,7 +81,7 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(effects.fullAuto, .allow)
     }
 
-    /// The whole table: seven categories, five current choices and four
+    /// The whole table: eight categories, five current choices and four
     /// choices a change can send.
     func testLooseningTableCoversEveryCategoryAndChoice() {
         for id in PolicyCategoryID.catalogOrder {

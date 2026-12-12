@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RunToolAccess
 from maxd.schedules.models import ApprovalMode
@@ -13,8 +13,8 @@ from maxd.store.policy import Choice, PolicyStore
 
 def test_run_tokens_are_single_run_and_revocable() -> None:
     tokens = RunTokens()
-    one = RunContext("one", "full_auto", None)
-    two = RunContext("two", "ask_risky", "schedule")
+    one = RunContext("one", "full_auto", None, ConversationTaint(False))
+    two = RunContext("two", "ask_risky", "schedule", ConversationTaint(False))
     first = tokens.mint(one)
     second = tokens.mint(two)
     assert first != second and len(first) == len(second) == 43
@@ -38,7 +38,7 @@ def test_cancelled_run_lease_is_revoked(tmp_path: Path) -> None:
             web_search=True,
             policy=PolicyStore(tmp_path / "maxd.sqlite3"),
         )
-        run = RunContext("fixture", "full_auto", None)
+        run = RunContext("fixture", "full_auto", None, ConversationTaint(False))
         ready: asyncio.Queue[str] = asyncio.Queue()
 
         async def running() -> None:
@@ -75,7 +75,7 @@ def test_web_browsing_block_turns_off_the_providers_web_search(
     if choice != "inherit":
         policy.patch("web_browsing", choice, policy.read().revision)
     access = RunToolAccess("http://127.0.0.1:8770/mcp", RunTokens(), True, policy)
-    with access.lease(RunContext("fixture", mode, None)) as connection:
+    with access.lease(RunContext("fixture", mode, None, ConversationTaint(False))) as connection:
         assert connection.web_search is searches
 
 
@@ -87,5 +87,7 @@ def test_an_endpoint_without_web_search_never_offers_it(tmp_path: Path) -> None:
         web_search=False,
         policy=PolicyStore(tmp_path / "maxd.sqlite3"),
     )
-    with access.lease(RunContext("tidy", "full_auto", None)) as connection:
+    with access.lease(
+        RunContext("tidy", "full_auto", None, ConversationTaint(False))
+    ) as connection:
         assert connection.web_search is False

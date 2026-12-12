@@ -3,13 +3,14 @@
 import pytest
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.card_fit import change_fits_card, stored_text_fits_card
 from maxd.approvals.presentation import (
     approval_presentation,
-    change_fits_card,
     presentation_from_stored,
     presentation_json,
 )
 from maxd.approvals.types import ApprovalCategory
+from maxd.hidden_text import is_hidden_character
 from maxd.json_types import JsonObject
 from maxd.memory.diff import LineChange, LineCounts, line_change
 
@@ -173,3 +174,160 @@ def test_stored_rows_derive_a_card_and_saved_cards_round_trip() -> None:
     derived = presentation_from_stored("browser_act", "payment", titled)
     assert derived.title_key == "browser_submit_form"
     assert "Allow Max" not in str(derived)
+
+
+def test_goal_and_schedule_cards_show_each_stored_field() -> None:
+    # Review of task 319: each stored field gets its own row, and a
+    # field that fits the card is shown whole, no ellipsis.
+    title = "T" * 160
+    note = "N" * 280
+    prompt = "P" * 280
+    goal = _rows(
+        "goal_create",
+        "memory",
+        ToolTarget(
+            "",
+            "goal_create",
+            name=title,
+            stored=(("Title", title), ("Progress note", note)),
+        ),
+    )
+    assert goal["Title"] == title
+    assert goal["Progress note"] == note
+    schedule = approval_presentation(
+        "schedule_create",
+        "memory",
+        ToolTarget(
+            "",
+            "schedule_create",
+            name=prompt[:100],
+            stored=(("Prompt", prompt), ("When", "cron: 0 9 * * *")),
+        ),
+    )
+    assert schedule.title_key == "schedule_create"
+    rows = {d.label: d.value for d in schedule.details}
+    assert rows["Prompt"] == prompt
+    stored: JsonObject = {"presentation": presentation_json(schedule)}
+    read_back = presentation_from_stored("schedule_create", "memory", stored)
+    assert {d.label: d.value for d in read_back.details}["Prompt"] == prompt
+
+
+def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
+    assert stored_text_fits_card("x" * 280)
+    assert not stored_text_fits_card("x" * 281)
+    # Round 3 of task 319: whitespace the card collapses to one space
+    # no longer fits; the stored text must be exactly what the card
+    # shows (see the whitespace cases below).
+    assert not stored_text_fits_card("two  spaces\nand a break")
+    # Hidden characters the card would drop: zero-width, a Unicode tag
+    # character and a direction override never fit (task 319).
+    assert not stored_text_fits_card("pay\u200bnow")
+    assert not stored_text_fits_card("pay\U000e0041now")
+    assert not stored_text_fits_card("pay\u202enow")
+    # The SOUL.md diff rule carries the same hidden-character check.
+    assert not change_fits_card(LineChange(("pay\u200bnow",), ()))
+    assert change_fits_card(LineChange(("pay now",), ()))
+
+
+@pytest.mark.parametrize(
+    "code_point",
+    [
+        0x00AD,  # soft hyphen
+        0x034F,  # combining grapheme joiner
+        0x061C,  # Arabic letter mark
+        0x115F,  # Hangul choseong filler
+        0x1160,  # Hangul jungseong filler
+        0x17B4,  # Khmer inherent aq
+        0x17B5,  # Khmer inherent aa
+        0x180B,  # Mongolian free variation selector one
+        0x180F,  # Mongolian free variation selector four
+        0x200B,  # zero-width space
+        0x200F,  # right-to-left mark
+        0x202A,  # left-to-right embedding
+        0x202E,  # right-to-left override
+        0x2060,  # word joiner
+        0x206F,  # nominal digit shapes
+        0x2800,  # Braille pattern blank
+        0x3164,  # Hangul filler
+        0xFE00,  # variation selector-1
+        0xFE0F,  # variation selector-16, the emoji presentation selector
+        0xFEFF,  # zero-width no-break space
+        0xFFA0,  # halfwidth Hangul filler
+        0xFFF0,  # interlinear annotation anchor range start
+        0xFFF8,  # interlinear annotation anchor range end
+        # Round 3 of task 319: blank-looking characters that passed.
+        0x303F,  # ideographic half fill space
+        0xA8F9,  # Devanagari gap filler
+        0x1144E,  # Newa gap filler
+        0x11945,  # Dives Akuru gap filler
+        0x11C44,  # Bhaiksuki gap filler-1
+        0x11C45,  # Bhaiksuki gap filler-2
+        0x11F48,  # Kawi punctuation space filler
+        0x13441,  # Egyptian hieroglyph full blank
+        0x13442,  # Egyptian hieroglyph half blank
+        0x16FE4,  # Khitan small script filler
+        0x1BCA0,  # shorthand format letter overlap
+        0x1BCA3,  # shorthand format up step
+        0x1D159,  # musical symbol null notehead
+        0x1D173,  # musical begin beam
+        0x1D17A,  # musical end phrase
+        0xE0000,  # language tag range start
+        0xE0100,  # variation selector-17
+        0xE0FFF,  # tags and variation selectors supplement range end
+    ],
+)
+def test_stored_text_with_a_hidden_character_never_fits_the_card(code_point: int) -> None:
+    # Round 2 of task 319: clean_label drops only Unicode category C, so
+    # default-ignorable and blank-rendering characters in other
+    # categories (variation selectors, Hangul fillers, the blank Braille
+    # pattern) passed the card check and could spell a hidden payload.
+    assert not stored_text_fits_card(f"pay{chr(code_point)}now")
+
+
+def test_stored_text_with_a_plain_emoji_fits_the_card() -> None:
+    # Only the variation selector is refused, not the emoji itself.
+    assert stored_text_fits_card("Owner likes tea \U0001f600")
+    assert not stored_text_fits_card("Owner likes tea \u2764\ufe0f")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Owner\tlikes tea",  # tab
+        "Owner\u00a0likes tea",  # no-break space
+        "Owner  likes tea",  # a run of spaces
+        "Owner\u2028likes tea",  # line separator
+        "Owner\u3000likes tea",  # ideographic space
+        "Owner likes tea\n",  # trailing newline
+        " Owner likes tea",  # leading space
+        "Owner likes\ntea",  # a second line
+    ],
+)
+def test_stored_text_whitespace_must_be_exactly_what_the_card_shows(text: str) -> None:
+    """Task 319 round-3 review: the card collapsed every whitespace run
+    to one space, so hundreds of whitespace characters spelling a hidden
+    payload fit the card and reached the prompt; while tainted the
+    stored text must be one line, single spaces, nothing at the ends."""
+    assert not stored_text_fits_card(text)
+    assert stored_text_fits_card("Owner likes tea")
+
+
+def test_the_hidden_set_holds_exactly_the_enumerated_code_points() -> None:
+    """Task 319 round-3 review: eleven blank-looking code points passed
+    the card check; the hidden set is pinned by its enumerated count so
+    a range edit cannot silently drop or add characters."""
+    assert sum(1 for code in range(0x110000) if is_hidden_character(chr(code))) == 4186
+
+
+def test_emoji_costs_while_tainted_are_the_documented_ones() -> None:
+    """Task 319 round-3 review: keycap emoji and subdivision flags are
+    refused while tainted (variation selector and tag characters), as
+    is U+FE0E; country flags, skin tones and plain emoji pass."""
+    assert not stored_text_fits_card("Owner likes 1\ufe0f\u20e3")
+    assert not stored_text_fits_card(
+        "Owner likes \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f"
+    )
+    assert not stored_text_fits_card("Owner likes \u2764\ufe0e")
+    assert stored_text_fits_card("Owner likes \U0001f1fa\U0001f1f8")
+    assert stored_text_fits_card("Owner likes \U0001f44d\U0001f3fd")
+    assert stored_text_fits_card("Owner likes \U0001f600")

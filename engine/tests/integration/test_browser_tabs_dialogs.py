@@ -13,14 +13,14 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.browser.view import BrowserView
 from support.gates import FullAutoGate
 
-_RUN = RunContext("run-tabs", "full_auto", None)
+_RUN = RunContext("run-tabs", "full_auto", None, ConversationTaint(False))
 _LONG = "This sentence is long enough to skip key-by-key typing in the driver."
 
 _FORM = """<!doctype html><title>Form</title>

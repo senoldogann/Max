@@ -116,10 +116,10 @@ class _Setup:
         self.policy.patch("memory", choice, self.policy.read().revision)  # type: ignore[arg-type]
 
     async def write_over_budget(self) -> None:
-        from maxd.agent.run_context import RunContext
+        from maxd.agent.run_context import ConversationTaint, RunContext
 
         result = await self.memory.memory_write(
-            RunContext("owner", "full_auto", None),
+            RunContext("owner", "full_auto", None, ConversationTaint(False)),
             {
                 "file": "memory",
                 "revision": self.files.snapshot("memory").revision,

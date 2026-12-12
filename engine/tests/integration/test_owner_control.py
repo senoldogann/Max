@@ -22,7 +22,7 @@ from fastapi import FastAPI
 from websockets.asyncio.client import ClientConnection, connect
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
@@ -38,7 +38,7 @@ from maxd.store import DeviceTokenStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-RUN = RunContext("fixture", "full_auto", None)
+RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 CLICK_A1: JsonObject = {"steps": [{"action": "click", "ref": "a1"}]}

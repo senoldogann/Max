@@ -4,8 +4,9 @@ A whole-file write names the revision the run read (the prompt's section
 tag or a memory tool result). The file is re-read inside the write and
 replaced only while it still has that revision, the same compare-and-swap
 the owner's editor uses, so an owner edit made since is never silently
-overwritten. A SOUL.md write must be small enough for the approval card to
-show every line it adds and removes. Before a replace, the file's previous
+overwritten. A SOUL.md write, and any write while the conversation is
+tainted, must be small enough for the approval card to show every line it
+adds and removes (``memory_card``). Before a replace, the file's previous
 bytes are kept as a private backup, unless they are what this run itself
 last wrote, so one run cannot rotate the owner's copies out.
 """
@@ -25,9 +26,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.prompt import section
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.memory_card import tainted_write_refusal, untainted_write_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.approvals.presentation import change_fits_card
+from maxd.approvals.card_fit import stored_text_fits_card
+from maxd.hidden_text import strip_hidden_characters
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation, back_up
 from maxd.memory.diff import line_change
@@ -48,11 +52,6 @@ _REVISION_USAGE = (
     "memory_write needs revision: the 16-hex revision attribute of the <soul> or "
     "<memory> tag you read, or the newer revision your last memory tool result gave. "
     "Nothing was written."
-)
-_SOUL_TOO_LARGE = (
-    "This SOUL.md change is too large for the owner to see in full on the approval "
-    "card, so nothing was written. Make one small SOUL.md change per memory_write: "
-    "add, edit or remove one short line, then write the next change."
 )
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
@@ -108,10 +107,14 @@ def _memory_result(prefix: str, byte_count: int) -> ToolResult:
 
 
 def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
-    """Nothing was written: hand the run the file's current text, as it is on
-    disk, inside a fence its text cannot forge, to read again."""
+    """Nothing was written: hand the run the file's current text inside a
+    fence its text cannot forge, to read again. Hidden characters are
+    stripped (task 319 round 3), so a payload stored before the card
+    check, or written by hand, does not reach the run raw; the revision
+    still names the file on disk."""
     revision = current.revision
-    fenced = section(file, current.data.decode("utf-8").strip(), revision)
+    text = strip_hidden_characters(current.data.decode("utf-8")).strip()
+    fenced = section(file, text, revision)
     return ToolResult(
         f"{_FILE_NAME[file]} changed since you read it, so nothing was written. "
         f"Read it again: its current text is below, revision {revision}, and only "
@@ -199,8 +202,15 @@ class MemoryTools:
             return self._full_text_result(current)
         # Off the loop: comparing even bounded texts can take a while.
         change = await asyncio.to_thread(line_change, previous, request.content)
-        if request.file == "soul" and not change_fits_card(change):
-            return ToolResult(_SOUL_TOO_LARGE, True)
+        # Tainted, the owner approves the diff itself, so a change the
+        # card cannot show whole is refused before the gate (task 319).
+        refusal = (
+            await asyncio.to_thread(tainted_write_refusal, previous, request.content, change)
+            if run.taint.is_set()
+            else untainted_write_refusal(request.file, change)
+        )
+        if refusal is not None:
+            return ToolResult(refusal, True)
         target = ToolTarget(
             "", "memory_write", name=request.file, text=request.content, change=change
         )
@@ -308,6 +318,8 @@ class MemoryTools:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        if run.taint.is_set() and not stored_text_fits_card(request.text):
+            return ToolResult(TAINTED_CARD_REFUSAL, True)
         target = ToolTarget("", "memory_append", name="memory", text=request.text)
         decision = await self._gate.check(run, "memory_append", target)
         try:

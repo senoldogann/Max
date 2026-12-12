@@ -88,7 +88,7 @@ CREATE TABLE "approvals" (
         tool TEXT NOT NULL,
         category TEXT NOT NULL CHECK (category IN (
             'web_browsing', 'desktop_control', 'memory', 'payment', 'send',
-            'delete', 'system_settings'
+            'delete', 'system_settings', 'run_commands'
         )),
         categories_json TEXT NOT NULL CHECK (
             json_type(categories_json) = 'array'
@@ -99,9 +99,10 @@ CREATE TABLE "approvals" (
         status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied', 'expired')),
         created_at TEXT NOT NULL,
         decided_at TEXT,
-        decided_by_device INTEGER REFERENCES devices(id)
-    , decided_credential_kind TEXT
-        CHECK (decided_credential_kind IN ('bearer', 'device_proof')));
+        decided_by_device INTEGER REFERENCES devices(id),
+        decided_credential_kind TEXT
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof'))
+    );
 
 -- table conversations on conversations
 CREATE TABLE conversations (
@@ -110,7 +111,8 @@ CREATE TABLE conversations (
         created_at TEXT NOT NULL
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
-        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT);
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, tainted INTEGER NOT NULL DEFAULT 0
+        CHECK (tainted IN (0, 1)));
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -160,7 +162,8 @@ CREATE TABLE permission_policy (
             CHECK ("delete" IN ('inherit', 'allow', 'ask', 'block')),
         "system_settings" TEXT NOT NULL
             CHECK ("system_settings" IN ('inherit', 'allow', 'ask', 'block'))
-    );
+    , "run_commands" TEXT NOT NULL DEFAULT 'inherit'
+        CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block')));
 
 -- table policy_challenges on policy_challenges
 CREATE TABLE policy_challenges (

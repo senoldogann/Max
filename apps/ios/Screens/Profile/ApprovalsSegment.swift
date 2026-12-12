@@ -140,7 +140,9 @@ private struct AskFirstCard: View {
 /// One approval waiting for the owner: what Max asks, the engine's summary,
 /// which chat or scheduled job asked and when, and Deny and Allow as two
 /// equal capsules. An approval in a category this build does not know can
-/// only be denied, the same rule as the chat card.
+/// only be denied, the same rule as the chat card. When the summary alone
+/// does not name the whole action, the card's detail rows stand in full
+/// before Allow (task 319 round 3): a notification's Open lands here.
 private struct PendingApprovalCard: View {
     let approval: Approval
     let isDeciding: Bool
@@ -151,6 +153,26 @@ private struct PendingApprovalCard: View {
             HStack(alignment: .top, spacing: 12) {
                 ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
                 ApprovalRowText(approval: approval, meta: askedText, dot: nil)
+            }
+            if approvalListRowShowsDetails(approval.titleKey) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(
+                        Array(
+                            approvalDetailRows(approval.details ?? [], locale: .current)
+                                .enumerated()
+                        ), id: \.offset
+                    ) { _, row in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            MaxTheme.verbatim(row.label, style: .caption)
+                                .frame(width: 96, alignment: .leading)
+                            MaxTheme.verbatim(row.value, style: .caption, color: .textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
             }
             HStack(spacing: 8) {
                 ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }

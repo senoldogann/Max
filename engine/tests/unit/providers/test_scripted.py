@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.approvals.broker import ApprovalBroker
@@ -128,7 +128,7 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent
     devices = DeviceTokenStore(database)
     device_id = devices.device_id(devices.create_device_token("fixture phone"))
     assert device_id is not None
-    token = fixture.tokens.mint(RunContext(run.id, "ask_risky", None))
+    token = fixture.tokens.mint(RunContext(run.id, "ask_risky", None, ConversationTaint(False)))
     mcp = McpConnection("http://127.0.0.1:8771/mcp", token, web_search=False)
 
     async def collect() -> list[StreamEvent]:

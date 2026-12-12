@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from websockets.asyncio.client import ClientConnection, connect
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.api import create_app, create_app_with_browser
 from maxd.browser.driver import BrowserConfig
@@ -267,7 +267,7 @@ def test_live_recovers_after_its_page_closes(
     async def run(url: str) -> None:
         browser = _test_browser(tmp_path)
         tools = BrowserTools(browser, FullAutoGate())
-        run_context = RunContext("fixture", "full_auto", None)
+        run_context = RunContext("fixture", "full_auto", None, ConversationTaint(False))
         hub = BrowserLiveHub(browser.session)
         try:
             assert not (await tools.navigate(run_context, {"url": url})).is_error
@@ -322,7 +322,7 @@ def test_browser_look_relaunches_after_browser_process_dies(tmp_path: Path) -> N
     async def run(url: str) -> None:
         service = _test_browser(tmp_path)
         tools = BrowserTools(service, FullAutoGate())
-        run_context = RunContext("fixture", "full_auto", None)
+        run_context = RunContext("fixture", "full_auto", None, ConversationTaint(False))
         try:
             assert not (await tools.navigate(run_context, {"url": url})).is_error
             session = await service.session()

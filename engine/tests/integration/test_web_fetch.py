@@ -17,7 +17,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.net.fetch import (
@@ -31,7 +31,7 @@ from maxd.net.fetch import (
 )
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None)
+_RUN = RunContext("current-run", "full_auto", None, ConversationTaint(False))
 _LIMITS = FetchLimits(
     timeout_seconds=TIMEOUT_SECONDS,
     total_timeout_seconds=TOTAL_TIMEOUT_SECONDS,

@@ -10,7 +10,7 @@ import asyncio
 import re
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.browser.driver import BrowserConfig
@@ -19,7 +19,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
 from support.gates import FullAutoGate
 
-RUN = RunContext("fixture", "full_auto", None)
+RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 PAGE = """<!doctype html><title>Upload</title>

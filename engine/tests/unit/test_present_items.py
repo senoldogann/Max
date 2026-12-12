@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import cast
 
-from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.run_context import ConversationTaint, RunActivity, RunContext
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.providers.base import Done
@@ -14,7 +14,7 @@ from maxd.store import ConversationStore, RunStore
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "full_auto", None)
+    return RunContext("run-1", "full_auto", None, ConversationTaint(False))
 
 
 def _card(url: str = "https://shop.example/1") -> dict[str, object]:
