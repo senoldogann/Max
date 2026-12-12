@@ -109,7 +109,9 @@ PY
 # TZ=UTC in both forms: the stable engine gates its daily ideas job on
 # the UTC day and hour, the new one on the local day and hour, so both
 # must agree on "today" or a morning run turns red on the clock, not on
-# data loss (task 364 round 4).
+# data loss (task 364 round 4). This relies on the engine reading its
+# zone from TZ; an engine that took the system zone instead would
+# disagree with the other build near midnight and in the morning gate.
 start_engine() {
     local script_file="$1"
     if [[ -n "$script_file" ]]; then

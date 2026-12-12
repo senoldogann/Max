@@ -27,6 +27,7 @@ def _load(name: str) -> ModuleType:
 
 
 upgrade_data = _load("upgrade_data")
+upgrade_manifest = _load("upgrade_manifest")
 upgrade_ideas = _load("upgrade_ideas")
 
 # The class the scripts themselves raise, not a second load's.
@@ -51,9 +52,9 @@ def test_report_state_reads_row_and_file_independently(tmp_path: Path) -> None:
     rewritten body_json was never named; and four columns were neither
     compared nor skipped."""
     _report_db(tmp_path, row=True)
-    row, digest = upgrade_data.report_state(tmp_path)
-    assert digest is None
-    assert row == {
+    state = upgrade_data.report_state(tmp_path)
+    assert state.screenshot_sha256 is None and state.error is None
+    assert state.row == {
         "id": upgrade_data.REPORT_ID,
         "platform": "macos",
         "body_json": "{}",
@@ -63,9 +64,9 @@ def test_report_state_reads_row_and_file_independently(tmp_path: Path) -> None:
     screenshot = tmp_path / "reports" / f"{upgrade_data.REPORT_ID}.jpg"
     screenshot.parent.mkdir()
     screenshot.write_bytes(b"seed-jpeg")
-    row, digest = upgrade_data.report_state(tmp_path)
-    assert row is not None and row["body_json"] == "{}"
-    assert digest == hashlib.sha256(b"seed-jpeg").hexdigest()
+    state = upgrade_data.report_state(tmp_path)
+    assert state.row is not None and state.row["body_json"] == "{}"
+    assert state.screenshot_sha256 == hashlib.sha256(b"seed-jpeg").hexdigest()
 
 
 def test_report_state_missing_row_still_reads_the_file(tmp_path: Path) -> None:
@@ -73,17 +74,35 @@ def test_report_state_missing_row_still_reads_the_file(tmp_path: Path) -> None:
     screenshot = tmp_path / "reports" / f"{upgrade_data.REPORT_ID}.jpg"
     screenshot.parent.mkdir()
     screenshot.write_bytes(b"seed-jpeg")
-    row, digest = upgrade_data.report_state(tmp_path)
-    assert row is None
-    assert digest == hashlib.sha256(b"seed-jpeg").hexdigest()
+    state = upgrade_data.report_state(tmp_path)
+    assert state.row is None and state.error is None
+    assert state.screenshot_sha256 == hashlib.sha256(b"seed-jpeg").hexdigest()
 
 
 def test_report_state_opens_the_database_read_only(tmp_path: Path) -> None:
     """A missing database is a SQLite error, not an empty one created
-    by the read (round 4)."""
-    with pytest.raises(ApiError):
-        upgrade_data.report_state(tmp_path)
+    by the read (round 4); it returns in ``error`` with the screenshot
+    digest still read, so verify prints no false screenshot line
+    (round 5). Fails on e12fee7f: ApiError, digest thrown away."""
+    screenshot = tmp_path / "reports" / f"{upgrade_data.REPORT_ID}.jpg"
+    screenshot.parent.mkdir()
+    screenshot.write_bytes(b"seed-jpeg")
+    state = upgrade_data.report_state(tmp_path)
+    assert state.row is None and state.error is not None
+    assert state.screenshot_sha256 == hashlib.sha256(b"seed-jpeg").hexdigest()
     assert not (tmp_path / "maxd.sqlite3").exists()
+
+
+def test_report_state_unreadable_screenshot_raises_with_cause(tmp_path: Path) -> None:
+    """Round 5: only a missing screenshot reads as missing; a directory
+    in its place raised IsADirectoryError, which ``except OSError``
+    turned into "missing" and dropped. Fails on e12fee7f: digest None,
+    no error."""
+    _report_db(tmp_path, row=True)
+    (tmp_path / "reports" / f"{upgrade_data.REPORT_ID}.jpg").mkdir(parents=True)
+    with pytest.raises(ApiError) as raised:
+        upgrade_data.report_state(tmp_path)
+    assert isinstance(raised.value.__cause__, IsADirectoryError)
 
 
 def test_the_settle_wait_waits_for_a_queued_run() -> None:
@@ -105,7 +124,7 @@ def test_seed_ideas_refreshes_once_and_checks_what_came_back() -> None:
     """Round 4: ideas are seeded by one manual refresh, which reserves
     the daily slot so no later start runs the daily job."""
     posted: list[str] = []
-    served = [
+    served: list[dict[str, object]] = [
         dict(idea, id=f"idea-{index}") for index, idea in enumerate(upgrade_ideas.SEEDED_IDEAS)
     ]
 
@@ -125,3 +144,41 @@ def test_seed_ideas_refreshes_once_and_checks_what_came_back() -> None:
 
     with pytest.raises(ApiError):
         upgrade_ideas.seed_ideas(SimpleNamespace(post=post, get=get_wrong))
+
+
+def test_seed_ideas_leaves_out_the_starter_old_already_offered() -> None:
+    """Round 5 blocker (run A12): stable-20261212 offers the morning
+    summary starter on OLD's first start, so the refresh returns four
+    ideas and ``len == 3`` never held. One starter is left out of the
+    count; two fail, naming them. Fails on e12fee7f: the four-idea
+    case waits out the 30 s deadline and raises "seeded 4 ideas"."""
+    starter: dict[str, object] = {
+        "id": "idea-starter",
+        "title": "Morning summary",
+        "kind": "schedule",
+        "cron": "30 8 * * *",  # STARTER_IDEA_CRON, literal so this fails on e12fee7f too
+    }
+    served: list[dict[str, object]] = [
+        starter,
+        *[dict(idea, id=f"idea-{index}") for index, idea in enumerate(upgrade_ideas.SEEDED_IDEAS)],
+    ]
+
+    def post(path: str, body: dict[str, str]) -> dict[str, str]:
+        return {"run_id": "run-1"}
+
+    def get(path: str) -> list[dict[str, object]]:
+        return served
+
+    upgrade_ideas.seed_ideas(SimpleNamespace(post=post, get=get))
+    served.append(dict(starter, id="idea-starter-2"))
+    with pytest.raises(ApiError, match="2 morning summary starters"):
+        upgrade_ideas.seed_ideas(SimpleNamespace(post=post, get=get))
+
+
+def test_a_row_served_twice_is_a_problem() -> None:
+    """Round 5: row_differences built now_by_id as a dict, so a row
+    served twice with the same id passed. Fails on e12fee7f: no
+    problems."""
+    before = [{"id": "a", "value": 1}, {"id": "b", "value": 2}]
+    problems, _ = upgrade_manifest.row_differences(before, [*before, {"id": "a", "value": 1}])
+    assert problems == ["id a served twice"]

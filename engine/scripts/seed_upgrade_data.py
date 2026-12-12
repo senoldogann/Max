@@ -137,12 +137,19 @@ def seed(args: argparse.Namespace) -> int:
             f"seeded settings did not reach the manifest: {manifest.settings_file!r}, "
             f"problem {manifest.settings_problem!r}"
         )
-    row, digest = report_state(Path(string_option(args, "data_dir")))
-    if row is None:
+    state = report_state(Path(string_option(args, "data_dir")))
+    if state.error is not None:
+        raise ApiError(state.error)
+    if state.row is None:
         raise ApiError("no problem_reports row for the seed report after filing it")
-    if digest is None:
+    if state.screenshot_sha256 is None:
         raise ApiError("the seed report's screenshot file is missing after filing it")
-    manifest = replace(manifest, report_body=body, report_row=row, report_screenshot_sha256=digest)
+    manifest = replace(
+        manifest,
+        report_body=body,
+        report_row=state.row,
+        report_screenshot_sha256=state.screenshot_sha256,
+    )
     write_manifest(string_option(args, "manifest"), manifest)
     token_path = Path(string_option(args, "paired_token_file"))
     token_path.write_text(paired_token)
@@ -216,11 +223,17 @@ def verify(args: argparse.Namespace) -> int:
     # The stored report row and screenshot are compared before the
     # re-PUT below can repair them (task 364 re-check N1).
     try:
-        row, digest = report_state(Path(string_option(args, "data_dir")))
-        stored = report_checks(before, row, digest)
+        state = report_state(Path(string_option(args, "data_dir")))
     except ApiError as error:
-        stored = report_checks(before, None, None)
-        stored.append(Check("problem report state readable", False, str(error)))
+        # The screenshot itself could not be read (round 5): name that,
+        # with no invented row or digest line beside it.
+        stored = [Check("problem report state readable", False, str(error))]
+    else:
+        # A SQLite failure still carries the real digest, so the
+        # screenshot line compares the file as it is (round 5).
+        stored = report_checks(before, state.row, state.screenshot_sha256)
+        if state.error is not None:
+            stored.append(Check("problem report state readable", False, state.error))
     checks += stored
     checks.append(Check(f"version reports api_version {client.api_version}", True, ""))
     checks.append(build_check(client.version, string_option(args, "expect_build")))

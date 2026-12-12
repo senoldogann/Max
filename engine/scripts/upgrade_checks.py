@@ -10,13 +10,14 @@ from dataclasses import dataclass
 
 from upgrade_client import build_matches
 from upgrade_data import POLICY_CHOICES
+from upgrade_ideas import STARTER_IDEA_CRON
 from upgrade_json import JsonObject, optional_text
 from upgrade_manifest import Manifest, row_differences, row_id
 
-#: The slot of the morning summary starter (``maxd.ideas.routine``). The
-#: stable build has no such idea; the new engine offers it on its own at
-#: start, in the owner's language, so the slot is what names it here.
-STARTER_IDEA_CRON = "30 8 * * *"
+#: STARTER_IDEA_CRON (upgrade_ideas) names the morning summary starter
+#: by its slot: stable-20261211 has no such idea and the new engine
+#: offers it at start; stable-20261212 already offered it on OLD, so
+#: then it is seeded data in the manifest and no new idea may appear.
 STARTER_IDEA_CHECK = "new idea: the morning summary starter (offered by the new engine)"
 
 

@@ -114,6 +114,11 @@ def row_differences(before: list[JsonObject], now: list[JsonObject]) -> tuple[li
     """
     problems: list[str] = []
     added_fields: set[str] = set()
+    seen: set[str] = set()
+    for row in now:
+        if row_id(row) in seen:
+            problems.append(f"id {row_id(row)} served twice")
+        seen.add(row_id(row))
     now_by_id = {row_id(row): row for row in now}
     before_ids = {row_id(row) for row in before}
     for row in before:

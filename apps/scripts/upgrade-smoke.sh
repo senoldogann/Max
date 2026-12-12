@@ -9,7 +9,7 @@
 #
 # Usage: apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/OLD-checkout /path/to/NEW.app
 #
-# OLD is the newest stable-YYYYMMDD tag built by the same script that
+# OLD is a stable-YYYYMMDD tag (normally the newest) built by the script that
 # built NEW, and OLD-checkout is a clean checkout of that tag (checked:
 # the tag must name HEAD and apps/ and engine/ must be unmodified); no
 # binary is stored in the repo. NEW is built from this checkout. Each
@@ -24,10 +24,10 @@
 #
 # Supported OLD revisions: stable-20261211 (3f9814dd) and later. Two
 # installer generations exist:
-#   - with apps/scripts/install-smoke-lib.sh (after stable-20261211): the
+#   - with apps/scripts/install-smoke-lib.sh (after stable-20261212): the
 #     helper is compiled by that revision's compile_install_helper, leaves
 #     the tree pending and is finished by its own finish form;
-#   - before it (stable-20261211): install-smoke.sh compiles
+#   - before it (stable-20261211 and stable-20261212): install-smoke.sh compiles
 #     EngineInstallSmoke.swift with EngineInstallCommand.swift,
 #     EngineInstallLayout.swift and EngineBuild.swift, and the helper
 #     finishes the install itself (no schema guard, marker or finish form).
@@ -171,7 +171,7 @@ new_api="$(expected_api "$repo")"
 # OLD must be the tagged stable build, unmodified: matching the engine
 # build id alone would let a checkout that differs under apps/ pass.
 old_tag="$(git -C "$old_repo" describe --exact-match --tags --match 'stable-*' HEAD 2>/dev/null)" \
-    || fail "OLD checkout is not at a stable-* tag; OLD is built from the newest stable tag"
+    || fail "OLD checkout is not at a stable-* tag; OLD is built from a stable tag (normally the newest)"
 [[ -z "$(git -C "$old_repo" status --porcelain -- apps engine)" ]] \
     || fail "OLD checkout $old_tag has uncommitted changes under apps/ or engine/"
 

@@ -1,9 +1,5 @@
-"""Unit tests: the upgrade seed plan (task 364).
-
-The seed script runs against the old build through the public API, so
-its provider script and manifest checks are plain data here; the live
-seed/verify cycle runs in apps/scripts/upgrade-smoke.sh on a Mac.
-"""
+"""Unit tests: the upgrade seed plan (task 364); the live seed/verify
+cycle runs in apps/scripts/upgrade-smoke.sh on a Mac."""
 
 import copy
 import importlib.util
@@ -297,8 +293,7 @@ def test_the_report_row_and_screenshot_are_compared() -> None:
         before, before.report_row, before.report_screenshot_sha256
     )
     assert all(check.ok for check in checks)
-    # Round 4 (Run D): the row changed and the file is gone; both are
-    # named, and the row is not reported missing.
+    # Round 4 (Run D): row changed and file gone; both named.
     rewritten = dict(before.report_row, body_json='{"x": 1}')
     checks = upgrade_checks.report_checks(before, rewritten, None)
     details = [check.detail for check in checks if not check.ok]
@@ -314,6 +309,15 @@ def test_the_report_row_and_screenshot_are_compared() -> None:
     checks = upgrade_checks.report_checks(before, grown, before.report_screenshot_sha256)
     assert all(check.ok for check in checks)
     assert any("new field problem_reports.new_column" in check.name for check in checks)
+    # Round 5: missing row hides no changed screenshot; a column only
+    # OLD had is named gone. Both branches survived mutation before.
+    checks = upgrade_checks.report_checks(before, None, "f" * 64)
+    details = [check.detail for check in checks if not check.ok]
+    assert any("holds no report row" in detail for detail in details), details
+    assert any("screenshot sha256" in detail for detail in details), details
+    shrunk = {key: value for key, value in before.report_row.items() if key != "status"}
+    checks = upgrade_checks.report_checks(before, shrunk, before.report_screenshot_sha256)
+    assert [check.detail for check in checks if not check.ok] == ["status: 'open' -> gone"]
 
 
 def test_a_new_policy_category_must_inherit() -> None:

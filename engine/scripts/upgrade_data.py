@@ -1,11 +1,9 @@
 """Seed plan and snapshot for the upgrade test (task 364).
 
-Standard library only (see upgrade_client.py). Used by
-seed_upgrade_data.py. The snapshot reads the public HTTP API; the one
-exception is the problem report's stored row and screenshot file, read
-from the data directory because the report intake is write-only and a
-re-PUT would repair a lost screenshot instead of detecting it (task
-364 re-check N1), the same way the shell reads the database schema.
+Standard library only (see upgrade_client.py). The snapshot reads the
+public HTTP API; the one exception is the problem report's stored row
+and screenshot file, read from the data directory because the intake
+is write-only and a re-PUT would repair a lost screenshot (re-check N1).
 """
 
 import base64
@@ -14,6 +12,7 @@ import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import NamedTuple
 
 from upgrade_client import TIMEOUT_SECONDS, ApiError, Client, http_json
 from upgrade_ideas import ideas_turn
@@ -38,17 +37,14 @@ POLICY_CHOICES = {"web_browsing": "ask", "payment": "block"}
 APPROVAL_STATUSES = ("allowed", "denied", "pending", "expired")
 MEMORY_FILES = ("soul", "memory")
 
-# Fields left out of the snapshot, each with its reason: everything else
-# in every API row is compared field by field after the upgrade.
-# A device's last_seen_at lives in memory and resets on every engine
-# start; current names the caller, not stored data.
+# Fields left out of the snapshot, each with its reason.
+# A device's last_seen_at is in-memory; current names the caller.
 DEVICE_IGNORE = ("last_seen_at", "current")
 # A schedule's blocked is derived from the running provider, and the
 # seed and verify phases run different providers on purpose.
 SCHEDULE_IGNORE = ("blocked",)
 
-# What the smoke cannot cover, printed as skip lines by verify so the
-# output never claims more than it checked.
+# What the smoke cannot cover, printed as skip lines by verify.
 SKIPS = [
     "attachments: no attachment API yet (task 248), so none can be seeded",
     "push tokens and push_environment: in no API reply",
@@ -81,8 +77,7 @@ def provider_script(phase: str) -> JsonObject:
         turns.append([{"type": "text", "text": f"Seed long reply {index}."}])
     for index in range(SHORT_TURNS):
         turns.append([{"type": "text", "text": f"Seed short reply {index}."}])
-    turns.append(_approval_turn())
-    turns.append(_approval_turn())
+    turns += [_approval_turn(), _approval_turn()]
     turns.append([{"type": "error", "code": "transient", "message": "Seed failure."}])
     turns.append(
         [
@@ -363,23 +358,34 @@ def snapshot(client: Client) -> Manifest:
     )
 
 
-def report_state(data_dir: Path) -> tuple[JsonObject | None, str | None]:
+class ReportState(NamedTuple):
+    """Row, screenshot digest and row-read error: the digest rides along
+    even when SQLite cannot answer, so a locked or corrupt database
+    never prints a false screenshot line (round 5)."""
+
+    row: JsonObject | None
+    screenshot_sha256: str | None
+    error: str | None = None
+
+
+def report_state(data_dir: Path) -> ReportState:
     """The seeded report's stored row and its screenshot file's sha256.
 
     Read from the data directory, not the API: the intake is write-only
-    and answers a re-PUT from the row's body hash alone, rewriting a
-    lost screenshot file, so only the stored row and file prove the
-    upgrade kept them (task 364 re-check N1). Row and file are read
-    independently and either may be missing: a lost screenshot must
-    not hide a rewritten row, or the other way round (round 4). Every
-    column is read, so one the new engine adds shows up as a new
-    field. Raises only when SQLite itself cannot answer.
+    and a re-PUT rewrites a lost screenshot, so only the stored row and
+    file prove the upgrade kept them (re-check N1). Row and file are
+    read independently, every column included (round 4). A missing
+    screenshot is a ``None`` digest; any other ``OSError`` reading it
+    raises ``ApiError`` with the cause (round 5). A SQLite failure
+    returns in ``error``, with the digest still read.
     """
     screenshot = data_dir / "reports" / f"{REPORT_ID}.jpg"
     try:
         digest: str | None = hashlib.sha256(screenshot.read_bytes()).hexdigest()
-    except OSError:
+    except FileNotFoundError:
         digest = None
+    except OSError as error:
+        raise ApiError(f"reading the seed report's screenshot {screenshot}: {error}") from error
     database = (data_dir / "maxd.sqlite3").absolute().as_uri() + "?mode=ro"
     try:
         with closing(sqlite3.connect(database, uri=True)) as connection:
@@ -387,7 +393,6 @@ def report_state(data_dir: Path) -> tuple[JsonObject | None, str | None]:
             row = cursor.fetchone()
             names = [column[0] for column in cursor.description]
     except sqlite3.Error as error:
-        raise ApiError(f"reading the seed report's row in {data_dir}: {error}") from error
-    if row is None:
-        return None, digest
-    return dict(zip(names, row, strict=True)), digest
+        return ReportState(None, digest, f"reading the seed report's row in {data_dir}: {error}")
+    stored = None if row is None else dict(zip(names, row, strict=True))
+    return ReportState(stored, digest)
