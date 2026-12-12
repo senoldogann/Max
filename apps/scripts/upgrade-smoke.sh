@@ -47,11 +47,6 @@ compile_install_helper
 seed="$repo/engine/scripts/seed_upgrade_data.py"
 manifest="$scratch/manifest.json"
 paired_token="$scratch/paired-token"
-# The seed script is standard-library only; any python3 runs it before
-# the first install creates the engine venv.
-python3 "$seed" script old >"$scratch/old-script.json"
-python3 "$seed" script new >"$scratch/new-script.json"
-
 old_build="$(cat "$old_app/Contents/Resources/engine/src/maxd/build-id")"
 new_build="$(cat "$new_app/Contents/Resources/engine/src/maxd/build-id")"
 [[ "$old_build" != "$new_build" ]] \
@@ -61,11 +56,16 @@ new_build="$(cat "$new_app/Contents/Resources/engine/src/maxd/build-id")"
 output="$(run_install "$old_app/Contents/Helpers/uv" "$old_app/Contents/Resources/engine")"
 [[ "$output" == "installed $old_build" ]] || fail "installing OLD: expected 'installed $old_build', got '$output'"
 check "OLD installed ($old_build)"
+# The seed script is standard-library only and runs under the installed
+# engine's own Python: the host's python3 can be older than the script
+# needs (3.9 on a stock Mac).
+"$python" "$seed" script old >"$scratch/old-script.json"
+"$python" "$seed" script new >"$scratch/new-script.json"
 reserve_ports
 start_engine "$scratch/old-script.json"
 wait_health
 finish_install
-python3 "$seed" seed --skip-schedules --base-url "$endpoint" \
+"$python" "$seed" seed --skip-schedules --base-url "$endpoint" \
     --token-file "$root/local-device-token" --manifest "$manifest" \
     --paired-token-file "$paired_token" || fail "seeding OLD"
 stop_engine
@@ -74,7 +74,7 @@ stop_engine
 # no provider is called (placeholder executable).
 start_engine ""
 wait_health
-python3 "$seed" seed-schedules --base-url "$endpoint" \
+"$python" "$seed" seed-schedules --base-url "$endpoint" \
     --token-file "$root/local-device-token" --manifest "$manifest" \
     || fail "seeding schedules on OLD"
 stop_engine
@@ -117,7 +117,7 @@ wait_health
 finish_install
 [[ ! -e "$root/.engine-install-verifying" ]] || fail "install marker survived the finish"
 check "NEW started, health verdict in, marker cleared"
-python3 "$seed" verify --base-url "$endpoint" \
+"$python" "$seed" verify --base-url "$endpoint" \
     --token-file "$root/local-device-token" --manifest "$manifest" \
     --paired-token-file "$paired_token" --expect-build "$new_build" \
     || fail "verifying the upgraded data"
@@ -187,7 +187,7 @@ check "upgrade is idempotent"
 # One chat round on NEW, after every manifest check (it adds a message).
 start_engine "$scratch/new-script.json"
 wait_health
-python3 "$seed" verify --base-url "$endpoint" \
+"$python" "$seed" verify --base-url "$endpoint" \
     --token-file "$root/local-device-token" --manifest "$manifest" \
     --paired-token-file "$paired_token" --expect-build "$new_build" --chat \
     || fail "chat round on NEW"
