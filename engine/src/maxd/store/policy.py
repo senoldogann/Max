@@ -24,6 +24,7 @@ from maxd.store.device_proof import (
     new_nonce,
     verify_and_consume_proof,
 )
+from maxd.store.run_mode import current_mode_in
 
 type CategoryId = ApprovalCategory
 type Choice = Literal["inherit", "allow", "ask", "block"]
@@ -263,29 +264,13 @@ def _verify_proof(
 def _current_mode(
     connection: sqlite3.Connection, run_id: str, schedule_id: str | None
 ) -> ApprovalMode | None:
-    """``PolicyStore.current_mode`` on an open connection. A scheduled
-    run's mode is the stricter of its schedule's and its conversation's,
-    read in one SELECT: narrowing either mid-run narrows the run."""
+    """``current_mode_in`` with a store error raised as
+    ``PolicyCorruptError``, like a policy read, so callers fail closed
+    on one exception type."""
     try:
-        if schedule_id is not None:
-            row = connection.execute(
-                "SELECT s.approval_mode, c.approval_mode FROM runs r"
-                " JOIN conversations c ON c.id = r.conversation_id"
-                " JOIN schedules s ON s.id = r.schedule_id AND s.id = ?"
-                " WHERE r.id = ?",
-                (schedule_id, run_id),
-            ).fetchone()
-        else:
-            row = connection.execute(
-                "SELECT c.approval_mode FROM runs r"
-                " JOIN conversations c ON c.id = r.conversation_id WHERE r.id = ?",
-                (run_id,),
-            ).fetchone()
+        return current_mode_in(connection, run_id, schedule_id)
     except sqlite3.Error as error:
         raise PolicyCorruptError("the current approval mode is unreadable") from error
-    if row is None or any(mode not in ("full_auto", "ask_risky") for mode in row):
-        return None
-    return "ask_risky" if "ask_risky" in row else "full_auto"
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,12 +288,10 @@ class PolicyStore:
             return _read(connection)
 
     def current_mode(self, run_id: str, schedule_id: str | None) -> ApprovalMode | None:
-        """The approval mode that holds now for a run: its conversation's,
-        and for a scheduled run the stricter of the schedule's mode and
-        its conversation's (task 386). ``None`` when a needed row is
-        gone or unreadable as a mode; the caller then keeps the run's
-        start mode. A store error is ``PolicyCorruptError``, like a
-        policy read, so callers fail closed on one exception type."""
+        """The approval mode that holds now for a run (task 386; the
+        rule is ``current_mode_in``). ``None`` when the run or its
+        conversation is gone; the caller then keeps the run's start
+        mode. A store error is ``PolicyCorruptError``."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             return _current_mode(connection, run_id, schedule_id)
@@ -316,10 +299,14 @@ class PolicyStore:
     def read_with_current_mode(
         self, run_id: str, schedule_id: str | None
     ) -> tuple[Policy, ApprovalMode | None]:
-        """The policy and the run's current mode, read on one connection
-        so one gate check cannot straddle two store states."""
+        """The policy and the run's current mode, read in one read
+        transaction, so one gate check sees one store state."""
         self.initialize()
         with closing(connect(self.database_path)) as connection:
+            try:
+                connection.execute("BEGIN")
+            except sqlite3.Error as error:
+                raise PolicyCorruptError("the permission policy is unreadable") from error
             return _read(connection), _current_mode(connection, run_id, schedule_id)
 
     def patch(self, category: CategoryId, choice: Choice, expected_revision: int) -> Policy:

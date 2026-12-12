@@ -124,7 +124,9 @@ result is the stricter of the start rule and the current rule, where
 the current rule is the policy read fresh under the run's current
 mode. For a scheduled run the current mode is the stricter of the
 schedule's mode and its conversation's mode, so narrowing either one
-mid-run narrows the run. A decision for an in-flight run can therefore
+mid-run narrows the run, and a schedule deleted while its run is in
+progress counts as Ask Risky for that run: deleting it cannot undo a
+narrowing made mid-run. A decision for an in-flight run can therefore
 narrow but not broaden: a chat or schedule narrowed from Full Auto to
 Ask Risky mid-run asks for the run's remaining risky steps, and a mode
 or category loosened mid-run does not broaden the run already in

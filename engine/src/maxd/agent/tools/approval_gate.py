@@ -142,8 +142,8 @@ class ApprovalGate:
         raises the start side too. Raises ``PolicyCorruptError``."""
         policy, current_mode = self.policy.read_with_current_mode(run.run_id, run.schedule_id)
         if current_mode is None:
-            # The row that carries the current mode is gone; the run
-            # keeps its start mode, and the log says so (task 386).
+            # The run or its conversation is gone; the run keeps its
+            # start mode, and the log says so (task 386).
             logger.warning("current_mode_missing", extra={"run_id": run.run_id})
         mode = current_mode or run.approval_mode
         start = dict(run.start_rule) if run.start_rule is not None else {}
