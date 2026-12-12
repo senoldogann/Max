@@ -38,6 +38,13 @@ From `engine/`:
   `uv run python scripts/generate_openapi.py` and commit the result. A breaking removal (path, field or
   enum value) also needs a line in `engine/accepted-breaking-changes.md` (`- removed … — reason`);
   regenerating alone does not accept it, and the tests fail otherwise.
+- Prompt surface: `engine/tests/evals/prompt_surface.txt` holds the system prompts and every served tool's
+  schema; after changing a prompt template, SOUL.md or MEMORY.md template, or a tool's description or schema, run
+  `uv run python scripts/generate_prompt_surface.py` and commit the result. Its size ceiling
+  (`SURFACE_CEILING_CHARS` in `tests/support/evals/surface.py`) is raised only in a PR that says why.
+- Agent evals: the tool cases in `tests/support/evals/cases.py` run through the real provider with
+  `uv run pytest -m live tests/evals` (skipped without the Claude Code CLI); the first tool call is scored and
+  never executed.
 - Run: on the Mac, maxd runs under MaxAgent, the LaunchAgent Max.app registers
   (`dev.senoldogan.max.agent`); restart it with
   `launchctl kickstart -k gui/$UID/dev.senoldogan.max.agent`. MaxAgent starts exactly
