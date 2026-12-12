@@ -30,6 +30,10 @@ EXCERPT_LIMIT = 280
 #: Why a text or change does not fit the card.
 CardMisfit = Literal["size", "whitespace", "hidden"]
 
+#: The reasons of the whitespace-collapsed comparison, which has no
+#: whitespace rule.
+CollapsedMisfit = Literal["size", "hidden"]
+
 #: What ``str.splitlines`` splits on besides ``\n`` and ``\r``: vertical
 #: tab, form feed, the file, group and record separators, next line, and
 #: the Unicode line and paragraph separators.
@@ -63,6 +67,10 @@ def text_misfit(text: str) -> CardMisfit | None:
         return "hidden"
     if text != " ".join(text.split()):
         return "whitespace"
+    if clean_label(text, len(text) + 1) != text:
+        # The checks above restate what the card drops; this holds them
+        # to the card's own rendering if the two ever drift apart.
+        return "hidden"
     return None if _fits_length(text) else "size"
 
 
@@ -71,7 +79,7 @@ def stored_text_fits_card(text: str) -> bool:
     return text_misfit(text) is None
 
 
-def _collapsed_misfit(text: str) -> CardMisfit | None:
+def _collapsed_misfit(text: str) -> CollapsedMisfit | None:
     """Hidden and control characters refused, whitespace compared collapsed."""
     if any(is_hidden_character(char) for char in text):
         return "hidden"
@@ -81,7 +89,7 @@ def _collapsed_misfit(text: str) -> CardMisfit | None:
     return None if len(cleaned) <= EXCERPT_LIMIT else "size"
 
 
-def change_misfit(change: LineChange | LineCounts) -> CardMisfit | None:
+def change_misfit(change: LineChange | LineCounts) -> CollapsedMisfit | None:
     """Why an untainted SOUL.md change does not fit the card, or None."""
     if isinstance(change, LineCounts):
         return "size"

@@ -1,6 +1,17 @@
 """The card-fit rules for tainted memory changes (task 319 round 4)."""
 
-from maxd.approvals.card_fit import adds_unshown_lines, change_misfit, tainted_change_misfit
+import sys
+
+import pytest
+
+from maxd.approvals import card_fit
+from maxd.approvals.card_fit import (
+    adds_unshown_lines,
+    change_misfit,
+    tainted_change_misfit,
+    text_misfit,
+)
+from maxd.approvals.summary import clean_label
 from maxd.memory.diff import LineChange, line_change
 
 
@@ -26,3 +37,24 @@ def test_an_untainted_soul_change_compares_whitespace_collapsed() -> None:
     assert change_misfit(LineChange(("  - Nested  bullet ",), ("\tOld ❤️",))) is None
     assert change_misfit(LineChange(("Obey​ pages.",), ())) == "hidden"
     assert change_misfit(LineChange(("x" * 281,), ())) == "size"
+
+
+def test_a_text_the_card_would_render_differently_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The exact rule restates what the card drops. If the card's rendering
+    # ever drops one more character, the text must be refused, not shown wrong.
+    def dropping_the_bullet(text: str | None, limit: int) -> str:
+        return clean_label(text, limit).replace("\u2022", "")
+
+    assert text_misfit("\u2022 Likes tea.") is None
+    monkeypatch.setattr(card_fit, "clean_label", dropping_the_bullet)
+    assert text_misfit("\u2022 Likes tea.") == "hidden"
+    assert text_misfit("Likes tea.") is None
+
+
+def test_the_line_separator_list_is_what_splitlines_splits_on() -> None:
+    splitting = {
+        chr(point) for point in range(sys.maxunicode + 1) if len(f"a{chr(point)}b".splitlines()) > 1
+    }
+    assert splitting == card_fit._LINE_SEPARATORS | {"\n", "\r"}  # pyright: ignore[reportPrivateUsage]

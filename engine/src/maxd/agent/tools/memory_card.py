@@ -5,13 +5,20 @@ keeps the rule memory had before taint existed: a SOUL.md change must
 fit the card (``change_misfit``), a MEMORY.md write is not checked. A
 tainted conversation checks both files with ``tainted_change_misfit``.
 Each refusal names its reason and what the model can write instead.
+The untainted comparison collapses whitespace, so it has no whitespace
+refusal.
 """
 
-from maxd.approvals.card_fit import CardMisfit, change_misfit, tainted_change_misfit
+from maxd.approvals.card_fit import (
+    CardMisfit,
+    CollapsedMisfit,
+    change_misfit,
+    tainted_change_misfit,
+)
 from maxd.memory import MemoryFile
 from maxd.memory.diff import LineChange, LineCounts
 
-_SOUL_REFUSALS: dict[CardMisfit, str] = {
+_SOUL_REFUSALS: dict[CollapsedMisfit, str] = {
     "size": (
         "This SOUL.md change is too large for the owner to see in full on the "
         "approval card, so nothing was written. Make one small SOUL.md change per "
@@ -21,10 +28,6 @@ _SOUL_REFUSALS: dict[CardMisfit, str] = {
         "This SOUL.md change adds a hidden or control character that the approval "
         "card cannot show, such as a zero-width character or an emoji variation "
         "selector, so nothing was written. Write the line without it."
-    ),
-    "whitespace": (
-        "This SOUL.md change adds whitespace that the approval card cannot show, "
-        "so nothing was written. Write the line with single spaces between words."
     ),
 }
 

@@ -64,14 +64,25 @@ to that rule by itself, checks removed lines by length only (they are never stor
 double-space or a U+FE0F line can be removed or replaced), and refuses new content with a whitespace-only
 line the old content does not have or a line separator other than a newline (U+2028, U+2029, VT, FF,
 FS, GS, RS, NEL, or a CR the old content does not already have on that line), because the card's diff
-never shows those (round 4, `maxd.approvals.card_fit`). A conversation that is not tainted keeps the rule
-memory had before taint: a SOUL.md change must fit the card with its added lines compared
-whitespace-collapsed (hidden and control characters still refused) and its removed lines by length;
-MEMORY.md, `memory_append`, goal and schedule writes are not checked. Each refusal names its reason. The
-prompt copy strips more than it shows, so a MEMORY.md rewrite from it (untainted, no card) or the nightly
-tidy drops the hidden and category-C characters from the file on disk without the owner seeing it: ❤️
-becomes ❤, and private-use characters and emoji newer than the engine's Unicode version are lost. Both
-keep a backup of the file they replace. Every prompt read of SOUL.md and MEMORY.md strips the
+never shows those (round 4, `maxd.approvals.card_fit`). In a file with CRLF line ends that also refuses a
+tainted edit that keeps the CR on a line it changes or adds; the same edit written with plain newlines
+gets a card, and the refusal names the line break. The control stops outside text from storing what a
+model reads directly and the card does not show. Channels that need a decoder agreed in advance are
+accepted and not checked: how many empty lines a file has, where a whitespace-only line it already has
+sits, a trailing newline, the choice between synonyms, the order of bullets. A conversation that is not
+tainted keeps the rule memory had before taint: a SOUL.md change must fit the card with its added lines
+compared whitespace-collapsed (hidden and control characters still refused) and its removed lines by
+length; MEMORY.md, `memory_append`, goal and schedule writes are not checked. So the emoji costs above
+apply to a SOUL.md addition that is not tainted too: ❤️ must be written without U+FE0F, and a ZWJ
+sequence, a keycap, a subdivision flag, a private-use character or an emoji newer than the engine's
+Unicode version cannot be added to SOUL.md by the agent at all. Each `memory_write` refusal names its
+reason; `memory_append`, goal and schedule refusals share one text that lists every rule. The prompt copy
+strips more than it shows, so any rewrite from it, or from the copy a revision conflict returns, drops
+characters from the file on disk without the owner seeing it: a MEMORY.md write that is not tainted (no
+card), a tainted one, a SOUL.md write (whose card shows `I ❤️ tea` removed and `I ❤ tea` added, which
+look alike) and the nightly tidy. ❤️ becomes ❤, and from the prompt copy private-use characters and emoji
+newer than the engine's Unicode version are lost. A replace and a tidy each keep a backup of the file
+they replace. Every prompt read of SOUL.md and MEMORY.md strips the
 hidden set -- the system prompt copy strips Unicode category C as well, except newline and tab -- so text
 stored before this check, or written by hand, cannot carry it into a later chat either. A stored-text
 approval (memory, goal and schedule writes, the SOUL.md write among them) has no Allow action on a
