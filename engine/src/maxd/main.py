@@ -39,6 +39,8 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from maxd.diagnostics.current import set_sink, utc_now
+from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -262,6 +264,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
+    set_sink(DiagnosticsSink(settings.log_dir, utc_now))
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)
     token_store = DeviceTokenStore(settings.database_path)

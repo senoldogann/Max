@@ -1,0 +1,128 @@
+"""The sink's line kinds, one frozen dataclass each (task 366, format 1).
+
+Every field is a closed token, a number or the engine's own type; no field is
+plain ``str`` and none is free text. The writer adds ``at`` and ``kind`` to
+every line, so a line kind does not carry them here.
+
+``code`` is the provider layer's ``ErrorCode`` and ``category`` is the gate's
+``ApprovalCategory``: the sink takes the engine's types rather than writing
+them again, so a new value reaches the sink as a type error.
+"""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from maxd.approvals.types import ApprovalCategory
+from maxd.providers.base import ErrorCode
+
+type RunID = str
+"""One run's id, as the engine writes it."""
+type RequestID = str
+"""One request's id: the app's own ``X-Max-Request-Id``, a 36-character UUID."""
+type RouteTemplate = str
+"""A route's template from the app's route table, or ``<other>``."""
+type ToolName = str
+"""A name from the engine's tool registry, or ``external``."""
+type ProviderName = str
+"""The provider that ran the call."""
+type ModelName = str
+"""A name from the sink's closed model list, or ``custom``."""
+
+type AdmitOutcome = Literal["created", "replayed", "queued"]
+"""How an admitted message resolved to a run."""
+type RequestMethod = Literal["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+"""The HTTP methods the engine answers."""
+type GateOutcome = Literal["allowed", "asked", "refused"]
+"""What one approval check decided."""
+type StepOutcome = Literal["ok", "error"]
+"""How one tool call ended."""
+type FinalStatus = Literal["finished", "failed", "cancelled", "timed_out"]
+"""Every end state a run has; a new one is a type error here."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunAdmitted:
+    """One request that admitted a message, and the run it resolved to.
+
+    One line per request, written where the message is admitted; a queued
+    send and a replayed send therefore carry their own request id.
+    """
+
+    request_id: RequestID
+    run_id: RunID
+    outcome: AdmitOutcome
+
+
+@dataclass(frozen=True, slots=True)
+class RequestAnswered:
+    """One answered request, by its route template rather than its raw path."""
+
+    request_id: RequestID
+    method: RequestMethod
+    route: RouteTemplate
+    status: int
+    duration_ms: float
+    code: ErrorCode | None
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderCall:
+    """One call to the model provider, written by the caller that has the run."""
+
+    run_id: RunID
+    provider: ProviderName
+    model: ModelName
+    duration_ms: float
+    status: int | None
+    code: ErrorCode | None
+    tokens_in: int | None
+    tokens_out: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ToolStep:
+    """One tool call a run made, with its outcome."""
+
+    run_id: RunID
+    tool: ToolName
+    outcome: StepOutcome
+    duration_ms: float
+    code: ErrorCode | None
+
+
+@dataclass(frozen=True, slots=True)
+class GateDecision:
+    """One approval decision, joined to its request when a device made it."""
+
+    run_id: RunID
+    request_id: RequestID | None
+    tool: ToolName
+    decision: GateOutcome
+    category: ApprovalCategory | None
+    """The category the decision was made under; ``None`` for a tool that has none."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunFinalized:
+    """One run's end: its state, how long it took and why it ended."""
+
+    run_id: RunID
+    status: FinalStatus
+    duration_ms: float
+    code: ErrorCode | None
+
+
+LINES: tuple[type, ...] = (
+    RunAdmitted,
+    RequestAnswered,
+    ProviderCall,
+    ToolStep,
+    GateDecision,
+    RunFinalized,
+)
+"""Every line kind the sink accepts."""
+
+type DiagnosticsLine = (
+    RunAdmitted | RequestAnswered | ProviderCall | ToolStep | GateDecision | RunFinalized
+)
+"""Every line the sink accepts, as one union: anything else is a type error."""

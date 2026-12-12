@@ -11,6 +11,7 @@ multi-step act.
 """
 
 from collections.abc import Callable
+from contextvars import ContextVar
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
@@ -23,6 +24,8 @@ from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalRequest
 from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.diagnostics.current import write_line
+from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
     CATEGORIES,
@@ -33,6 +36,10 @@ from maxd.store.policy import (
     effective_result,
 )
 
+#: Set while a check is showing the owner a card, so the sink's line can say
+#: ``asked`` rather than a plain ``allowed`` or ``refused``.
+_ASKED: ContextVar[bool] = ContextVar("max_gate_asked", default=False)
+
 _RISK: dict[RiskCategory, CategoryId] = {
     RiskCategory.PAYMENT: "payment",
     RiskCategory.SEND: "send",
@@ -41,6 +48,18 @@ _RISK: dict[RiskCategory, CategoryId] = {
 }
 
 _ENDED = "This run has ended. The action was not taken."
+
+
+def _line_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    """The category the sink's gate line names: the primary one, else the first.
+
+    A goal tool has no category at all, so its line carries none rather than
+    failing the check it reports on.
+    """
+    categories, primary = _applicable(tool, target)
+    if primary is not None:
+        return primary
+    return categories[0] if categories else None
 
 
 def _tool_category(tool: str) -> CategoryId | None:
@@ -140,6 +159,26 @@ class ApprovalGate:
         return results.get(risk) == "ask" and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        """The gate's answer, and one sink line for it."""
+        token = _ASKED.set(False)
+        asked = False
+        try:
+            decision = await self._decide(run, tool, target)
+            asked = _ASKED.get()
+        finally:
+            _ASKED.reset(token)
+        write_line(
+            GateDecisionLine(
+                run.run_id,
+                self.broker.take_decision_request(run.run_id),
+                tool,
+                "asked" if asked else ("allowed" if decision.allowed else "refused"),
+                _line_category(tool, target),
+            )
+        )
+        return decision
+
+    async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         categories, primary = _applicable(tool, target)
         mode = run.approval_mode
 
@@ -191,6 +230,7 @@ class ApprovalGate:
         primary: CategoryId,
         live: Callable[[], bool],
     ) -> GateDecision:
+        _ASKED.set(True)
         details = target_details(target)
         summary = approval_summary(primary, details)
         presentation = approval_presentation(tool, primary, target)

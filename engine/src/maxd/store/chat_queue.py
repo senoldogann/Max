@@ -61,6 +61,29 @@ def accept_chat_message(
     return run_id
 
 
+def existing_message_run(
+    path: Path, conversation_id: str, text: str, message_id: str | None
+) -> str | None:
+    """The run an earlier send of this message already made, if there was one.
+
+    ``accept_chat_message`` dedupes on the message id; this reads the record
+    first, so the admission line can say a send was replayed, not created.
+    """
+    if message_id is None:
+        return None
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str, str, str, str | None] | None",
+            db.execute(
+                "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
+                (message_id,),
+            ).fetchone(),
+        )
+    if row is None or row[:3] != (conversation_id, text, "user"):
+        return None
+    return row[3]
+
+
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
     """Only the oldest waiting record may claim an idle chat."""
     with closing(connect(path)) as db, db:
