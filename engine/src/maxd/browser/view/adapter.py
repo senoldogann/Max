@@ -225,9 +225,11 @@ class BrowserView:
         """Release the captured input handle when the upload call ends."""
         await self._session.files.dispose_handle(handle)
 
-    async def fill_file_input(
-        self, handle: ElementHandle, ref: str, files: list[FilePayload]
-    ) -> None:
+    async def check_file_input(self, handle: ElementHandle, ref: str) -> None:
+        """Refuse unless the captured handle is still a file input (task 327)."""
+        await self._session.files.check_file_input(handle, ref)
+
+    async def fill_file_input(self, handle: ElementHandle, files: list[FilePayload]) -> None:
         """Give ``files`` to the captured file input handle; no chooser opens.
 
         The handle is the one capture took before the gate (task 327
@@ -235,7 +237,7 @@ class BrowserView:
         is taken between the recheck and the fill. The files are buffers
         the tool read after the gate, never paths.
         """
-        await self._session.files.fill_file_input(handle, ref, files)
+        await self._session.files.fill_file_input(handle, files)
 
     async def look(self) -> str:
         """The full budgeted view of the current page; resets the diff base."""

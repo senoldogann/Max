@@ -9,13 +9,13 @@ _LOG = logging.getLogger("maxd.agent.tools.browser")
 _CLOSED_REASON = "browser closed before the operation finished"
 
 
-def log_browser_failure(tool: str, error: PlaywrightError) -> str:
+def log_browser_failure(tool: str, error: PlaywrightError | TimeoutError) -> str:
     # Playwright's raw exception can include a typed value or a URL query. Preserve
     # the traceback frames and a safe cause without copying those values into logs.
     raw = str(error).casefold()
     if "executable doesn't exist" in raw or "executable not found" in raw:
         reason = "Chromium executable unavailable"
-    elif "timeout" in raw or "timed out" in raw:
+    elif isinstance(error, TimeoutError) or "timeout" in raw or "timed out" in raw:
         reason = "browser operation timed out"
     elif "has been closed" in raw or "browser closed" in raw:
         reason = _CLOSED_REASON

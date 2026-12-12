@@ -1,12 +1,11 @@
 """Each run's downloads, file choosers and screenshots: a thin adapter (task 257).
 
 A download a run's tab starts is copied into ``<runs_dir>/<run_id>/downloads``
-under a safe, unique name and reported as a notice with its size. Chrome's
-progress events cancel a download that passes the cap mid-transfer, and the
-finished size is checked again before the copy. Max never opens a download.
-A file chooser is intercepted, so no native dialog appears: it waits as the
-run's pending chooser until ``browser_upload`` answers it or a newer one
-replaces it.
+under a safe, unique name and reported with its size; Chrome's progress
+events cancel one past the cap mid-transfer, and the finished size is
+checked again before the copy. Max never opens a download. A file chooser
+is intercepted, so no native dialog appears: it waits as the run's pending
+chooser until ``browser_upload`` answers it or a newer one replaces it.
 """
 
 import asyncio
@@ -21,6 +20,7 @@ from playwright.async_api import Download, ElementHandle, FileChooser, FilePaylo
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
+from maxd.agent.tools.browser_failures import log_browser_failure
 from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.files_logic import (
     chooser_notice,
@@ -57,18 +57,16 @@ type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 class InputFrame:
     """The frame holding a file input, by its URL (task 327).
 
-    The URL comes from Playwright's frame, never from page script: a page
-    can overwrite ``window.origin`` in its own JavaScript world and put a
-    site it does not have on the approval card (task 327 round 4). The
-    tool computes the origin from this URL in Python and refuses a frame
-    whose URL is not http, https or file (about:blank, about:srcdoc,
-    data:, blob:, javascript:), so a cross-origin iframe names itself
-    and an about:blank iframe has no site to show. On the ref path
-    ``handle`` is the one element handle from capture to upload (task
-    327 round 5): the recheck reads its frame and the upload fills it,
-    so a ref re-resolved after an iframe navigates can never name the
-    new document's look-alike input. The chooser path holds no handle;
-    the chooser's own element is that handle.
+    The URL comes from Playwright's frame, never from page script: a
+    page can overwrite ``window.origin`` and put a site it does not have
+    on the card (round 4). The tool computes the origin from this URL
+    in Python and refuses a non-http/https/file frame, so a cross-origin
+    iframe names itself and about:blank has no site to show. On the ref
+    path ``handle`` is the one element handle from capture to upload
+    (round 5): the recheck reads its frame and the upload fills it, so
+    a ref re-resolved after an iframe navigates can never name the new
+    document's look-alike input. The chooser path holds no handle; its
+    own element is that handle.
     """
 
     url: str
@@ -176,10 +174,10 @@ class RunFiles:
     async def answer(
         self, run_id: str, chooser: FileChooser, files: list[FilePayload], page: Page
     ) -> None:
-        """Give ``files`` to the chooser, if it is still the run's and on its current tab.
+        """Give ``files`` to the chooser, if still the run's and on its current tab.
 
-        The files arrive as buffers, never as paths: the tool read them after
-        the gate, so what the page gets is what was checked.
+        Buffers, never paths: the tool read them after the gate, so what
+        the page gets is what was checked.
         """
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
@@ -191,10 +189,9 @@ class RunFiles:
         return await page.screenshot(type="png", timeout=self._timeout_ms)
 
     async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
-        """A PNG of one element of the page's latest view, clipped to the viewport (task 327).
+        """A PNG of one element of the latest view, clipped to the viewport (task 327).
 
-        A tall element is shot as its visible part only: an unbounded PNG
-        would hand the model a picture taller than the tab it came from.
+        A tall element is shot as its visible part only.
         """
         locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
         await locator.scroll_into_view_if_needed(timeout=self._timeout_ms)
@@ -218,8 +215,7 @@ class RunFiles:
         """The tab's viewport in CSS pixels, from CDP (task 327).
 
         ``window.innerWidth`` is the page's own world and a page can
-        redefine it; the layout metrics cannot be talked into a size the
-        tab does not have, with or without a Playwright viewport.
+        redefine it; the layout metrics cannot be talked into a size.
         """
         cdp = await page.context.new_cdp_session(page)
         try:
@@ -240,11 +236,10 @@ class RunFiles:
 
         Playwright's own frame for the element, so a file input inside a
         cross-origin iframe reports the iframe, not the top page, and no
-        page script decides the site the card shows (task 327 round 4).
-        The handle travels with the frame: it is the element the recheck
-        reads and the upload fills, never a ref resolved again after the
-        gate (task 327 round 5). The caller disposes it when the call
-        ends, on every path.
+        page script decides the site the card shows (round 4). The handle
+        travels with the frame: it is the element the recheck reads and
+        the upload fills, never a ref resolved again after the gate
+        (round 5). The caller disposes it when the call ends.
         """
         try:
             locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
@@ -264,18 +259,35 @@ class RunFiles:
         return InputFrame(frame.url, handle)
 
     async def handle_frame_url(self, handle: ElementHandle) -> str:
-        """The URL of the frame holding ``handle`` now (task 327 round 5).
-
-        A handle whose document is gone is the target-changed result,
-        with nothing uploaded, never a Playwright error escaping.
-        """
+        """The URL of ``handle``'s frame now; a gone document is target-changed (round 5)."""
         try:
             frame = await asyncio.wait_for(handle.owner_frame(), self._timeout_ms / 1000)
         except (PlaywrightError, TimeoutError) as error:
+            log_browser_failure("browser_upload", error)
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
         if frame is None:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
         return frame.url
+
+    async def check_file_input(self, handle: ElementHandle, ref: str) -> None:
+        """Refuse unless ``handle`` is still a file input (task 327 round 5).
+
+        Run in the recheck, before the live refusal: evaluate has no
+        timeout, so a busy frame could hold it past a take-over and the
+        fill would still deliver. Bounded like ``handle_frame_url``.
+        """
+        try:
+            is_input = await asyncio.wait_for(
+                handle.evaluate(_IS_FILE_INPUT), self._timeout_ms / 1000
+            )
+        except (PlaywrightError, TimeoutError) as error:
+            log_browser_failure("browser_upload", error)
+            raise ApprovalTargetChangedError(TARGET_CHANGED) from error
+        if not is_input:
+            raise TargetNotActionableError(
+                f"ref {ref} is not a file input; click it with browser_act to open its file "
+                "chooser, then call browser_upload without a ref"
+            )
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
         """Release an element handle; a page already gone is not an error."""
@@ -286,9 +298,8 @@ class RunFiles:
         """The frame holding the input that opened ``chooser`` (task 327).
 
         A cross-origin iframe's input opens the same page-level chooser as
-        the top page's, and the iframe is what receives the file, so the
-        frame is Playwright's frame for the chooser's element, never the
-        top page and never page script (task 327 round 4).
+        the top page's, and the iframe receives the file, so the frame is
+        Playwright's for the chooser's element, never page script (round 4).
         """
         try:
             frame = await asyncio.wait_for(chooser.element.owner_frame(), self._timeout_ms / 1000)
@@ -298,27 +309,20 @@ class RunFiles:
             raise BrowserDriverError("the file chooser's frame is gone; open it again")
         return InputFrame(frame.url)
 
-    async def fill_file_input(
-        self, handle: ElementHandle, ref: str, files: list[FilePayload]
-    ) -> None:
+    async def fill_file_input(self, handle: ElementHandle, files: list[FilePayload]) -> None:
         """Give ``files`` straight to the captured file input; no chooser opens.
 
-        The handle is the one capture took and the recheck read (task 327
-        round 5): no ref is resolved after the gate, so an iframe that
-        navigated to another origin cannot receive the file under the
-        same ref. A handle whose document is gone is the target-changed
-        result, with nothing uploaded. The files arrive as buffers,
-        never as paths (see ``answer``).
+        The handle is the one capture took and the recheck read and
+        checked (round 5): no ref is resolved after the gate, so an
+        iframe that navigated elsewhere cannot receive the file under
+        the same ref, and nothing but this upload, with its own timeout,
+        follows the live refusal. A gone document is target-changed,
+        with nothing uploaded. Buffers, never paths (see ``answer``).
         """
         try:
-            is_input = await handle.evaluate(_IS_FILE_INPUT)
-            if not is_input:
-                raise TargetNotActionableError(
-                    f"ref {ref} is not a file input; click it with browser_act to open its file "
-                    "chooser, then call browser_upload without a ref"
-                )
             await handle.set_input_files(files, timeout=self._timeout_ms)
         except (PlaywrightError, TimeoutError) as error:
+            log_browser_failure("browser_upload", error)
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:

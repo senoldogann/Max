@@ -16,9 +16,8 @@ from capture to upload: that frame is checked again after the decision
 and the read, immediately before the upload, under the same lock, and
 the upload fills the same handle, so no ref is resolved after the gate
 and an iframe that navigated to another origin cannot receive the file
-under the same ref (task 327 round 5). A
-screenshot is a look: the whole tab, or one element of the latest view
-cropped by its ref.
+under the same ref (task 327 round 5). A screenshot is a look: the whole
+tab, or one element of the latest view cropped by its ref.
 Refusing a screenshot while the page holds a password the vault filled is
 not applied here; task 310 applies it (PR #321).
 """
@@ -298,10 +297,12 @@ class BrowserFileTools:
         and the frame holding the input (the captured handle, or the
         chooser's element) must still be the frame on the card, by URL.
         Anything else is the target-changed result, and nothing is
-        uploaded. The decision's live refusal (the owner took control,
-        the run was stopped) is read last, after every await, so nothing
-        is awaited between it and the upload except the upload itself
-        (task 327 round 5).
+        uploaded. The file-input check is here too, bounded, not in the
+        fill: evaluate has no timeout, so a busy frame could hold it
+        past a take-over and still deliver (round 5). The decision's
+        live refusal (the owner took control, the run was stopped) is
+        read last, after every await, so nothing is awaited between it
+        and the upload except the upload itself.
         """
         if view.epoch != start.epoch or (
             start.element is None and view.chooser() is not start.chooser
@@ -324,6 +325,13 @@ class BrowserFileTools:
             return changed()
         if frame_url != start.frame.url:
             return changed()
+        if start.frame.handle is not None and start.ref is not None:
+            try:
+                await view.check_file_input(start.frame.handle, start.ref)
+            except ApprovalTargetChangedError:
+                return changed()
+            except BrowserDriverError as error:
+                return ToolResult(f"The browser could not give the page the files: {error}.", True)
         if denied := decision.refusal("Max did not allow this upload."):
             return ToolResult(denied, True)
         return None
@@ -373,7 +381,7 @@ class BrowserFileTools:
                 return refused
             try:
                 if parsed.ref is not None and start.frame.handle is not None:
-                    await view.fill_file_input(start.frame.handle, parsed.ref, payloads)
+                    await view.fill_file_input(start.frame.handle, payloads)
                 elif start.chooser is not None:
                     await view.upload(start.chooser, payloads)
             except ApprovalTargetChangedError:
