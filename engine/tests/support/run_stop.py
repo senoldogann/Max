@@ -256,6 +256,7 @@ def stop_limits(chat: float, scheduled: float) -> RunLimits:
         tidy_seconds=60,
         text_job_seconds=60,
         scheduled_concurrency=2,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 

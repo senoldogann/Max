@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION, context_block
 from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
+from maxd.engine_closing import EngineClosing
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
 from maxd.ideas.models import parse_ideas
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, has_morning_summary, morning_summary_idea
@@ -189,6 +190,9 @@ class IdeaGeneration:
         routine = asyncio.create_task(self._daily_routine(now))
         try:
             await self.start(now, False)
+        except EngineClosing:
+            # Shutdown has begun; the job did not start.
+            _LOG.info("idea_daily_skipped_closing")
         except Exception as error:
             # UTC, because an unreadable zone is one of the failures.
             day = now.astimezone(UTC).date()
