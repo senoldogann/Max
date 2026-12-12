@@ -184,16 +184,22 @@ class RunLauncher:
         later stop of a failed run retries it and advances its chat.
 
         The loop is owned here, not by the request, and the caller awaits
-        it through a shield, as a single stop's finalization is: the
-        clients do not retry this request (the Mac menu bar shows the
-        error and refreshes its list; the iPhone has no stop-everything
-        caller, and the POST carries no timeout of its own), so a
-        cancelled request -- a disconnect, the system timeout -- must
-        not leave the rest of the snapshot running or let a waiting
-        message of a chat it had not reached start from the resume.
-        Cancelling abandons only the answer: the remaining stops
-        finish, and messages accepted after the snapshot start once
-        they have, as after an uncancelled stop everything.
+        it through a shield, as a single stop's finalization is. The
+        request is cancelled in one case, a shutdown: uvicorn cancels
+        the requests still running after its two-second grace, then the
+        lifespan closes this launcher. A client that disconnects or
+        times out cancels nothing; the handler runs to its end and only
+        the answer is lost. Cancelled inside the request, the loop left
+        the rest of its snapshot running, its resume could start a
+        waiting message of a chat it had not reached, and the messages
+        still waiting started after the restart, against the owner's
+        Stop everything. The clients do not retry this request (the Mac
+        menu bar shows the error and refreshes its list; the iPhone has
+        no stop-everything caller), so the remaining stops finish here
+        and ``close`` waits for them. Cancelling abandons only the
+        answer: a stop that fails afterwards is logged and nobody gets
+        its error, and messages accepted after the snapshot start once
+        the stops have finished, as after an uncancelled stop everything.
         """
         task = asyncio.create_task(self._stop_all_snapshot())
         self._stop_alls.add(task)
