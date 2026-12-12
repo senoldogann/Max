@@ -1,4 +1,5 @@
 import asyncio
+from time import monotonic
 
 import pytest
 
@@ -28,6 +29,9 @@ class Driver:
 
     def identify(self, app: str | None) -> str:
         return "test.editor"
+
+    def window_key(self, app: str | None) -> int | None:
+        return 42
 
     def read(self, app: str | None) -> Snapshot:
         if self.look_error is not None:
@@ -67,7 +71,7 @@ def test_ref_is_classified_before_native_input() -> None:
     async def scenario() -> None:
         driver = Driver()
         gate = DenySend()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -104,7 +108,7 @@ def test_refresh_during_approval_never_retargets_or_presses() -> None:
     async def scenario() -> None:
         driver = Driver()
         gate = RefreshOnApproval()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -131,7 +135,7 @@ def test_a_focus_step_restores_under_the_lock_and_says_so() -> None:
     async def scenario() -> None:
         driver = Driver()
         driver.restore_to = "test.editor"
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -154,7 +158,7 @@ def test_a_click_from_max_window_puts_max_back_and_says_so() -> None:
     async def scenario() -> None:
         driver = Driver()
         driver.restore_to = "dev.senoldogan.max"
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -176,7 +180,7 @@ def test_a_failed_restore_is_reported_in_the_step_text() -> None:
     async def scenario() -> None:
         driver = Driver()
         driver.restore_error = DesktopError("activate failed")
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -197,7 +201,7 @@ def test_a_failed_restore_never_replaces_the_original_error() -> None:
         driver = Driver()
         driver.restore_error = DesktopError("activate failed")
         driver.look_error = DesktopError("The desktop changed.")
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -223,7 +227,7 @@ def test_desktop_live_identity_change_without_a_new_view(change: str) -> None:
     async def scenario() -> None:
         driver = Driver()
         gate = RefreshOnApproval()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error

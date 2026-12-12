@@ -107,7 +107,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
     pid = _open_own_textedit(document)
 
     async def scenario() -> None:
-        service = DesktopService(MacDriver(tmp_path / "data"))
+        service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref(tools, marker)
@@ -151,7 +151,7 @@ def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> N
     soul.write_text(marker, encoding="utf-8")
 
     async def type_into() -> tuple[bool, str]:
-        service = DesktopService(MacDriver(data_dir))
+        service = DesktopService(MacDriver(data_dir), monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref_or_skip(tools, marker)

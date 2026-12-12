@@ -99,6 +99,9 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
 
@@ -160,7 +163,7 @@ def test_owner_control_refuses_actions_until_released_and_looked_again(tmp_path:
         app = create_app_with_browser(settings, None, browser)
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
-        desktop = DesktopService(driver)
+        desktop = DesktopService(driver, time.monotonic)
         tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
         try:
             async with _running(app) as port:
@@ -209,7 +212,7 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
         app = create_app_with_browser(settings, None, browser)
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
-        desktop = DesktopService(driver)
+        desktop = DesktopService(driver, time.monotonic)
         tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
         try:
             async with _running(app) as port:
@@ -253,7 +256,7 @@ def test_control_taken_while_the_gate_waits_refuses_the_act(tmp_path: Path) -> N
     async def run() -> None:
         browser = _browser(tmp_path)
         driver = _Driver()
-        desktop = DesktopService(driver)
+        desktop = DesktopService(driver, time.monotonic)
         tools = controlled_tools(browser, desktop, _TakeOverWhileAsking(browser), home=tmp_path)
         try:
             assert not (await tools.call(RUN, "desktop_look", {})).is_error

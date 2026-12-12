@@ -224,6 +224,19 @@ class MacDriver:
         _, _, _, workspace, frontmost = self._interfaces()
         return self._bundle(self._find(workspace, frontmost, app))
 
+    def window_key(self, app: str | None) -> int | None:
+        """The key the last walk gave the app's current focused (else main)
+        window, or ``None`` when that window was never walked: a different
+        window of the same app has no key in the held snapshot."""
+        ax, _, _, workspace, frontmost = self._interfaces()
+        running = self._find(workspace, frontmost, app)
+        self._bundle(running)
+        if running.processIdentifier() != self._pid:
+            return None
+        root = app_element(ax, self._pid)
+        window = attribute(ax, root, "AXFocusedWindow") or attribute(ax, root, "AXMainWindow")
+        return self._keys.get(window) if window is not None else None
+
     def read(self, app: str | None) -> Snapshot:
         ax, _, _, workspace, frontmost = self._interfaces()
         running = self._find(workspace, frontmost, app)

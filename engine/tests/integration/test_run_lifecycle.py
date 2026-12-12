@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import cast
 
 import pytest
@@ -91,6 +92,9 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
 
@@ -136,7 +140,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             RunStore(settings.database_path).try_interrupt_run(record.id, "Stopped by the owner.")
 
         driver = _Driver(stop)
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(run, "desktop_look", {})).is_error

@@ -1,0 +1,238 @@
+"""desktop_look presentations through the tool: skeleton, expand, diff."""
+
+import asyncio
+from time import monotonic
+
+from maxd.action_identity import ActionIdentity
+from maxd.agent.run_context import RunContext
+from maxd.agent.tools.desktop import DesktopTools
+from maxd.desktop.input import Step
+from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.view import AxNode
+from support.gates import FullAutoGate
+
+_RUN = RunContext("fixture", "full_auto", None)
+
+
+class DenseDriver:
+    """A mail-like dense window: a sidebar region and a long message table."""
+
+    def __init__(self) -> None:
+        self.applied: list[str] = []
+        self.window_key_value = 514
+        self.status = "Inbox"
+        self.front = "test.editor"
+        self.truncated = False
+        self.flat = False
+        self.refresh_enabled = True
+        self.refresh_secure = False
+
+    def identify(self, app: str | None) -> str:
+        return self.front
+
+    def window_key(self, app: str | None) -> int | None:
+        return self.window_key_value
+
+    def focus(self, app: str) -> None:
+        self.applied.append("focus")
+
+    def restore_focus(self) -> str | None:
+        self.applied.append("restore_focus")
+        return None
+
+    def read(self, app: str | None) -> Snapshot:
+        sidebar = AxNode(
+            "AXOutline",
+            501,
+            title="Mailboxes",
+            children=(
+                AxNode(
+                    "AXRow",
+                    600,
+                    children=(AxNode("AXStaticText", 601, value=self.status),),
+                ),
+                AxNode(
+                    "AXRow",
+                    602,
+                    children=(
+                        AxNode(
+                            "AXTextField" if self.refresh_secure else "AXButton",
+                            603,
+                            subrole="AXSecureTextField" if self.refresh_secure else "",
+                            title="Refresh",
+                            enabled=self.refresh_enabled,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        rows = tuple(
+            AxNode(
+                "AXRow",
+                1000 + index * 10,
+                children=(
+                    AxNode(
+                        "AXCell",
+                        1001 + index * 10,
+                        children=(
+                            AxNode("AXStaticText", 1002 + index * 10, value=f"Sender {index}"),
+                        ),
+                    ),
+                    AxNode(
+                        "AXCell",
+                        1003 + index * 10,
+                        children=(
+                            AxNode(
+                                "AXStaticText",
+                                1004 + index * 10,
+                                value=f"Subject of message number {index}",
+                            ),
+                        ),
+                    ),
+                    AxNode(
+                        "AXCell",
+                        1005 + index * 10,
+                        children=(
+                            AxNode(
+                                "AXStaticText",
+                                1006 + index * 10,
+                                value="The first line of the message body.",
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            for index in range(60)
+        )
+        toolbar = AxNode(
+            "AXToolbar",
+            504,
+            children=tuple(
+                AxNode("AXButton", 700 + index, title=name)
+                for index, name in enumerate(("Get Mail", "Compose", "Reply"))
+            ),
+        )
+        root = AxNode(
+            "AXWindow",
+            self.window_key_value,
+            title="Inbox - Mail",
+            children=(
+                toolbar,
+                AxNode(
+                    "AXSplitGroup",
+                    515,
+                    children=(sidebar, AxNode("AXTable", 513, title="Messages", children=rows)),
+                ),
+            ),
+        )
+        if self.flat:
+            root = AxNode(
+                "AXWindow",
+                self.window_key_value,
+                title="Flat",
+                children=tuple(
+                    AxNode(
+                        "AXButton",
+                        100 + index,
+                        title=(
+                            "# dense window (fake)"
+                            if index == 0
+                            else f"Flat action number {index} with a long name"
+                        ),
+                    )
+                    for index in range(400)
+                ),
+            )
+        return Snapshot(self.front, 2, root, self.truncated)
+
+    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+        return PreparedControl(
+            ActionIdentity("test.editor", "AXButton", "Refresh", ()),
+            lambda: self.applied.append(step.action),
+        )
+
+
+def _region_ref(text: str, label: str) -> str:
+    line = next(line for line in text.splitlines() if f'"{label}"' in line)
+    return line.split("]")[0].strip(" [")
+
+
+def test_a_dense_look_returns_a_skeleton_that_expands_to_actable_refs() -> None:
+    async def scenario() -> None:
+        driver = DenseDriver()
+        service = DesktopService(driver, monotonic)
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            looked = await tools.call(_RUN, "desktop_look", {})
+            assert not looked.is_error
+            assert "# dense window" in looked.text
+            assert "Sender 42" not in looked.text
+            expanded = await tools.call(
+                _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
+            )
+            assert not expanded.is_error
+            assert "# expanded region" in expanded.text
+            assert '"Inbox"' in expanded.text
+            acted = await tools.call(
+                _RUN,
+                "desktop_act",
+                {"steps": [{"action": "click", "ref": _region_ref(expanded.text, "Refresh")}]},
+            )
+            assert not acted.is_error
+            assert driver.applied[:1] == ["click"]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
+    async def scenario() -> None:
+        driver = DenseDriver()
+        service = DesktopService(driver, monotonic)
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            driver.status = "Inbox (3)"
+            looked = await tools.call(_RUN, "desktop_look", {})
+            assert not looked.is_error
+            assert "# changed since your previous look" in looked.text
+            assert '"Inbox (3)"' in looked.text
+            assert "Sender 42" not in looked.text
+            # A different run never diffs against a view it never saw.
+            other = RunContext("other-run", "full_auto", None)
+            fresh = await tools.call(other, "desktop_look", {})
+            assert "# dense window" in fresh.text
+            # Nor does the same run at a different window of the same app.
+            driver.window_key_value = 999
+            moved = await tools.call(_RUN, "desktop_look", {})
+            assert "# dense window" in moved.text
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_expand_is_refused_without_a_skeleton_from_the_same_run() -> None:
+    async def scenario() -> None:
+        driver = DenseDriver()
+        service = DesktopService(driver, monotonic)
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            # No look yet in this run.
+            refused = await tools.call(_RUN, "desktop_look", {"expand": "a1"})
+            assert refused.is_error
+            looked = await tools.call(_RUN, "desktop_look", {})
+            region = _region_ref(looked.text, "Messages")
+            # Another run cannot expand this run's skeleton.
+            other = RunContext("other-run", "full_auto", None)
+            refused = await tools.call(other, "desktop_look", {"expand": region})
+            assert refused.is_error
+            # A ref that is not a shown region cannot be expanded.
+            refused = await tools.call(_RUN, "desktop_look", {"expand": "a9999"})
+            assert refused.is_error
+            assert "region reference" in refused.text
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
