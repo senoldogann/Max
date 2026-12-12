@@ -16,53 +16,43 @@ from capture to upload: that frame is checked again after the decision
 and the read, immediately before the upload, under the same lock, and
 the upload fills the same handle, so no ref is resolved after the gate
 and an iframe that navigated to another origin cannot receive the file
-under the same ref (task 327 round 5). A screenshot is a look: the whole
+under the same ref (task 327 round 5). Every wait in the fill and the
+chooser answer is bounded, and a failure after the bytes may have left
+says the page may already have the files, never that nothing was
+uploaded (round 7). A screenshot is a look: the whole
 tab, or one element of the latest view cropped by its ref.
 Refusing a screenshot while the page holds a password the vault filled is
 not applied here; task 310 applies it (PR #321).
 """
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, cast
-from urllib.parse import urlsplit
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import FileChooser, FilePayload
+from playwright.async_api import FilePayload
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_read import changed, gated_read
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
+from maxd.agent.tools.browser_upload_checks import NOT_ISSUED, UploadStart, capture, recheck
+from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.upload_plan import UploadPlan
 from maxd.agent.tools.upload_read import UploadFiles
-from maxd.approvals.summary import clean_label, site_origin
+from maxd.approvals.summary import clean_label
 from maxd.browser.driver import (
     ApprovalTargetChangedError,
+    BrowserClosedError,
     BrowserDriverError,
     ElementRef,
-    StaleRefError,
+    UploadUnconfirmedError,
 )
-from maxd.browser.driver.files import InputFrame
 from maxd.browser.driver.files_logic import format_size
 from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 
 _MOVED = "A file changed on disk while Max was asking; call browser_upload again."
-_NO_CHOOSER = (
-    "No file chooser is open. Click the page's upload control with browser_act first; "
-    "the result says when the page opened a file chooser."
-)
-
-
-_NOT_ISSUED = "Look again and use an element from the latest browser view."
-_NO_SITE = (
-    "The frame holding the file input has no site of its own (it is an "
-    "about:blank, about:srcdoc, data: or blob: frame), so Max cannot "
-    "show where the file would go and will not upload to it."
-)
 _UNSHOWABLE_NAME = (
     "Max cannot show that file name on the approval card exactly as it "
     "is (it has characters the card would change), so Max will not "
@@ -74,9 +64,6 @@ _UNSHOWABLE_ROW = (
     "Files row shows, so Max will not upload them in one call. Upload "
     "the files in smaller groups, then call browser_upload again."
 )
-#: The frame URL schemes an upload may go to; anything else (about:blank,
-#: about:srcdoc, data:, blob:, javascript:) has no site for the card.
-_FRAME_SCHEMES = frozenset({"http", "https", "file"})
 _REF = Field(
     default=None,
     min_length=1,
@@ -98,27 +85,6 @@ class _Upload(_NoArguments):
 
 class _Screenshot(_NoArguments):
     ref: str | None = _REF
-
-
-@dataclass(frozen=True, slots=True)
-class _Start:
-    """What the upload saw before the gate: epoch, chooser, top page and input frame.
-
-    ``top_url`` is the top page the decision is tied to (the issued page
-    for a ref, the chooser's page for a chooser) and ``frame`` is the
-    frame holding the input, whose origin the card shows. Both are read
-    again after the decision, under the same lock hold as the upload.
-    """
-
-    epoch: int
-    chooser: FileChooser | None
-    downloads: Path
-    top_url: str
-    element: ElementRef | None
-    ref: str | None
-    frame: InputFrame
-    #: ``site_origin(frame.url)``, computed in Python: the Site row.
-    origin: str
 
 
 def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
@@ -230,7 +196,7 @@ class BrowserFileTools:
             if ref is not None:
                 issued = view.issued_ref(ref)
                 if issued is None or await view.current_url() != view.issued_url():
-                    return ToolResult(_NOT_ISSUED, True)
+                    return ToolResult(NOT_ISSUED, True)
                 element = (ref, issued)
             shot = await view.screenshot(element)
             what = "the run's tab" if ref is None else f"the element {ref}"
@@ -246,103 +212,13 @@ class BrowserFileTools:
             take,
         )
 
-    async def _capture(
-        self, view: BrowserView, run: RunContext, parsed: _Upload
-    ) -> _Start | ToolResult:
-        """The upload's starting point, read in one lock hold, or why it cannot start."""
-        async with self._browser.actions(run.run_id):
-            epoch = view.epoch
-            chooser = view.chooser()
-            downloads = view.downloads_dir()
-            element = None if parsed.ref is None else view.issued_ref(parsed.ref)
-            if parsed.ref is not None:
-                if element is None:
-                    return ToolResult(_NOT_ISSUED, True)
-                top_url = view.issued_url()
-                try:
-                    frame = await view.input_frame(parsed.ref, element)
-                except StaleRefError:
-                    return ToolResult(_NOT_ISSUED, True)
-                except BrowserDriverError as error:
-                    return ToolResult(f"The browser could not read this page: {error}.", True)
-            elif chooser is not None:
-                top_url = chooser.page.url
-                try:
-                    frame = await view.chooser_frame(chooser)
-                except BrowserDriverError as error:
-                    return ToolResult(f"The browser could not read this page: {error}.", True)
-            else:
-                return ToolResult(_NO_CHOOSER, True)
-        origin = site_origin(frame.url)
-        if urlsplit(frame.url).scheme.lower() not in _FRAME_SCHEMES or not origin:
-            # No page script decides the Site row (task 327 round 4): the
-            # frame is Playwright's and the origin is computed here from
-            # its URL. A frame that is not http, https or file
-            # (about:blank, about:srcdoc, data:, blob:, javascript:) has
-            # no site to put on the card, so no upload. A sandboxed
-            # http(s) frame keeps its true site: the document came from
-            # that server (task 327 round 5).
-            if frame.handle is not None:
-                await view.dispose_handle(frame.handle)
-            return ToolResult(_NO_SITE, True)
-        return _Start(epoch, chooser, downloads, top_url, element, parsed.ref, frame, origin)
-
-    async def _recheck(
-        self, view: BrowserView, start: _Start, decision: GateDecision
-    ) -> ToolResult | None:
-        """The post-decision checks, under the same lock hold as the upload.
-
-        The page may have navigated while the gate waited or the files
-        were read: the top page must still be the one the decision saw,
-        and the frame holding the input (the captured handle, or the
-        chooser's element) must still be the frame on the card, by URL.
-        Anything else is the target-changed result, and nothing is
-        uploaded. The file-input check is here too, bounded, not in the
-        fill: evaluate has no timeout, so a busy frame could hold it
-        past a take-over and still deliver (round 5). The decision's
-        live refusal (the owner took control, the run was stopped) is
-        read last, after every await, so nothing is awaited between it
-        and the upload except the upload itself.
-        """
-        if view.epoch != start.epoch or (
-            start.element is None and view.chooser() is not start.chooser
-        ):
-            return changed()
-        try:
-            current = await view.current_url()
-        except BrowserDriverError:
-            return changed()
-        if current != start.top_url:
-            return changed()
-        try:
-            if start.frame.handle is not None:
-                frame_url = await view.handle_frame_url(start.frame.handle)
-            elif start.chooser is not None:
-                frame_url = (await view.chooser_frame(start.chooser)).url
-            else:
-                return changed()
-        except BrowserDriverError:
-            return changed()
-        if frame_url != start.frame.url:
-            return changed()
-        if start.frame.handle is not None and start.ref is not None:
-            try:
-                await view.check_file_input(start.frame.handle, start.ref)
-            except ApprovalTargetChangedError:
-                return changed()
-            except BrowserDriverError as error:
-                return ToolResult(f"The browser could not give the page the files: {error}.", True)
-        if denied := decision.refusal("Max did not allow this upload."):
-            return ToolResult(denied, True)
-        return None
-
     async def upload(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             parsed = _Upload.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give browser_upload between one and ten files.", True)
         view = self._browser.view(run.run_id)
-        start = await self._capture(view, run, parsed)
+        start = await capture(self._browser, view, run.run_id, parsed.ref)
         if isinstance(start, ToolResult):
             return start
         try:
@@ -354,7 +230,7 @@ class BrowserFileTools:
                 await view.dispose_handle(start.frame.handle)
 
     async def _upload_captured(
-        self, run: RunContext, parsed: _Upload, view: BrowserView, start: _Start
+        self, run: RunContext, parsed: _Upload, view: BrowserView, start: UploadStart
     ) -> ToolResult:
         plan = await self._files.plan(parsed.files, start.downloads)
         if isinstance(plan, str):
@@ -377,7 +253,7 @@ class BrowserFileTools:
             # The frame is rechecked after the read, immediately before
             # the upload (task 327 round 4): checked before the re-plan
             # and the read, it could be 35 s stale at the upload.
-            if refused := await self._recheck(view, start, decision):
+            if refused := await recheck(view, start, decision):
                 return refused
             try:
                 if parsed.ref is not None and start.frame.handle is not None:
@@ -386,6 +262,8 @@ class BrowserFileTools:
                     await view.upload(start.chooser, payloads)
             except ApprovalTargetChangedError:
                 return changed()
+            except (UploadUnconfirmedError, BrowserClosedError) as error:
+                return ToolResult(str(error), True)
             except BrowserDriverError as error:
                 return ToolResult(f"The browser could not give the page the files: {error}.", True)
             except PlaywrightError as error:

@@ -29,7 +29,7 @@ from maxd.browser.driver import (
     StepResult,
     parse_snapshot_refs,
 )
-from maxd.browser.driver.files import InputFrame
+from maxd.browser.driver.inputs import InputFrame
 from maxd.browser.driver.types import RawSnapshot, Screenshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld

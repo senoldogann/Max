@@ -12,14 +12,12 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
 from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Page
 from playwright.async_api import Error as PlaywrightError
 
-from maxd.action_identity import TARGET_CHANGED
 from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.files_logic import (
     chooser_notice,
@@ -33,44 +31,15 @@ from maxd.browser.driver.files_logic import (
     too_large_notice,
     unique_name,
 )
-from maxd.browser.driver.types import (
-    ApprovalTargetChangedError,
-    BrowserConfig,
-    BrowserDriverError,
-    ElementRef,
-    StaleRefError,
-    TargetNotActionableError,
-)
-from maxd.browser.failures import log_browser_failure
+from maxd.browser.driver.inputs import FileInputs, InputFrame
+from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
 #: How often a navigation that turned into a download checks that it arrived.
 _START_POLL_S = 0.02
 
-_IS_FILE_INPUT = "(node) => node instanceof HTMLInputElement && node.type === 'file'"
-
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
-
-
-@dataclass(frozen=True, slots=True)
-class InputFrame:
-    """The frame holding a file input, by its URL (task 327).
-
-    The URL comes from Playwright's frame, never from page script: a
-    page can overwrite ``window.origin`` and put a site it does not have
-    on the card (round 4). The tool computes the origin from this URL
-    in Python and refuses a non-http/https/file frame, so a cross-origin
-    iframe names itself and about:blank has no site to show. On the ref
-    path ``handle`` is the one element handle from capture to upload
-    (round 5): the recheck reads its frame and the upload fills it, so
-    a ref re-resolved after an iframe navigates can never name the new
-    document's look-alike input. The chooser path holds no handle; its
-    own element is that handle.
-    """
-
-    url: str
-    handle: ElementHandle | None = field(default=None, repr=False, compare=False)
 
 
 def _bytes(value: JsonValue) -> int:
@@ -93,6 +62,7 @@ class RunFiles:
         self._runs_dir = config.runs_dir
         self._max_bytes = config.max_download_bytes
         self._timeout_ms = config.action_timeout_ms
+        self._inputs = FileInputs(config.action_timeout_ms)
         self._note = note
         self._saving: dict[str, dict[asyncio.Task[None], str]] = {}
         self._started: dict[str, int] = {}
@@ -182,7 +152,7 @@ class RunFiles:
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
         del self._choosers[run_id]
-        await chooser.set_files(files, timeout=self._timeout_ms)
+        await self._inputs.answer_chooser(chooser, files)
 
     async def screenshot(self, page: Page) -> bytes:
         """A PNG of the page's viewport, as the owner would see the tab."""
@@ -232,98 +202,28 @@ class RunFiles:
         return float(width), float(height)
 
     async def input_frame(self, page: Page, ref: str, issued: ElementRef) -> InputFrame:
-        """The frame holding the element ``ref`` names, with its handle (task 327).
-
-        Playwright's own frame for the element, so a file input inside a
-        cross-origin iframe reports the iframe, not the top page, and no
-        page script decides the site the card shows (round 4). The handle
-        travels with the frame: it is the element the recheck reads and
-        the upload fills, never a ref resolved again after the gate
-        (round 5). The caller disposes it when the call ends.
-        """
-        try:
-            locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
-            handle = await locator.element_handle(timeout=self._timeout_ms)
-        except StaleRefError:
-            raise
-        except (PlaywrightError, TimeoutError) as error:
-            raise BrowserDriverError(f"ref {ref} could not be read; look again") from error
-        try:
-            frame = await handle.owner_frame()
-        except (PlaywrightError, TimeoutError) as error:
-            await self.dispose_handle(handle)
-            raise BrowserDriverError(f"ref {ref} has no page URL; look again") from error
-        if frame is None:
-            await self.dispose_handle(handle)
-            raise BrowserDriverError(f"ref {ref} has no page URL; look again")
-        return InputFrame(frame.url, handle)
+        """The frame holding the element ``ref`` names, with its handle (see inputs.py)."""
+        return await self._inputs.input_frame(page, ref, issued)
 
     async def handle_frame_url(self, handle: ElementHandle) -> str:
-        """The URL of ``handle``'s frame now; a gone document is target-changed (round 5)."""
-        try:
-            frame = await asyncio.wait_for(handle.owner_frame(), self._timeout_ms / 1000)
-        except (PlaywrightError, TimeoutError) as error:
-            log_browser_failure("browser_upload", error)
-            raise ApprovalTargetChangedError(TARGET_CHANGED) from error
-        if frame is None:
-            raise ApprovalTargetChangedError(TARGET_CHANGED)
-        return frame.url
+        """The URL of ``handle``'s frame now (see inputs.py)."""
+        return await self._inputs.handle_frame_url(handle)
 
     async def check_file_input(self, handle: ElementHandle, ref: str) -> None:
-        """Refuse unless ``handle`` is still a file input (task 327 round 5).
-
-        Run in the recheck, before the live refusal: evaluate has no
-        timeout, so a busy frame could hold it past a take-over and the
-        fill would still deliver. Bounded like ``handle_frame_url``.
-        """
-        try:
-            is_input = await asyncio.wait_for(
-                handle.evaluate(_IS_FILE_INPUT), self._timeout_ms / 1000
-            )
-        except (PlaywrightError, TimeoutError) as error:
-            log_browser_failure("browser_upload", error)
-            raise ApprovalTargetChangedError(TARGET_CHANGED) from error
-        if not is_input:
-            raise TargetNotActionableError(
-                f"ref {ref} is not a file input; click it with browser_act to open its file "
-                "chooser, then call browser_upload without a ref"
-            )
+        """Refuse unless ``handle`` is still a file input (see inputs.py)."""
+        await self._inputs.check_file_input(handle, ref)
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
-        """Release an element handle; a page already gone is not an error."""
-        with suppress(PlaywrightError):
-            await handle.dispose()
+        """Release an element handle (see inputs.py)."""
+        await self._inputs.dispose_handle(handle)
 
     async def chooser_frame(self, chooser: FileChooser) -> InputFrame:
-        """The frame holding the input that opened ``chooser`` (task 327).
-
-        A cross-origin iframe's input opens the same page-level chooser as
-        the top page's, and the iframe receives the file, so the frame is
-        Playwright's for the chooser's element, never page script (round 4).
-        """
-        try:
-            frame = await asyncio.wait_for(chooser.element.owner_frame(), self._timeout_ms / 1000)
-        except (PlaywrightError, TimeoutError) as error:
-            raise BrowserDriverError("the file chooser's frame is gone; open it again") from error
-        if frame is None:
-            raise BrowserDriverError("the file chooser's frame is gone; open it again")
-        return InputFrame(frame.url)
+        """The frame holding the input that opened ``chooser`` (see inputs.py)."""
+        return await self._inputs.chooser_frame(chooser)
 
     async def fill_file_input(self, handle: ElementHandle, files: list[FilePayload]) -> None:
-        """Give ``files`` straight to the captured file input; no chooser opens.
-
-        The handle is the one capture took and the recheck read and
-        checked (round 5): no ref is resolved after the gate, so an
-        iframe that navigated elsewhere cannot receive the file under
-        the same ref, and nothing but this upload, with its own timeout,
-        follows the live refusal. A gone document is target-changed,
-        with nothing uploaded. Buffers, never paths (see ``answer``).
-        """
-        try:
-            await handle.set_input_files(files, timeout=self._timeout_ms)
-        except (PlaywrightError, TimeoutError) as error:
-            log_browser_failure("browser_upload", error)
-            raise ApprovalTargetChangedError(TARGET_CHANGED) from error
+        """Give ``files`` straight to the captured file input (see inputs.py)."""
+        await self._inputs.fill_file_input(handle, files)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""

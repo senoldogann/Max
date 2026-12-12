@@ -10,13 +10,20 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from playwright.async_api import ElementHandle, FilePayload, Page
+from playwright.async_api import ElementHandle, Page
 
 from maxd.agent.tools.browser_files import BrowserFileTools
-from maxd.browser.driver.files import InputFrame, RunFiles
+from maxd.browser.driver.files import RunFiles
+from maxd.browser.driver.inputs import InputFrame
 from maxd.browser.driver.types import ElementRef
-from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService
+from support.browser_upload import (
+    NoDesktop,
+    approved_upload,
+    busy_on_frame_read,
+    navigate_inner_on_fill,
+    notes_file,
+)
 from support.browser_verify import (
     InnerSite,
     OuterSite,
@@ -28,32 +35,6 @@ from support.browser_verify import (
     wait_pending,
 )
 from support.policy_fixture import PolicyFixture
-
-
-class _NoDesktop:
-    """A desktop driver the browser-only tests never reach."""
-
-    def identify(self, app: str | None) -> str:
-        raise AssertionError("desktop not used")
-
-    def read(self, app: str | None) -> Snapshot:
-        raise AssertionError("desktop not used")
-
-    def focus(self, app: str) -> None:
-        raise AssertionError("desktop not used")
-
-    def restore_focus(self) -> str | None:
-        return None
-
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
-        raise AssertionError("desktop not used")
-
-
-def _notes(tmp_path: Path) -> Path:
-    notes = tmp_path / "Documents" / "notes.txt"
-    notes.parent.mkdir()
-    notes.write_text("owner's own notes")
-    return notes
 
 
 def _hold_frame_read(
@@ -107,7 +88,7 @@ def test_an_iframe_that_navigates_after_the_recheck_gets_no_file(
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
         files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
-        notes = _notes(tmp_path)
+        notes = notes_file(tmp_path)
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
@@ -118,23 +99,7 @@ def test_an_iframe_that_navigates_after_the_recheck_gets_no_file(
             # dd1c421e instead of showing the file delivered (round 5).
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
-            original_fill = RunFiles.fill_file_input
-
-            async def navigating_fill(
-                self: RunFiles, handle: ElementHandle, files: list[FilePayload]
-            ) -> None:
-                await page.evaluate(f"document.querySelector('iframe').src = '{evil_url}'")
-                async with asyncio.timeout(10):
-                    while True:
-                        evil = [frame for frame in page.frames if frame.url.endswith("/evil.html")]
-                        if evil and await evil[0].evaluate(
-                            "document.querySelector('input[type=file]') !== null"
-                        ):
-                            break
-                        await asyncio.sleep(0.05)
-                await original_fill(self, handle, files)
-
-            monkeypatch.setattr(RunFiles, "fill_file_input", navigating_fill)
+            navigate_inner_on_fill(monkeypatch, page, evil_url)
             asking = asyncio.create_task(
                 files.upload(
                     ask_risky, {"files": [str(notes)], "ref": ref(view, "button", "Attachment")}
@@ -170,7 +135,7 @@ def test_a_run_stopped_during_the_frame_read_uploads_nothing(
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
         files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
-        notes = _notes(tmp_path)
+        notes = notes_file(tmp_path)
         held, release = asyncio.Event(), asyncio.Event()
         _hold_frame_read(monkeypatch, held, release)
         try:
@@ -213,11 +178,11 @@ def test_the_owner_taking_control_during_the_frame_read_uploads_nothing(
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
-        desktop = DesktopService(_NoDesktop())
+        desktop = DesktopService(NoDesktop())
         tools = controlled_tools(
             service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
         )
-        notes = _notes(tmp_path)
+        notes = notes_file(tmp_path)
         held, release = asyncio.Event(), asyncio.Event()
         _hold_frame_read(monkeypatch, held, release)
         try:
@@ -238,7 +203,7 @@ def test_the_owner_taking_control_during_the_frame_read_uploads_nothing(
             service.owner_control.take_over(ask_risky.run_id, "phone")
             release.set()
             refused = await asyncio.wait_for(asking, 15)
-            assert refused.is_error and "owner took control" in refused.text, refused.text
+            assert refused.is_error and "run has ended" in refused.text, refused.text
             assert "nothing chosen" in await service.view(ask_risky.run_id).look()
         finally:
             release.set()
@@ -266,11 +231,11 @@ def test_the_owner_taking_control_during_a_busy_frame_uploads_nothing(
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
-        desktop = DesktopService(_NoDesktop())
+        desktop = DesktopService(NoDesktop())
         tools = controlled_tools(
             service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
         )
-        notes = _notes(tmp_path)
+        notes = notes_file(tmp_path)
         busy = asyncio.Event()
         try:
             ask_risky = fixture.run("ask_risky")
@@ -279,37 +244,20 @@ def test_the_owner_taking_control_during_a_busy_frame_uploads_nothing(
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
-            original_url = RunFiles.handle_frame_url
-
-            async def busy_url(self: RunFiles, handle: ElementHandle) -> str:
-                url = await original_url(self, handle)
-                inner = [frame for frame in page.frames if frame.url.endswith("/inner.html")]
-                assert inner
-                # The frame's main thread spins for 3 s starting now, so
-                # the next evaluate on it cannot answer until it ends.
-                await inner[0].evaluate(
-                    "setTimeout(() => { const end = Date.now() + 3000;"
-                    " while (Date.now() < end) {} }, 0)"
-                )
-                await asyncio.sleep(0.2)
-                busy.set()
-                return url
-
-            monkeypatch.setattr(RunFiles, "handle_frame_url", busy_url)
-            asking = asyncio.create_task(
+            busy_on_frame_read(monkeypatch, page, busy)
+            asking = await approved_upload(
+                fixture,
                 tools.call(
                     ask_risky,
                     "browser_upload",
                     {"files": [str(notes)], "ref": ref(view, "button", "Attachment")},
-                )
+                ),
             )
-            approval = await wait_pending(fixture)
-            assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
             await asyncio.wait_for(busy.wait(), 10)
             await asyncio.sleep(0.3)
             service.owner_control.take_over(ask_risky.run_id, "phone")
             refused = await asyncio.wait_for(asking, 15)
-            assert refused.is_error and "owner took control" in refused.text, refused.text
+            assert refused.is_error and "run has ended" in refused.text, refused.text
             assert "nothing chosen" in await service.view(ask_risky.run_id).look()
         finally:
             await desktop.close()
@@ -333,7 +281,7 @@ def test_a_sandboxed_http_iframe_shows_its_true_site(tmp_path: Path) -> None:
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
         files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
-        notes = _notes(tmp_path)
+        notes = notes_file(tmp_path)
         page = tmp_path / "sandboxed-http.html"
         page.write_text(
             "<!doctype html><title>Outer</title>"

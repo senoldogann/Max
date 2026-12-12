@@ -48,6 +48,23 @@ class ApprovalTargetChangedError(BrowserDriverError):
     code = "approval_target_changed"
 
 
+class UploadUnconfirmedError(BrowserDriverError):
+    """The upload step itself failed or timed out after the bytes may have left.
+
+    Distinct from target-changed (task 327 round 7): the page may
+    already hold the files, so the result must not say nothing was
+    uploaded. The message is the whole tool result.
+    """
+
+    code = "upload_unconfirmed"
+
+
+class BrowserClosedError(BrowserDriverError):
+    """The browser closed during the operation; the message is the whole result."""
+
+    code = "browser_closed"
+
+
 class SecretFieldError(BrowserDriverError):
     """The step would type into a password or one-time-code field."""
 
