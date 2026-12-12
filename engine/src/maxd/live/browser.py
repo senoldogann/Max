@@ -24,7 +24,7 @@ from playwright.async_api import CDPSession
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver import BrowserDriverError, ChromeSession
-from maxd.live.browser_cdp import NoPage, cdp_send, current_page_url, stop_step
+from maxd.live.browser_cdp import NoPage, cdp_call, cdp_send, stop_step
 from maxd.live.browser_stream import (
     BROWSER_UNAVAILABLE,
     JPEG_QUALITY,
@@ -88,9 +88,9 @@ class BrowserLiveHub:
         self._wanted = (0, 0)
         # No run has a page right now: watchers are told once, not per probe.
         self._no_page = False
-        # Whether the page the screencast shows is blank; None until the
-        # first URL probe answers. Frames are held while blank, and the
-        # watchers hear about every change.
+        # Whether the page the screencast shows is blank; None until
+        # capture start seeds it from the frame tree. Frames are held
+        # while blank, and the watchers hear about every change.
         self._blank: bool | None = None
 
     @property
@@ -180,8 +180,8 @@ class BrowserLiveHub:
         """Match capture to the wanted size and the watched run.
 
         Capture keeps running while the watched run has a page; a stale CDP
-        session is replaced in place; no page shows the idle state and is
-        probed again on the next tick, so a page that appears later is
+        session is replaced in place; no page shows the idle state and the
+        watchdog retries on the next tick, so a page that appears later is
         followed without a new watcher.
         """
         width, height = self._wanted
@@ -190,7 +190,6 @@ class BrowserLiveHub:
                 await self._restart_capture(
                     max(width, self._max_width), max(height, self._max_height)
                 )
-            await self._refresh_blank()
             return
         if self._capturing:
             await self._stop_capture()
@@ -223,7 +222,12 @@ class BrowserLiveHub:
             raise NoPage from error
         self._cdp = cdp
         cdp.on("Page.screencastFrame", self._on_screencast_frame)
+        cdp.on("Page.frameNavigated", self._on_frame_navigated)
         try:
+            # The Page domain must be enabled for frameNavigated events to
+            # arrive; the enable goes first so no navigation is missed.
+            await cdp_send(cdp, "Page.enable", {})
+            await self._seed_blank_state(cdp)
             await self._send_start(cdp, width, height)
         except BaseException:
             self._cdp = None
@@ -233,8 +237,31 @@ class BrowserLiveHub:
         self._capturing = True
         self._max_width = width
         self._max_height = height
-        await self._refresh_blank()
         self._ensure_watchdog()
+
+    async def _seed_blank_state(self, cdp: CDPSession) -> None:
+        """Seed the blank state once from the page capture starts on.
+
+        A fresh shared browser sits on about:blank until a run navigates
+        somewhere; without this seed a watcher joining before any
+        navigation gets white screencast frames instead of the idle state.
+        One Page.getFrameTree call, right after Page.enable and before
+        Page.startScreencast; if the call raises it raises like the other
+        capture-start CDP calls do. A result with no usable URL keeps the
+        last known state, like a navigation event with no URL does.
+        """
+        result = await cdp_call(cdp, "Page.getFrameTree", {})
+        if not isinstance(result, dict):
+            return
+        tree = cast(dict[str, object], result).get("frameTree")
+        if not isinstance(tree, dict):
+            return
+        frame = cast(dict[str, object], tree).get("frame")
+        if not isinstance(frame, dict):
+            return
+        url = cast(dict[str, object], frame).get("url")
+        if isinstance(url, str):
+            self._apply_page_url(url)
 
     def _ensure_watchdog(self) -> None:
         """One watchdog per hub, while anyone watches."""
@@ -311,28 +338,41 @@ class BrowserLiveHub:
                     await self._stop_capture()
                     return
 
-    async def _refresh_blank(self) -> None:
-        """Re-read the page URL and tell the watchers when blankness changes.
+    def _apply_page_url(self, url: str) -> None:
+        """Fold one page URL into the blank state and tell the watchers.
 
-        An unreadable URL keeps the last known state: a failed probe must
-        never flip idle on or off by itself. A watcher only hears about a
-        change into or out of idle; joining a blank browser is told at
-        subscribe time instead.
+        The one path both the capture-start seed and Page.frameNavigated
+        use: a change into or out of blank is announced, anything else
+        leaves the watchers alone.
         """
-        cdp = self._cdp
-        if cdp is None:
-            return
-        url = await current_page_url(cdp)
-        if url is None:
-            return
         blank = is_blank_page(url)
         if blank == self._blank:
             return
         was_blank = self._blank
         self._blank = blank
         if blank or was_blank:
-            for watcher in list(self._watchers):
-                watcher.offer_idle(blank)
+            self._announce_idle(blank)
+
+    def _on_frame_navigated(self, params: dict[str, object]) -> None:
+        """Follow the page out of (and into) the idle state on navigation.
+
+        The CDP session reports every main-frame navigation, so the
+        screencast learns the page left about:blank from the event
+        instead of polling its URL. A subframe's navigation is not the
+        page the screencast shows and is ignored; a watcher only hears
+        about a change into or out of idle, and joining a blank browser
+        is told at subscribe time instead.
+        """
+        frame = params.get("frame")
+        if not isinstance(frame, dict):
+            return
+        frame = cast(dict[str, object], frame)
+        if frame.get("parentId") is not None:
+            return
+        url = frame.get("url")
+        if not isinstance(url, str):
+            return
+        self._apply_page_url(url)
 
     def _on_screencast_frame(self, params: dict[str, object]) -> None:
         cdp = self._cdp
