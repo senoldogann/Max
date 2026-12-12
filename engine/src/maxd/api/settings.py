@@ -33,7 +33,8 @@ _LOCAL = Annotated[Device, Depends(require_local_device)]
 class RestartSignal:
     """Stops this engine so launchd starts it again with the saved settings."""
 
-    def __init__(self) -> None:
+    def __init__(self, begin_closing: Callable[[], None]) -> None:
+        self._begin_closing = begin_closing
         self._stop: Callable[[], None] | None = None
 
     def attach(self, stop: Callable[[], None]) -> None:
@@ -45,6 +46,11 @@ class RestartSignal:
             logger.warning("restart_requested_without_a_server")
             return
         logger.info("restart_requested")
+        # Close admission first: the server keeps accepting on kept-alive
+        # connections until its next tick, and a message admitted in that
+        # window would be cancelled by the restart the 409 guard was
+        # meant to keep it out of.
+        self._begin_closing()
         self._stop()
 
 

@@ -248,3 +248,29 @@ def test_put_refuses_while_a_run_is_active(tmp_path: Path) -> None:
 
     asyncio.run(check())
     assert json.loads(path.read_text(encoding="utf-8")) == {"version": 1, "apns_topic": "x"}
+
+
+def test_message_after_settings_restart_is_refused(tmp_path: Path) -> None:
+    """State machine audit (task 409), finding M92: after a settings PUT
+    without restart_now, a message arriving before the server stops was
+    accepted and then cancelled by the restart it should have been
+    protected from."""
+    app, auth = _app(tmp_path)
+    settings = cast(Settings, app.state.settings)
+    conversation = ConversationStore(settings.database_path).create_conversation(None)
+    calls = _restarts(app)
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            saved = await mac.put("/v1/settings", headers=auth, json={"apns_topic": "x"})
+            assert saved.status_code == 200
+            assert calls == [True]
+            refused = await mac.post(
+                f"/v1/conversations/{conversation.id}/messages",
+                headers=auth,
+                json={"text": "hello"},
+            )
+            assert refused.status_code == 503
+
+    asyncio.run(check())
+    assert RunStore(settings.database_path).list_runs(conversation.id) == []

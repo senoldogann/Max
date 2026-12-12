@@ -343,7 +343,7 @@ class RunLauncher:
         return run_id
 
     def _refuse_when_closing(self) -> None:
-        """Every run entry point starts nothing once close() has begun."""
+        """Every run entry point starts nothing once closing has begun."""
         if self._closing:
             raise EngineClosing
 
@@ -473,9 +473,19 @@ class RunLauncher:
             return None
         return started[0]
 
-    async def close(self) -> None:
+    def begin_closing(self) -> None:
+        """Refuse new work from now on; running work is untouched.
+
+        No message, memory tidy, text job or scheduled slot starts after
+        this, and no queue advance is retried. A settings restart calls it
+        before stopping the server, so nothing can slip in between the
+        restart decision and shutdown.
+        """
         self._closing = True
         self.advances.close()
+
+    async def close(self) -> None:
+        self.begin_closing()
         # A run being finalized is already cancelled once by its
         # finalization; cancelling it again could cut its cleanup short.
         # Wait for the finalization instead, so shutdown returns only
