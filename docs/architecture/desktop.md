@@ -14,23 +14,28 @@
   else the outermost group below the window, else the enclosing cell or column, else the whole view;
   a candidate context widens a level at a time, to the whole view at the top, while it or any of its
   ancestors below the outermost enclosing container (below the window when there is none) has a sibling
-  in the built view that acts beside data: a control, or a node holding controls and no data (a toolbar,
-  an "Actions" group, a cell of buttons; data is static text, a non-control's value or a typed value,
-  never a group's or control's own label). A sibling holding both data and controls is another item and
-  does not count, nor does a sibling row, whatever it holds. So pruned item grouping (unlabelled groups emit no line) cannot leave a Delete outside
-  the printed context, bare or wrapped, even a level or two above the changed data, and a table whose
+  in the built view that acts beside data: a control (an interactive role, or any element that supports
+  `AXPress`), or a node holding controls and no data (a toolbar, an "Actions" group, a cell of buttons;
+  data is static text, a non-control's value or a typed value, never a group's or control's own label).
+  A sibling holding both data and controls is taken for another item and does not count, nor does a
+  sibling row, whatever it holds, nor the one toolbar or tab group directly in the window. So a Delete
+  that pruned item grouping (unlabelled groups emit no line) leaves bare or in a wrapper of controls only
+  beside the changed data, even a level or two above it, is printed, and a table whose
   cells are its direct children prints whole when a cell of buttons sits beside the changed cell. When
   nothing encloses the changed line the context is the whole view, except for a focused text-entry
   control (text field, text area, combo box, search field), the typing case: with no other text-entry
   sibling it prints alone (a chat composer beside Send); among other fields it prints with the acting
   siblings between it and its neighbouring fields (a pruned to-do item's Delete, a form's Submit after
-  the last field). A focused checkbox or button gets no exception. Known limit: the rule stops at the
+  the last field). A focused checkbox or button gets no exception. Change detection compares values
+  unclipped; the refs actable after a diff are those it prints and those issued before whose element is
+  still there, and a diff never crosses runs or windows. Known limits: the rule stops at the
   outermost list, table or outline, so any control beside it (a toolbar's Delete, a bare Delete, a Send)
-  is carried over when a row inside changes; such a control acts on the selection or the window, and
-  the marker says the selection is not
-  shown — change detection compares values unclipped,
-  and the refs kept actable are those whose context did not change, so a control beside changed data
-  is never kept without the data it now acts on being shown; a diff never crosses runs or windows.
+  is carried over when a row inside changes; such a control is taken to act on the selection or the
+  window, and the marker says the selection is not shown; a one-item pruned list whose item toolbar is
+  the window's only toolbar is treated the same way. In three more shapes a changed item's control keeps
+  its ref and is not printed: a control wrapped together with a label, badge or shortcut text; a record
+  that spans two rows, and an expanded outline row whose detail row holds the control; a text field that
+  is one item's editor in a list whose other items are plain text. Task 396 withdraws such refs.
   The presentation rules are pure functions in
   `desktop/view/look.py`, the diff context rule in `desktop/view/context.py`. A search of the view exists in `desktop/view/render.py`, but no tool uses it yet.
 

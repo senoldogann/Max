@@ -18,6 +18,16 @@ _CONTAINER_ROLES: frozenset[str] = frozenset(
 _TEXT_ENTRY_ROLES: frozenset[str] = frozenset(
     {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
 )
+# The bars a window carries above its content: one of them, directly in the
+# window, acts on the window or its selection, not beside an item's data.
+_BAR_ROLES: frozenset[str] = frozenset({"AXToolbar", "AXTabGroup"})
+
+
+def is_control(node: ViewNode) -> bool:
+    """Whether a node can be acted on: an interactive role, or any element
+    that supports ``AXPress`` (a pressable cell or group), since the
+    desktop service acts on any issued ref whatever its role."""
+    return node.role in INTERACTIVE_ROLES or "AXPress" in node.actions
 
 
 def shows_data(node: ViewNode) -> bool:
@@ -41,8 +51,13 @@ class ViewIndex:
     group, a cell of buttons). A node that holds both data and controls
     is a unit of its own (another item, row or card): its controls act on
     its own data. A row is always a unit of its own, even one holding
-    only a button (a sidebar's Refresh row): the row is emitted, so no
-    pruning can put its button beside another row's data.
+    only a button (a sidebar's Refresh row), so a sidebar's action rows do
+    not widen a change in a neighbouring row. Known limit: a record that
+    spans two rows (its data in one, its Delete in the next, or an
+    expanded outline row's detail row) keeps that Delete issued and not
+    printed when the data changes (task 396). A single toolbar or tab
+    group directly in the window (or at the top of an untitled one) does
+    not act beside data either: it acts on the window or the selection.
     ``acting_children`` and ``children`` are indexed by parent + 1, so
     the top level has its own entry. Rescanning a subtree
     per changed line to ask what it held made the diff quadratic on a big
@@ -64,16 +79,19 @@ def index_of(nodes: tuple[ViewNode, ...]) -> ViewIndex:
         del stack[node.indent :]
         parents.append(stack[-1] if stack else -1)
         stack.append(at)
-    holds_control: list[bool] = [node.role in INTERACTIVE_ROLES for node in nodes]
+    holds_control: list[bool] = [is_control(node) for node in nodes]
     holds_data: list[bool] = [shows_data(node) for node in nodes]
     for at in range(len(nodes) - 1, -1, -1):
         parent: int = parents[at]
         if parent >= 0:
             holds_control[parent] = holds_control[parent] or holds_control[at]
             holds_data[parent] = holds_data[parent] or holds_data[at]
+    bar: int = _window_bar(nodes, parents)
     acting: tuple[bool, ...] = tuple(
-        node.role in INTERACTIVE_ROLES
-        or (holds_control[at] and not holds_data[at] and node.role != "AXRow")
+        at != bar
+        and (
+            is_control(node) or (holds_control[at] and not holds_data[at] and node.role != "AXRow")
+        )
         for at, node in enumerate(nodes)
     )
     acting_children: list[int] = [0] * (len(nodes) + 1)
@@ -87,6 +105,19 @@ def index_of(nodes: tuple[ViewNode, ...]) -> ViewIndex:
         acting_children=tuple(acting_children),
         children=tuple(tuple(each) for each in children),
     )
+
+
+def _window_bar(nodes: tuple[ViewNode, ...], parents: list[int]) -> int:
+    """The window's own toolbar or tab group: the only one whose parent is
+    the window (or the top level of an untitled window); -1 when there is
+    none or more than one. Twenty items' toolbars pruned up to the window
+    are not one bar; a one-item pruned list's toolbar is (a known limit)."""
+    bars: tuple[int, ...] = tuple(
+        at
+        for at, node in enumerate(nodes)
+        if node.role in _BAR_ROLES and (parents[at] == -1 or nodes[parents[at]].role == "AXWindow")
+    )
+    return bars[0] if len(bars) == 1 else -1
 
 
 def _chain(index: ViewIndex, at: int) -> tuple[int, ...]:

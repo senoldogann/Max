@@ -17,15 +17,21 @@ Dimensions:
 - where the item's Delete sits: a bare sibling of the data; inside a
   labelled group ("Actions"); inside an ``AXToolbar``; inside an unlabelled
   group; two wrappers deep (a labelled group > an unlabelled group > a
-  labelled group); in another cell of the row.
+  labelled group); in another cell of the row; a pressable ``AXCell``
+  named "Delete" (``AXPress``, a role outside ``INTERACTIVE_ROLES``) in a
+  labelled group ("Actions").
 - what changes in item 0: a static text; a text field focused in both
   looks; a text field that is not focused.
 
 Skipped: "in another cell of the row" for the list and scroll containers
 (their items have no rows or cells to put it in) and for the row-less
 table (its items are always two cells, so the placement is the same as a
-bare Delete in the second cell). 5 x 4 x 6 x 3 = 360 combinations, 36
-skipped, 324 run.
+bare Delete in the second cell). 5 x 4 x 7 x 3 = 420 combinations, 36
+skipped, 384 run.
+
+"Controls" here are what :func:`maxd.desktop.view.context.is_control`
+says: the desktop service acts on any issued ref whatever its role, so a
+pressable cell is checked like a button.
 """
 
 from dataclasses import dataclass
@@ -33,12 +39,20 @@ from dataclasses import dataclass
 import pytest
 
 from maxd.desktop.view import AxNode, DesktopView, Presentation, present
-from maxd.desktop.view.nodes import INTERACTIVE_ROLES
+from maxd.desktop.view.context import is_control
 from unit.desktop.test_look import view_of
 
 CONTAINERS: tuple[str, ...] = ("list", "table", "outline", "scroll", "cells")
 DATA_AT: tuple[str, ...] = ("bare", "labelled", "unlabelled", "deep")
-DELETE_AT: tuple[str, ...] = ("bare", "labelled", "toolbar", "unlabelled", "deep", "cell")
+DELETE_AT: tuple[str, ...] = (
+    "bare",
+    "labelled",
+    "toolbar",
+    "unlabelled",
+    "deep",
+    "cell",
+    "pressable",
+)
 CHANGES: tuple[str, ...] = ("text", "focused", "field")
 ITEMS: int = 20
 # Keys of item i are 1000 + 50 * i .. 1000 + 50 * i + 49.
@@ -47,7 +61,7 @@ _ITEM_KEYS: int = 50
 _SLACK_LINES: int = 3
 # How many of the run combinations print the whole view instead of a diff.
 # A ceiling, not a target: a rule that narrows more contexts may lower it.
-FULL_VIEW_CEILING: int = 170
+FULL_VIEW_CEILING: int = 204
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +117,9 @@ def _data_part(shape: Shape, index: int, base: int, first: str) -> AxNode:
 
 
 def _delete_part(shape: Shape, base: int) -> AxNode:
+    if shape.delete_at == "pressable":
+        cell = AxNode(role="AXCell", key=base + 10, title="Delete", actions=("AXPress",))
+        return AxNode(role="AXGroup", key=base + 11, description="Actions", children=(cell,))
     delete = AxNode(role="AXButton", key=base + 10, title="Delete")
     if shape.delete_at == "labelled":
         return AxNode(role="AXGroup", key=base + 11, description="Actions", children=(delete,))
@@ -188,7 +205,7 @@ def assert_item_zero_controls_shown(outcome: Outcome) -> None:
     controls: tuple[str, ...] = tuple(
         f"a{node.ref}"
         for node in outcome.view.nodes
-        if 1000 <= node.key < 1000 + _ITEM_KEYS and node.role in INTERACTIVE_ROLES
+        if 1000 <= node.key < 1000 + _ITEM_KEYS and is_control(node)
     )
     unshown: list[str] = [
         ref
@@ -218,5 +235,5 @@ def test_the_matrix_falls_back_to_a_full_view_no_more_than_counted() -> None:
     """A cost ceiling over the whole matrix: the rule keeps a diff where
     an item's controls can be told apart from its neighbours'."""
     full: int = sum(1 for shape in SHAPES if look_twice(shape).shown.kind != "diff")
-    assert len(SHAPES) == 324
+    assert len(SHAPES) == 384
     assert full <= FULL_VIEW_CEILING

@@ -12,29 +12,32 @@ carries the new length and tail, so two identical-looking lines never appear.
 
 A changed line also changes its context, which counts as changed as a whole and all its
 lines are printed. Lists and tables reuse item elements, so an item can come to show another
-item's data while its controls keep their refs; printing the whole context puts every
-control in it beside the data it now acts on, and a ref is carried over only when nothing in
-its context changed. The rule lives in :mod:`maxd.desktop.view.context`:
+item's data while its controls keep their refs; printing the whole context puts the
+controls in it beside the data they now act on. The refs actable after a diff are those it
+prints and those issued before whose element is still there. The rule lives in
+:mod:`maxd.desktop.view.context`:
 
 - The candidate context is the enclosing row when there is one; below a list, table,
   outline, grid or browser, the item just below that container (the container itself when
   the changed line sits directly in it); with no such container, the outermost group below
   the window; then the enclosing cell or column.
-- A node acts beside data when it is a control, or when it holds a control and no data at
-  any depth: a toolbar, an "Actions" group, a cell of buttons. Data is text the model reads
-  that names nothing actable: a static text, a non-control's value, a text-entry control's
-  typed value; a group's or a control's own label is not data. A node holding both data and
-  controls is a unit of its own (another item, row or card) and does not act beside data,
-  and so is a row, whatever it holds: its line is emitted, so pruning never merges it.
+- A control is an element with an interactive role or one that supports ``AXPress`` (a
+  pressable cell). A node acts beside data when it is a control, or when it holds a control
+  and no data at any depth: a toolbar, an "Actions" group, a cell of buttons. Data is a
+  static text, a non-control's value, or a text-entry control's typed value; a group's or a
+  control's own label is not data. A node holding both data and controls does not act
+  beside data (it is taken for another item, row or card), nor does a row, whatever it
+  holds, so a sidebar's action rows do not widen a change in the row next to them. The one
+  toolbar or tab group directly in the window does not act beside data either: it acts on
+  the window or the selection.
 - A candidate is accepted only when neither it nor any of its ancestors below the
   outermost enclosing container (below the window when there is none) has a sibling that
   acts beside data in the built view; otherwise the context widens one level at a time, to
   the whole view at the top. Unlabelled item groups emit no line, so what remains of an
-  item sits beside its Delete in the built view, bare or in an "Actions" group or a
-  toolbar, sometimes a level or two up; widening puts that Delete inside the printed
-  context instead of carrying it over unseen. A table whose cells are its direct children
-  (no rows) is covered the same way: a cell of buttons beside the changed cell widens the
-  context to the table.
+  item can sit beside its Delete in the built view, bare or in an "Actions" group or a
+  toolbar, sometimes a level or two up; widening then puts that Delete inside the printed
+  context. A table whose cells are its direct children (no rows) is covered the same way:
+  a cell of buttons beside the changed cell widens the context to the table.
 - When nothing encloses the changed line at all, the context is the whole view, except for
   a focused text-entry control (text field, text area, combo box, search field), the
   typing case. Its siblings are cut into units at each text-entry sibling. With no other
@@ -46,9 +49,16 @@ its context changed. The rule lives in :mod:`maxd.desktop.view.context`:
 
 Known limits. Above the outermost container the rule stops, so any control beside the
 outermost list, table or outline (a toolbar's Delete, a bare Delete, a Send) is carried
-over when a row inside changes; such a control acts on the selection or on the whole
-window, not on a row, and the diff's marker says the selection is not shown. A focused
-field's typing context looks only at the field's own siblings, not at its ancestors'.
+over when a row inside changes; such a control is taken to act on the selection or on the
+whole window, not on a row, and the diff's marker says the selection is not shown. The
+same holds for a one-item pruned list whose item toolbar ends up as the window's only
+toolbar. A focused field's typing context looks only at the field's own siblings, not at
+its ancestors'. In three more shapes a changed item's control keeps its ref and is not
+printed: a control wrapped together with a label, badge or shortcut text (the wrapper
+shows text, so it does not act beside data); a record that spans two rows, and an
+expanded outline row whose detail row holds the control (each row is a unit of its own);
+a text field that is one item's editor in a list whose other items are plain text (the
+field has no text-entry sibling, so it prints alone). Task 396 withdraws such refs.
 """
 
 from dataclasses import dataclass, replace
