@@ -26,6 +26,8 @@ REFUSED = (
     "::",
     "fe80::1",
     "fd12:3456::1",
+    "fec0::1",  # site-local, deprecated, still local; Python calls it global
+    "fec0:0:0:ffff::1",
     "ff02::1",
     # The same addresses written as IPv6: the IPv4 part decides.
     "::ffff:127.0.0.1",
@@ -126,6 +128,14 @@ def test_the_name_refusal_names_the_kind_of_name() -> None:
     assert host_name_problem("fe80::1%en0") == "carries a zone id"
     assert host_name_problem("example.com.") == "ends with a dot"
     assert host_name_problem("0x7f000001") == "is written as an address but is not one"
+
+
+def test_a_site_local_ipv6_address_is_refused() -> None:
+    """``fec0::/10`` is site-local, though Python reports it as global (round 4)."""
+    assert not is_public_address("fec0::1")
+    assert public_address_problem("fec0::1") == (
+        "is a site-local address, which stays on the local network"
+    )
 
 
 def test_the_tailnet_range_is_private() -> None:

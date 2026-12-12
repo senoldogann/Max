@@ -9,8 +9,12 @@ An address is judged after its spelling is undone: ``::ffff:127.0.0.1``,
 ``::127.0.0.1`` and ``64:ff9b::127.0.0.1`` carry an IPv4 address, and that
 address decides, so a mapped spelling of a loopback address cannot pass as
 a public IPv6 one. Loopback, RFC 1918, link-local (cloud metadata lives
-there), shared carrier-grade NAT, unique-local IPv6, multicast, reserved
-and the unspecified address are all refused.
+there), shared carrier-grade NAT, unique-local IPv6, site-local IPv6,
+multicast, reserved and the unspecified address are all refused.
+
+Site-local IPv6 (``fec0::/10``) is refused by its own rule: Python calls
+it global, though RFC 3879 deprecated the range and it stays on the local
+network.
 """
 
 import ipaddress
@@ -35,6 +39,8 @@ def _reason(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str:
     """Why a public fetch may not reach ``address``, in words the owner reads."""
     if address.is_loopback:
         return "is a loopback address, which names this Mac"
+    if isinstance(address, ipaddress.IPv6Address) and address.is_site_local:
+        return "is a site-local address, which stays on the local network"
     if isinstance(address, ipaddress.IPv4Address) and address in _CGNAT:
         return "is a shared carrier-grade NAT address, such as a tailnet"
     if address.is_link_local:
@@ -62,6 +68,8 @@ def public_address_problem(text: str) -> str | None:
     except ValueError:
         return "is not an IP address"
     if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.is_site_local:
+            return _reason(parsed)
         carried: ipaddress.IPv4Address | None = _carried_ipv4(parsed)
         if carried is not None:
             return None if carried.is_global and not carried.is_multicast else _reason(carried)

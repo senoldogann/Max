@@ -207,6 +207,17 @@ class PinnedAddressTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_host_header(target), "example.com")
         self.assertEqual(fetch_module._tls_name(target), {"sni_hostname": "example.com"})
 
+    async def test_a_lookup_answer_that_is_site_local_is_refused(self) -> None:
+        """A name that answers ``fec0::1`` is local, though Python calls it global (round 4)."""
+        calls: list[str] = []
+        lookup = _resolver({1: ("fec0::1",)}, calls)
+        with (
+            patch.object(fetch_module, "_lookup", lookup),
+            self.assertRaises(FetchError) as refused,
+        ):
+            await WebFetcher(frozenset(), _LIMITS)._approved("https://example.com/")
+        self.assertEqual(str(refused.exception), REFUSED_TEXT)
+
     async def test_a_private_answer_after_the_public_one_is_never_connected(self) -> None:
         calls: list[str] = []
         lookup = _resolver({1: (_PUBLIC,), 2: (_LOCAL,)}, calls)
