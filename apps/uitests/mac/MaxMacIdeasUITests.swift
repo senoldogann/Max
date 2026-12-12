@@ -15,25 +15,19 @@ import XCTest
 /// the titles and whys below in step with the fixture.
 final class MaxMacIdeasUITests: XCTestCase {
 
-    /// Turkish labels, each the `tr` value of a shipped string; the
-    /// English key is in the comment so a catalog rename is easy to trace.
-    private enum Label {
-        /// Sidebar ideas destination, "Ideas".
-        static let ideas = "Fikirler"
-        /// Sidebar feed destination, "Feed".
-        static let feed = "Akış"
-        /// Ideas toolbar text button, "New ideas".
-        static let newIdeas = "Yeni fikirler"
+    /// Identifiers of the controls these flows use (`MacIdeasScreen`,
+    /// `MacFeedScreen`); the sidebar rows go by `Destination` raw value.
+    private enum ID {
+        static let ideas = "ideas"
+        static let feed = "feed"
+        /// Ideas toolbar button, "New ideas".
+        static let newIdeas = "ideas-new"
         /// Idea row context menu item, "Hide".
-        static let hide = "Gizle"
-        /// Failure retry button, MaxKit "Try again".
-        static let tryAgain = "Tekrar dene"
-        /// Ideas empty state title, "No ideas yet".
-        static let ideasEmpty = "Henüz fikir yok"
-        /// Feed empty state title, "Nothing finished yet".
-        static let feedEmpty = "Henüz biten iş yok"
-        /// Feed empty state action, "Go to Schedules".
-        static let goToSchedules = "Zamanlamalara git"
+        static let hide = "idea-hide"
+        /// Ideas empty state, "No ideas yet".
+        static let ideasEmpty = "ideas-empty"
+        /// Feed empty state, "Nothing finished yet", with "Go to Schedules".
+        static let feedEmpty = "feed-empty"
     }
 
     /// Fixture idea titles and the words the flows look for.
@@ -54,7 +48,10 @@ final class MaxMacIdeasUITests: XCTestCase {
     }
 
     /// The full Ideas flow in one test, because the scripted turns and
-    /// the open-ideas state are sequential: a failing refresh shows the
+    /// the open-ideas state are sequential: the only idea a fresh maxd
+    /// offers is the built-in starter, and hiding it empties the list
+    /// (CI run 48937101004 found the test expecting an empty list while
+    /// the starter was shown); a failing refresh shows the
     /// error state with Try again; the next refresh shows the batch;
     /// hiding one idea from its context menu survives an app relaunch;
     /// clicking the chat idea opens Chat with its title and why in the
@@ -70,25 +67,28 @@ final class MaxMacIdeasUITests: XCTestCase {
         )
         E2EHarness.startNewChat(in: app)
 
-        openSidebarDestination(Label.ideas, in: app)
-        assertTextExists(Label.ideasEmpty, in: app)
+        E2EHarness.openSidebarDestination(ID.ideas, in: app)
+        // A fresh maxd offers only the built-in starter; hiding it, as the
+        // owner would, empties the list.
+        hide(E2EHarness.onlyStarterIdea(in: app), in: app)
+        E2EHarness.assertExists(ID.ideasEmpty, in: app)
 
-        // Failure path first, while the list is still empty: only then
-        // does the screen show the error state with Try again. Try again
-        // reloads the list; a new generation run is "Yeni fikirler".
-        activateButton(Label.newIdeas, in: app)
-        assertTextExists(Fixture.refreshError, in: app)
+        // Failure path first, while the list is still empty: the failed
+        // refresh shows as one line under the title with Try again. Try
+        // again reloads the list; a new generation run is "New ideas".
+        activateButton(ID.newIdeas, in: app)
+        E2EHarness.assertInlineError(Fixture.refreshError, in: app)
         XCTAssertTrue(
-            app.buttons[Label.tryAgain].waitForExistence(timeout: 15),
-            "error state has no '\(Label.tryAgain)' button"
+            app.buttons[E2EHarness.ID.inlineErrorAction].waitForExistence(timeout: 15),
+            "the refresh error has no Try again button"
         )
 
-        activateButton(Label.newIdeas, in: app)
+        activateButton(ID.newIdeas, in: app)
         for title in [Fixture.chatTitle, Fixture.scheduleTitle, Fixture.dismissedTitle] {
             assertTextExists(title, in: app)
         }
 
-        hideIdea(Fixture.dismissedTitle, in: app)
+        hide(E2EHarness.ideaRow(Fixture.dismissedTitle, in: app), in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
 
         // Relaunch against the same maxd: the dismissal was the engine's,
@@ -100,7 +100,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             "composer did not appear after relaunch"
         )
         E2EHarness.startNewChat(in: app)
-        openSidebarDestination(Label.ideas, in: app)
+        E2EHarness.openSidebarDestination(ID.ideas, in: app)
         assertTextExists(Fixture.chatTitle, in: app)
         assertTextExists(Fixture.scheduleTitle, in: app)
         XCTAssertFalse(
@@ -117,7 +117,7 @@ final class MaxMacIdeasUITests: XCTestCase {
     @MainActor
     private func assertTakingIdeasFillsTheComposer(in app: XCUIApplication) {
         // A click puts the idea in the composer and sends nothing.
-        E2EHarness.activate(ideaRow(Fixture.chatTitle, in: app))
+        E2EHarness.activate(E2EHarness.ideaRow(Fixture.chatTitle, in: app))
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
             "clicking the chat idea did not open Chat"
@@ -129,9 +129,9 @@ final class MaxMacIdeasUITests: XCTestCase {
         )
 
         // The taken idea is gone; a second idea joins the draft on a new line.
-        openSidebarDestination(Label.ideas, in: app)
+        E2EHarness.openSidebarDestination(ID.ideas, in: app)
         assertTextGone(Fixture.chatTitle, in: app)
-        E2EHarness.activate(ideaRow(Fixture.scheduleTitle, in: app))
+        E2EHarness.activate(E2EHarness.ideaRow(Fixture.scheduleTitle, in: app))
         assertComposerContains(Fixture.chatWhy + "\n" + Fixture.scheduleTitle, in: app)
     }
 
@@ -146,11 +146,15 @@ final class MaxMacIdeasUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        openSidebarDestination(Label.feed, in: app)
-        assertTextExists(Label.feedEmpty, in: app)
+        E2EHarness.openSidebarDestination(ID.feed, in: app)
+        let empty = E2EHarness.element(ID.feedEmpty, in: app)
         XCTAssertTrue(
-            app.buttons[Label.goToSchedules].waitForExistence(timeout: 15),
-            "Akış empty state '\(Label.goToSchedules)' did not appear"
+            empty.waitForExistence(timeout: 20),
+            "Feed showed no empty state. Accessibility tree:\n" + app.debugDescription
+        )
+        XCTAssertTrue(
+            empty.buttons[E2EHarness.ID.stateAction].waitForExistence(timeout: 15),
+            "Feed empty state has no Go to Schedules button"
         )
     }
 
@@ -166,22 +170,6 @@ final class MaxMacIdeasUITests: XCTestCase {
                 + "(run-ui-tests.sh runs that phase; see apps/uitests/README.md)."
         )
         return try E2EHarness.requireDataDirectory()
-    }
-
-    /// Clicks a sidebar destination by its Turkish title, as in
-    /// `MaxMacUITests`: the row surfaces as a cell wrapping a static text.
-    @MainActor
-    private func openSidebarDestination(_ title: String, in app: XCUIApplication) {
-        let cell = app.cells
-            .matching(NSPredicate(format: "label == %@", title))
-            .firstMatch
-        if cell.waitForExistence(timeout: 10) {
-            E2EHarness.activate(cell)
-            return
-        }
-        let text = app.staticTexts[title].firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: 5), "sidebar row '\(title)' not found")
-        E2EHarness.activate(text)
     }
 
     /// The first element whose label or value contains `text`. On macOS a
@@ -224,27 +212,21 @@ final class MaxMacIdeasUITests: XCTestCase {
     }
 
     @MainActor
-    private func activateButton(_ label: String, in app: XCUIApplication) {
-        let button = app.buttons[label].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 15), "button '\(label)' not found")
+    private func activateButton(_ identifier: String, in app: XCUIApplication) {
+        let button = app.buttons[identifier].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "button '\(identifier)' not found")
         E2EHarness.activate(button)
     }
 
-    /// The idea row titled `title`: one button labelled with the title and
-    /// the why.
+    /// Hides an idea through its row's context menu. The item is found by
+    /// its identifier: SwiftUI hands identifiers to in-window menu items on
+    /// macOS (the permission test's `Menu` items, CI on #188), unlike menu
+    /// bar commands.
     @MainActor
-    private func ideaRow(_ title: String, in app: XCUIApplication) -> XCUIElement {
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "idea row '\(title)' not found")
-        return row
-    }
-
-    /// Hides an idea through its row's context menu.
-    @MainActor
-    private func hideIdea(_ title: String, in app: XCUIApplication) {
-        ideaRow(title, in: app).rightClick()
-        let item = app.menuItems[Label.hide].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 10), "no '\(Label.hide)' menu item")
+    private func hide(_ row: XCUIElement, in app: XCUIApplication) {
+        row.rightClick()
+        let item = app.menuItems[ID.hide].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), "no '\(ID.hide)' menu item")
         item.click()
     }
 

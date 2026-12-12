@@ -135,6 +135,7 @@ def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
                 tidy_seconds=60,
                 text_job_seconds=60,
                 scheduled_concurrency=2,
+                advance_retry_seconds=(0.0, 0.0, 0.0),
             ),
             lambda: DUE,
             None,

@@ -158,7 +158,8 @@ def record_skipped_schedule(path: Path, due: DueSlot) -> bool:
     together, like ``enqueue``: the Activity feed derives its row
     from that run, so the owner sees the skip and why. False when
     the schedule moved on after the snapshot, so the next tick
-    offers the fresh one and the skip records then.
+    offers the fresh one and the skip records then. The run never ran, so on
+    purpose it writes no diagnostics ``run_finalized`` line.
     """
     stamp = datetime.now(UTC).isoformat()
     schedule = due.schedule

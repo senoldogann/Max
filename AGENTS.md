@@ -86,6 +86,10 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
 - MaxKit tests: `cd MaxKit && swift test`
 - Build the iOS app without signing:
   `xcodebuild -project Max.xcodeproj -scheme MaxIOS -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
+- Build the iOS app for a real iPhone without signing. Parts of MaxKit are compiled only for macOS and the
+  Simulator (`#if os(macOS) || targetEnvironment(simulator)`), so code can build for the Simulator and
+  still fail for a device:
+  `xcodebuild -project Max.xcodeproj -scheme MaxIOS -destination 'generic/platform=iOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
 - Build the Mac app without signing (this also builds MaxAgent, the C launcher in `agent/`, and embeds
   it at `Contents/Library/LoginItems/MaxAgent.app` with its LaunchAgent plist in
   `Contents/Library/LaunchAgents/`):
