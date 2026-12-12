@@ -25,6 +25,13 @@ slot order and start as running ones end. Chat, tidy and text-job runs do not
 count toward it and are never held back by it.
 """
 
+ADVANCE_RETRY_SECONDS = (0.25, 1.0, 5.0)
+"""Delays before each retry of a chat queue advance that failed on a store error.
+
+The advance runs on the event loop and a claim can already block it for the
+store's busy timeout, so a failed advance is retried later, never in a loop.
+"""
+
 _MINUTES: dict[RunKind, int] = {
     "chat": CHAT_RUN_LIMIT_MINUTES,
     "scheduled": SCHEDULED_RUN_LIMIT_MINUTES,
@@ -46,7 +53,9 @@ class RunLimits:
 
     ``RUN_LIMITS`` builds it from ``CHAT_RUN_LIMIT_MINUTES`` (30),
     ``SCHEDULED_RUN_LIMIT_MINUTES`` (30), ``TIDY_RUN_LIMIT_MINUTES`` (5),
-    ``TEXT_JOB_RUN_LIMIT_MINUTES`` (5) and ``SCHEDULED_RUN_CONCURRENCY`` (2).
+    ``TEXT_JOB_RUN_LIMIT_MINUTES`` (5), ``SCHEDULED_RUN_CONCURRENCY`` (2) and
+    ``ADVANCE_RETRY_SECONDS``, the delays before each retry of a chat queue
+    advance that failed on a store error.
     The limit counts from the run's start, approval waits included; a run
     past it is stopped like an owner Stop, ending with one ``timed_out``
     error event. Tests shrink the seconds; the message keeps the minutes.
@@ -57,6 +66,7 @@ class RunLimits:
     tidy_seconds: float
     text_job_seconds: float
     scheduled_concurrency: int
+    advance_retry_seconds: tuple[float, ...]
 
 
 RUN_LIMITS = RunLimits(
@@ -65,6 +75,7 @@ RUN_LIMITS = RunLimits(
     tidy_seconds=TIDY_RUN_LIMIT_MINUTES * 60,
     text_job_seconds=TEXT_JOB_RUN_LIMIT_MINUTES * 60,
     scheduled_concurrency=SCHEDULED_RUN_CONCURRENCY,
+    advance_retry_seconds=ADVANCE_RETRY_SECONDS,
 )
 
 

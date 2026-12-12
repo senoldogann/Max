@@ -8,6 +8,7 @@ from functools import partial
 
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.api.chat_advance import ChatAdvances
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -82,12 +83,14 @@ class RunLauncher:
         self._tabs = RunTabCloser(tabs)
         self._keep_awake = keep_awake
         self._shutdown_cancelled: set[asyncio.Task[None]] = set()
+        # The advances no client retries go through here (see chat_advance).
+        self.advances = ChatAdvances(self._advance, limits.advance_retry_seconds)
         self._stopper = RunStopper(
             settings.database_path,
             self._run_tasks.get,
             self._shutdown_cancelled.__contains__,
             self._tabs.close,
-            self._advance,
+            self.advances.advance,
             self._timed_out_schedule,
         )
         self._watchdogs = RunWatchdogs(limits, self._end)
@@ -120,7 +123,7 @@ class RunLauncher:
                 self._tabs.close(run.id)
                 self._scheduled.ended(run.id)
                 if not task.cancelled():
-                    self._advance(run.conversation_id)
+                    self.advances.advance(run.conversation_id)
             finally:
                 self._keep_awake.run_ended()
 
@@ -363,7 +366,7 @@ class RunLauncher:
     def resume_queue(self) -> None:
         if not self._paused():
             for chat in waiting_chats(self.settings.database_path):
-                self._advance(chat)
+                self.advances.advance(chat)
             self._scheduled.drain()
 
     def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
@@ -434,6 +437,7 @@ class RunLauncher:
 
     async def close(self) -> None:
         self._closing = True
+        self.advances.close()
         # A run being finalized is already cancelled once by its
         # finalization; cancelling it again could cut its cleanup short.
         # Wait for the finalization instead, so shutdown returns only
