@@ -12,10 +12,14 @@
   changed lines when that is clearly smaller than the whole view: a changed line prints its whole
   context — its enclosing row, else the item below the nearest list, table, outline, grid or browser,
   else the outermost group below the window, else the enclosing cell or column, else the whole view;
-  a candidate context with a control among its siblings in the built view widens a level at a time,
-  to the whole view at the top, so pruned item grouping (unlabelled groups emit no line) cannot
-  leave a Delete outside the printed context, and only a focused control, the typing case, is its
-  own context — change detection compares values unclipped,
+  a candidate context widens a level at a time, to the whole view at the top, while it or any of its
+  ancestors below the outermost enclosing container (below the window when there is none) has a control
+  among its siblings in the built view, so pruned item grouping (unlabelled groups emit no line) cannot
+  leave a Delete outside the printed context, even one a level or two above the changed data; only a
+  focused text-entry control (text field, text area, combo box, search field), the typing case, is its
+  own context, never a focused checkbox or button. One known limit: a toolbar's Delete beside a table
+  acts on the selection, so a changed row prints alone and the marker says the selection is not
+  shown — change detection compares values unclipped,
   and the refs kept actable are those whose context did not change, so a control beside changed data
   is never kept without the data it now acts on being shown; a diff never crosses runs or windows.
   The presentation rules are pure functions in

@@ -18,15 +18,24 @@ context changed. The candidate context is the enclosing row when there is one; b
 list, table, outline, grid or browser, the item just below that container (the container
 itself when the changed line sits directly in it); with no such container, the outermost
 group below the window; then the enclosing cell or column. A candidate is accepted only
-when none of its siblings in the built view is a control; otherwise the context widens
-one level at a time, to the whole view at the top. That sibling rule is what pruned
-grouping needs: an unlabelled item group emits no line, so what remains of the item sits
-beside its Delete in the built view, and widening puts the Delete inside the printed
-context instead of carrying it over unseen — whether the changed data is text, a control
-itself, or a group holding some other control (task 250 rounds 3 and 4). When nothing
-encloses the changed line at all, the context is the whole view, except that a focused
-control is its own context: typing into it is the change, beside whatever buttons the
-window also holds.
+when neither it nor any of its ancestors below the outermost enclosing container (below the
+window when there is none) has a control among its siblings in the built view; otherwise the
+context widens one level at a time, to the whole view at the top. That ancestor-sibling rule
+is what pruned grouping needs: an unlabelled item group emits no line, so what remains of
+the item sits beside its Delete in the built view, sometimes a level or two up (an order
+card's table of lines, a nested list, a labelled wrapper), and widening puts the Delete
+inside the printed context instead of carrying it over unseen — whether the changed data
+is text, a control itself, or a group holding some other control (task 250 rounds 3 to 5).
+Above the outermost container the rule stops, so a toolbar beside a table or a Send button
+beside a message list does not widen a row's diff. When nothing encloses the changed line
+at all, the context is the whole view, except that a focused text-entry control (text
+field, text area, combo box, search field) is its own context: typing into it is the
+change, beside whatever buttons the window also holds. A focused checkbox, button or row
+gets no such exception; a re-sorted list reuses it for another item.
+
+One known limit: a toolbar's Delete beside a table acts on the selection, not on a row,
+so a changed row prints alone and the toolbar stays actable unshown; the diff's marker
+says the selection is not shown.
 """
 
 from dataclasses import dataclass, replace
@@ -40,6 +49,11 @@ _MAX_DELTA_LINES: int = 80
 # context is the item, not the innermost group inside it.
 _CONTAINER_ROLES: frozenset[str] = frozenset(
     {"AXList", "AXTable", "AXOutline", "AXGrid", "AXBrowser"}
+)
+# The roles a focused control is typed into: the only controls that are
+# their own context when nothing encloses them.
+_TEXT_ENTRY_ROLES: frozenset[str] = frozenset(
+    {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
 )
 _TAIL_CHARS: int = 24
 
@@ -86,67 +100,102 @@ def _index(nodes: tuple[ViewNode, ...]) -> _Index:
     return _Index(parents=tuple(parents), control_children=tuple(control_children))
 
 
-def _candidate(nodes: tuple[ViewNode, ...], index: _Index, at: int) -> int | None:
-    """The first context a node offers, before the sibling rule widens
-    it: its enclosing row; below a list, table, outline, grid or
-    browser, the item just below that container (the container itself
-    when the node sits directly in it); else the outermost group below
-    the window — the window is skipped by its role, not by indent, so
-    an untitled window (pruned, its groups at indent 0) still finds
-    them; else the enclosing cell or column."""
+def _chain(index: _Index, at: int) -> tuple[int, ...]:
+    """A node and its emitted ancestors, outermost first."""
     chain: list[int] = []
     step: int = at
     while step != -1:
         chain.append(step)
         step = index.parents[step]
     chain.reverse()
-    row: int | None = next((each for each in reversed(chain) if nodes[each].role == "AXRow"), None)
+    return tuple(chain)
+
+
+def _candidate(nodes: tuple[ViewNode, ...], chain: tuple[int, ...]) -> int | None:
+    """The position in ``chain`` of the first context a node offers,
+    before the sibling rule widens it: its enclosing row; below a list,
+    table, outline, grid or browser, the item just below that container
+    (the container itself when the node sits directly in it); else the
+    outermost group below the window — the window is skipped by its
+    role, not by indent, so an untitled window (pruned, its groups at
+    indent 0) still finds them; else the enclosing cell or column."""
+    last: int = len(chain) - 1
+    row: int | None = next(
+        (pos for pos in range(last, -1, -1) if nodes[chain[pos]].role == "AXRow"), None
+    )
     if row is not None:
         return row
     container_at: int | None = next(
-        (
-            pos
-            for pos in range(len(chain) - 1, -1, -1)
-            if nodes[chain[pos]].role in _CONTAINER_ROLES
-        ),
+        (pos for pos in range(last, -1, -1) if nodes[chain[pos]].role in _CONTAINER_ROLES),
         None,
     )
     if container_at is not None:
-        return chain[min(container_at + 1, len(chain) - 1)]
-    group: int | None = next((each for each in chain if nodes[each].role == "AXGroup"), None)
+        return min(container_at + 1, last)
+    group: int | None = next(
+        (pos for pos in range(last + 1) if nodes[chain[pos]].role == "AXGroup"), None
+    )
     if group is not None:
         return group
     return next(
-        (each for each in reversed(chain) if nodes[each].role in {"AXCell", "AXColumn"}), None
+        (pos for pos in range(last, -1, -1) if nodes[chain[pos]].role in {"AXCell", "AXColumn"}),
+        None,
     )
+
+
+def _beside_control(nodes: tuple[ViewNode, ...], index: _Index, at: int) -> bool:
+    """Whether a node has a control among its siblings in the built view."""
+    own: int = 1 if nodes[at].role in INTERACTIVE_ROLES else 0
+    return index.control_children[index.parents[at] + 1] - own > 0
+
+
+def _widen(nodes: tuple[ViewNode, ...], index: _Index, chain: tuple[int, ...], pos: int) -> int:
+    """The accepted context for the candidate at ``chain[pos]``, as a
+    node index; -1 for the whole view. A position is accepted when no
+    node from it up to (not including) the outermost container above
+    it — up to the top when there is none — has a control among its
+    siblings; otherwise the next position up is tried. One pass over
+    the chain, so O(depth) per changed node."""
+    first_container: int = next(
+        (each for each in range(len(chain)) if nodes[chain[each]].role in _CONTAINER_ROLES),
+        len(chain),
+    )
+    # beside[p]: how many of chain[0..p-1] sit beside a control.
+    beside: list[int] = [0]
+    for node in chain:
+        beside.append(beside[-1] + (1 if _beside_control(nodes, index, node) else 0))
+    for each in range(pos, -1, -1):
+        start: int = first_container + 1 if each > first_container else 0
+        if beside[each + 1] - beside[start] == 0:
+            return chain[each]
+    return -1
 
 
 def _context(nodes: tuple[ViewNode, ...], index: _Index, at: int) -> int:
     """The index of the context a node sits in, printed whole when it
     changes; -1 for the whole view.
 
-    The candidate from :func:`_candidate`, widened one level at a time
-    while any of its siblings in the built view (the other children of
-    its emitted parent; at the top level, the other top-level nodes)
-    is a control: that control acts beside the changed data, so it
-    belongs inside the printed context, never carried over unseen.
-    At the top the context is the whole view (-1), so the diff falls
-    back to a full view. When nothing encloses the node at all, the
-    whole view too, unless the node is a focused control — typing
-    into it is the change the model must see, and that exception is
-    for the focused case only.
+    The candidate from :func:`_candidate`, accepted only when neither it
+    nor any of its ancestors below the outermost enclosing container
+    (below the window when there is none) has a control among its
+    siblings in the built view; otherwise it widens a level at a time
+    (:func:`_widen`). A control beside the candidate or beside one of
+    those ancestors acts on the item the changed data belongs to — an
+    order card's Delete beside its table of lines — so it belongs inside
+    the printed context, never carried over unseen. Above the outermost
+    container the items' own siblings no longer matter. At the top the
+    context is the whole view (-1), so the diff falls back to a full
+    view. When nothing encloses the node at all, the whole view too,
+    unless the node is a focused text-entry control — typing into it is
+    the change the model must see. A focused checkbox, button or row
+    gets no such exception: clicking one moves focus to it, and when
+    the list re-sorts under it the reused element shows another item.
     """
-    candidate: int | None = _candidate(nodes, index, at)
+    chain: tuple[int, ...] = _chain(index, at)
+    candidate: int | None = _candidate(nodes, chain)
     if candidate is None:
-        focused_control: bool = nodes[at].focused and nodes[at].role in INTERACTIVE_ROLES
-        return at if focused_control else -1
-    while candidate != -1:
-        parent: int = index.parents[candidate]
-        own: int = 1 if nodes[candidate].role in INTERACTIVE_ROLES else 0
-        if index.control_children[parent + 1] - own == 0:
-            return candidate
-        candidate = parent
-    return -1
+        typing: bool = nodes[at].focused and nodes[at].role in _TEXT_ENTRY_ROLES
+        return at if typing else -1
+    return _widen(nodes, index, chain, candidate)
 
 
 def subtree_range(nodes: tuple[ViewNode, ...], root: int) -> range:
