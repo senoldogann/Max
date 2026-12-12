@@ -113,6 +113,8 @@ class DesktopService:
         self._view: DesktopView | None = None
         self._refs = RefTable()
         self._issued: set[str] = set()
+        self._withdrawn: set[str] = set()
+        self._recover_withdrawn = False
         self._expandable: set[str] = set()
         # Region refs the model has been shown in a skeleton of the current
         # window. Kept apart from ``_expandable``: an act clears expandable
@@ -138,6 +140,8 @@ class DesktopService:
         self._snapshot = None
         self._view = None
         self._issued.clear()
+        self._withdrawn.clear()
+        self._recover_withdrawn = False
         self._expandable.clear()
         self._regions_shown.clear()
         self._base = None
@@ -181,6 +185,7 @@ class DesktopService:
         scripts that search the view never get a diff."""
         previous, previous_issued = self._base, frozenset(self._issued)
         previous_regions = frozenset(self._regions_shown)
+        withdrawn, recover = frozenset(self._withdrawn), self._recover_withdrawn
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
         limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
@@ -196,13 +201,21 @@ class DesktopService:
             and previous.pid == snapshot.pid
             and previous.root_key == snapshot.root.key
         )
+        diff_base = previous if same_window and not recover else None
         presentation = present(
             view,
-            previous.view if same_window and previous is not None else None,
-            previous.skeleton_presented if same_window and previous is not None else False,
+            diff_base.view if diff_base is not None else None,
+            diff_base.skeleton_presented if diff_base is not None else False,
             previous_issued if same_window else frozenset(),
             previous_regions if same_window else frozenset(),
         )
+        if same_window:
+            if presentation.kind == "diff" and not presentation.has_changes and withdrawn:
+                presentation = present(view, None, False, frozenset(), frozenset())
+            still_present = {f"a{node.ref}" for node in view.nodes}
+            self._withdrawn = (set(withdrawn | presentation.withdrawn) & still_present) - (
+                presentation.issued
+            )
         self._snapshot, self._view = snapshot, view
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
@@ -249,6 +262,7 @@ class DesktopService:
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
         self._regions_shown |= presentation.expandable
+        self._withdrawn.difference_update(presentation.issued)
         return self._fenced(snapshot.app, presentation, view.truncated)
 
     def resolve(self, step: Step) -> Target:
@@ -258,6 +272,8 @@ class DesktopService:
         if snapshot is None or view is None:
             raise DesktopError("Look at the app before using a desktop reference.")
         if step.ref not in self._issued:
+            if step.ref in self._withdrawn:
+                self._recover_withdrawn = True
             raise DesktopError("Look again and use a reference from the latest desktop view.")
         for node in view.nodes:
             if f"a{node.ref}" == step.ref:

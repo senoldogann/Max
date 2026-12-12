@@ -18,6 +18,7 @@ from maxd.desktop.view.nodes import (
     ViewLimits,
     ViewNode,
 )
+from maxd.desktop.view.scopes import ScopeSurvey
 
 _TEXT_ROLES: frozenset[str] = frozenset(
     {
@@ -95,6 +96,8 @@ class _Pending:
     depth: int
     indent: int
     strict: bool
+    parent: int | None
+    scope: int | None
 
 
 def clean(text: str) -> str:
@@ -139,6 +142,16 @@ def value_of(node: AxNode) -> str:
     return clean(node.value)
 
 
+def _value_only_counted(node: AxNode) -> bool:
+    # Same-size edits to hidden large content cannot be verified from its count.
+    return (
+        not node.secure()
+        and node.role in _TEXT_ROLES
+        and isinstance(node.value, str)
+        and len(node.value) > _LARGE_TEXT_CHARS
+    )
+
+
 def _emits(node: AxNode, label: str, value: str) -> bool:
     if node.role == "AXMenuItem" and not label:  # separators
         return False
@@ -157,6 +170,22 @@ def _outside(node: AxNode, strict: bool, limits: ViewLimits) -> bool:
     return limits.clip is not None and not node.frame.intersects(limits.clip)
 
 
+def _view_node(node: AxNode, ref: int, indent: int, label: str, value: str) -> ViewNode:
+    return ViewNode(
+        ref=ref,
+        key=node.key,
+        role=node.role or "AXUnknown",
+        subrole=node.subrole,
+        label=label,
+        value="" if value == label else value,
+        frame=node.frame,
+        enabled=node.enabled,
+        focused=node.focused,
+        indent=indent,
+        actions=node.actions,
+    )
+
+
 def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[DesktopView, RefTable]:
     """Walk ``root`` in reading order under ``limits``; return the view and the ref table.
 
@@ -169,22 +198,30 @@ def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[Deskto
     (``truncated``) and does not descend past ``max_depth``.
     """
     nodes: list[ViewNode] = []
-    seen: set[int] = set()
+    seen: dict[int, int | None] = {}
+    survey = ScopeSurvey()
     truncated: bool = False
     by_key: dict[int, int] = dict(refs.by_key)
     next_ref: int = refs.next_ref
-    stack: list[_Pending] = [_Pending(root, 0, 0, True)]
+    stack: list[_Pending] = [_Pending(root, 0, 0, True, None, None)]
     while stack:
         if len(nodes) >= limits.max_nodes:
             truncated = True
             break
         pending: _Pending = stack.pop()
         node: AxNode = pending.node
-        if node.key in seen or _outside(node, pending.strict, limits):
+        if node.key in seen:
+            survey.incomplete(seen[node.key])
+            survey.incomplete(pending.scope)
             continue
-        seen.add(node.key)
+        if _outside(node, pending.strict, limits):
+            continue
         label: str = label_of(node)
         value: str = value_of(node)
+        scope = survey.observe(node, pending.parent, pending.scope, label, value)
+        if _value_only_counted(node):
+            survey.incomplete(scope)
+        seen[node.key] = scope
         indent: int = pending.indent
         if _emits(node, label, value):
             ref: int | None = by_key.get(node.key)
@@ -192,27 +229,16 @@ def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[Deskto
                 ref = next_ref
                 by_key[node.key] = ref
                 next_ref += 1
-            nodes.append(
-                ViewNode(
-                    ref=ref,
-                    key=node.key,
-                    role=node.role or "AXUnknown",
-                    subrole=node.subrole,
-                    label=label,
-                    value="" if value == label else value,
-                    frame=node.frame,
-                    enabled=node.enabled,
-                    focused=node.focused,
-                    indent=indent,
-                    actions=node.actions,
-                )
-            )
+            survey.by_ref[ref] = scope
+            nodes.append(_view_node(node, ref, indent, label, value))
             indent += 1
         if pending.depth < limits.max_depth:
             strict: bool = pending.strict and node.role not in _FREE_ROLES
             stack.extend(
-                _Pending(child, pending.depth + 1, indent, strict)
+                _Pending(child, pending.depth + 1, indent, strict, node.key, scope)
                 for child in reversed(node.children)
             )
-    view = DesktopView(nodes=tuple(nodes), truncated=truncated, limits=limits)
+        elif node.children:
+            survey.incomplete(scope)
+    view = DesktopView(tuple(nodes), truncated, limits, survey.finish())
     return view, RefTable(by_key=MappingProxyType(by_key), next_ref=next_ref)

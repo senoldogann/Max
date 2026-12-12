@@ -35,4 +35,4 @@ def skeleton(view: DesktopView) -> DesktopView:
             continue
         acting: int = sum(1 for each in inside if each.role in INTERACTIVE_ROLES)
         regions.append(replace(node, holds=len(inside), acting=acting))
-    return DesktopView(nodes=tuple(regions), truncated=view.truncated, limits=view.limits)
+    return DesktopView(tuple(regions), view.truncated, view.limits, view.scopes)

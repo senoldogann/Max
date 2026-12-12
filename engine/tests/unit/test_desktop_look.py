@@ -21,6 +21,7 @@ class DenseDriver:
         self.applied: list[str] = []
         self.window_key_value = 514
         self.status = "Inbox"
+        self.first_message = "Sender 0"
         self.front = "test.editor"
         self.truncated = False
         self.flat = False
@@ -75,7 +76,11 @@ class DenseDriver:
                         "AXCell",
                         1001 + index * 10,
                         children=(
-                            AxNode("AXStaticText", 1002 + index * 10, value=f"Sender {index}"),
+                            AxNode(
+                                "AXStaticText",
+                                1002 + index * 10,
+                                value=self.first_message if index == 0 else f"Sender {index}",
+                            ),
                         ),
                     ),
                     AxNode(

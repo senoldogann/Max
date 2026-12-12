@@ -5,16 +5,15 @@ holds only controls, so it counted as acting beside the labelled sections
 next to it, and every change in a section widened to the whole view. The
 bar no longer counts when it is the only toolbar or tab group in the window.
 
-The ``test_known_limit_…`` tests pin shapes the rule does not cover yet:
-item 0's Delete keeps its ref and is not printed when item 0's data
-changes. They pass today by design and show today's exact result, so
-task 396 (withdraw every ref the diff does not print inside a changed
-list, table, outline, grid or scroll area) changes them on purpose.
+Task 396 withdraws the unprinted refs in the ``test_known_limit_…`` fixtures
+without increasing their diff sizes. The true window toolbar guard is unchanged.
+
 """
 
 import pytest
 
 from maxd.desktop.view import AxNode, Presentation, present
+from support.desktop_refs import assert_act_refused
 from unit.desktop.test_look import view_of
 
 _ITEMS: int = 20
@@ -50,14 +49,15 @@ def _look_twice(first: AxNode, second: AxNode) -> tuple[Presentation, str]:
     return shown, delete_ref
 
 
-def _assert_known_limit(shown: Presentation, delete_ref: str, lines: int) -> None:
-    """Today's exact result: a diff of ``lines`` lines that keeps item 0's
-    Delete issued and does not print it."""
+def _assert_withdrawn(trees: tuple[AxNode, AxNode], lines: int) -> None:
+    """Keep the original diff size; the unprinted Delete is no longer actable."""
+    shown, delete_ref = _look_twice(*trees)
     assert shown.kind == "diff"
     assert len(shown.text.splitlines()) == lines, shown.text
     assert "Invoice 99" in shown.text
-    assert delete_ref in shown.issued
+    assert delete_ref not in shown.issued
     assert f"[{delete_ref}]" not in shown.text
+    assert_act_refused(trees[0], trees[1], (delete_ref,))
 
 
 def _preferences(toggled: bool) -> AxNode:
@@ -144,9 +144,8 @@ def _labelled_actions(label: str) -> tuple[AxNode, AxNode]:
 def test_known_limit_a_control_wrapped_with_a_label_text(label: str) -> None:
     """A Delete wrapped together with a label, badge or shortcut text: the
     wrapper shows text, so it is not an acting sibling, and only the
-    changed text prints. Task 396 will withdraw the Delete's ref."""
-    shown, delete_ref = _look_twice(*_labelled_actions(label))
-    _assert_known_limit(shown, delete_ref, 2)
+    changed text prints. Task 396 withdraws the Delete's ref."""
+    _assert_withdrawn(_labelled_actions(label), 2)
 
 
 def _two_row_records(role: str, first: str) -> AxNode:
@@ -182,11 +181,10 @@ def _two_row_records(role: str, first: str) -> AxNode:
 def test_known_limit_a_record_that_spans_two_rows(role: str) -> None:
     """A record whose data is one row and whose Delete is the next row: a
     row is a unit of its own, so the changed row prints without its
-    record's second row. Task 396 will withdraw the Delete's ref."""
-    shown, delete_ref = _look_twice(
-        _two_row_records(role, "Invoice 0"), _two_row_records(role, "Invoice 99")
+    record's second row. Task 396 withdraws the Delete's ref."""
+    _assert_withdrawn(
+        (_two_row_records(role, "Invoice 0"), _two_row_records(role, "Invoice 99")), 4
     )
-    _assert_known_limit(shown, delete_ref, 4)
 
 
 def _expanded_outline(first: str) -> AxNode:
@@ -213,9 +211,8 @@ def _expanded_outline(first: str) -> AxNode:
 
 def test_known_limit_an_expanded_outline_row_whose_detail_row_holds_the_control() -> None:
     """Row 0 is expanded and its detail row holds Delete: the changed row
-    prints without the detail row. Task 396 will withdraw the Delete's ref."""
-    shown, delete_ref = _look_twice(_expanded_outline("Invoice 0"), _expanded_outline("Invoice 99"))
-    _assert_known_limit(shown, delete_ref, 5)
+    prints without the detail row. Task 396 withdraws the Delete's ref."""
+    _assert_withdrawn((_expanded_outline("Invoice 0"), _expanded_outline("Invoice 99")), 5)
 
 
 def _rename_in_place(first: str) -> AxNode:
@@ -240,5 +237,4 @@ def test_known_limit_a_field_editing_one_item_of_a_text_list() -> None:
     other items are plain text: with no other text-entry sibling it is a
     composer to the rule, and prints alone. Task 396 will withdraw the
     Delete's ref."""
-    shown, delete_ref = _look_twice(_rename_in_place("Invoice 0"), _rename_in_place("Invoice 99"))
-    _assert_known_limit(shown, delete_ref, 2)
+    _assert_withdrawn((_rename_in_place("Invoice 0"), _rename_in_place("Invoice 99")), 2)
