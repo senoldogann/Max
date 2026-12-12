@@ -181,7 +181,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   chat starts none of its waiting messages by itself: they wait until that run is stopped, the owner sends
   that chat another message (the oldest waiting message starts first) or maxd restarts. A queue advance that
   fails on a transient store error (locked, busy, I/O) is tried again after 1, 5 and 15 seconds, then logged
-  as `chat_advance_failed`.
+  as `chat_advance_failed`; the same schedule retries ending a claimed run whose start failed (logged as
+  `chat_failed_start_end_failed` with its run id when it still cannot be ended) and listing the waiting chats
+  when the queue resumes, and that resume drains the scheduled queue whatever its chat part did.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a

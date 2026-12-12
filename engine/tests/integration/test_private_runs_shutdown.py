@@ -24,7 +24,7 @@ from maxd.api.run_launch import EngineClosing, RunLauncher, RunToolAccess
 from maxd.api.text_job import TextJob
 from maxd.ideas.store import IdeaStore, Reservation
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
 from maxd.memory.files import MEMORY_BUDGET_BYTES
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
@@ -358,5 +358,36 @@ def test_a_refresh_refused_during_its_slot_write_leaves_the_day_as_it_was(
             assert _row_count(settings, "runs") == 0
         finally:
             await launcher.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_tidy_refused_during_shutdown_leaves_no_backup(tmp_path: Path) -> None:
+    """Task 471 item 3: the refusal comes before the backup is written."""
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
+        memory = "The owner likes tea.\n" * (MEMORY_BUDGET_BYTES // 20 + 1)
+        _ = (tmp_path / "MEMORY.md").write_text(memory, encoding="utf-8")
+        consolidation = MemoryConsolidation(
+            settings.data_dir, files, PolicyStore(settings.database_path), timedelta(hours=1)
+        )
+        access = RunToolAccess(
+            "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
+        )
+        consolidation.start_with(
+            lambda snapshot: launcher.consolidate(access, snapshot),
+            None,
+            launcher.refuse_when_closing,
+        )
+        await launcher.close()
+        consolidation.changed(len(memory.encode()))
+        backups = tmp_path / BACKUP_DIR_NAME
+        assert not backups.exists() or list(backups.iterdir()) == []
+        assert _row_count(settings, "runs") == 0
+        assert provider.prompts == []
 
     asyncio.run(scenario())
