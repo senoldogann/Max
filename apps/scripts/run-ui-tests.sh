@@ -26,8 +26,8 @@
 # simulator failed is reported as not run. The script ends with a summary
 # of all phases and fails unless every planned phase passed.
 #
-# Mac: chat, approvals 120/12, ideas, permissions, pairing, offline, live,
-# recover, stopped. iOS: chat, approvals 120/12, ideas, permissions, recover.
+# Mac: chat, approvals 120/30, ideas, permissions, pairing, offline, live,
+# recover, stopped. iOS: chat, approvals 120/30, ideas, permissions, recover.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)

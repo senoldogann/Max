@@ -97,7 +97,7 @@ final class MaxMacApprovalUITests: XCTestCase {
 
     /// Expire: nobody answers within the phase's 30 s approval timeout;
     /// the card's buttons go away and the run ends as denied. A long
-    /// window in this phase fails the test here, not a minute later.
+    /// window in this phase fails the test here and within a minute.
     @MainActor
     func testApprovalExpireEndsRunAsDenied() async throws {
         let app = try await launchAskRiskyChat()
@@ -249,8 +249,10 @@ final class MaxMacApprovalUITests: XCTestCase {
     /// How long the denied text may take once the card showed: the whole
     /// approval window, then room for a slow runner to draw the text. A
     /// by-hand run has no window to read and waits as long as the phase.
+    /// Never more than the phase's 30 s: a failed XCTAssert does not stop
+    /// an async test, so a mis-wired long window must not be waited out.
     private func expiryWait() -> TimeInterval {
-        (approvalWindow() ?? 30) + 25
+        min(approvalWindow() ?? 30, 30) + 25
     }
 
     /// The data directory, or a skip when this phase is not the test's.
