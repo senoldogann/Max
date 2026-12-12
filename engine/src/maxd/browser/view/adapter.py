@@ -15,7 +15,7 @@ import secrets
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from playwright.async_api import FileChooser
+from playwright.async_api import FileChooser, Page
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
@@ -178,6 +178,24 @@ class BrowserView:
         """A PNG of the run's current tab, saved in the run's folder; it never opens a tab."""
         files = self._session.files
         png = await self._session.on_page(self._run_id, files.screenshot)
+        return Screenshot(png, files.save_screenshot(self._run_id, png))
+
+    async def screenshot_masked(self, mask_refs: frozenset[str]) -> Screenshot:
+        """A PNG of the run's current tab with the secret fields covered (task 310).
+
+        The mask is built from the refs of the snapshot that just read
+        them, so a filled value never reaches the model through a
+        screenshot. The mask is required, never optional: an unmasked
+        shot is the plain :meth:`screenshot`, not a default.
+        """
+        files = self._session.files
+
+        async def take(page: Page) -> bytes:
+            return await files.screenshot_masked(
+                page, [page.locator(f"aria-ref={ref}") for ref in sorted(mask_refs)]
+            )
+
+        png = await self._session.on_page(self._run_id, take)
         return Screenshot(png, files.save_screenshot(self._run_id, png))
 
     def downloads_dir(self) -> Path:

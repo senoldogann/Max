@@ -7,10 +7,14 @@ from maxd.agent.tools.targets import classifier_target
 
 
 class FullAutoGate:
-    """Allows every action, so a test reaches the tool past the gate."""
+    """Allows every action, so a test reaches the tool past the gate.
+
+    The decision carries a live check that always passes, as the
+    real gate's does: a vault fill fails closed without one.
+    """
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        return GateDecision(True)
+        return GateDecision(True, live=lambda: True)
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         return False

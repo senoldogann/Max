@@ -51,6 +51,7 @@ class _FakeSession:
             viewport_height=800,
             scroll_x=0,
             scroll_y=0,
+            secret_refs=frozenset(),
         )
 
     async def act_checked(

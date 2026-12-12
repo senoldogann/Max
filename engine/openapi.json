@@ -470,6 +470,9 @@
                       "$ref": "#/components/schemas/ApprovalResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/VaultFillEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/StartedEvent"
                     }
                   ],
@@ -483,6 +486,7 @@
                       "error": "#/components/schemas/ErrorEvent",
                       "approval_requested": "#/components/schemas/ApprovalRequestedEvent",
                       "approval_resolved": "#/components/schemas/ApprovalResolvedEvent",
+                      "vault_fill": "#/components/schemas/VaultFillEvent",
                       "started": "#/components/schemas/StartedEvent"
                     }
                   },
@@ -4903,6 +4907,46 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VaultFillEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "vault_fill",
+            "title": "Type"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "field_role": {
+            "type": "string",
+            "title": "Field Role"
+          },
+          "length": {
+            "type": "integer",
+            "title": "Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "ref",
+          "kind",
+          "host",
+          "field_role",
+          "length"
+        ],
+        "title": "VaultFillEvent",
+        "description": "A saved password was filled into a field; the trail records the\nlength, never the value."
       },
       "VersionOut": {
         "properties": {

@@ -23,6 +23,8 @@ EXPECTED_TOOLS = {
     "browser_check",
     "browser_screenshot",
     "browser_upload",
+    "vault_list",
+    "fill_secret",
     "desktop_look",
     "desktop_act",
     "goal_list",

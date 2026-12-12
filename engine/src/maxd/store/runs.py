@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import cast
 
 from maxd.json_types import JsonObject
-from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
+from maxd.providers.base import Done, Error
 from maxd.providers.base import RunEvent as EventPayload
+from maxd.providers.events import event_from_dict, event_to_dict
 from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
 from maxd.store.conversation_text import search_keys

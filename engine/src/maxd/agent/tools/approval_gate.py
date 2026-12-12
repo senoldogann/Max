@@ -11,6 +11,7 @@ multi-step act.
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
@@ -18,11 +19,16 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.presentation import approval_presentation, presentation_json
+from maxd.approvals.presentation import (
+    ApprovalPresentation,
+    approval_presentation,
+    presentation_json,
+)
 from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalRequest
+from maxd.approvals.types import ApprovalRequest, ApprovalTitleArgs
 from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
     CATEGORIES,
@@ -46,6 +52,9 @@ _ENDED = "This run has ended. The action was not taken."
 def _tool_category(tool: str) -> CategoryId | None:
     """The tool's own category; goal tools have none, risk only."""
     if tool.startswith("browser_"):
+        return "web_browsing"
+    if tool == "fill_secret":
+        # A fill can sign in, so it is web browsing on the top-level host.
         return "web_browsing"
     if tool.startswith("desktop_"):
         return "desktop_control"
@@ -87,6 +96,43 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
 
 def _blocked_reason(category: CategoryId) -> str:
     return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
+
+
+def _redacted_presentation(
+    run: RunContext, presentation: ApprovalPresentation
+) -> ApprovalPresentation:
+    """The card with the run's filled secrets redacted from its title args and rows."""
+    redact = run.activity.redact
+    args = presentation.title_args
+    return replace(
+        presentation,
+        title_args=ApprovalTitleArgs(
+            site=redact(args.site),
+            app=redact(args.app),
+            control=redact(args.control),
+            goal=redact(args.goal),
+            file=redact(args.file),
+        ),
+        details=tuple(
+            replace(detail, value=redact(detail.value)) for detail in presentation.details
+        ),
+    )
+
+
+def _redacted_details(run: RunContext, details: JsonObject) -> JsonObject:
+    """``details`` with every string (and every string in a list) redacted
+    through the run's filled secrets."""
+    redacted: JsonObject = {}
+    for key, value in details.items():
+        if isinstance(value, str):
+            redacted[key] = run.activity.redact(value)
+        elif isinstance(value, list):
+            redacted[key] = [
+                run.activity.redact(item) if isinstance(item, str) else item for item in value
+            ]
+        else:
+            redacted[key] = value
+    return redacted
 
 
 class ApprovalGate:
@@ -187,9 +233,13 @@ class ApprovalGate:
         primary: CategoryId,
         live: Callable[[], bool],
     ) -> GateDecision:
-        details = target_details(target)
-        summary = approval_summary(primary, details)
-        presentation = approval_presentation(tool, primary, target)
+        # The summary and details are owner-facing, and the target can
+        # carry a filled secret (a page echo, a field name): redact them
+        # — and the card built from the same target — through the run's
+        # ledger before they reach a card or the trail.
+        details = _redacted_details(run, target_details(target))
+        summary = run.activity.redact(approval_summary(primary, details))
+        presentation = _redacted_presentation(run, approval_presentation(tool, primary, target))
         details["presentation"] = presentation_json(presentation)
         status = await self.broker.request(
             ApprovalRequest(

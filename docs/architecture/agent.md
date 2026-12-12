@@ -58,6 +58,22 @@
   at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
   values. The engine speaks one JSON object per invocation over stdin/stdout (see
   `engine/src/maxd/vault/protocol.py`); values never appear in argv or in any log line.
+  `vault_list` returns metadata for the current tab's top-level host only, and `fill_secret(ref, field)`
+  fills a saved password in an isolated world (`Page.createIsolatedWorld`, world `max-fill`) in the
+  element's own frame, which Python resolved and origin-checked first; the fill fails closed on any
+  setup failure, with no main-world fallback. The entry's metadata is read before the gate, so a
+  host mismatch refuses before the gate is asked, and the URL the gate judged travels into the fill
+  (a page that moved on refuses as changed). One check — owner control, then the gate's live check —
+  runs before the field is resolved and again immediately before the secret is sent, with no await
+  in between. The model never sees the value, its length or the account. A filled value and its
+  encoded forms (WHATWG form encoding, `quote_plus`, JSON-escaped, matched case-insensitively;
+  digits-only, spaced and dashed forms for card-like values only) are redacted out of every
+  model-bound string for the rest of the run — one run only, so a later run can see an echo left
+  behind, for example in a URL — password and card-field values are hidden in every page read,
+  `desktop_look` screenshots of the visible Max Chrome window are not masked after a fill (their
+  text is redacted, the image is not), maxd refuses to start with `DEBUG` containing `pw:`, a
+  non-empty `PWDEBUG` or `DEBUGP` present, and Playwright tracing is never enabled. Each fill writes one
+  `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
