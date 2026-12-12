@@ -45,6 +45,14 @@ public enum DrawerLayout {
         isDrawerOpen ? .isModal : []
     }
 
+    /// Whether the drawer's layer is out of the accessibility tree: always while the drawer is
+    /// closed. The layer spans the screen, because the live screen's corners are in it, and a
+    /// container left in the tree over the live screen answered the accessibility hit test for
+    /// every point of it: XCTest found no control of the live screen hittable (task 301).
+    public static func drawerLayerIsHidden(isDrawerOpen: Bool) -> Bool {
+        !isDrawerOpen
+    }
+
     /// The black scrim's opacity over the live screen. Light mode keeps the light dim; dark mode
     /// dims harder, because a light dim over the black chat leaves it at full brightness.
     public static func scrimOpacity(for colorScheme: ColorScheme) -> Double {

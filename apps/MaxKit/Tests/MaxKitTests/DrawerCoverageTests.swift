@@ -32,6 +32,13 @@ final class DrawerCoverageTests: XCTestCase {
         XCTAssertEqual(DrawerLayout.drawerLayerTraits(isDrawerOpen: false), [])
     }
 
+    /// The closed drawer's layer still spans the screen; left in the accessibility tree it covered
+    /// every control of the live screen for a hit test.
+    func testTheDrawerLayerLeavesTheAccessibilityTreeWhileTheDrawerIsClosed() {
+        XCTAssertTrue(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: false))
+        XCTAssertFalse(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: true))
+    }
+
     /// The scrim's close element covers the strip beside the drawer, never the whole screen.
     func testTheCloseTargetCoversOnlyTheStripBesideTheDrawer() {
         XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: 400), 64, accuracy: 0.01)
