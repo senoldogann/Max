@@ -10,7 +10,7 @@ import pytest
 from maxd.api.run_execute import persist_event
 from maxd.approvals.types import ApprovalRequest
 from maxd.providers.base import Error, RunEvent, TextDelta
-from maxd.store import ConversationStore, RunStore, db, search_backfill
+from maxd.store import ConversationStore, RunStore, db, migrations, search_backfill
 from maxd.store.approvals import ApprovalStore
 from maxd.store.run_queue import MessageRun, enqueue
 from maxd.store.run_wake import RunChangeWaiter, notify_run_changed
@@ -30,8 +30,8 @@ def test_migration_15_backfills_folded_search_and_indexes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
-    shipped = db.MIGRATIONS
-    monkeypatch.setattr(db, "MIGRATIONS", shipped[:14])
+    shipped = migrations.MIGRATIONS
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:14])
     # One row per batch, so the backfill crosses batch boundaries.
     monkeypatch.setattr(search_backfill, "_BATCH", 1)
     db.initialize_database(path)
@@ -48,7 +48,7 @@ def test_migration_15_backfills_folded_search_and_indexes(
             "INSERT INTO messages (id, conversation_id, role, text, created_at)"
             " VALUES ('m2', 'chat', 'assistant', 'Zebra', '2026-12-11')"
         )
-    monkeypatch.setattr(db, "MIGRATIONS", shipped)
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
 
     assert _version(path) == 19

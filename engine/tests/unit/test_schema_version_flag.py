@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from maxd.main import SCHEMA_VERSION_FLAG, main
-from maxd.store import db
+from maxd.store import migrations
 
 
 def test_the_flag_prints_the_migration_count_and_touches_no_data(
@@ -19,7 +19,7 @@ def test_the_flag_prints_the_migration_count_and_touches_no_data(
 
     main([SCHEMA_VERSION_FLAG])
 
-    assert capsys.readouterr().out == f"{len(db.MIGRATIONS)}\n"
+    assert capsys.readouterr().out == f"{len(migrations.MIGRATIONS)}\n"
     assert not data_dir.exists()
     assert not (tmp_path / "logs").exists()
 
@@ -34,5 +34,5 @@ def test_the_console_script_reads_the_flag_from_argv(
 
     main()
 
-    assert capsys.readouterr().out.strip() == str(len(db.MIGRATIONS))
+    assert capsys.readouterr().out.strip() == str(len(migrations.MIGRATIONS))
     assert not (tmp_path / "data").exists()
