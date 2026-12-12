@@ -51,7 +51,8 @@ def run_end_line(
 
     Every terminal write in the store calls this: a stopped, timed-out,
     crashed or recovered run has no start time in memory, and the row's own
-    ``created_at`` gives all of them the same measure.
+    ``created_at`` gives all of them the same measure, the one
+    :class:`~maxd.diagnostics.lines.RunFinalized` describes.
     """
     return run_finalized(run_id, event, _duration_between(created_at, finished_at))
 

@@ -116,6 +116,9 @@ class RunFinalized:
     run_id: RunID
     status: FinalStatus
     duration_ms: float
+    """From admission to the terminal write: it includes the time a message
+    waited in the queue and, for a run ended by recovery, the time the engine
+    was down; ``provider_call.duration_ms`` is the execution time."""
     code: ErrorCode | None
 
 
