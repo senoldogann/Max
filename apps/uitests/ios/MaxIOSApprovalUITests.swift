@@ -9,7 +9,7 @@ import XCTest
 /// Guarded by phase: these run only with `MAX_E2E_APPROVALS=1` -- allow
 /// and deny on a fresh maxd with a long window
 /// (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), expire on its own maxd with the
-/// short one (`12`), so a late card cannot race the expiry (task 114); in
+/// short one (`30`), so a late card cannot race the expiry (task 114); in
 /// the shared chat phase every test here skips. Offline is Mac-only. See
 /// `apps/uitests/README.md`.
 final class MaxIOSApprovalUITests: XCTestCase {
@@ -62,16 +62,16 @@ final class MaxIOSApprovalUITests: XCTestCase {
         )
     }
 
-    /// Expire: nobody answers within the phase's 12 s approval timeout;
+    /// Expire: nobody answers within the phase's 30 s approval timeout;
     /// the card's buttons go away and the run ends as denied. A long
-    /// window in this phase fails the test here, not 25 s later.
+    /// window in this phase fails the test here, not a minute later.
     @MainActor
     func testApprovalExpireEndsRunAsDenied() async throws {
         let app = try await launchAskRiskyChat()
         requireExpireWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        assertText(Self.deniedText, in: app, timeout: 25)
+        assertText(Self.deniedText, in: app, timeout: expiryWait())
         XCTAssertFalse(app.buttons[Card.allow].exists, "card still offers Allow after expiry")
         XCTAssertFalse(app.buttons[Card.deny].exists, "card still offers Deny after expiry")
     }
@@ -108,8 +108,15 @@ final class MaxIOSApprovalUITests: XCTestCase {
         XCTAssertLessThanOrEqual(
             window, 30,
             "the expire phase needs the short approval window, not \(window) s; "
-                + "run-ui-tests.sh sets 12 s"
+                + "run-ui-tests.sh sets 30 s"
         )
+    }
+
+    /// How long the denied text may take once the card showed: the whole
+    /// approval window, then room for a slow runner to draw the text. A
+    /// by-hand run has no window to read and waits as long as the phase.
+    private func expiryWait() -> TimeInterval {
+        (approvalWindow() ?? 30) + 25
     }
 
     /// The data directory, or a skip when this phase is not the test's.

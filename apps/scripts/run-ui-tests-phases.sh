@@ -96,9 +96,11 @@ mac_chat() {
 # card, so they get a long window: on a slow runner the card can appear
 # near the end of a short one and the click then lands after expiry (task
 # 114: the iOS allow click landed 13 s after the send, past the 12 s
-# window). Only the expire test runs with the short 12 s window, on a
-# fresh maxd, so a long window there fails its test instead of hiding an
-# expiry regression.
+# window the phase had then). Only the expire test runs with a short
+# window, on a fresh maxd, so a long window there fails its test instead
+# of hiding an expiry regression. That window is 30 s: the test must see
+# the card's buttons before they go, and on a slow runner the look for
+# them started 12.2 s after the send, which a 12 s window had lost.
 mac_approvals_act() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
@@ -285,7 +287,7 @@ run_mac_phases() {
   blocker=$(failed_step "$phase_results" mac-build)
   run_recorded_phase "$phase_results" "$blocker" mac-chat run_phase "$chat" mac_chat
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-act run_approvals 120 mac_approvals_act
-  run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 12 mac_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 30 mac_approvals_expire
   run_recorded_phase "$phase_results" "$blocker" mac-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
   run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
@@ -314,7 +316,7 @@ run_ios_phases() {
   [ -n "$blocker" ] || blocker=$(failed_step "$phase_results" ios-simulator-boot)
   run_recorded_phase "$phase_results" "$blocker" ios-chat run_phase "$chat" ios_chat
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-act run_approvals 120 ios_approvals_act
-  run_recorded_phase "$phase_results" "$blocker" ios-approvals-expire run_approvals 12 ios_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" ios-approvals-expire run_approvals 30 ios_approvals_expire
   run_recorded_phase "$phase_results" "$blocker" ios-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
   run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions

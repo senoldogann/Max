@@ -25,7 +25,7 @@ mutate engine state:
 2. The approvals fixture per platform (`MAX_E2E_APPROVALS=1`), in two
    windows: allow and deny with a long one
    (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), then the expire test alone with
-   the short `12`. A slow runner can show the card near the end of a short
+   the short `30`. A slow runner can show the card near the end of a short
    window, and the click then lands after expiry (task 114); the expire
    test keeps the short window, so a long one there fails it instead of
    hiding an expiry regression.
@@ -146,8 +146,8 @@ an empty one made through the API would never open (task 133):
 - `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
 - `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
 - `testApprovalExpireEndsRunAsDenied` — nobody answers within the phase's
-  12 s timeout; the card's buttons go away, denied text. This test runs
-  in its own phase (12 s), while allow and deny run with 120 s; the tests
+  30 s timeout; the card's buttons go away, denied text. This test runs
+  in its own phase (30 s), while allow and deny run with 120 s; the tests
   read `MAX_APPROVAL_TIMEOUT_SECONDS` (the phase's window) and fail fast
   when allow or deny got the short one, or expire the long one.
 - `testOfflineHistoryPrime` + `testOfflineHistoryIsReadOnly` — chat
