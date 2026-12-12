@@ -113,16 +113,19 @@ def test_desktop_key_down_and_looking_at_new_screens_is_progress() -> None:
     assert _kinds(steps) == ["ok"] * 16
 
 
-#: Two tools whose results carry no nonce. A browser or desktop view always
-#: carries one, so a cycle of identical results never forms for those tools.
-_NOTE = _call("memory_append", {"text": "Checked the schedules."})
-_LIST = _call("schedule_list", {})
+#: Two tools whose results are plain text and can repeat, with the texts
+#: they really return. A view, a list or a count differs on every call (see
+#: the progress module's docstring), so those never form such a cycle.
+_NOTED = _call("goal_update_progress", {"goal_id": "g1", "note": "Checked the page again."})
+_CHECK = _call("browser_check", {})
+_PROGRESS_TEXT = "Progress updated."
+_NO_CHECK_TEXT = "none: no human check is showing on this page."
 
 
 def test_two_calls_that_keep_returning_the_same_results_are_a_cycle() -> None:
     """Task 339 round-2 review: once neither result changes any more, the
     same two calls alternating are a cycle."""
-    steps = [(_NOTE, _ok("appended")), (_LIST, _ok("two schedules"))] * 3
+    steps = [(_NOTED, _ok(_PROGRESS_TEXT)), (_CHECK, _ok(_NO_CHECK_TEXT))] * 3
     assert _kinds(steps) == ["ok", "ok", "ok", "nudge", "ask", "stop"]
 
 
@@ -130,14 +133,14 @@ def test_a_changed_result_clears_the_cycle_until_it_settles() -> None:
     """Task 339 round-2 review: a result that changes clears the pattern;
     counting resumes only once both results repeat unchanged."""
     steps = [
-        (_NOTE, _ok("appended")),
-        (_LIST, _ok("one schedule")),
-        (_NOTE, _ok("appended")),
-        (_LIST, _ok("two schedules")),
-        (_NOTE, _ok("appended")),
-        (_LIST, _ok("two schedules")),
-        (_NOTE, _ok("appended")),
-        (_LIST, _ok("two schedules")),
+        (_NOTED, _ok(_PROGRESS_TEXT)),
+        (_CHECK, _ok("unreadable: the page could not be read, look at it.")),
+        (_NOTED, _ok(_PROGRESS_TEXT)),
+        (_CHECK, _ok(_NO_CHECK_TEXT)),
+        (_NOTED, _ok(_PROGRESS_TEXT)),
+        (_CHECK, _ok(_NO_CHECK_TEXT)),
+        (_NOTED, _ok(_PROGRESS_TEXT)),
+        (_CHECK, _ok(_NO_CHECK_TEXT)),
     ]
     assert _kinds(steps) == ["ok"] * 5 + ["nudge", "ask", "stop"]
 
