@@ -135,7 +135,7 @@ jobs:
       # artifact holds exactly the phases that need explaining (task 477).
       - name: Keep what a failed UI test phase wrote (Mac)
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-test-artifacts-mac
           path: ${{ runner.temp }}/max-ui-artifacts
@@ -179,7 +179,7 @@ jobs:
       # See the Mac job: only a failed phase leaves anything to upload.
       - name: Keep what a failed UI test phase wrote (iOS)
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-test-artifacts-ios
           path: ${{ runner.temp }}/max-ui-artifacts
