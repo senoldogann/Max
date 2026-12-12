@@ -83,6 +83,7 @@ final class DeletedChatMacOrderTests: DeletedChatTestCase {
         )
         successor.writeCache()
         await successor.cacheWrite?.value
+        XCTAssertEqual(try store.load()?.conversationID, "A", "the cache read back is not A's")
         XCTAssertEqual(
             try store.load()?.messages.contains { $0.text == post.text }, false,
             "the sent entry is cached as one of A's messages"

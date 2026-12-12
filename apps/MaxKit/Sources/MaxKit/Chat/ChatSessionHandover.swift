@@ -58,8 +58,9 @@ extension ChatSession {
     ///   nothing here will send or follow it. A post task that picked it
     ///   and has not run yet sends nothing. A post of it already sent finds
     ///   nothing to recover when it gets a 404, saves and offers nothing
-    ///   when it fails another way, and when maxd accepts it removes no
-    ///   other entry and keeps the message maxd accepted.
+    ///   when it fails another way, and when maxd accepts it, it removes no
+    ///   other entry; its bubble, already gone, comes back only with a
+    ///   reload of the chat, and nothing here follows its reply.
     /// - The notice the old session had not shown, unless the start set
     ///   its own for text the old session did not recover.
     public func finish(replacing handover: ChatSessionHandover) {
