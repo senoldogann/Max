@@ -20,7 +20,7 @@ final class ChatScrollTargetTests: XCTestCase {
         let old = chatScrollTail(collecting)
         let new = chatScrollTail(popped)
         XCTAssertNotEqual(old, new)
-        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true))
+        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true, ownerScrolling: false))
         XCTAssertFalse(chatScrollAnimatesTail(from: old, to: new))
     }
 
@@ -42,7 +42,7 @@ final class ChatScrollTargetTests: XCTestCase {
         XCTAssertEqual(chatTimelineRows(waiting).last?.id, .approval("one"))
         XCTAssertEqual(chatScrollTarget(waiting), .liveBrowserCard)
         XCTAssertTrue(
-            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: true)
+            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: true, ownerScrolling: false)
         )
     }
 
@@ -65,7 +65,7 @@ final class ChatScrollTargetTests: XCTestCase {
         XCTAssertEqual(chatScrollTarget(finished), .message(collecting.messages[1].id))
         let old = chatScrollTail(collecting)
         let new = chatScrollTail(finished)
-        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true))
+        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true, ownerScrolling: false))
         XCTAssertFalse(chatScrollAnimatesTail(from: old, to: new))
     }
 
@@ -83,9 +83,9 @@ final class ChatScrollTargetTests: XCTestCase {
             .toolCall(id: "go", name: "browser_navigate", argumentsJSON: nil), at: now, to: started
         )
 
-        XCTAssertTrue(chatScrollFollowsTail(from: chatScrollTail(idle), to: chatScrollTail(started), atBottom: false))
+        XCTAssertTrue(chatScrollFollowsTail(from: chatScrollTail(idle), to: chatScrollTail(started), atBottom: false, ownerScrolling: false))
         XCTAssertFalse(
-            chatScrollFollowsTail(from: chatScrollTail(started), to: chatScrollTail(browsing), atBottom: false)
+            chatScrollFollowsTail(from: chatScrollTail(started), to: chatScrollTail(browsing), atBottom: false, ownerScrolling: false)
         )
     }
 
@@ -98,10 +98,10 @@ final class ChatScrollTargetTests: XCTestCase {
         let waiting = requestingApproval(sendApproval, in: collecting)
 
         XCTAssertTrue(
-            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: false)
+            chatScrollFollowsTail(from: chatScrollTail(collecting), to: chatScrollTail(waiting), atBottom: false, ownerScrolling: false)
         )
         XCTAssertFalse(
-            chatScrollFollowsTail(from: chatScrollTail(waiting), to: chatScrollTail(waiting), atBottom: false)
+            chatScrollFollowsTail(from: chatScrollTail(waiting), to: chatScrollTail(waiting), atBottom: false, ownerScrolling: false)
         )
     }
 
