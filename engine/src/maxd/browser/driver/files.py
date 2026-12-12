@@ -32,7 +32,12 @@ from maxd.browser.driver.files_logic import (
     unique_name,
 )
 from maxd.browser.driver.inputs import FileInputs, InputFrame
-from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
+from maxd.browser.driver.types import (
+    BrowserConfig,
+    BrowserDriverError,
+    ElementRef,
+    UploadRefusal,
+)
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -142,7 +147,12 @@ class RunFiles:
         return self._choosers.get(run_id)
 
     async def answer(
-        self, run_id: str, chooser: FileChooser, files: list[FilePayload], page: Page
+        self,
+        run_id: str,
+        chooser: FileChooser,
+        files: list[FilePayload],
+        page: Page,
+        refusal: UploadRefusal,
     ) -> None:
         """Give ``files`` to the chooser, if still the run's and on its current tab.
 
@@ -152,7 +162,7 @@ class RunFiles:
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
         del self._choosers[run_id]
-        await self._inputs.answer_chooser(chooser, files)
+        await self._inputs.answer_chooser(chooser, files, refusal)
 
     async def screenshot(self, page: Page) -> bytes:
         """A PNG of the page's viewport, as the owner would see the tab."""
@@ -209,9 +219,9 @@ class RunFiles:
         """The URL of ``handle``'s frame now (see inputs.py)."""
         return await self._inputs.handle_frame_url(handle)
 
-    async def check_file_input(self, handle: ElementHandle, ref: str) -> None:
-        """Refuse unless ``handle`` is still a file input (see inputs.py)."""
-        await self._inputs.check_file_input(handle, ref)
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
+        """Refuse unless ``handle`` is a file input; return its ``multiple``."""
+        return await self._inputs.check_file_input(handle, ref)
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
         """Release an element handle (see inputs.py)."""
@@ -221,9 +231,11 @@ class RunFiles:
         """The frame holding the input that opened ``chooser`` (see inputs.py)."""
         return await self._inputs.chooser_frame(chooser)
 
-    async def fill_file_input(self, handle: ElementHandle, files: list[FilePayload]) -> None:
+    async def fill_file_input(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
         """Give ``files`` straight to the captured file input (see inputs.py)."""
-        await self._inputs.fill_file_input(handle, files)
+        await self._inputs.fill_file_input(handle, files, refusal)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""

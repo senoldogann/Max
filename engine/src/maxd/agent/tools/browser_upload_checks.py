@@ -22,6 +22,7 @@ from maxd.browser.driver import (
     BrowserDriverError,
     ElementRef,
     StaleRefError,
+    TargetNotActionableError,
 )
 from maxd.browser.driver.inputs import InputFrame
 from maxd.browser.service import BrowserService
@@ -61,6 +62,47 @@ class UploadStart:
     frame: InputFrame
     #: ``site_origin(frame.url)``, computed in Python: the Site row.
     origin: str
+    #: Whether the input takes several files, read at capture (the
+    #: ref's live ``multiple``, the chooser's ``is_multiple()``), so
+    #: several files to a one-file input are refused before the
+    #: approval card, not after it (round 8).
+    multiple: bool
+
+
+def single_file_refusal(count: int) -> str:
+    """Several files to a one-file input, refused before anything is sent.
+
+    Playwright raises that error before setting anything, so letting
+    it reach the fill read as "the page may already have the files"
+    and hid the real reason (round 8).
+    """
+    return (
+        f"You gave {count} files, but this input takes one file. "
+        "Call browser_upload with one file at a time, or choose an input "
+        "that takes several files."
+    )
+
+
+async def _ref_multiple(view: BrowserView, frame: InputFrame, ref: str) -> bool | ToolResult:
+    """The captured ref's ``multiple``, or why the upload cannot start.
+
+    The file-input check runs at capture too (round 8): it reports
+    ``multiple`` for the before-the-card count refusal, and a ref
+    that is not a file input is refused before the owner is asked,
+    not after. A refusal here releases the captured handle.
+    """
+    if frame.handle is None:
+        return True
+    try:
+        return await view.check_file_input(frame.handle, ref)
+    except BrowserClosedError as error:
+        result = ToolResult(str(error), True)
+    except TargetNotActionableError as error:
+        result = ToolResult(str(error), True)
+    except BrowserDriverError:
+        result = ToolResult("The browser could not read this page; look again.", True)
+    await view.dispose_handle(frame.handle)
+    return result
 
 
 async def capture(
@@ -80,10 +122,17 @@ async def capture(
                 frame = await view.input_frame(ref, element)
             except StaleRefError:
                 return ToolResult(NOT_ISSUED, True)
+            except BrowserClosedError as error:
+                return ToolResult(str(error), True)
             except BrowserDriverError as error:
                 return ToolResult(f"The browser could not read this page: {error}.", True)
+            checked = await _ref_multiple(view, frame, ref)
+            if isinstance(checked, ToolResult):
+                return checked
+            multiple = checked
         elif chooser is not None:
             top_url = chooser.page.url
+            multiple = chooser.is_multiple()
             try:
                 frame = await view.chooser_frame(chooser)
             except BrowserClosedError as error:
@@ -104,32 +153,33 @@ async def capture(
         if frame.handle is not None:
             await view.dispose_handle(frame.handle)
         return ToolResult(_NO_SITE, True)
-    return UploadStart(epoch, chooser, downloads, top_url, element, ref, frame, origin)
+    return UploadStart(epoch, chooser, downloads, top_url, element, ref, frame, origin, multiple)
 
 
 async def recheck(
-    view: BrowserView, start: UploadStart, decision: GateDecision
+    view: BrowserView, start: UploadStart, decision: GateDecision, count: int
 ) -> ToolResult | None:
     """The post-decision checks, under the same lock hold as the upload.
 
     The page may have navigated while the gate waited or the files
     were read: the top page must still be the one the decision saw,
-    and the frame holding the input (the captured handle, or the
-    chooser's element) must still be the frame on the card, by URL.
-    Anything else is the target-changed result, and nothing is
-    uploaded yet: the fill's own failure shapes (unconfirmed, closed)
-    are the driver's, after this returns. The file-input check is
-    here too, bounded, not in the fill: evaluate has no timeout, so
-    a busy frame could hold it past a take-over and still deliver
-    (round 5). The decision's live refusal (the owner took control,
-    the run was stopped) is read last, after every await, so nothing
-    is awaited between it and the upload except the upload itself,
-    whose every wait is bounded (round 7).
+    and the frame holding the input must still be the frame on the
+    card, by URL. Anything else is target-changed, and nothing is
+    uploaded yet. The bounded file-input check is here too, not in
+    the fill (round 5), on the chooser's element as well as the
+    ref's handle, and ``count`` is judged against the live
+    ``multiple`` again (round 8): Playwright raises those errors
+    before setting anything, and the fill would call them
+    unconfirmed. The live refusal is read last, after every await;
+    the only await after it is the fill's bounded ``owner_frame``
+    step, after which the fill reads it again (round 8).
     """
     if view.epoch != start.epoch or (start.element is None and view.chooser() is not start.chooser):
         return changed()
     try:
         current = await view.current_url()
+    except BrowserClosedError as error:
+        return ToolResult(str(error), True)
     except BrowserDriverError:
         return changed()
     if current != start.top_url:
@@ -147,15 +197,20 @@ async def recheck(
         return changed()
     if frame_url != start.frame.url:
         return changed()
-    if start.frame.handle is not None and start.ref is not None:
+    handle = start.frame.handle
+    if handle is None and start.chooser is not None:
+        handle = start.chooser.element
+    if handle is not None:
         try:
-            await view.check_file_input(start.frame.handle, start.ref)
+            multiple = await view.check_file_input(handle, start.ref)
         except BrowserClosedError as error:
             return ToolResult(str(error), True)
         except ApprovalTargetChangedError:
             return changed()
         except BrowserDriverError as error:
             return ToolResult(f"The browser could not give the page the files: {error}.", True)
+        if count > 1 and not multiple:
+            return ToolResult(single_file_refusal(count), True)
     if denied := decision.refusal("Max did not allow this upload."):
         return ToolResult(denied, True)
     return None

@@ -21,11 +21,17 @@ from maxd.browser.driver.types import (
     ElementRef,
     StaleRefError,
     TargetNotActionableError,
+    UploadRefusal,
+    UploadRefusedError,
     UploadUnconfirmedError,
 )
 from maxd.browser.failures import closed_hint, is_closed, log_browser_failure
 
-_IS_FILE_INPUT = "(node) => node instanceof HTMLInputElement && node.type === 'file'"
+#: ``multiple`` for a file input, ``null`` for anything else (round 8:
+#: the count check needs the one fact, read in the same evaluate).
+_FILE_INPUT_MULTIPLE = (
+    "(node) => node instanceof HTMLInputElement && node.type === 'file' ? node.multiple : null"
+)
 _UNCONFIRMED = (
     "The browser did not confirm the upload; the page may already have the "
     "files. Look at the page before trying again."
@@ -85,11 +91,19 @@ class FileInputs:
         except StaleRefError:
             raise
         except (PlaywrightError, TimeoutError) as error:
+            # A browser that closed during capture is the closed
+            # result with its hint, not "could not be read" (round 8).
+            reason = log_browser_failure("browser_upload", error)
+            if is_closed(reason):
+                raise _closed(reason) from error
             raise BrowserDriverError(f"ref {ref} could not be read; look again") from error
         try:
             frame = await handle.owner_frame()
         except (PlaywrightError, TimeoutError) as error:
             await self.dispose_handle(handle)
+            reason = log_browser_failure("browser_upload", error)
+            if is_closed(reason):
+                raise _closed(reason) from error
             raise BrowserDriverError(f"ref {ref} has no page URL; look again") from error
         if frame is None:
             await self.dispose_handle(handle)
@@ -109,25 +123,39 @@ class FileInputs:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
         return frame.url
 
-    async def check_file_input(self, handle: ElementHandle, ref: str) -> None:
-        """Refuse unless ``handle`` is still a file input (task 327 round 5).
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
+        """Refuse unless ``handle`` is still a file input; return its ``multiple``.
 
-        Run in the recheck, before the live refusal: evaluate has no
-        timeout, so a busy frame could hold it past a take-over and the
-        fill would still deliver. Bounded like ``handle_frame_url``.
+        Run at capture (so several files to a one-file input are
+        refused before the approval card, round 8) and again in the
+        recheck, before the live refusal: evaluate has no timeout, so
+        a busy frame could hold it past a take-over and the fill would
+        still deliver. Bounded like ``handle_frame_url``. ``ref`` is
+        ``None`` on the chooser path, whose element is checked live in
+        the recheck too: Playwright raises "Non-multiple file input
+        can only accept single file" and "Node is not an
+        HTMLInputElement" before anything is set, and those errors
+        must not read as "the page may already have the files".
         """
         try:
-            is_input = await asyncio.wait_for(handle.evaluate(_IS_FILE_INPUT), self._timeout_s)
+            multiple = await asyncio.wait_for(
+                handle.evaluate(_FILE_INPUT_MULTIPLE), self._timeout_s
+            )
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
                 raise _closed(reason) from error
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
-        if not is_input:
+        if not isinstance(multiple, bool):
+            if ref is None:
+                raise TargetNotActionableError(
+                    "the file chooser's input is not a file input any more; open it again"
+                )
             raise TargetNotActionableError(
                 f"ref {ref} is not a file input; click it with browser_act to open its file "
                 "chooser, then call browser_upload without a ref"
             )
+        return multiple
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
         """Release an element handle; a page already gone is not an error."""
@@ -152,7 +180,9 @@ class FileInputs:
             raise BrowserDriverError("the file chooser's frame is gone; open it again")
         return InputFrame(frame.url)
 
-    async def fill_file_input(self, handle: ElementHandle, files: list[FilePayload]) -> None:
+    async def fill_file_input(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
         """Give ``files`` straight to the captured file input; no chooser opens.
 
         The handle is the one capture took and the recheck read and
@@ -163,13 +193,22 @@ class FileInputs:
         check held the fill past a take-over and still delivered.
         ``owner_frame`` is awaited here under ``wait_for`` first; a
         failure or timeout there is target-changed and nothing was
-        sent. The fill itself is then bounded whole; a failure or
-        timeout from that step is unconfirmed, because
-        ``setInputFiles`` may already have set the files and only its
-        ``change`` dispatch is still running. Buffers, never paths.
+        sent. The live ``refusal`` is read again between the steps
+        (round 8): a frame busy for less than the bound answered
+        inside it, and a take-over during that wait still delivered.
+        The fill itself is then bounded whole; a failure or timeout
+        from that step is unconfirmed, because ``setInputFiles`` may
+        already have set the files and only its ``change`` dispatch
+        is still running. The rule that is really met: after the last
+        refusal check a file can still land within one bounded step
+        (the fill's own inner frame wait is page-holdable too), and
+        the result is then never a plain success — a take-over during
+        that step puts its note on the result. Buffers, never paths.
         """
         if await self._owner_frame(handle) is None:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
+        if denied := refusal():
+            raise UploadRefusedError(denied)
         try:
             await asyncio.wait_for(
                 handle.set_input_files(files, timeout=self._timeout_ms), self._timeout_s
@@ -180,17 +219,25 @@ class FileInputs:
                 raise _closed(reason) from error
             raise UploadUnconfirmedError(_UNCONFIRMED) from error
 
-    async def answer_chooser(self, chooser: FileChooser, files: list[FilePayload]) -> None:
+    async def answer_chooser(
+        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
         """Give ``files`` to ``chooser``; the same two bounded steps as the fill.
 
         ``chooser.set_files`` has the fill's shape (round 7): an
         unbounded ``owner_frame`` wait inside, then the timed step
-        whose failure may mean the page already has the files.
-        Buffers, never paths: the tool read them after the gate, so
-        what the page gets is what was checked.
+        whose failure may mean the page already has the files. The
+        live ``refusal`` is read again between the steps (round 8),
+        under the same rule as the fill: after that last check a
+        file can still land within one bounded step, and the result
+        is then never a plain success. Buffers, never paths: the
+        tool read them after the gate, so what the page gets is what
+        was checked.
         """
         if await self._owner_frame(chooser.element) is None:
             raise BrowserDriverError("the file chooser is gone; open it again")
+        if denied := refusal():
+            raise UploadRefusedError(denied)
         try:
             await asyncio.wait_for(
                 chooser.set_files(files, timeout=self._timeout_ms), self._timeout_s

@@ -1,4 +1,4 @@
-"""Integration tests: the bounded upload fill and its failures (task 327 round 7).
+"""Integration tests: the bounded upload fill and its failures (task 327 rounds 7, 8).
 
 Bundled Chromium, headless, against local HTTP servers, with the real
 approval gate, broker and policy store. Shared helpers live in
@@ -12,7 +12,9 @@ import pytest
 from playwright.async_api import FileChooser, FilePayload, Page
 
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.registry import JsonObject
 from maxd.browser.driver.files import RunFiles
+from maxd.browser.driver.types import UploadRefusal
 from maxd.desktop.service import DesktopService
 from support.browser_upload import (
     NoDesktop,
@@ -81,7 +83,7 @@ def test_a_takeover_during_a_busy_fill_gets_no_file(
     asyncio.run(run())
 
 
-def test_ablocking_change_listener_says_the_page_may_have_the_files(
+def test_a_blocking_change_listener_says_the_page_may_have_the_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The bug (task 327 round 7, proved by probe): setInputFiles sets
@@ -123,7 +125,7 @@ def test_ablocking_change_listener_says_the_page_may_have_the_files(
     asyncio.run(run())
 
 
-def test_ablocking_change_on_the_chooser_says_the_page_may_have_the_files(
+def test_a_blocking_change_on_the_chooser_says_the_page_may_have_the_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The same shape on the chooser path (task 327 round 7):
@@ -134,10 +136,15 @@ def test_ablocking_change_on_the_chooser_says_the_page_may_have_the_files(
     original_answer = RunFiles.answer
 
     async def blocking_answer(
-        self: RunFiles, run_id: str, chooser: FileChooser, files: list[FilePayload], page: Page
+        self: RunFiles,
+        run_id: str,
+        chooser: FileChooser,
+        files: list[FilePayload],
+        page: Page,
+        refusal: UploadRefusal,
     ) -> None:
         await blocking_change(7)(page)
-        await original_answer(self, run_id, chooser, files, page)
+        await original_answer(self, run_id, chooser, files, page, refusal)
 
     monkeypatch.setattr(RunFiles, "answer", blocking_answer)
 
@@ -171,3 +178,89 @@ def test_ablocking_change_on_the_chooser_says_the_page_may_have_the_files(
             outer_server.shutdown()
 
     asyncio.run(run())
+
+
+async def _takeover_during_a_busy_first_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chooser_path: bool
+) -> None:
+    """The round 8 probe, on either path: the inner frame spins for
+    4 s (inside the 5 s bound) starting at the fill, and the owner
+    takes control about a second in."""
+    from maxd.agent.tools.owner_control import controlled_tools
+
+    inner_server, outer_server, outer_url = serve_pair()
+    fixture = PolicyFixture(tmp_path, 5)
+    service = make_service(tmp_path)
+    desktop = DesktopService(NoDesktop())
+    tools = controlled_tools(
+        service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
+    )
+    notes = notes_file(tmp_path)
+    filling = asyncio.Event()
+    try:
+        ask_risky = fixture.run("ask_risky")
+        await service.session()
+        await service.view(ask_risky.run_id).navigate(outer_url + "/")
+        view = await wait_attachment(service, ask_risky)
+        page = (await service.session()).page_of(ask_risky.run_id)
+        assert page is not None
+        if chooser_path:
+            original_answer = RunFiles.answer
+
+            async def busy_answer(
+                self: RunFiles,
+                run_id: str,
+                chooser: FileChooser,
+                files: list[FilePayload],
+                answer_page: Page,
+                refusal: UploadRefusal,
+            ) -> None:
+                await busy_inner(4, filling)(answer_page)
+                await original_answer(self, run_id, chooser, files, answer_page, refusal)
+
+            monkeypatch.setattr(RunFiles, "answer", busy_answer)
+            inner = await inner_frame(page)
+            await inner.evaluate("document.querySelector('input[type=file]').click()")
+            async with asyncio.timeout(10):
+                while service.view(ask_risky.run_id).chooser() is None:
+                    await asyncio.sleep(0.05)
+            arguments: JsonObject = {"files": [str(notes)]}
+        else:
+            on_fill(monkeypatch, busy_inner(4, filling), page)
+            arguments = {"files": [str(notes)], "ref": ref(view, "button", "Attachment")}
+        asking = await approved_upload(fixture, tools.call(ask_risky, "browser_upload", arguments))
+        await asyncio.wait_for(filling.wait(), 10)
+        await asyncio.sleep(0.5)
+        service.owner_control.take_over(ask_risky.run_id, "phone")
+        refused = await asyncio.wait_for(asking, 15)
+        assert refused.is_error and "run has ended" in refused.text, refused.text
+        look = await look_eventually(service, ask_risky.run_id, "nothing chosen")
+        assert "notes.txt" not in look, look
+    finally:
+        await desktop.close()
+        await service.close()
+        inner_server.shutdown()
+        outer_server.shutdown()
+
+
+def test_a_takeover_during_a_four_second_busy_fill_gets_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bug (task 327 round 8, proved by probe): the frame spins
+    for 4 s, inside the 5 s bound, the owner takes control at +1 s,
+    and nothing read the live refusal again after the bounded
+    owner_frame step, so the file was delivered at +3.8 s as a
+    success with the take-over note. The 7 s test above missed it:
+    that spin outlasts the bound. Fails on 98631ed8: success, and
+    the input holds the file."""
+    asyncio.run(_takeover_during_a_busy_first_step(tmp_path, monkeypatch, False))
+
+
+def test_a_takeover_during_a_four_second_busy_chooser_gets_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same probe on the chooser path (task 327 round 8):
+    answer_chooser's bounded owner_frame step answered inside the
+    bound and the chooser was answered after the take-over. Fails
+    on 98631ed8: success, and the input holds the file."""
+    asyncio.run(_takeover_during_a_busy_first_step(tmp_path, monkeypatch, True))

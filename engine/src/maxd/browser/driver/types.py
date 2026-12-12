@@ -1,5 +1,6 @@
 """Types and typed errors for the Chrome driver."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal, Self
@@ -63,6 +64,25 @@ class BrowserClosedError(BrowserDriverError):
     """The browser closed during the operation; the message is the whole result."""
 
     code = "browser_closed"
+
+
+class UploadRefusedError(BrowserDriverError):
+    """The live refusal turned true between the fill's two steps (round 8).
+
+    The owner took control, or the run ended, while the bounded
+    ``owner_frame`` step waited; nothing was sent. The message is the
+    refusal itself, the whole tool result.
+    """
+
+    code = "upload_refused"
+
+
+#: The gate decision's live refusal, read again between the upload
+#: fill's two bounded steps: the refusal text, or ``None`` to go on.
+#: A callable, not a split driver call (round 8), so the driver keeps
+#: owning the fill's steps and the chooser's consumption, and the
+#: tool only hands over the decision it already holds.
+type UploadRefusal = Callable[[], str | None]
 
 
 class SecretFieldError(BrowserDriverError):

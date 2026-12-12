@@ -7,13 +7,13 @@ limit; the tests import these under their original names.
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
-from typing import Any
 
 import pytest
 from playwright.async_api import ElementHandle, FilePayload, Frame, Page
 
 from maxd.agent.tools.registry import ToolResult
 from maxd.browser.driver.files import RunFiles
+from maxd.browser.driver.types import UploadRefusal
 from maxd.browser.service import BrowserService
 from maxd.desktop.input import Step
 from maxd.desktop.service import PreparedControl, Snapshot
@@ -48,7 +48,7 @@ def notes_file(tmp_path: Path) -> Path:
 
 
 async def approved_upload(
-    fixture: PolicyFixture, asking_coro: Coroutine[Any, Any, ToolResult]
+    fixture: PolicyFixture, asking_coro: Coroutine[None, None, ToolResult]
 ) -> asyncio.Task[ToolResult]:
     """Start an upload call and approve its card; return the running task."""
     asking = asyncio.create_task(asking_coro)
@@ -71,9 +71,11 @@ def on_fill(
     """Run ``before(page)`` inside the fill, just before the real fill."""
     original_fill = RunFiles.fill_file_input
 
-    async def wrapped(self: RunFiles, handle: ElementHandle, files: list[FilePayload]) -> None:
+    async def wrapped(
+        self: RunFiles, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
         await before(page)
-        await original_fill(self, handle, files)
+        await original_fill(self, handle, files, refusal)
 
     monkeypatch.setattr(RunFiles, "fill_file_input", wrapped)
 

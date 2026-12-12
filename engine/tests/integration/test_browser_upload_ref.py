@@ -91,23 +91,19 @@ def test_an_upload_by_ref_asks_for_owner_downloads_and_refuses_hidden_data_and_l
             assert not sent.is_error, sent.text
             assert fixture.store.list(["pending"], 10) == []
             assert "invoice.pdf:100" in (await tools.look(second, {})).text
-            # A ref that is not a file input is refused, with the way forward.
+            # A ref that is not a file input is refused, with the way
+            # forward, before the owner is asked (round 8: the
+            # file-input check runs at capture, for the count refusal).
             looked = (await tools.look(second, {})).text
-            wrong_task = asyncio.create_task(
-                files.upload(
-                    second,
-                    {
-                        "files": ["~/Downloads/invoice.pdf"],
-                        "ref": ref(looked, "button", "Save"),
-                    },
-                )
+            wrong = await files.upload(
+                second,
+                {
+                    "files": ["~/Downloads/invoice.pdf"],
+                    "ref": ref(looked, "button", "Save"),
+                },
             )
-            wrong_approval = await wait_pending(fixture)
-            assert (
-                fixture.broker.decide(wrong_approval.id, True, fixture.device_id, None) is not None
-            )
-            wrong = await wrong_task
             assert wrong.is_error and "not a file input" in wrong.text
+            assert fixture.store.list(["pending"], 10) == []
         finally:
             await service.close()
 

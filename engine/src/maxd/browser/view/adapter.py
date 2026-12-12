@@ -27,6 +27,7 @@ from maxd.browser.driver import (
     Reading,
     Step,
     StepResult,
+    UploadRefusal,
     parse_snapshot_refs,
 )
 from maxd.browser.driver.inputs import InputFrame
@@ -207,14 +208,16 @@ class BrowserView:
         """The frame holding the input that opened ``chooser`` (task 327)."""
         return await self._session.files.chooser_frame(chooser)
 
-    async def upload(self, chooser: FileChooser, files: list[FilePayload]) -> None:
+    async def upload(
+        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
         """Answer ``chooser`` with ``files``, if it is still on the run's current tab.
 
         The files are buffers the tool read after the gate, never paths.
         """
         run_files = self._session.files
         await self._session.on_page(
-            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page)
+            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page, refusal)
         )
 
     async def handle_frame_url(self, handle: ElementHandle) -> str:
@@ -225,11 +228,13 @@ class BrowserView:
         """Release the captured input handle when the upload call ends."""
         await self._session.files.dispose_handle(handle)
 
-    async def check_file_input(self, handle: ElementHandle, ref: str) -> None:
-        """Refuse unless the captured handle is still a file input (task 327)."""
-        await self._session.files.check_file_input(handle, ref)
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
+        """Refuse unless the handle is a file input; return its ``multiple``."""
+        return await self._session.files.check_file_input(handle, ref)
 
-    async def fill_file_input(self, handle: ElementHandle, files: list[FilePayload]) -> None:
+    async def fill_file_input(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
         """Give ``files`` to the captured file input handle; no chooser opens.
 
         The handle is the one capture took before the gate (task 327
@@ -237,7 +242,7 @@ class BrowserView:
         is taken between the recheck and the fill. The files are buffers
         the tool read after the gate, never paths.
         """
-        await self._session.files.fill_file_input(handle, files)
+        await self._session.files.fill_file_input(handle, files, refusal)
 
     async def look(self) -> str:
         """The full budgeted view of the current page; resets the diff base."""

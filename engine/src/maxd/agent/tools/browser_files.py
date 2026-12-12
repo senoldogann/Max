@@ -16,10 +16,15 @@ from capture to upload: that frame is checked again after the decision
 and the read, immediately before the upload, under the same lock, and
 the upload fills the same handle, so no ref is resolved after the gate
 and an iframe that navigated to another origin cannot receive the file
-under the same ref (task 327 round 5). Every wait in the fill and the
-chooser answer is bounded, and a failure after the bytes may have left
-says the page may already have the files, never that nothing was
-uploaded (round 7). A screenshot is a look: the whole
+under the same ref (task 327 round 5). Several files to an input that
+takes one are refused before the approval card, from the input's
+``multiple`` read at capture, and judged again in the recheck (round
+8). Every wait in the fill and the chooser answer is bounded, the live
+refusal is read again between the fill's two bounded steps, and a
+failure after the bytes may have left says the page may already have
+the files, never that nothing was uploaded (rounds 7 and 8). After the
+last refusal check a file can still land within one bounded step, and
+the result is then never a plain success. A screenshot is a look: the whole
 tab, or one element of the latest view cropped by its ref.
 Refusing a screenshot while the page holds a password the vault filled is
 not applied here; task 310 applies it (PR #321).
@@ -34,7 +39,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_read import changed, gated_read
-from maxd.agent.tools.browser_upload_checks import NOT_ISSUED, UploadStart, capture, recheck
+from maxd.agent.tools.browser_upload_checks import (
+    NOT_ISSUED,
+    UploadStart,
+    capture,
+    recheck,
+    single_file_refusal,
+)
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.upload_plan import UploadPlan
@@ -45,6 +56,7 @@ from maxd.browser.driver import (
     BrowserClosedError,
     BrowserDriverError,
     ElementRef,
+    UploadRefusedError,
     UploadUnconfirmedError,
 )
 from maxd.browser.driver.files_logic import format_size
@@ -237,6 +249,8 @@ class BrowserFileTools:
             return ToolResult(plan, True)
         if unshowable := _unshowable(plan):
             return ToolResult(unshowable, True)
+        if len(parsed.files) > 1 and not start.multiple:
+            return ToolResult(single_file_refusal(len(parsed.files)), True)
         decision = await self._gate.check(
             run, "browser_upload", _target(start.origin, plan, start.element)
         )
@@ -253,16 +267,23 @@ class BrowserFileTools:
             # The frame is rechecked after the read, immediately before
             # the upload (task 327 round 4): checked before the re-plan
             # and the read, it could be 35 s stale at the upload.
-            if refused := await recheck(view, start, decision):
+            if refused := await recheck(view, start, decision, len(parsed.files)):
                 return refused
             try:
+                # The decision's live refusal travels into the fill
+                # as a callable (round 8): the driver reads it again
+                # between its two bounded steps, so a take-over
+                # during the first step delivers nothing.
+                def refusal() -> str | None:
+                    return decision.refusal("Max did not allow this upload.")
+
                 if parsed.ref is not None and start.frame.handle is not None:
-                    await view.fill_file_input(start.frame.handle, payloads)
+                    await view.fill_file_input(start.frame.handle, payloads, refusal)
                 elif start.chooser is not None:
-                    await view.upload(start.chooser, payloads)
+                    await view.upload(start.chooser, payloads, refusal)
             except ApprovalTargetChangedError:
                 return changed()
-            except (UploadUnconfirmedError, BrowserClosedError) as error:
+            except (UploadUnconfirmedError, UploadRefusedError, BrowserClosedError) as error:
                 return ToolResult(str(error), True)
             except BrowserDriverError as error:
                 return ToolResult(f"The browser could not give the page the files: {error}.", True)

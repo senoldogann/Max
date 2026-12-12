@@ -3,8 +3,7 @@
 Two chats browsing at once each get their own tab from the same context, and
 a run can only reach the tabs it owns. A tab the run's own action opens
 becomes its current tab (see ``RunPages``). Actions stay serialized on one
-lock: one browser process, one Chrome profile. No page gets clipboard
-access: long text is inserted as one input event, never pasted.
+lock: one browser, one profile. No clipboard access: text is one input event.
 """
 
 import asyncio
@@ -38,12 +37,11 @@ from maxd.browser.driver.types import (
     RawSnapshot,
     Step,
 )
+from maxd.browser.failures import closed_page_result
 from maxd.local_network import is_engine_url
 
-#: Shutdown budget (task 198): closing the context and stopping the driver are
-#: each bounded, so a wedged Chrome cannot hold maxd's exit hostage. Playwright's
-#: stop kills the browser, so no Chrome keeps the profile; a clean close took
-#: 0.8-2.8 s on the owner's Mac with three tabs and a screencast.
+#: Shutdown budget (task 198): context close and driver stop are each bounded,
+#: so a wedged Chrome cannot hold maxd's exit hostage (clean close: 0.8-2.8 s).
 CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
 DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
@@ -297,9 +295,11 @@ class ChromeSession:
         return await self.act_checked(run_id, steps, None, None, None)
 
     async def current_url(self, run_id: str) -> str:
-        """The URL of the run's page; it never opens a tab or starts Chrome."""
+        """The URL of the run's page; no live page is the closed result."""
         async with self._lock:
-            return self._require_page(run_id).url
+            if (page := self._current(run_id)) is None:
+                raise closed_page_result()
+            return page.url
 
     async def served_from(self, run_id: str) -> str | None:
         """The address the run's page was served from; it never opens a tab."""

@@ -49,7 +49,11 @@
   the upload checks under the same lock that the top page and that handle's frame (by URL) are still the
   ones the decision saw, reads the owner-control/Stop refusal last, and fills the same handle, so no ref
   is resolved after the gate and an iframe that navigated to another origin cannot receive the file under
-  the same ref. A file rewritten in place (same inode, same size) after the plan is sent with its new
+  the same ref. Several files to an input that takes one are refused before the card (the input's
+  `multiple` is read at capture and judged again in the recheck), because Playwright raises that error
+  before setting anything and it must not read as "the page may already have the files". The fill's two
+  steps are bounded separately and the refusal is read again between them; after that last check a file
+  can still land within one bounded step, and the result is then never a plain success. A file rewritten in place (same inode, same size) after the plan is sent with its new
   bytes, by design. Hidden files and files in
   hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
   cannot show exactly as spelled (a double space, a tab, a control character, or run-download names

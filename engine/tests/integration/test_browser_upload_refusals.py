@@ -238,3 +238,92 @@ def test_run_download_names_that_together_overflow_the_card_are_refused(
             await service.close()
 
     asyncio.run(run())
+
+
+def _two_downloads(tmp_path: Path, run_id: str) -> None:
+    downloads = tmp_path / "runs" / run_id / "downloads"
+    downloads.mkdir(parents=True)
+    (downloads / "one.txt").write_text("one")
+    (downloads / "two.txt").write_text("two")
+
+
+def test_two_files_to_a_one_file_input_are_refused_before_the_card(tmp_path: Path) -> None:
+    """The bug (task 327 round 8): two of the run's downloads given
+    to an input that takes one reached the fill, Playwright raised
+    before setting anything, and the result said "the page may
+    already have the files", hiding the real reason. Refused before
+    the approval card now, naming the count. Fails on 98631ed8: the
+    card is asked (this call waits), or the may-have result."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = make_service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        page = tmp_path / "form.html"
+        page.write_text(FORM)
+        try:
+            ask_risky = fixture.run("ask_risky")
+            _two_downloads(tmp_path, ask_risky.run_id)
+            view = await open_page(service, ask_risky, page)
+            browser_page = (await service.session()).page_of(ask_risky.run_id)
+            assert browser_page is not None
+            await browser_page.evaluate(
+                "document.querySelector('input[type=file]').removeAttribute('multiple')"
+            )
+            refused = await asyncio.wait_for(
+                files.upload(
+                    ask_risky,
+                    {
+                        "files": ["one.txt", "two.txt"],
+                        "ref": ref(view, "button", "Attachment"),
+                    },
+                ),
+                10,
+            )
+            assert refused.is_error and "You gave 2 files" in refused.text, refused.text
+            assert "takes one file" in refused.text, refused.text
+            assert "may already have" not in refused.text, refused.text
+            assert fixture.store.list(["pending"], 10) == []
+            assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+        finally:
+            await service.close()
+
+    asyncio.run(run())
+
+
+def test_two_files_to_a_one_file_chooser_are_refused_before_the_card(tmp_path: Path) -> None:
+    """The same refusal on the chooser path (task 327 round 8), from
+    ``chooser.is_multiple()``. Fails on 98631ed8: the card is asked,
+    or the may-have result after it."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 5)
+        service = make_service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        page = tmp_path / "form.html"
+        page.write_text(FORM)
+        try:
+            ask_risky = fixture.run("ask_risky")
+            _two_downloads(tmp_path, ask_risky.run_id)
+            await open_page(service, ask_risky, page)
+            browser_page = (await service.session()).page_of(ask_risky.run_id)
+            assert browser_page is not None
+            await browser_page.evaluate(
+                "const input = document.querySelector('input[type=file]');"
+                "input.removeAttribute('multiple'); input.click()"
+            )
+            async with asyncio.timeout(10):
+                while service.view(ask_risky.run_id).chooser() is None:
+                    await asyncio.sleep(0.05)
+            refused = await asyncio.wait_for(
+                files.upload(ask_risky, {"files": ["one.txt", "two.txt"]}), 10
+            )
+            assert refused.is_error and "You gave 2 files" in refused.text, refused.text
+            assert "takes one file" in refused.text, refused.text
+            assert "may already have" not in refused.text, refused.text
+            assert fixture.store.list(["pending"], 10) == []
+            assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+        finally:
+            await service.close()
+
+    asyncio.run(run())

@@ -27,6 +27,8 @@ from maxd.browser.driver.types import (
     Step,
     StepResult,
     TargetNotActionableError,
+    UploadRefusal,
+    UploadRefusedError,
     UploadUnconfirmedError,
 )
 
@@ -52,6 +54,8 @@ __all__ = [
     "Step",
     "StepResult",
     "TargetNotActionableError",
+    "UploadRefusal",
+    "UploadRefusedError",
     "UploadUnconfirmedError",
     "front_check",
     "is_secret_field",

@@ -6,7 +6,10 @@ with the browser and the tools import it, never the other way round.
 
 import logging
 
+from playwright._impl._errors import TargetClosedError
 from playwright.async_api import Error as PlaywrightError
+
+from maxd.browser.driver.types import BrowserClosedError
 
 # The line is the tools' ``browser_tool_failed``, whichever layer met the
 # failure, so it is logged under the tools' logger name.
@@ -30,10 +33,18 @@ def log_browser_failure(tool: str, error: PlaywrightError | TimeoutError) -> str
         # The builtin one is our own wait_for bound expiring (task 327
         # round 7); Playwright's TimeoutError is an Error, not this.
         reason = "browser did not answer in time"
+    elif isinstance(error, TargetClosedError):
+        # By type, never by text (task 327 round 8): a page can make an
+        # ordinary failure carry "has been closed" (for example by
+        # overriding HTMLInputElement[Symbol.hasInstance] to throw it
+        # while check_file_input runs), and the model then got the
+        # closed result and its navigate hint for a live browser.
+        # TargetClosedError is not re-exported by playwright.async_api
+        # in 1.65.3, so it comes from the private module Playwright's
+        # own connection code raises it from.
+        reason = _CLOSED_REASON
     elif "timeout" in raw or "timed out" in raw:
         reason = "browser operation timed out"
-    elif "has been closed" in raw or "browser closed" in raw:
-        reason = _CLOSED_REASON
     elif "singletonlock" in raw or "processsingleton" in raw or "profile is in use" in raw:
         reason = "the browser profile is already in use"
     elif "permission denied" in raw or "access denied" in raw:
@@ -47,6 +58,21 @@ def log_browser_failure(tool: str, error: PlaywrightError | TimeoutError) -> str
         exc_info=(PlaywrightError, safe_error, error.__traceback__),
     )
     return reason
+
+
+def closed_page_result() -> BrowserClosedError:
+    """No live page: the closed result with its hint (task 327 round 8).
+
+    The upload recheck's ``current_url`` read this as a plain
+    page-changed, so a browser that closed while the gate waited
+    told the model nothing about navigating again. Still a
+    ``BrowserDriverError``, for callers that treat "not started
+    yet" as a state.
+    """
+    return BrowserClosedError(
+        "The browser page is closed or has not started. "
+        "Call browser_navigate again; it opens a fresh page"
+    )
 
 
 def closed_hint(reason: str) -> str:
