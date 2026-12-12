@@ -1,7 +1,84 @@
-# The Mac and iOS phases run-ui-tests.sh dispatches to, split out so
-# each file stays under the size rule. Sourced by run-ui-tests.sh
-# after its helpers; the phases use its variables and functions
-# (apps_dir, data_dir, ui_test, run_signalled_test, and friends).
+# The Mac and iOS phases run-ui-tests.sh dispatches to, with the signal
+# helpers they use, split out so each file stays under the size rule.
+# Sourced by run-ui-tests.sh after its helpers and the phase recorder; the
+# phases use its variables and functions (apps_dir, data_dir, ui_test,
+# run_phase, record_phase, and friends).
+
+# await_signal <name>: wait for the signal file the listener writes for
+# <name>. A test that exits before signalling, or never signals within
+# 240 s, fails the phase here instead of passing without the scripted step.
+await_signal() {
+  signal_file="$data_dir/$1"
+  attempt=0
+  while [ ! -e "$signal_file" ]; do
+    if ! kill -0 "$signalled_test" 2>/dev/null; then
+      wait "$signalled_test" || true
+      stop_signal_listener
+      echo "signalled test exited before signalling $1" >&2
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+    if [ "$attempt" -gt 480 ]; then
+      kill "$signalled_test" 2>/dev/null || true
+      stop_signal_listener
+      echo "signalled test did not signal $1 after 240 s" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+}
+
+# start_signalled_test <scheme> <destination> <only-testing>: run one
+# XCUITest in the background for the signal helpers; sets signalled_test.
+start_signalled_test() {
+  ui_test "$1" "$2" -only-testing:"$3" &
+  signalled_test=$!
+}
+
+# Wait for the signalled test, then stop its listener. A failing test stops
+# the script with its status (set -e).
+finish_signalled_test() {
+  wait "$signalled_test"
+  signalled_test=""
+  stop_signal_listener
+}
+
+# run_signalled_test <signal-name> <only-testing> <on-signal command...>:
+# run one Mac XCUITest in the background, wait for the signal file, run
+# the on-signal command (kill or start maxd), then wait for the test.
+run_signalled_test() {
+  signal_name=$1
+  only_testing=$2
+  shift 2
+  start_signal_listener "$signal_name"
+  start_signalled_test MaxMac 'platform=macOS' "$only_testing"
+  await_signal "$signal_name"
+  "$@"
+  finish_signalled_test
+}
+
+# run_two_signal_test <signal1> <command1> <signal2> <command2> <scheme>
+# <destination> <only-testing>: two signals in one test run. The listener
+# serves both names; each signal's command runs when it arrives, then the
+# test is waited for. The recover phases (task 116) kill maxd on the first
+# signal and restart it on the second, in one xcodebuild invocation: a
+# second invocation cannot rejoin the app (CI on #133).
+run_two_signal_test() {
+  signal1=$1
+  command1=$2
+  signal2=$3
+  command2=$4
+  scheme=$5
+  destination=$6
+  only_testing=$7
+  start_signal_listener "$signal1" "$signal2"
+  start_signalled_test "$scheme" "$destination" "$only_testing"
+  await_signal "$signal1"
+  "$command1"
+  await_signal "$signal2"
+  "$command2"
+  finish_signalled_test
+}
 
 kill_live_maxd() {
   kill "$(cat "$data_dir/e2e-maxd.pid")"
@@ -197,4 +274,49 @@ ios_permissions() {
   ui_test MaxIOS "$ios_destination" \
     -only-testing:MaxIOSUITests/MaxIOSPermissionUITests
   unset TEST_RUNNER_MAX_E2E_PERMISSIONS
+}
+
+# The Mac phases, in order. Each one is recorded; none stops the others.
+# Every phase needs the Mac build, so a failed build leaves them not run.
+MAC_PHASE_COUNT=11
+run_mac_phases() {
+  chat="$apps_dir/uitests/fixtures/chat-reply.json"
+  run_recorded_phase "$phase_results" "" mac-build build_mac
+  blocker=$(failed_step "$phase_results" mac-build)
+  run_recorded_phase "$phase_results" "$blocker" mac-chat run_phase "$chat" mac_chat
+  run_recorded_phase "$phase_results" "$blocker" mac-approvals-act run_approvals 120 mac_approvals_act
+  run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 12 mac_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" mac-ideas \
+    run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
+  run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
+  run_recorded_phase "$phase_results" "$blocker" mac-pairing run_pairing mac_pairing
+  run_recorded_phase "$phase_results" "$blocker" mac-offline run_phase "$chat" mac_offline
+  run_recorded_phase "$phase_results" "$blocker" mac-offline-live run_phase "$chat" mac_offline_live
+  run_recorded_phase "$phase_results" "$blocker" mac-recover run_phase "$chat" mac_recover
+  run_recorded_phase "$phase_results" "$blocker" mac-stopped mac_stopped
+}
+
+# The iOS phases, in order. They need the iOS build and the booted
+# simulator. The boot is waited for here, not in a phase's subshell: only
+# the shell that started it can wait for it.
+IOS_PHASE_COUNT=8
+run_ios_phases() {
+  chat="$apps_dir/uitests/fixtures/chat-reply.json"
+  run_recorded_phase "$phase_results" "" ios-build build_ios
+  if wait "$boot_pid"; then
+    record_phase "$phase_results" ios-simulator-boot passed ""
+  else
+    cat "$boot_log" >&2
+    record_phase "$phase_results" ios-simulator-boot failed "see the boot log above"
+  fi
+  boot_pid=""
+  blocker=$(failed_step "$phase_results" ios-build)
+  [ -n "$blocker" ] || blocker=$(failed_step "$phase_results" ios-simulator-boot)
+  run_recorded_phase "$phase_results" "$blocker" ios-chat run_phase "$chat" ios_chat
+  run_recorded_phase "$phase_results" "$blocker" ios-approvals-act run_approvals 120 ios_approvals_act
+  run_recorded_phase "$phase_results" "$blocker" ios-approvals-expire run_approvals 12 ios_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" ios-ideas \
+    run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
+  run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions
+  run_recorded_phase "$phase_results" "$blocker" ios-recover run_phase "$chat" ios_recover
 }

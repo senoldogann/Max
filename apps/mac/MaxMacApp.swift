@@ -132,6 +132,8 @@ private struct ReportProblemMenuItem: View {
         Button("Report a Problem…") {
             openWindow.openReport(center: center)
         }
+        // macOS never exposes this: a menu bar item reports its action
+        // selector (`menuAction:`) as its identifier. Tests find it by place.
         .accessibilityIdentifier("help-report-problem")
     }
 }

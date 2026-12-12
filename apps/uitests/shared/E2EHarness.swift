@@ -59,6 +59,8 @@ enum E2EHarness {
         static let newChat = "drawer-new-chat"
         static let openSettings = "drawer-open-settings"
         static func drawerTab(_ destination: String) -> String { "drawer-tab-\(destination)" }
+        /// Every idea row (`MacIdeasScreen`, iOS `IdeasScreen`).
+        static let ideaRow = "idea-row"
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
     }

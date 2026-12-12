@@ -50,7 +50,10 @@ final class MaxIOSIdeasUITests: XCTestCase {
     }
 
     /// The full Ideas flow in one test, because the scripted turns and
-    /// the open-ideas state are sequential: a failing refresh shows its
+    /// the open-ideas state are sequential: the only idea a fresh maxd
+    /// offers is the built-in starter, and hiding it empties the list
+    /// (CI run 48937101004 found the test expecting an empty list while
+    /// the starter was shown); a failing refresh shows its
     /// error line with Try again; the next refresh shows the batch;
     /// hiding one idea from its long-press menu stays hidden after leaving
     /// and returning (the screen reloads on appear); tapping the chat idea
@@ -67,6 +70,10 @@ final class MaxIOSIdeasUITests: XCTestCase {
         E2EHarness.startNewChat(in: app)
 
         openTab(ID.ideas, in: app)
+        // A fresh maxd offers only the built-in starter; hiding it, as the
+        // owner would, empties the list.
+        E2EHarness.onlyStarterIdea(in: app).press(forDuration: 1.0)
+        activateButton(ID.hide, in: app)
         E2EHarness.assertExists(ID.ideasEmpty, in: app)
 
         // Failure path first, while the list is still empty: the failed
@@ -86,7 +93,7 @@ final class MaxIOSIdeasUITests: XCTestCase {
         }
 
         // A long press offers "Hide", which hides the idea.
-        ideaRow(Fixture.dismissedTitle, in: app).press(forDuration: 1.0)
+        E2EHarness.ideaRow(Fixture.dismissedTitle, in: app).press(forDuration: 1.0)
         activateButton(ID.hide, in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
 
@@ -112,7 +119,7 @@ final class MaxIOSIdeasUITests: XCTestCase {
     @MainActor
     private func assertTakingIdeasFillsTheComposer(in app: XCUIApplication) {
         // A tap puts the idea in the composer and sends nothing.
-        E2EHarness.activate(ideaRow(Fixture.chatTitle, in: app))
+        E2EHarness.activate(E2EHarness.ideaRow(Fixture.chatTitle, in: app))
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
             "tapping the chat idea did not open the chat"
@@ -126,7 +133,7 @@ final class MaxIOSIdeasUITests: XCTestCase {
         // The taken idea is gone; a second idea joins the draft on a new line.
         openTab(ID.ideas, in: app)
         assertTextGone(Fixture.chatTitle, in: app)
-        E2EHarness.activate(ideaRow(Fixture.scheduleTitle, in: app))
+        E2EHarness.activate(E2EHarness.ideaRow(Fixture.scheduleTitle, in: app))
         assertComposerContains(Fixture.chatWhy + "\n" + Fixture.scheduleTitle, in: app)
     }
 
@@ -199,15 +206,6 @@ final class MaxIOSIdeasUITests: XCTestCase {
             XCTWaiter.wait(for: [gone], timeout: 15), .completed,
             "'\(text)' is still shown"
         )
-    }
-
-    /// The idea row titled `title`: one button labelled with the title and
-    /// the why.
-    @MainActor
-    private func ideaRow(_ title: String, in app: XCUIApplication) -> XCUIElement {
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "idea row '\(title)' not found")
-        return row
     }
 
     /// Waits until the composer's text contains `text`.

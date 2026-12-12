@@ -65,7 +65,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.apps == 'true'
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Every phase runs even after one fails, so a red run can take longer than
+    # a green one (14 min Mac, 19 min iOS); the budget leaves room for the
+    # summary at the end.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +86,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
+
+      - name: Check the UI test phase summary logic
+        run: apps/scripts/test-ui-test-phases-record.sh
 
       - name: End-to-end UI tests (Mac) against a scripted maxd
         run: apps/scripts/run-ui-tests.sh mac
@@ -92,7 +98,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.apps == 'true'
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Every phase runs even after one fails, so a red run can take longer than
+    # a green one (14 min Mac, 19 min iOS); the budget leaves room for the
+    # summary at the end.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,6 +119,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
+
+      - name: Check the UI test phase summary logic
+        run: apps/scripts/test-ui-test-phases-record.sh
 
       - name: End-to-end UI tests (iOS) against a scripted maxd
         run: apps/scripts/run-ui-tests.sh ios

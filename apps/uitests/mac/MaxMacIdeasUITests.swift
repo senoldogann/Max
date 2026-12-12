@@ -48,7 +48,10 @@ final class MaxMacIdeasUITests: XCTestCase {
     }
 
     /// The full Ideas flow in one test, because the scripted turns and
-    /// the open-ideas state are sequential: a failing refresh shows the
+    /// the open-ideas state are sequential: the only idea a fresh maxd
+    /// offers is the built-in starter, and hiding it empties the list
+    /// (CI run 48937101004 found the test expecting an empty list while
+    /// the starter was shown); a failing refresh shows the
     /// error state with Try again; the next refresh shows the batch;
     /// hiding one idea from its context menu survives an app relaunch;
     /// clicking the chat idea opens Chat with its title and why in the
@@ -65,6 +68,9 @@ final class MaxMacIdeasUITests: XCTestCase {
         E2EHarness.startNewChat(in: app)
 
         E2EHarness.openSidebarDestination(ID.ideas, in: app)
+        // A fresh maxd offers only the built-in starter; hiding it, as the
+        // owner would, empties the list.
+        hide(E2EHarness.onlyStarterIdea(in: app), in: app)
         E2EHarness.assertExists(ID.ideasEmpty, in: app)
 
         // Failure path first, while the list is still empty: the failed
@@ -82,7 +88,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             assertTextExists(title, in: app)
         }
 
-        hideIdea(Fixture.dismissedTitle, in: app)
+        hide(E2EHarness.ideaRow(Fixture.dismissedTitle, in: app), in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
 
         // Relaunch against the same maxd: the dismissal was the engine's,
@@ -111,7 +117,7 @@ final class MaxMacIdeasUITests: XCTestCase {
     @MainActor
     private func assertTakingIdeasFillsTheComposer(in app: XCUIApplication) {
         // A click puts the idea in the composer and sends nothing.
-        E2EHarness.activate(ideaRow(Fixture.chatTitle, in: app))
+        E2EHarness.activate(E2EHarness.ideaRow(Fixture.chatTitle, in: app))
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 15),
             "clicking the chat idea did not open Chat"
@@ -125,7 +131,7 @@ final class MaxMacIdeasUITests: XCTestCase {
         // The taken idea is gone; a second idea joins the draft on a new line.
         E2EHarness.openSidebarDestination(ID.ideas, in: app)
         assertTextGone(Fixture.chatTitle, in: app)
-        E2EHarness.activate(ideaRow(Fixture.scheduleTitle, in: app))
+        E2EHarness.activate(E2EHarness.ideaRow(Fixture.scheduleTitle, in: app))
         assertComposerContains(Fixture.chatWhy + "\n" + Fixture.scheduleTitle, in: app)
     }
 
@@ -212,19 +218,13 @@ final class MaxMacIdeasUITests: XCTestCase {
         E2EHarness.activate(button)
     }
 
-    /// The idea row titled `title`: one button labelled with the title and
-    /// the why.
+    /// Hides an idea through its row's context menu. The item is found by
+    /// its identifier: SwiftUI hands identifiers to in-window menu items on
+    /// macOS (the permission test's `Menu` items, CI on #188), unlike menu
+    /// bar commands.
     @MainActor
-    private func ideaRow(_ title: String, in app: XCUIApplication) -> XCUIElement {
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "idea row '\(title)' not found")
-        return row
-    }
-
-    /// Hides an idea through its row's context menu.
-    @MainActor
-    private func hideIdea(_ title: String, in app: XCUIApplication) {
-        ideaRow(title, in: app).rightClick()
+    private func hide(_ row: XCUIElement, in app: XCUIApplication) {
+        row.rightClick()
         let item = app.menuItems[ID.hide].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 10), "no '\(ID.hide)' menu item")
         item.click()

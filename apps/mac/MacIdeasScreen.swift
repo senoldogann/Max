@@ -131,5 +131,6 @@ private struct MacIdeaRow: View {
         .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
         .accessibilityHint(Text("Opens the chat with this idea"))
         .accessibilityAction(named: Text("Hide"), onHide)
+        .accessibilityIdentifier("idea-row")
     }
 }

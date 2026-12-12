@@ -39,6 +39,34 @@ extension E2EHarness {
         }
     }
 
+    /// The one idea a fresh maxd offers before any refresh: the built-in
+    /// morning summary starter (engine `IdeaGeneration.offer_routine`, run by
+    /// the scheduler's first pass when maxd starts, long before the app
+    /// opens Ideas). Its words follow the engine host's locale, so it is
+    /// found as the only idea row. A hidden starter is never offered again:
+    /// `IdeaStore.offer` skips an idea that is open or dismissed.
+    static func onlyStarterIdea(in app: XCUIApplication) -> XCUIElement {
+        let rows = app.buttons.matching(identifier: ID.ideaRow)
+        XCTAssertTrue(
+            rows.firstMatch.waitForExistence(timeout: 20),
+            "the built-in starter idea was not offered. Accessibility tree:\n" + app.debugDescription
+        )
+        XCTAssertEqual(
+            rows.count, 1,
+            "a fresh maxd should offer only the starter idea. Accessibility tree:\n" + app.debugDescription
+        )
+        return rows.firstMatch
+    }
+
+    /// The idea row titled `title`, a fixture title: the row is one button
+    /// labelled with the title and the why.
+    static func ideaRow(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        let row = app.buttons.matching(identifier: ID.ideaRow)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "idea row '\(title)' not found")
+        return row
+    }
+
     /// What a text element shows: a Mac text carries its string as the
     /// value and an iOS one as the label, so both are read.
     static func displayedText(of element: XCUIElement) -> String {

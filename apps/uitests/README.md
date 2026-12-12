@@ -189,7 +189,10 @@ Mac recover (`MaxMacRecoverUITests`, task 116; chat fixture, one
 Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
 - `testIdeasRefreshHideAndCompose` — one sequential flow against
-  `fixtures/ideas.json`: a refresh whose scripted run errors shows the
+  `fixtures/ideas.json`: the only idea a fresh maxd offers is the
+  engine's built-in morning summary starter, and hiding it empties the
+  list (a hidden starter is never offered again); a refresh whose
+  scripted run errors shows the
   one-line error with Try again; the next refresh shows the batch (one
   chat idea, one schedule idea, one to hide — the engine's minimum
   batch of three); hiding one idea from its context menu (Hide)
