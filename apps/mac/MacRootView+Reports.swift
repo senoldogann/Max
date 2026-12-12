@@ -43,7 +43,8 @@ struct MacReportHooks: ViewModifier {
             .task(id: readyIdentity) {
                 updateContext()
                 if case .ready(_, _, _, _, let client) = connection {
-                    await center.connectionUsable(client: client)
+                    center.connectionUsable(client: client)
+                    await center.flushQueued()
                 } else {
                     center.connectionLost()
                 }

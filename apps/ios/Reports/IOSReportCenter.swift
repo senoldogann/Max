@@ -115,18 +115,26 @@ final class IOSReportCenter {
 
     /// The root found the connection usable: on launch once the probe
     /// passes, and again whenever it becomes usable after being offline
-    /// or unavailable. Reports sent from now on leave with this client,
-    /// and the queued ones are flushed with it.
-    func connectionUsable(client: MaxClient) async {
-        guard let delivery else { return }
-        _ = await delivery.connectionUsable(client: client, now: .now)
-        await refresh()
+    /// or unavailable. Reports sent from now on leave with this client.
+    /// Not async, so a `connectionLost` that follows is never overtaken
+    /// by it.
+    func connectionUsable(client: MaxClient) {
+        delivery?.connectionUsable(client: client)
     }
 
     /// The root went offline, unavailable or unpaired: reports sent
     /// from now on queue until the connection is usable again.
     func connectionLost() {
         delivery?.connectionLost()
+    }
+
+    /// Tries the queued reports with the usable connection's client and
+    /// rereads the counts. The root starts it after `connectionUsable`;
+    /// once the connection is lost again it sends nothing.
+    func flushQueued() async {
+        guard let delivery else { return }
+        await delivery.flushQueued(now: .now)
+        await refresh()
     }
 
     /// Rereads the counts and entries from disk for Settings.
