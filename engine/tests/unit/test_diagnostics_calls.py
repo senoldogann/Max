@@ -173,6 +173,8 @@ def test_a_tool_with_no_category_writes_a_gate_line_without_one(
         "web_browsing"
     )
     write_line(
-        GateDecision("run-4", None, "goal_list", "allowed", _line_category("goal_list", goal))
+        GateDecision(
+            "run-4", None, "goal_list", "allowed", _line_category("goal_list", goal), None, None
+        )
     )
     assert [line["category"] for line in written()] == [None]

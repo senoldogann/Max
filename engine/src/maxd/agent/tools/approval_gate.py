@@ -21,11 +21,12 @@ from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalRequest
+from maxd.approvals.types import ApprovalRequest, ApprovalResolution
 from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
+from maxd.diagnostics.lines import GateReason
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
     CATEGORIES,
@@ -39,6 +40,12 @@ from maxd.store.policy import (
 #: Set while a check is showing the owner a card, so the sink's line can say
 #: ``asked`` rather than a plain ``allowed`` or ``refused``.
 _ASKED: ContextVar[bool] = ContextVar("max_gate_asked", default=False)
+#: The broker's answer when a card was shown: allow, deny or expired. A support
+#: reader needs it to tell "I said no" from "it timed out".
+_RESOLUTION: ContextVar[ApprovalResolution | None] = ContextVar("max_gate_resolution", default=None)
+#: Why this check refused, so a refusal reads as a Block, an unreadable policy,
+#: a run that ended, a hard denial or the owner's own decision.
+_REASON: ContextVar[GateReason | None] = ContextVar("max_gate_reason", default=None)
 
 _RISK: dict[RiskCategory, CategoryId] = {
     RiskCategory.PAYMENT: "payment",
@@ -160,13 +167,21 @@ class ApprovalGate:
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it."""
-        token = _ASKED.set(False)
+        asked_token = _ASKED.set(False)
+        resolution_token = _RESOLUTION.set(None)
+        reason_token = _REASON.set(None)
         asked = False
+        resolution: ApprovalResolution | None = None
+        reason: GateReason | None = None
         try:
             decision = await self._decide(run, tool, target)
             asked = _ASKED.get()
+            resolution = _RESOLUTION.get()
+            reason = _REASON.get()
         finally:
-            _ASKED.reset(token)
+            _ASKED.reset(asked_token)
+            _RESOLUTION.reset(resolution_token)
+            _REASON.reset(reason_token)
         write_line(
             GateDecisionLine(
                 run.run_id,
@@ -174,6 +189,8 @@ class ApprovalGate:
                 tool,
                 "asked" if asked else ("allowed" if decision.allowed else "refused"),
                 _line_category(tool, target),
+                resolution,
+                reason,
             )
         )
         return decision
@@ -191,18 +208,22 @@ class ApprovalGate:
             return self._blocking(categories, mode) is None
 
         if not self.tokens.is_live(run):
+            _REASON.set("ended")
             return GateDecision(False, _ENDED)
         if tool == "desktop_act" and target.app_bundle_id in MAX_BUNDLE_IDS:
             # Hard deny: no policy choice or approval overrides it.
+            _REASON.set("hard_deny")
             return GateDecision(False, SELF_CONTROL_DENIED)
         if tool == "desktop_act" and target.app_bundle_id in PROTECTED_APP_BUNDLE_IDS:
             # Hard deny: native input into a protected app, always (task 226).
+            _REASON.set("hard_deny")
             return GateDecision(False, PROTECTED_INPUT_DENIED)
         if primary is None:
             return GateDecision(True, live=live)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
+            _REASON.set("policy_unreadable")
             return GateDecision(
                 False,
                 "The permission policy is unreadable, so this is blocked "
@@ -214,6 +235,7 @@ class ApprovalGate:
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
+            _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
         if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
             if not live():
@@ -249,17 +271,24 @@ class ApprovalGate:
                 details=presentation.details,
             )
         )
+        _RESOLUTION.set(status)
         # A Block that landed while waiting (expiring this card) refuses
         # as a Block, not as an owner decision, and never dispatches.
         blocking = self._blocking(categories, run.approval_mode)
         if blocking is not None:
+            _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
         if status != "allowed":
+            _REASON.set("owner" if status == "denied" else "expired")
+            if status is None:
+                # The store refused to open a card: the run is not running.
+                _REASON.set("ended")
             return GateDecision(
                 False,
                 f"The owner did not approve this: {summary}. "
                 "Do not retry this or an equivalent action.",
             )
         if not live():
+            _REASON.set("ended")
             return GateDecision(False, _ENDED)
         return GateDecision(True, live=live)

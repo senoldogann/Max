@@ -12,7 +12,7 @@ them again, so a new value reaches the sink as a type error.
 from dataclasses import dataclass
 from typing import Literal
 
-from maxd.approvals.types import ApprovalCategory
+from maxd.approvals.types import ApprovalCategory, ApprovalResolution
 from maxd.providers.base import ErrorCode
 
 type RunID = str
@@ -36,6 +36,9 @@ type GateOutcome = Literal["allowed", "asked", "refused"]
 """What one approval check decided."""
 type StepOutcome = Literal["ok", "error"]
 """How one tool call ended."""
+type GateReason = Literal["owner", "block", "expired", "policy_unreadable", "ended", "hard_deny"]
+"""Why the gate refused: the owner said no, a Block, a card that expired, an
+unreadable policy, a run that ended, or a denial no policy can relax."""
 type FinalStatus = Literal["finished", "failed", "cancelled", "timed_out"]
 """Every end state a run has; a new one is a type error here."""
 
@@ -100,6 +103,10 @@ class GateDecision:
     decision: GateOutcome
     category: ApprovalCategory | None
     """The category the decision was made under; ``None`` for a tool that has none."""
+    resolution: ApprovalResolution | None
+    """The broker's answer when a card was shown; ``None`` when none was."""
+    reason: GateReason | None
+    """Why the gate refused; ``None`` when it allowed the step."""
 
 
 @dataclass(frozen=True, slots=True)

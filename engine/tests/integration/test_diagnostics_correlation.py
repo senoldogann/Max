@@ -28,6 +28,7 @@ _FIRST = "3f2b1c1c-0000-4000-8000-000000000001"
 _SECOND = "3f2b1c1c-0000-4000-8000-000000000002"
 _THIRD = "3f2b1c1c-0000-4000-8000-000000000003"
 _REPLAY = "3f2b1c1c-0000-4000-8000-000000000004"
+_UNKNOWN = "3f2b1c1c-0000-4000-8000-000000000005"
 _WAIT_SECONDS = 10.0
 
 
@@ -111,6 +112,8 @@ def test_a_send_a_busy_chat_and_a_replay_join_by_request_id(tmp_path: Path) -> N
             )
             assert replay.status_code == 201
             assert replay.json()["run_id"] == third.json()["run_id"]
+            missing = client.get("/v1/no-such-route", headers={"X-Max-Request-Id": _UNKNOWN})
+            assert missing.status_code == 404
             _wait_for_done(
                 runs,
                 [first.json()["run_id"], second.json()["run_id"], third.json()["run_id"]],
@@ -135,3 +138,16 @@ def test_a_send_a_busy_chat_and_a_replay_join_by_request_id(tmp_path: Path) -> N
         "run_admitted",
         "request_answered",
     }
+
+    # Each admitted line names the run the API returned for that request, not
+    # merely a run of the chat.
+    assert admitted[_FIRST]["run_id"] == first.json()["run_id"]
+    assert admitted[_SECOND]["run_id"] == second.json()["run_id"]
+    assert admitted[_THIRD]["run_id"] == third.json()["run_id"]
+
+    # The answered line carries the matched route's template, never the path.
+    answered = {line["request_id"]: line for line in lines if line["kind"] == "request_answered"}
+    assert answered[_FIRST]["route"] == "/v1/conversations/{conversation_id}/messages"
+    assert answered[_UNKNOWN]["status"] == 404
+    assert answered[_UNKNOWN]["route"] == "<other>"
+    assert all(chat.id not in json.dumps(line) for line in lines)

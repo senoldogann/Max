@@ -5,18 +5,65 @@ A builder returns the line and the caller writes it, so each call site in
 here, next to the sink they go to.
 """
 
+from datetime import datetime
 from time import perf_counter
+from typing import assert_never
 
 from maxd.diagnostics.lines import FinalStatus, ProviderCall, RunFinalized
 from maxd.providers.base import Done, Error, ErrorCode
 
-#: A run's end state from the event that ended it; anything else is a failure.
-_FINAL_STATUS: dict[ErrorCode, FinalStatus] = {"timed_out": "timed_out", "interrupted": "cancelled"}
+
+def _final_status(code: ErrorCode) -> FinalStatus:
+    """The end state of the run a terminal error with ``code`` ended.
+
+    A ``match`` that covers every code: one the engine gains later is a
+    basedpyright error here, not a silent ``failed`` in the owner's file.
+    """
+    match code:
+        case "timed_out":
+            return "timed_out"
+        case "interrupted":
+            return "cancelled"
+        case (
+            "auth"
+            | "entitlement"
+            | "quota"
+            | "reset"
+            | "transient"
+            | "malformed"
+            | "unavailable"
+            | "too_late"
+        ):
+            return "failed"
+        case _:
+            assert_never(code)
 
 
 def elapsed_ms(started: float) -> float:
     """The milliseconds since ``started``, to three decimals, as a line carries them."""
     return round((perf_counter() - started) * 1000, 3)
+
+
+def run_end_line(
+    run_id: str, event: Done | Error, created_at: str, finished_at: str
+) -> RunFinalized:
+    """The run's one end line, timed from the two row timestamps.
+
+    Every terminal write in the store calls this: a stopped, timed-out,
+    crashed or recovered run has no start time in memory, and the row's own
+    ``created_at`` gives all of them the same measure.
+    """
+    return run_finalized(run_id, event, _duration_between(created_at, finished_at))
+
+
+def _duration_between(created_at: str, finished_at: str) -> float:
+    """The two ISO timestamps as milliseconds; a row that cannot be read is 0."""
+    try:
+        started = datetime.fromisoformat(created_at)
+        ended = datetime.fromisoformat(finished_at)
+    except ValueError:
+        return 0.0
+    return round((ended - started).total_seconds() * 1000, 3)
 
 
 def provider_call(
@@ -34,4 +81,4 @@ def run_finalized(run_id: str, event: Done | Error, duration_ms: float) -> RunFi
     """The line for the event that ended the run: finished, failed, cancelled or timed out."""
     if not isinstance(event, Error):
         return RunFinalized(run_id, "finished", duration_ms, None)
-    return RunFinalized(run_id, _FINAL_STATUS.get(event.code, "failed"), duration_ms, event.code)
+    return RunFinalized(run_id, _final_status(event.code), duration_ms, event.code)

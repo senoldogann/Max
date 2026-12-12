@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from maxd.diagnostics.current import write_line
+from maxd.diagnostics.run_lines import run_end_line
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
@@ -298,6 +300,12 @@ class RunStore:
         data = event_to_dict(event)
         now = _utc_now()
         with closing(connect(self.database_path)) as connection, connection:
+            row = cast(
+                "tuple[str] | None",
+                connection.execute(
+                    "SELECT created_at FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
             cursor = connection.execute(
                 "UPDATE runs SET status = ?, finished_at = ?"
                 " WHERE id = ? AND status IN ('queued', 'running')",
@@ -311,6 +319,9 @@ class RunStore:
                 (run_id, data["type"], json.dumps(data), now),
             )
         notify_run_changed(self.database_path, run_id)
+        # Every end state reaches the sink here, once: a stop, the watchdog,
+        # a crashed run and restart recovery all end a run through this write.
+        write_line(run_end_line(run_id, event, row[0] if row else now, now))
         return True
 
     def finish_existing_run(
@@ -364,6 +375,9 @@ class RunStore:
                 (run.id, data["type"], json.dumps(data), now),
             )
         notify_run_changed(self.database_path, run.id)
+        # The natural end of a chat, scheduled or private run: the same single
+        # place a stopped run ends, so a run has exactly one of these lines.
+        write_line(run_end_line(run.id, event, run.created_at, now))
         return True
 
     def finish_run(self, run_id: str, status: str) -> None:

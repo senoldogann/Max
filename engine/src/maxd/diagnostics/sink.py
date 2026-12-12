@@ -14,7 +14,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -64,7 +64,7 @@ class DiagnosticsSink:
 
     def write(self, line: DiagnosticsLine) -> None:
         """Append ``line`` with its ``at`` and ``kind``; a failure is counted, never raised."""
-        if not is_dataclass(line):
+        if not is_sink_line(line):
             raise TypeError("The sink writes its own line kinds only.")
         try:
             self._append(self._render(line))

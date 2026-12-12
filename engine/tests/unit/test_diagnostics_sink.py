@@ -4,16 +4,18 @@ import json
 import logging
 import os
 import stat
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import get_type_hints
+from typing import get_args, get_type_hints
 
 import pytest
 
 from maxd.diagnostics import sink as sink_module
 from maxd.diagnostics.lines import (
     LINES,
+    DiagnosticsLine,
+    FinalStatus,
     GateDecision,
     ProviderCall,
     RequestAnswered,
@@ -21,7 +23,9 @@ from maxd.diagnostics.lines import (
     RunFinalized,
     ToolStep,
 )
+from maxd.diagnostics.run_lines import run_finalized
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink, line_kind
+from maxd.providers.base import Error, ErrorCode
 
 _NOW = datetime(2026, 12, 12, 14, 30, tzinfo=UTC)
 
@@ -39,7 +43,7 @@ def _lines(directory: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in text.splitlines()]
 
 
-def _each_kind() -> list[object]:
+def _each_kind() -> list[DiagnosticsLine]:
     """One line of every kind, with the values only that kind may carry."""
     return [
         RunAdmitted("4e1c1d1c-0000-4000-8000-000000000001", "run-1", "queued"),
@@ -54,7 +58,13 @@ def _each_kind() -> list[object]:
         ProviderCall("run-1", "claude_cli", "custom", 900.0, 0, None, 10, 20),
         ToolStep("run-1", "web_fetch", "ok", 30.0, None),
         GateDecision(
-            "run-1", "4e1c1d1c-0000-4000-8000-000000000003", "browser_open", "asked", "web_browsing"
+            "run-1",
+            "4e1c1d1c-0000-4000-8000-000000000003",
+            "browser_open",
+            "asked",
+            "web_browsing",
+            "allowed",
+            None,
         ),
         RunFinalized("run-1", "timed_out", 600.0, "timed_out"),
     ]
@@ -64,10 +74,10 @@ def test_every_line_kind_is_written_and_reads_back(tmp_path: Path) -> None:
     sink = _sink(tmp_path)
     written = _each_kind()
     for line in written:
-        sink.write(line)  # type: ignore[arg-type]
+        sink.write(line)
     read = _lines(tmp_path)
     assert len(read) == len(written)
-    assert [item["kind"] for item in read] == [line_kind(line) for line in written]  # type: ignore[arg-type]
+    assert [item["kind"] for item in read] == [line_kind(line) for line in written]
     assert read[0]["at"] == _NOW.isoformat()
     assert read[0]["run_id"] == "run-1"
     assert read[3]["tool"] == "web_fetch"
@@ -143,6 +153,15 @@ def test_a_recovered_write_logs_its_state_change_once(
     assert len(recovered) == 1
 
 
+def test_every_error_code_has_a_final_status() -> None:
+    """A new ``ErrorCode`` is a type error in run_lines, and every one maps here."""
+    statuses = set(get_args(FinalStatus.__value__))
+    for code in get_args(ErrorCode):
+        assert run_finalized("run-1", Error(code, "ended"), 1.0).status in statuses
+    assert run_finalized("run-1", Error("timed_out", "ended"), 1.0).status == "timed_out"
+    assert run_finalized("run-1", Error("interrupted", "ended"), 1.0).status == "cancelled"
+
+
 def test_no_line_field_is_plain_str() -> None:
     """Every field is typed, so a free-text value cannot reach the sink (change 9)."""
     for kind in LINES:
@@ -151,8 +170,16 @@ def test_no_line_field_is_plain_str() -> None:
             assert hinted is not str, f"{kind.__name__}.{field.name} is plain str"
 
 
-def test_a_line_that_is_not_a_sink_kind_is_refused(tmp_path: Path) -> None:
+@dataclass(frozen=True, slots=True)
+class _PageText:
+    """An engine dataclass that carries owner words: a dataclass, but no sink kind."""
+
+    summary: str
+
+
+def test_a_dataclass_that_is_not_a_sink_kind_is_refused(tmp_path: Path) -> None:
+    """A dataclass check is not enough: only the sink's own kinds may be written."""
     sink = _sink(tmp_path)
     with pytest.raises(TypeError):
-        sink.write({"kind": "page_text", "body": "owner words"})  # type: ignore[arg-type]
+        sink.write(_PageText("owner words"))  # type: ignore[arg-type]
     assert not (tmp_path / SINK_FILE_NAME).exists()

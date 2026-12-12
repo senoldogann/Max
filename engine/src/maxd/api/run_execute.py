@@ -24,12 +24,13 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.diagnostics.current import write_line
-from maxd.diagnostics.run_lines import elapsed_ms, provider_call, run_finalized
+from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import (
     ChatMessage,
     Done,
     Error,
+    ErrorCode,
     McpConnection,
     Provider,
     ProviderPrompt,
@@ -211,32 +212,41 @@ async def _stream_run(
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )
-    async with cleanup as stream:
-        async for event in stream:
-            if isinstance(event, Done):
-                # A private reply's commit writes (the ideas store fsyncs);
-                # keep it off the event loop, under that store's lock.
-                reply = (
-                    await asyncio.to_thread(plan.finish_private_reply)
-                    if plan.finish_private_reply
-                    else "".join(text)
-                )
-                write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), None))
-                return _Outcome(event, reply, run.activity.items())
-            if isinstance(event, Error):
-                if plan.finish_private_reply is not None:
-                    event = Error(event.code, "The provider could not complete this job.")
-                write_line(
-                    provider_call(settings.provider, run.run_id, elapsed_ms(started), event.code)
-                )
-                return _Outcome(event, "")
-            kept = plan.keep(event)
-            if kept is None:
-                continue
-            await persist_event(store, run.run_id, kept)
-            if isinstance(kept, TextDelta):
-                text.append(kept.text)
-    return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
+    # One provider line per stream, whatever ends it: the done path, an error
+    # event, a provider that raises or a stream that stops without an event.
+    # The stream carries the code the run ends with; a raise is what
+    # execute_run turns into ``transient``.
+    code: ErrorCode | None = None
+    try:
+        async with cleanup as stream:
+            async for event in stream:
+                if isinstance(event, Done):
+                    # A private reply's commit writes (the ideas store fsyncs);
+                    # keep it off the event loop, under that store's lock.
+                    reply = (
+                        await asyncio.to_thread(plan.finish_private_reply)
+                        if plan.finish_private_reply
+                        else "".join(text)
+                    )
+                    return _Outcome(event, reply, run.activity.items())
+                if isinstance(event, Error):
+                    if plan.finish_private_reply is not None:
+                        event = Error(event.code, "The provider could not complete this job.")
+                    code = event.code
+                    return _Outcome(event, "")
+                kept = plan.keep(event)
+                if kept is None:
+                    continue
+                await persist_event(store, run.run_id, kept)
+                if isinstance(kept, TextDelta):
+                    text.append(kept.text)
+        code = "transient"
+        return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
+    except Exception:
+        code = "transient"
+        raise
+    finally:
+        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,7 +319,6 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
 ) -> None:
-    started = perf_counter()
     run = RunContext(record.id, record.approval_mode, record.schedule_id)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
