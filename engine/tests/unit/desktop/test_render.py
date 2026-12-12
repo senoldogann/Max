@@ -169,7 +169,10 @@ def test_diff_shows_changed_and_removed_lines_only() -> None:
     after: DesktopView = view_with("Sending...", False)
     text: str = diff(before, after)
     assert '"Sending..."' in text
-    assert '"Send"' not in text
+    # The status text sits directly in the window with controls beside
+    # it, so its context is the whole view (task 250 round 3): Send is
+    # printed beside the changed data, never carried over unseen.
+    assert '"Send"' in text
     assert text.splitlines()[-1] == "... 1 gone"
     assert diff(after, after) == ""
 

@@ -10,30 +10,32 @@ typing at the end of a long field changes nothing the clipped line shows, and th
 still say so. When a changed node's rendered line looks the same as before, the diff line
 carries the new length and tail, so two identical-looking lines never appear.
 
-A changed line also changes its context: the nearest enclosing row (else cell, else group)
-counts as changed as a whole and all its lines are printed. Tables reuse row elements, so a
-row can come to show another item's data while its controls keep their refs; printing the
-whole row puts every control in it beside the data it now acts on, and a ref is carried over
-only when nothing in its enclosing row, cell or group changed. A line in none of those (the
-items of a list are often unlabelled groups, which emit no line) falls back to its nearest
-emitted ancestor below the window, such as the list itself: printing that whole subtree, or
-falling back to a full view when it is too big for a diff, is what stops a control beside
-changed data being carried over unseen.
+A changed line also changes its context, which counts as changed as a whole and all its
+lines are printed. Tables reuse row elements, so a row can come to show another item's
+data while its controls keep their refs; printing the whole context puts every control in
+it beside the data it now acts on, and a ref is carried over only when nothing in its
+context changed. The context is the enclosing row when there is one. Below a list, table,
+outline, grid or browser it is the item: the element on the path just below that container,
+unless that element holds no control of its own (the item was an unlabelled group, which
+emits no line and is pruned from the view, so the control beside the changed data sits
+outside what remains of the item) or the changed line sits directly in the container; then
+the container itself is the context. With no such container it is the outermost group
+below the window, and when nothing encloses the changed line at all, the whole view:
+printing that, or falling back to a full view when it is too big for a diff, is what stops
+a control beside changed data being carried over unseen (task 250 round 3).
 """
 
 from dataclasses import dataclass, replace
 
-from maxd.desktop.view.nodes import DesktopView, ViewNode
+from maxd.desktop.view.nodes import INTERACTIVE_ROLES, DesktopView, ViewNode
 from maxd.desktop.view.render import Line, render_lines
 
 _MIN_DELTA_NODES: int = 12
 _MAX_DELTA_LINES: int = 80
-# What counts as the context a changed line sits in, widest first: a row is the
-# item a control acts on, so it wins over the cell the changed text sits in.
-_CONTEXT_ROLES: tuple[frozenset[str], ...] = (
-    frozenset({"AXRow"}),
-    frozenset({"AXCell", "AXColumn"}),
-    frozenset({"AXGroup"}),
+# Containers whose children are items a control acts on. Below one, the
+# context is the item, not the innermost group inside it.
+_CONTAINER_ROLES: frozenset[str] = frozenset(
+    {"AXList", "AXTable", "AXOutline", "AXGrid", "AXBrowser"}
 )
 _TAIL_CHARS: int = 24
 
@@ -43,7 +45,7 @@ class ViewDelta:
     """The difference between two renderings of the same view.
 
     ``changed`` is every line printed: the new and changed lines plus all the
-    lines of each changed line's enclosing row, cell or group. ``unchanged``
+    lines of each changed line's context. ``unchanged``
     counts the current lines not printed; ``removed`` the previous elements
     that are gone.
     """
@@ -64,24 +66,60 @@ def _ancestors(nodes: tuple[ViewNode, ...]) -> list[tuple[int, ...]]:
     return result
 
 
+def _holds_control(nodes: tuple[ViewNode, ...], root: int) -> bool:
+    """Whether the subtree at ``root`` holds an interactive element."""
+    return any(nodes[at].role in INTERACTIVE_ROLES for at in subtree_range(nodes, root))
+
+
 def _context(nodes: tuple[ViewNode, ...], ancestors: list[tuple[int, ...]], at: int) -> int:
-    """The index of the row, cell or group a node sits in (itself when it is
-    one); failing that, its nearest emitted ancestor below the window (the
-    list an unlabelled group item sits in); failing that, the node itself."""
+    """The index of the context a node sits in, printed whole when it changes.
+
+    The enclosing row when there is one; below a list, table, outline,
+    grid or browser, the item just below that container, or the container
+    itself when the item holds no control (its grouping was pruned) or
+    the node sits directly in it; with no container, the outermost group
+    below the window; failing all that, the whole view (index 0), so the
+    diff falls back to a full view instead of carrying a control beside
+    changed data over unseen.
+    """
     chain: tuple[int, ...] = (*ancestors[at], at)
-    for roles in _CONTEXT_ROLES:
-        found: int | None = next(
-            (each for each in reversed(chain) if nodes[each].role in roles), None
-        )
-        if found is not None:
-            return found
-    for each in reversed(ancestors[at]):
-        if nodes[each].role not in {"AXWindow", "AXApplication"}:
-            return each
-    return at
+    row: int | None = next((each for each in reversed(chain) if nodes[each].role == "AXRow"), None)
+    if row is not None:
+        return row
+    container_at: int | None = next(
+        (
+            pos
+            for pos in range(len(chain) - 1, -1, -1)
+            if nodes[chain[pos]].role in _CONTAINER_ROLES
+        ),
+        None,
+    )
+    if container_at is not None:
+        container: int = chain[container_at]
+        if container_at == len(chain) - 1:
+            return container
+        item: int = chain[container_at + 1]
+        if item == at or not _holds_control(nodes, item):
+            return container
+        return item
+    group: int | None = next(
+        (each for each in chain if nodes[each].role == "AXGroup" and nodes[each].indent > 0),
+        None,
+    )
+    if group is not None and _holds_control(nodes, group):
+        return group
+    cell: int | None = next(
+        (each for each in reversed(chain) if nodes[each].role in {"AXCell", "AXColumn"}), None
+    )
+    if cell is not None and _holds_control(nodes, cell):
+        return cell
+    # Nothing encloses the changed line: the whole view, unless the
+    # changed element is itself a control, whose printed line is the
+    # change the model must see beside any carried ref.
+    return at if nodes[at].role in INTERACTIVE_ROLES else -1
 
 
-def _subtree(nodes: tuple[ViewNode, ...], root: int) -> range:
+def subtree_range(nodes: tuple[ViewNode, ...], root: int) -> range:
     """The indices of ``root`` and everything under it."""
     end: int = root + 1
     while end < len(nodes) and nodes[end].indent > nodes[root].indent:
@@ -119,19 +157,32 @@ def _beyond_clip(before: ViewNode, after: ViewNode) -> str:
 
 def delta(previous: DesktopView, current: DesktopView) -> ViewDelta:
     """Lines of ``current`` that are new or differ from ``previous`` (by ref),
-    each with its whole enclosing row, cell or group, plus how many elements
+    each with its whole context, plus how many elements
     of ``previous`` are gone."""
     before: dict[int, ViewNode] = {node.ref: node for node in previous.nodes}
     before_lines: dict[int, str] = {line.ref: line.text for line in render_lines(previous)}
     lines: tuple[Line, ...] = render_lines(current)
     ancestors: list[tuple[int, ...]] = _ancestors(current.nodes)
     printed: set[int] = set()
+    # Each context subtree is built once, however many changed lines sit
+    # in it: rebuilding the whole list per changed node made the diff
+    # quadratic on a scrolled list (task 250 round 3).
+    contexts: set[int] = set()
+
+    def print_context(root: int) -> None:
+        if root not in contexts:
+            contexts.add(root)
+            if root < 0:
+                printed.update(range(len(current.nodes)))
+            else:
+                printed.update(subtree_range(current.nodes, root))
+
     notes: dict[int, str] = {}
     for at, node in enumerate(current.nodes):
         old: ViewNode | None = before.get(node.ref)
         if old is not None and _same(old, node):
             continue
-        printed.update(_subtree(current.nodes, _context(current.nodes, ancestors, at)))
+        print_context(_context(current.nodes, ancestors, at))
         if old is not None and before_lines.get(node.ref) == lines[at].text:
             notes[at] = _beyond_clip(old, node)
     present: set[int] = {node.ref for node in current.nodes}
@@ -144,9 +195,11 @@ def delta(previous: DesktopView, current: DesktopView) -> ViewDelta:
         for at, node in enumerate(previous.nodes):
             if node.ref in present:
                 continue
-            context_ref: int = previous.nodes[_context(previous.nodes, before_ancestors, at)].ref
-            if context_ref in current_at:
-                printed.update(_subtree(current.nodes, current_at[context_ref]))
+            context: int = _context(previous.nodes, before_ancestors, at)
+            if context < 0:
+                print_context(-1)
+            elif (context_ref := previous.nodes[context].ref) in current_at:
+                print_context(current_at[context_ref])
     changed: tuple[Line, ...] = tuple(
         replace(lines[at], text=lines[at].text + notes.get(at, "")) for at in sorted(printed)
     )

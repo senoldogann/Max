@@ -10,8 +10,11 @@
   snapshot is over 30 seconds old, or after an act), and a region that is itself
   dense returns its own skeleton. A repeat look at the same window within a run returns a marked diff of the
   changed lines when that is clearly smaller than the whole view: a changed line prints its whole
-  enclosing row, cell or group, change detection compares values unclipped, and the refs kept actable
-  are those whose enclosing row, cell or group did not change; a diff never crosses runs or windows.
+  context — its enclosing row, else the item below the nearest list, table, outline, grid or browser
+  (that container itself when the item's grouping was pruned, as unlabelled item groups are), else the
+  outermost group below the window, else the whole view — change detection compares values unclipped,
+  and the refs kept actable are those whose context did not change, so a control beside changed data
+  is never kept without the data it now acts on being shown; a diff never crosses runs or windows.
   The presentation rules are pure functions in
   `desktop/view/look.py`. A search of the view exists in `desktop/view/render.py`, but no tool uses it yet.
 

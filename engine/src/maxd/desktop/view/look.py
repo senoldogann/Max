@@ -8,7 +8,7 @@ top-level control is never hidden) and a region is read by expanding its ref.
 A repeat look at the same window is presented as a diff when the existing
 :func:`~maxd.desktop.view.diff.prefers_delta` rule says the diff is clearly
 smaller. Refs a presentation shows become actable; a diff also keeps the
-previously issued refs whose enclosing row, cell or group is unchanged, so
+previously issued refs whose context (see diff.py) is unchanged, so
 the model can still act on what it saw before without looking again.
 
 Every presentation fits ``view.limits.max_chars`` whole, marker included. The
@@ -169,6 +169,47 @@ def _region_of(view: DesktopView, regions: dict[int, ViewNode], line: Line) -> s
     return f" (in [a{region.ref}] {role_name(region)}{named})"
 
 
+def _no_change(
+    view: DesktopView,
+    view_delta: ViewDelta,
+    skeleton_presented: bool,
+    previous_issued: frozenset[str],
+    regions_shown: frozenset[str],
+) -> Presentation:
+    """The diff when nothing changed: every previously issued ref still
+    present stays actable, and selection is said not to be shown."""
+    unchanged: str = _unchanged(view_delta, skeleton_presented)
+    marker = (
+        "# no change in the elements shown since your previous look; "
+        f"selection is not shown ({unchanged})"
+    )
+    issued = previous_issued & {f"a{node.ref}" for node in view.nodes}
+    expandable = _expandable_regions(view, regions_shown)
+    return Presentation("diff", marker, marker, issued, expandable, skeleton_presented)
+
+
+def _unchanged(view_delta: ViewDelta, skeleton_presented: bool) -> str:
+    if skeleton_presented:
+        return f"{view_delta.unchanged} unchanged elsewhere in the window"
+    return f"{view_delta.unchanged} unchanged"
+
+
+def _changed_lines(
+    view: DesktopView, view_delta: ViewDelta, skeleton_presented: bool
+) -> tuple[Line, ...]:
+    """The changed lines, each saying which skeleton region it sits in
+    when the model is still working from a skeleton."""
+    changed: tuple[Line, ...] = view_delta.changed
+    if not skeleton_presented:
+        return changed
+    bones: DesktopView = skeleton(view)
+    root_ref: int | None = _root_ref(view, bones)
+    regions: dict[int, ViewNode] = {node.ref: node for node in bones.nodes if node.ref != root_ref}
+    return tuple(
+        replace(line, text=line.text + _region_of(view, regions, line)) for line in changed
+    )
+
+
 def _diff(
     view: DesktopView,
     previous: DesktopView,
@@ -182,47 +223,28 @@ def _diff(
     lines do not fit (left-out changed refs would silently stop being
     actable, and the next diff would no longer show them). A previously
     issued ref is carried only when its line was not printed: a printed line
-    means its enclosing row, cell or group changed, and the ref is actable
-    again only as shown here, beside the data it now acts on. Expandable
-    regions are recomputed from the fresh view (its non-root skeleton
-    regions that were already shown), so a region stops being expandable
-    after an act but becomes so again on the next look's diff."""
+    means its context changed, and the ref is actable again only as shown
+    here, beside the data it now acts on. Expandable regions are recomputed
+    from the fresh view (its non-root skeleton regions that were already
+    shown), so a region stops being expandable after an act but becomes so
+    again on the next look's diff."""
     if previous.truncated or view.truncated:
         return None
     view_delta: ViewDelta = delta(previous, view)
     if not prefers_delta(view_delta, view):
         return None
-    after_skeleton: bool = skeleton_presented
-    unchanged: str = (
-        f"{view_delta.unchanged} unchanged elsewhere in the window"
-        if after_skeleton
-        else f"{view_delta.unchanged} unchanged"
-    )
     if not view_delta.changed and not view_delta.removed:
-        marker = (
-            "# no change in the elements shown since your previous look; "
-            f"selection is not shown ({unchanged})"
-        )
-        issued = previous_issued & {f"a{node.ref}" for node in view.nodes}
-        expandable = _expandable_regions(view, regions_shown)
-        return Presentation("diff", marker, marker, issued, expandable, skeleton_presented)
+        return _no_change(view, view_delta, skeleton_presented, previous_issued, regions_shown)
     parts: list[str] = []
     if view_delta.changed:
         parts.append(f"{len(view_delta.changed)} new/changed lines")
     if view_delta.removed:
         parts.append(f"{view_delta.removed} gone")
-    parts.append(unchanged)
-    marker = f"# changed since your previous look: {', '.join(parts)}"
-    changed: tuple[Line, ...] = view_delta.changed
-    if after_skeleton:
-        bones: DesktopView = skeleton(view)
-        root_ref: int | None = _root_ref(view, bones)
-        regions: dict[int, ViewNode] = {
-            node.ref: node for node in bones.nodes if node.ref != root_ref
-        }
-        changed = tuple(
-            replace(line, text=line.text + _region_of(view, regions, line)) for line in changed
-        )
+    parts.append(_unchanged(view_delta, skeleton_presented))
+    # Selection is not in the view at all, and a toolbar control acts on
+    # it: say so on the changed marker too, not only on no-change.
+    marker = f"# changed since your previous look: {', '.join(parts)}; selection is not shown"
+    changed: tuple[Line, ...] = _changed_lines(view, view_delta, skeleton_presented)
     body, omitted = fit_lines(_escaped(changed), _body_budget(view, marker))
     if omitted:
         return None
