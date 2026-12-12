@@ -89,14 +89,15 @@ enum ReportStore {
         _ note: String, dataDirectory: String, timeout: TimeInterval
     ) async throws {
         let deadline = Date().addingTimeInterval(timeout)
+        var stored: [String] = []
         while Date() < deadline {
-            let notes = (try? storedNotes(dataDirectory: dataDirectory)) ?? []
-            if notes.contains(note) { return }
+            stored = (try? storedNotes(dataDirectory: dataDirectory)) ?? []
+            if stored.contains(note) { return }
             try await Task.sleep(for: .milliseconds(250))
         }
         throw Failure.notStored(
             "maxd never stored a report with note '\(note)' "
-                + "within \(Int(timeout)) s"
+                + "within \(Int(timeout)) s; the stored notes are \(stored)"
         )
     }
 

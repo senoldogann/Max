@@ -41,7 +41,7 @@ final class MaxIOSReportUITests: XCTestCase {
         )
         let note = "E2E report \(UUID().uuidString)"
         E2EHarness.activate(noteField)
-        noteField.typeText(note)
+        typeNote(note, into: noteField)
 
         let send = app.descendants(matching: .any)["report-send-button"]
             .firstMatch
@@ -74,4 +74,31 @@ final class MaxIOSReportUITests: XCTestCase {
             "the report sheet stayed up after Send"
         )
     }
+
+    /// Types `note` into the empty, focused note field and returns once
+    /// the field holds exactly `note`.
+    ///
+    /// XCUITest reports `typeText` as done even when the Simulator took
+    /// only part of the text: on a slow CI runner the note reached maxd
+    /// as its first character (run 49004011081), Send was already
+    /// enabled, and the test then waited for a note nobody had sent. So
+    /// the field is read back, the characters the Simulator dropped are
+    /// typed again, and a field that still differs fails here with what
+    /// it holds.
+    @MainActor
+    private func typeNote(_ note: String, into field: XCUIElement) {
+        var held = ""
+        for _ in 0..<Self.typingAttempts where note.hasPrefix(held) {
+            field.typeText(String(note.dropFirst(held.count)))
+            let complete = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@", note), object: field
+            )
+            if XCTWaiter.wait(for: [complete], timeout: 5) == .completed { return }
+            held = field.value as? String ?? ""
+        }
+        XCTFail("typed the note '\(note)' but the field holds '\(held)'")
+    }
+
+    /// How often `typeNote` types what is still missing from the field.
+    private static let typingAttempts = 3
 }
