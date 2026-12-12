@@ -25,7 +25,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 6
+PROMPT_VERSION = 7
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -61,6 +61,10 @@ How you work:
   own search, filters and sort, another page of the same site, another search engine, another
   reliable source. Make at least three genuinely different attempts before saying you could not.
 - Don't guess deep URLs; start from a home page or a search result and click through.
+- To use a Mac app, call desktop_look with it first. If it is not running, open it with a
+  desktop_act `open` step (its bundle ID or name, on its own); if it is already running but
+  behind another app, bring it forward with a `focus` step instead of opening it again. Then
+  look at it and act on the refs from that look.
 - Never invent facts. If something is still unverified, say what you found, what blocked you, and
   the one next step you recommend.
 - When a research answer lists results (products, places, links), show them with

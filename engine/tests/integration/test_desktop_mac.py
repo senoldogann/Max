@@ -63,10 +63,33 @@ def _open_own_textedit(document: Path) -> int:
     pytest.fail("TextEdit did not start for the test document within 5 seconds.")
 
 
-async def _wait_editor_ref(tools: ToolRegistry, token: str) -> str | None:
-    end = monotonic() + 8
+async def _focus_textedit(tools: ToolRegistry, end: float) -> None:
+    """Bring TextEdit forward with the focus step (AX, then Launch Services; task 323)."""
     while monotonic() < end:
-        view = await tools.call(RunContext("fixture", "full_auto", None), "desktop_look", {})
+        result = await tools.call(
+            RunContext("fixture", "full_auto", None),
+            "desktop_act",
+            {"steps": [{"action": "focus", "app": _BUNDLE}]},
+        )
+        if not result.is_error:
+            return
+        if "System Settings → Privacy & Security" in result.text:
+            pytest.fail(result.text)
+        await asyncio.sleep(0.06)
+
+
+async def _wait_editor_ref(tools: ToolRegistry, token: str) -> str | None:
+    """The ref of TextEdit's text area holding ``token``, from a look named by bundle ID.
+
+    A named look reads TextEdit wherever it is, so the test never depends on
+    which app macOS left in front.
+    """
+    end = monotonic() + 8
+    await _focus_textedit(tools, end)
+    while monotonic() < end:
+        view = await tools.call(
+            RunContext("fixture", "full_auto", None), "desktop_look", {"app": _BUNDLE}
+        )
         if not view.is_error:
             for line in view.text.splitlines():
                 if "textarea" in line and token in line:
@@ -82,7 +105,7 @@ async def _wait_editor_ref(tools: ToolRegistry, token: str) -> str | None:
 async def _editor_ref(tools: ToolRegistry, token: str) -> str:
     ref = await _wait_editor_ref(tools, token)
     if ref is None:
-        pytest.fail("The temporary TextEdit document did not appear in the frontmost view.")
+        pytest.fail("The temporary TextEdit document did not appear in a look at TextEdit.")
     return ref
 
 
@@ -172,3 +195,100 @@ def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> N
     assert is_error, text
     assert PROTECTED_INPUT_DENIED in text
     assert soul.read_text(encoding="utf-8") == marker
+
+
+def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -> None:
+    """Task 323 (tasks 314 and 315): open launches an app that is not running and brings it
+    forward through Launch Services and AX, from maxd in the background.
+
+    TextEdit must be closed when it starts, as above; the instance the open step started is
+    ended afterwards.
+    """
+    if running := _textedit_pids():
+        pytest.skip(f"TextEdit is open (pids {sorted(running)}); close it to run this test.")
+
+    async def scenario() -> None:
+        service = DesktopService(MacDriver(tmp_path / "data"))
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            opened = await tools.call(
+                RunContext("fixture", "full_auto", None),
+                "desktop_act",
+                {"steps": [{"action": "open", "app": _BUNDLE}]},
+            )
+            if "System Settings → Privacy & Security" in opened.text:
+                pytest.fail(opened.text)
+            assert "Steps completed: 0" not in opened.text, opened.text
+            assert _textedit_pids(), "TextEdit is not running after the open step."
+            end = monotonic() + 8
+            seen = ""
+            while monotonic() < end:
+                view = await tools.call(
+                    RunContext("fixture", "full_auto", None), "desktop_look", {"app": _BUNDLE}
+                )
+                seen = view.text
+                if not view.is_error:
+                    break
+                await asyncio.sleep(0.06)
+            assert seen.startswith(f"App: {_BUNDLE}\n<untrusted-desktop"), seen
+        finally:
+            await service.close()
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        for pid in _textedit_pids():
+            _end_textedit(pid)
+
+
+def test_open_with_a_wrong_case_bundle_id_starts_textedit(tmp_path: Path) -> None:
+    """Task 323: Launch Services resolves bundle IDs case-insensitively, so a
+    wrong-case ID opens the app and reports success instead of "did not start".
+    TextEdit must be closed when it starts, as above.
+    """
+    if running := _textedit_pids():
+        pytest.skip(f"TextEdit is open (pids {sorted(running)}); close it to run this test.")
+
+    async def scenario() -> None:
+        service = DesktopService(MacDriver(tmp_path / "data"))
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            opened = await tools.call(
+                RunContext("fixture", "full_auto", None),
+                "desktop_act",
+                {"steps": [{"action": "open", "app": _BUNDLE.swapcase()}]},
+            )
+            if "System Settings → Privacy & Security" in opened.text:
+                pytest.fail(opened.text)
+            assert "Steps completed: 0" not in opened.text, opened.text
+            assert _textedit_pids(), "TextEdit is not running after the open step."
+        finally:
+            await service.close()
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        for pid in _textedit_pids():
+            _end_textedit(pid)
+
+
+def test_open_by_a_refused_name_is_refused_and_launches_nothing(tmp_path: Path) -> None:
+    """Task 323: the name Passwords resolves to com.apple.Passwords first, so
+    the refusal runs on the resolved bundle ID and nothing starts.
+    """
+
+    async def scenario() -> None:
+        service = DesktopService(MacDriver(tmp_path / "data"))
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            result = await tools.call(
+                RunContext("fixture", "full_auto", None),
+                "desktop_act",
+                {"steps": [{"action": "open", "app": "Passwords"}]},
+            )
+            assert result.is_error, result.text
+            assert "refused" in result.text, result.text
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())

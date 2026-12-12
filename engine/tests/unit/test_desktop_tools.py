@@ -7,7 +7,13 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopError, DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import (
+    DesktopError,
+    DesktopService,
+    PreparedControl,
+    ResolvedApp,
+    Snapshot,
+)
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
@@ -25,17 +31,30 @@ class Driver:
         self.look_error: Exception | None = None
         self.restore_lock_held: bool | None = None
         self.restore_to: str | None = None
+        #: The bundle an open step resolves a name to.
+        self.opens_as: dict[str, str] = {}
+        self.reads: list[str | None] = []
 
     def identify(self, app: str | None) -> str:
-        return "test.editor"
+        return app or "test.editor"
+
+    def resolve_open(self, app: str) -> ResolvedApp:
+        bundle = self.opens_as.get(app, app)
+        return ResolvedApp(bundle, bundle)
 
     def read(self, app: str | None) -> Snapshot:
+        self.reads.append(app)
         if self.look_error is not None:
             raise self.look_error
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title=self.title), False)
 
-    def focus(self, app: str) -> None:
+    def focus(self, app: str) -> str:
         self.applied.append("focus")
+        return app
+
+    def open(self, app: str) -> str:
+        self.applied.append("open")
+        return self.opens_as.get(app, app)
 
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
@@ -244,6 +263,90 @@ def test_desktop_live_identity_change_without_a_new_view(change: str) -> None:
             assert driver.applied == ["restore_focus"]
         finally:
             gate.proceed.set()
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_an_open_step_looks_at_the_bundle_it_opened() -> None:
+    """Task 323: an open step may name the app; the look after it reads its bundle."""
+
+    async def scenario() -> None:
+        driver = Driver()
+        driver.opens_as = {"TextEdit": "com.apple.TextEdit"}
+        driver.restore_to = "test.editor"
+        gate = DenySend()
+        service = DesktopService(driver)
+        driver.service = service
+        try:
+            tools = DesktopTools(service, gate).registry()
+            result = await tools.call(
+                _RUN, "desktop_act", {"steps": [{"action": "open", "app": "TextEdit"}]}
+            )
+            assert not result.is_error
+            assert result.text.startswith(
+                "Focus: com.apple.TextEdit came to the front for this step; "
+                "test.editor is in front again."
+            )
+            assert driver.applied == ["open", "restore_focus"]
+            assert driver.reads == ["com.apple.TextEdit"]
+            # Gated on the resolved bundle ID, never the raw name (task 323).
+            assert gate.targets == [
+                ToolTarget(
+                    "", "open", name="com.apple.TextEdit", app_bundle_id="com.apple.TextEdit"
+                )
+            ]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("action", ["open", "focus"])
+def test_an_app_step_is_never_part_of_a_batch(action: str) -> None:
+    async def scenario() -> None:
+        driver = Driver()
+        service = DesktopService(driver)
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            result = await tools.call(
+                _RUN,
+                "desktop_act",
+                {
+                    "steps": [
+                        {"action": action, "app": "test.other"},
+                        {"action": "click", "ref": "a1"},
+                    ]
+                },
+            )
+            assert result.is_error
+            assert "on its own" in result.text
+            assert driver.applied == []
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_an_open_step_with_a_path_is_refused_before_the_gate() -> None:
+    async def scenario() -> None:
+        driver = Driver()
+        gate = DenySend()
+        service = DesktopService(driver)
+        try:
+            tools = DesktopTools(service, gate).registry()
+            result = await tools.call(
+                _RUN,
+                "desktop_act",
+                {"steps": [{"action": "open", "app": "/Applications/Mail.app"}]},
+            )
+            assert result.is_error
+            # The specific refusal reaches the model, not the generic line.
+            assert "never a file, folder or link" in result.text
+            assert gate.targets == []
+            assert driver.applied == []
+        finally:
             await service.close()
 
     asyncio.run(scenario())

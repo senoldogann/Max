@@ -11,7 +11,7 @@ Activation is asynchronous on macOS and the system may decline it, so a
 focus step only counts once the target is really the front app.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 
@@ -35,7 +35,7 @@ def plan_focus(action: str, target: str, owner_front: str | None) -> FocusPlan:
     """
     if action != "focus":
         return FocusPlan(False, None, None)
-    if owner_front is None or owner_front == target:
+    if owner_front is None or owner_front.casefold() == target.casefold():
         return FocusPlan(True, None, f"{target} is in front.")
     return FocusPlan(
         True,
@@ -50,23 +50,28 @@ def restore_needed(restore_to: str | None, activated: str | None, front: str | N
     Only when the app this step activated is still in front: an owner who
     moved to another app by hand keeps their own choice.
     """
-    if restore_to is None:
+    if restore_to is None or activated is None:
         return False
     if front is None:
         return False
-    return front == activated and front != restore_to
+    # Bundle IDs compare case-folded everywhere (task 323).
+    return front.casefold() == activated.casefold() and front.casefold() != restore_to.casefold()
+
+
+def _is_max(bundle: str | None, max_bundles: Sequence[str]) -> bool:
+    return bundle is not None and bundle.casefold() in {b.casefold() for b in max_bundles}
 
 
 def max_pids(apps: Sequence[tuple[str | None, int]], max_bundles: Sequence[str]) -> frozenset[int]:
     """Process ids of the apps whose bundle id is one of Max's."""
-    return frozenset(pid for bundle, pid in apps if bundle in max_bundles)
+    return frozenset(pid for bundle, pid in apps if _is_max(bundle, max_bundles))
 
 
 def targets_max(
     bundle: str | None, pid: int, max_bundles: Sequence[str], own_pids: frozenset[int]
 ) -> bool:
     """Whether input would reach Max itself, by bundle id or by process id."""
-    return bundle in max_bundles or pid in own_pids
+    return _is_max(bundle, max_bundles) or pid in own_pids
 
 
 def bring_forward_needed(front: str | None, target: str, max_bundles: Sequence[str]) -> bool:
@@ -76,27 +81,4 @@ def bring_forward_needed(front: str | None, target: str, max_bundles: Sequence[s
     window may cover the target's controls. Any other front app stays put,
     because pid-targeted input reaches a background app (task 138).
     """
-    return front != target and front in max_bundles
-
-
-def wait_for_front(
-    target: str,
-    read_front: Callable[[], str | None],
-    clock: Callable[[], float],
-    sleep: Callable[[float], None],
-    timeout_s: float,
-    interval_s: float,
-) -> bool:
-    """Whether ``target`` became the front app within ``timeout_s``.
-
-    ``read_front`` gives the bundle in front right now. It is read at least
-    once and again every ``interval_s`` until the deadline, so an activation
-    the system has not shown yet is never taken for one that happened.
-    """
-    deadline = clock() + timeout_s
-    while True:
-        if read_front() == target:
-            return True
-        if clock() >= deadline:
-            return False
-        sleep(interval_s)
+    return (front is None or front.casefold() != target.casefold()) and _is_max(front, max_bundles)

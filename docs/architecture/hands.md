@@ -1,6 +1,6 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 319–323).
+Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323), which has landed.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -102,18 +102,38 @@ The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file
 
 ## `app_open` and a reliable focus (task 323)
 
-**Arguments.** `app_open(app)` takes an app identifier only, never a document or a URL, because
+Landed as a `desktop_act` step, `{"action": "open", "app": …}`, not a separate tool. Like focus, it runs on its own,
+never in a batch, and the owner's front app comes back after it.
+
+**Arguments.** The `open` step takes an app identifier only, never a document or a URL, because
 `open -a Mail file.eml` would be a path to sending.
 
-**Launch.** `/usr/bin/open -b <bundle>`, with a retry on -600.
+**Resolve first.** The selector is a bundle ID or an app name; both resolve to one installed app bundle
+before anything launches, because Launch Services resolves case-insensitively and by name, so the raw
+string must not be what the refusals run on. A bundle ID resolves through
+`NSWorkspace.URLsForApplicationsWithBundleIdentifier_` (every installed copy), a name through a scan of
+the allowed folders with `fullPathForApplication_` for a localized name. The bundle's real
+`CFBundleIdentifier` and type come from its Info.plist. Only regular apps (not background agents or
+UI-element helpers) in `/Applications`, `/System/Applications` or `~/Applications` may open (Finder alone at
+its exact `/System/Library/CoreServices/Finder.app` path); a copy elsewhere (a DerivedData debug build, say) is refused with where it
+was found, and a name matching several apps lists their bundle IDs. Every refusal — Max itself, the
+password managers, the screen saver and the other system agents — and the permission gate run on the
+resolved ID, case-folded, before the launch.
+
+**Launch.** `/usr/bin/open -g <resolved path>`, in the background, with a retry on -600, then the checked
+activation; the owner's front app is recorded before launching and given back on every failure after
+the launch started. The running list comes from `lsappinfo`, because NSWorkspace goes stale without a
+run loop. One `lsappinfo` call times out at about 5 s, one `open` at about 10 s, and a launched app
+that disappears fails at a liveness check instead of the settle deadline.
 
 **Activate.** `AXFrontmost` plus `AXRaise` on the main window, verified by the frontmost pid. If that fails, Max opens
-the app again through Launch Services.
+the app's exact bundle path again through Launch Services, only while its pid is still running: an app
+that quit meanwhile is never relaunched, and a restore never relaunches the owner's previous app.
 
 **Focus.** `MacDriver.focus` uses the same path, because `activateWithOptions_` from MaxAgent is refused in most
 tries on macOS 26 (task 314).
 
-**Gate.** Opening an app is `desktop_control`. Max's own apps are refused.
+**Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
 
 ## Activity
 

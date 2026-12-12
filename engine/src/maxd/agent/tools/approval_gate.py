@@ -21,7 +21,11 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalRequest
-from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
+from maxd.desktop.protected import (
+    PROTECTED_APP_BUNDLE_IDS,
+    PROTECTED_INPUT_DENIED,
+    REFUSED_APP_BUNDLE_IDS,
+)
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
@@ -32,6 +36,10 @@ from maxd.store.policy import (
     PolicyStore,
     effective_result,
 )
+
+_MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
+_PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
+_REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
 
 _RISK: dict[RiskCategory, CategoryId] = {
     RiskCategory.PAYMENT: "payment",
@@ -149,12 +157,24 @@ class ApprovalGate:
 
         if not self.tokens.is_live(run):
             return GateDecision(False, _ENDED)
-        if tool == "desktop_act" and target.app_bundle_id in MAX_BUNDLE_IDS:
+        # Bundle IDs compare case-folded: Launch Services resolves them
+        # case-insensitively, so a wrong-case ID is the same app (task 323).
+        bundle = (target.app_bundle_id or "").casefold()
+        if tool == "desktop_act" and bundle in _MAX_FOLDED:
             # Hard deny: no policy choice or approval overrides it.
             return GateDecision(False, SELF_CONTROL_DENIED)
-        if tool == "desktop_act" and target.app_bundle_id in PROTECTED_APP_BUNDLE_IDS:
+        if tool == "desktop_act" and bundle in _PROTECTED_FOLDED:
             # Hard deny: native input into a protected app, always (task 226).
             return GateDecision(False, PROTECTED_INPUT_DENIED)
+        if tool == "desktop_act" and bundle in _REFUSED_FOLDED:
+            # Hard deny: a refused system agent never reaches a card, so
+            # Ask mode cannot approve what the driver would refuse anyway
+            # (task 323 round 2). One constant with the driver.
+            return GateDecision(
+                False,
+                f"{target.app_bundle_id} is a refused app and cannot be opened. "
+                "Do not retry this or an equivalent action.",
+            )
         if primary is None:
             return GateDecision(True, live=live)
         try:

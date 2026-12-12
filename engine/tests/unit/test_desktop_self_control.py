@@ -14,68 +14,10 @@ from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, Snapshot
 from maxd.desktop.view import AxNode
+from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 
 _MAX = "dev.senoldogan.max"
 _NOTES = "com.apple.Notes"
-
-
-class _Frontmost:
-    """The live front app, as FrontmostApp.frontmost_app reports it."""
-
-    def __init__(self) -> None:
-        self.front: _App | None = None
-
-    def frontmost_app(self) -> "_App | None":
-        return self.front
-
-
-class _App:
-    def __init__(self, bundle: str, pid: int, screen: _Frontmost, comes_forward: bool) -> None:
-        self.bundle = bundle
-        self.pid = pid
-        self.screen = screen
-        self.comes_forward = comes_forward
-        self.activated = 0
-
-    def bundleIdentifier(self) -> str:
-        return self.bundle
-
-    def localizedName(self) -> str:
-        return self.bundle
-
-    def processIdentifier(self) -> int:
-        return self.pid
-
-    def activateWithOptions_(self, options: int) -> bool:
-        self.activated += 1
-        if self.comes_forward:
-            self.screen.front = self
-        return self.comes_forward
-
-
-class _Workspace:
-    def __init__(self, apps: list[_App]) -> None:
-        self.apps = apps
-
-    def runningApplications(self) -> list[_App]:
-        return self.apps
-
-
-class _WorkspaceClass:
-    def __init__(self, apps: list[_App]) -> None:
-        self.apps = apps
-
-    def sharedWorkspace(self) -> _Workspace:
-        return _Workspace(self.apps)
-
-
-class _NoWindowAX:
-    """Fake AX: the target has no focused window (task 226)."""
-
-    def AXUIElementCopyAttributeValue(
-        self, element: object, name: str, options: object
-    ) -> tuple[int, None]:
-        return -25212, None  # kAXErrorNoValue
 
 
 class _Desk:
@@ -84,17 +26,17 @@ class _Desk:
     def __init__(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, notes_comes_forward: bool
     ) -> None:
-        self.screen = _Frontmost()
-        self.max = _App(_MAX, 5, self.screen, True)
-        self.notes = _App(_NOTES, 7, self.screen, notes_comes_forward)
-        self.screen.front = self.max
+        self.max = FakeApp(_MAX, 5)
+        self.notes = FakeApp(_NOTES, 7, notes_comes_forward, notes_comes_forward)
+        self.screen = FakeMac([self.max, self.notes], self.max)
         self.node = AxNode("AXButton", 42, title="New Note")
         self.clicks: list[tuple[int, str | None]] = []
         self.driver = MacDriver(tmp_path)
-        workspace = _WorkspaceClass([self.max, self.notes])
         monkeypatch.setattr(
-            self.driver, "_interfaces", lambda: (_NoWindowAX(), None, None, workspace, self.screen)
+            self.driver, "_interfaces", lambda: (NoWindowAX(), None, None, self.screen, self.screen)
         )
+        monkeypatch.setattr("maxd.desktop.mac.FOCUS_SETTLE_SECONDS", 0.05)
+        monkeypatch.setattr("maxd.desktop.launch.FOCUS_POLL_SECONDS", 0.005)
         monkeypatch.setattr(self.driver, "_pid", 7)
         monkeypatch.setattr(self.driver, "_elements", {42: (object(), self.node)})
         monkeypatch.setattr(self.driver, "_guard", self._guard)
@@ -189,12 +131,7 @@ def test_max_as_the_target_is_still_refused(
     # Refused by pid too: a target under the front Max's pid that reports
     # another bundle id.
     desk.screen.front = desk.max
-    disguised = _App("test.disguised", 5, desk.screen, True)
-    monkeypatch.setattr(
-        desk.driver,
-        "_interfaces",
-        lambda: (None, None, None, _WorkspaceClass([disguised]), desk.screen),
-    )
+    desk.screen.running_apps = [FakeApp("test.disguised", 5)]
     with pytest.raises(DesktopError, match="cannot control itself"):
         desk.driver.prepare(desk.snapshot("test.disguised", 5), 42, _click())
     assert desk.clicks == []
