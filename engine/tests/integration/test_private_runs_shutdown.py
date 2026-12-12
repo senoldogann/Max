@@ -29,9 +29,11 @@ from maxd.store.goals import GoalStore
 from maxd.store.policy import PolicyStore
 from support.run_stop import (
     HeldProvider,
+    run_events,
     stop_launcher,
     stop_limits,
     stop_settings,
+    wait_cancelling,
 )
 from support.waits import HANG_GUARD_SECONDS
 
@@ -136,5 +138,40 @@ def test_callers_treat_a_closing_engine_as_not_started(tmp_path: Path) -> None:
             assert [r.getMessage() for r in records.records if r.levelno >= logging.WARNING] == []
         finally:
             root.removeHandler(records)
+
+    asyncio.run(scenario())
+
+
+def test_a_stop_during_a_text_job_commit_keeps_outcome_and_ideas_together(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider(set(), False, False)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        commit = BlockingCommit()
+        try:
+            run_id = launcher.text_job(_job(commit))
+            assert run_id is not None
+            assert await asyncio.to_thread(commit.entered.wait, HANG_GUARD_SECONDS)
+            run_task = next(iter(launcher.tasks))
+            stop_all = asyncio.create_task(launcher.stop_all())
+            await wait_cancelling(run_task)
+            commit.release.set()
+            stopped = await asyncio.wait_for(stop_all, HANG_GUARD_SECONDS)
+            await asyncio.gather(*launcher.tasks, return_exceptions=True)
+
+            events = run_events(settings, run_id)
+            terminals = [event for event in events if event[0] in ("done", "error")]
+            assert len(terminals) == 1
+            # Both saved, or neither: here the commit had begun, so both.
+            assert (commit.saved, terminals[0], stopped) == (
+                ["reply to the data"],
+                ("done", None),
+                [],
+            )
+        finally:
+            commit.release.set()
+            await launcher.close()
 
     asyncio.run(scenario())
