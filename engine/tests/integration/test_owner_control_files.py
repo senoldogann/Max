@@ -76,7 +76,9 @@ def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None
     async def run() -> None:
         browser = _browser(tmp_path)
         desktop = DesktopService(_NoDesktop())
-        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         notes = tmp_path / "notes.txt"
         notes.write_text("owner's notes")
         upload: JsonObject = {"files": [str(notes)]}
@@ -109,7 +111,9 @@ def test_a_screenshot_after_a_release_is_a_fresh_view(tmp_path: Path) -> None:
     async def run() -> None:
         browser = _browser(tmp_path)
         desktop = DesktopService(_NoDesktop())
-        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         control = browser.owner_control
         try:
             await _open_page(browser, tmp_path)

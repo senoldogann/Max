@@ -228,8 +228,8 @@ async def _checked_locator(
                     raise ApprovalTargetChangedError(TARGET_CHANGED)
             return None
         if step.ref is not None:
-            locator = await _resolve(page, step.ref, issued_refs, timeout_ms)
-            element = issued_refs[step.ref]  # _resolve matched fresh role and name
+            locator = await resolve_ref(page, step.ref, issued_refs, timeout_ms)
+            element = issued_refs[step.ref]  # resolve_ref matched fresh role and name
         elif approved is not None and step.action == "press":
             locator, element = await focused(page, timeout_ms)
         if approved is not None:
@@ -306,7 +306,7 @@ async def _require_in_viewport(page: Page, step: Step, points: list[tuple[float,
             )
 
 
-async def _resolve(
+async def resolve_ref(
     page: Page,
     ref: str,
     issued_refs: Mapping[str, ElementRef],

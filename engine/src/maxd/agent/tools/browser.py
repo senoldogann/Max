@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from maxd.action_identity import ActionIdentity
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
@@ -25,6 +24,7 @@ from maxd.browser.driver import (
     front_check,
     render_check,
 )
+from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView

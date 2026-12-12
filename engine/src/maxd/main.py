@@ -140,7 +140,7 @@ def tool_registry(
     Public so the eval harness renders the same tools the daemon serves.
     """
     return (
-        controlled_tools(browser, desktop, gate, home=Path.home())
+        controlled_tools(browser, desktop, gate, home=Path.home(), data_dir=settings.data_dir)
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),

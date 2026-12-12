@@ -1,6 +1,6 @@
 """Types and typed errors for the Chrome driver."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal, Self
 
@@ -46,6 +46,23 @@ class ApprovalTargetChangedError(BrowserDriverError):
     """The live browser target no longer matches the gate decision."""
 
     code = "approval_target_changed"
+
+
+class UploadUnconfirmedError(BrowserDriverError):
+    """The upload step itself failed or timed out after the bytes may have left.
+
+    Distinct from target-changed (task 327 round 7): the page may
+    already hold the files, so the result must not say nothing was
+    uploaded. The message is the whole tool result.
+    """
+
+    code = "upload_unconfirmed"
+
+
+class BrowserClosedError(BrowserDriverError):
+    """The browser closed during the operation; the message is the whole result."""
+
+    code = "browser_closed"
 
 
 class SecretFieldError(BrowserDriverError):
@@ -157,3 +174,11 @@ class ActResult:
 
     results: tuple[StepResult, ...]
     settled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Screenshot:
+    """A PNG of a run's tab and the file it was saved to."""
+
+    png: bytes = field(repr=False)
+    path: Path

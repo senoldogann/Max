@@ -4,7 +4,8 @@ The gate reads the policy fresh on every check (docs/permissions.md):
 the applicable categories are the tool's own category plus the resolved
 risk category, and Block beats Ask, which beats Allow, across them. An
 explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
-saved mode deciding. A SOUL.md write always asks unless blocked. An
+saved mode deciding. A SOUL.md write always asks unless blocked, and so
+does giving a page a file the run did not download itself. An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
 multi-step act.
@@ -85,8 +86,14 @@ def _never_asks(tool: str) -> bool:
 def _always_asks(tool: str, target: ToolTarget) -> bool:
     """A SOUL.md write asks in every mode, Full Auto included (owner
     decision 2026-12-11). A Block still refuses it; an Allow or the mode
-    cannot relax it below Ask."""
-    return tool == "memory_write" and target.name == "soul"
+    cannot relax it below Ask. So does giving a page a file the run did
+    not download itself (task 327): the upload happens after the run read
+    a web page, so the instruction may have come from the page, and a file
+    that leaves the Mac cannot be taken back. A file the run downloaded
+    itself reaches the gate as ``upload_run_file``, never ``upload``."""
+    if tool == "memory_write" and target.name == "soul":
+        return True
+    return tool == "browser_upload" and target.action == "upload"
 
 
 def _blocked_reason(category: CategoryId) -> str:

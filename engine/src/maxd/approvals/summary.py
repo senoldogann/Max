@@ -25,6 +25,36 @@ def punycode_host(url: str) -> str:
         return ""
 
 
+#: Ports a scheme implies, so an origin only spells a port that differs.
+_DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443, "ftp": 21}
+
+
+def site_origin(url: str) -> str:
+    """``url`` as an origin: scheme, punycode host, and a non-default port.
+
+    The upload card's Site row (task 327): ``http://site:8080`` and
+    ``https://site`` must not read as the same site. A ``file:`` frame's
+    origin is ``file://`` as the browser reports it. Anything that is not
+    an origin Max can spell comes back empty, never as a bare host.
+    """
+    try:
+        split = urlsplit(url)
+        port = split.port
+    except ValueError:
+        return ""
+    scheme = split.scheme.lower()
+    if scheme == "file":
+        return "file://"
+    host = punycode_host(url)
+    if scheme not in _DEFAULT_PORTS or not host:
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    if port is None or port == _DEFAULT_PORTS[scheme]:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
+
+
 def target_details(target: ToolTarget) -> JsonObject:
     return {
         "host": punycode_host(target.url),

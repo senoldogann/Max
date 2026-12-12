@@ -12,23 +12,63 @@
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
-  the settled diff. `browser_check` finds a human check (checkbox, Press & Hold, Turnstile, hCaptcha, reCAPTCHA),
+  the settled diff. When a batch clicks, types or selects, the result opens with a step check, fenced as page
+  text: the URL, the document title and the focused element (role, name and ref, never its value) before and
+  after, and at most eight added and eight removed visible lines. When nothing changed, the check says "no
+  change yet" and tells the model to look again before submitting again, because a delayed navigation may start
+  after the settle window; the whole check stays within 4096 characters. It is computed from the view before the act
+  and the settled view, so it adds no browser round trip. `browser_check` finds a human check (checkbox, Press & Hold, Turnstile, hCaptcha, reCAPTCHA),
   presses it only after the gate approves that exact check, and ends as passed, challenge, unreadable, none or
   unfinished; an unfinished check leaves the tab open (up to ten minutes past the run's end) and returns a cropped image
   for the owner. The document title is labeled separately from visible headings, inside the same untrusted
   view and budget. Two browser tools return an image: `browser_check`'s cropped JPEG of an unfinished
-  check, and `browser_screenshot`, a PNG of the run's tab's viewport, read through the gate like a look
-  and saved as `<data_dir>/runs/<run_id>/screenshots/screenshot-<n>.png`. A download a run's tab starts
+  check, and `browser_screenshot`, a PNG of the run's tab's viewport, or of one element when it is given a
+  ref from the latest view, clipped to the viewport (whose size comes from CDP layout metrics, never
+  from page JavaScript a page can redefine) and read through the gate like a look and saved as
+  `<data_dir>/runs/<run_id>/screenshots/screenshot-<n>.png`. Refusing a screenshot while the page holds a
+  password the vault filled is not applied here; task 310 applies it (PR #321), which adds the vault's browser fill. A download a run's tab starts
   (a click, or an address that serves a file) is copied to `<data_dir>/runs/<run_id>/downloads` under a
   safe, unique name, and the next result names it with its size; it is never opened. Chrome's download
   progress cancels one past 200 MB mid-transfer, and nothing of it is kept. Actions and navigations wait
   up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
   the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
-  current tab. Files from the run's own downloads folder go as web browsing; any other file is a Send,
-  one absolute path per call, shown in full on the approval card. Chat attachments do not exist in the
+  current tab, or, given a file input's ref from the latest view, fills that input with no chooser.
+  Only a file the run itself downloaded goes as web browsing; any other file, including one from the
+  owner's `~/Downloads`, is a Send, one absolute path per call, shown in full (as resolved on disk, with
+  its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run
+  read a web page, so the instruction may have come from the page, and a file that leaves the Mac cannot
+  be taken back. The card's Site row is the origin (scheme, host, and a non-default port) of the frame
+  holding the input, computed in Python from Playwright's frame URL — through the chooser's element when
+  a chooser answers, since a cross-origin iframe's input opens the same chooser and receives the file.
+  No page script decides the Site row: a page can overwrite `window.origin` in its own JavaScript world,
+  so the origin is never read there. A frame whose URL is not http, https or file (`about:blank`,
+  `about:srcdoc`, `data:`, `blob:`, `javascript:`) has no site to show, so the upload is refused before
+  the gate; uploads into about:blank iframes are dropped by this limit. A sandboxed http(s) iframe keeps
+  its true site on the card, because the document came from that server. On the ref path one element
+  handle is held from capture to upload: after the decision and the read, immediately before the upload,
+  the upload checks under the same lock that the top page and that handle's frame (by URL) are still the
+  ones the decision saw, reads the owner-control/Stop refusal last, and fills the same handle, so no ref
+  is resolved after the gate and an iframe that navigated to another origin cannot receive the file under
+  the same ref. A file rewritten in place (same inode, same size) after the plan is sent with its new
+  bytes, by design. Hidden files and files in
+  hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
+  cannot show exactly as spelled (a double space, a tab, a control character, or run-download names
+  that together overflow the card's Files row) are refused before the gate,
+  and a link is judged by its target; the files are resolved again after the gate decides, then read into
+  memory once, as buffers the browser gets instead of paths, under a 48 MiB cap on the call's total
+  (Playwright refuses buffers totalling 50 MiB), summed from the planned sizes before the gate and kept
+  as a running total while reading. No file I/O of an upload path runs on the event loop: resolving,
+  stating, re-spelling and reading run on one dedicated single-worker thread under a named timeout (5 s
+  for the checks, 30 s for the read), because a macOS privacy dialog can block the syscall; a timeout
+  refuses, saying macOS may be waiting for the owner to allow access, and at most that one thread can be
+  stuck. Path checks compare paths folded for case and Unicode normalisation and the path as the disk
+  spells it, because the owner's disk is case-insensitive and stores names decomposed. Chat attachments do not exist in the
   engine yet. The tools and live view share one session and profile, but every run
-  owns its own tab: it opens on the run's first browser action, every tool acts only on that
-  tab and its own view and refs, and it closes when the run ends. When a run's page closes, crashes, or
+  owns its own tab: it opens on the run's first browser action, behind the tab in front (created over CDP
+  with `background`, so a run starting does not take the owner's tab or bring Chrome forward), every tool acts only on that
+  tab and its own view and refs, and it closes when the run ends. When no Chrome window exists, creating the
+  tab opens one. There are no tab groups; tabs are tracked per run, and an open that times out closes the
+  target it created, so no tab is left behind unrecorded. When a run's page closes, crashes, or
   disconnects, its dead handles are discarded and its next action opens a fresh tab. Page refs from the old page
   are invalid; an interrupted action is not replayed. Each run's browser tools take that run's own lock, so a run
   waiting on a long `browser_check` never holds another run's tools; launching and closing the browser stay on

@@ -27,6 +27,7 @@ _FINGERPRINTS: dict[int, str] = {
     5: "30ddad74c8ac0d53f922cbb3c64dced05542e0af5adb3f5668a3dbf3cde8c4b9",
     6: "d04e199c7780d9246eda8c92bce4e138032c577c321b23c6d4cd4c9ec2920058",
     7: "6e033ec7da35075e22a2c61d116c7a6cbee05f8d1b844452c15d1b188484d677",
+    8: "6b09aed2a47734715533b4c2833d9e68dded9979abb7cdedf3cb4805f0bcfc0f",
 }
 
 

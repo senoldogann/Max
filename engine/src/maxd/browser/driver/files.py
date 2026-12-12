@@ -1,27 +1,27 @@
 """Each run's downloads, file choosers and screenshots: a thin adapter (task 257).
 
 A download a run's tab starts is copied into ``<runs_dir>/<run_id>/downloads``
-under a safe, unique name and reported as a notice with its size. Chrome's
-progress events cancel a download that passes the cap mid-transfer, and the
-finished size is checked again before the copy. Max never opens a download.
-A file chooser is intercepted, so no native dialog appears: it waits as the
-run's pending chooser until ``browser_upload`` answers it or a newer one
-replaces it.
+under a safe, unique name and reported with its size; Chrome's progress
+events cancel one past the cap mid-transfer, and the finished size is
+checked again before the copy. Max never opens a download. A file chooser
+is intercepted, so no native dialog appears: it waits as the run's pending
+chooser until ``browser_upload`` answers it or a newer one replaces it.
 """
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
-from playwright.async_api import Download, FileChooser, Page
+from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Page
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.files_logic import (
     chooser_notice,
+    clip_to_viewport,
     failed_notice,
     is_safe_run_id,
     over_cap,
@@ -31,7 +31,8 @@ from maxd.browser.driver.files_logic import (
     too_large_notice,
     unique_name,
 )
-from maxd.browser.driver.types import BrowserConfig, BrowserDriverError
+from maxd.browser.driver.inputs import FileInputs, InputFrame
+from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -39,14 +40,6 @@ _LOG = logging.getLogger(__name__)
 _START_POLL_S = 0.02
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
-
-
-@dataclass(frozen=True, slots=True)
-class Screenshot:
-    """A PNG of a run's tab and the file it was saved to."""
-
-    png: bytes = field(repr=False)
-    path: Path
 
 
 def _bytes(value: JsonValue) -> int:
@@ -69,6 +62,7 @@ class RunFiles:
         self._runs_dir = config.runs_dir
         self._max_bytes = config.max_download_bytes
         self._timeout_ms = config.action_timeout_ms
+        self._inputs = FileInputs(config.action_timeout_ms)
         self._note = note
         self._saving: dict[str, dict[asyncio.Task[None], str]] = {}
         self._started: dict[str, int] = {}
@@ -148,17 +142,88 @@ class RunFiles:
         return self._choosers.get(run_id)
 
     async def answer(
-        self, run_id: str, chooser: FileChooser, files: list[Path], page: Page
+        self, run_id: str, chooser: FileChooser, files: list[FilePayload], page: Page
     ) -> None:
-        """Give ``files`` to the chooser, if it is still the run's and on its current tab."""
+        """Give ``files`` to the chooser, if still the run's and on its current tab.
+
+        Buffers, never paths: the tool read them after the gate, so what
+        the page gets is what was checked.
+        """
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
         del self._choosers[run_id]
-        await chooser.set_files(files, timeout=self._timeout_ms)
+        await self._inputs.answer_chooser(chooser, files)
 
     async def screenshot(self, page: Page) -> bytes:
         """A PNG of the page's viewport, as the owner would see the tab."""
         return await page.screenshot(type="png", timeout=self._timeout_ms)
+
+    async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
+        """A PNG of one element of the latest view, clipped to the viewport (task 327).
+
+        A tall element is shot as its visible part only.
+        """
+        locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
+        await locator.scroll_into_view_if_needed(timeout=self._timeout_ms)
+        box = await locator.bounding_box(timeout=self._timeout_ms)
+        if box is None:
+            raise BrowserDriverError(f"ref {ref} has no box on the page; look again")
+        width, height = await self._viewport(page)
+        clipped = clip_to_viewport(
+            (box["x"], box["y"], box["width"], box["height"]), float(width), float(height)
+        )
+        if clipped is None:
+            raise BrowserDriverError(f"ref {ref} is outside the viewport; look again")
+        x, y, clip_width, clip_height = clipped
+        return await page.screenshot(
+            type="png",
+            timeout=self._timeout_ms,
+            clip={"x": x, "y": y, "width": clip_width, "height": clip_height},
+        )
+
+    async def _viewport(self, page: Page) -> tuple[float, float]:
+        """The tab's viewport in CSS pixels, from CDP (task 327).
+
+        ``window.innerWidth`` is the page's own world and a page can
+        redefine it; the layout metrics cannot be talked into a size.
+        """
+        cdp = await page.context.new_cdp_session(page)
+        try:
+            metrics = await cast(_Send, cdp.send)("Page.getLayoutMetrics", {})
+        finally:
+            with suppress(PlaywrightError):
+                await cdp.detach()
+        viewport = metrics.get("cssLayoutViewport")
+        if not isinstance(viewport, dict):
+            raise BrowserDriverError("the browser did not report the tab's size; look again")
+        width, height = viewport.get("clientWidth"), viewport.get("clientHeight")
+        if not isinstance(width, int | float) or not isinstance(height, int | float):
+            raise BrowserDriverError("the browser did not report the tab's size; look again")
+        return float(width), float(height)
+
+    async def input_frame(self, page: Page, ref: str, issued: ElementRef) -> InputFrame:
+        """The frame holding the element ``ref`` names, with its handle (see inputs.py)."""
+        return await self._inputs.input_frame(page, ref, issued)
+
+    async def handle_frame_url(self, handle: ElementHandle) -> str:
+        """The URL of ``handle``'s frame now (see inputs.py)."""
+        return await self._inputs.handle_frame_url(handle)
+
+    async def check_file_input(self, handle: ElementHandle, ref: str) -> None:
+        """Refuse unless ``handle`` is still a file input (see inputs.py)."""
+        await self._inputs.check_file_input(handle, ref)
+
+    async def dispose_handle(self, handle: ElementHandle) -> None:
+        """Release an element handle (see inputs.py)."""
+        await self._inputs.dispose_handle(handle)
+
+    async def chooser_frame(self, chooser: FileChooser) -> InputFrame:
+        """The frame holding the input that opened ``chooser`` (see inputs.py)."""
+        return await self._inputs.chooser_frame(chooser)
+
+    async def fill_file_input(self, handle: ElementHandle, files: list[FilePayload]) -> None:
+        """Give ``files`` straight to the captured file input (see inputs.py)."""
+        await self._inputs.fill_file_input(handle, files)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""

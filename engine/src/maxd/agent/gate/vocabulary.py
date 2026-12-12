@@ -20,7 +20,8 @@ PASSIVE_ACTIONS = frozenset(
         "snapshot",
         "wait",
         "wait for",
-        # A file the run downloaded itself goes back to a page without asking.
+        # Only a file the run downloaded itself goes back to a page
+        # without asking; a file from ~/Downloads is a send like any other.
         "upload run file",
     }
 )
