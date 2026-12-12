@@ -85,6 +85,7 @@ extension ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = nil
+            forgetLoadFailures()
             writeCache()
         case .readOnly(let messages, let savedAt, let error):
             if let cachedID = cache.conversationID { conversationID = cachedID }
@@ -109,8 +110,9 @@ extension ChatSession {
 
     /// Opens one conversation in place of the current one: loads its messages
     /// and its approval mode in one parallel round, replaces the transcript
-    /// and caches it. A load that fails keeps the current chat open and
-    /// shows the error on it. A connection failure marks the chat lost
+    /// and caches it. A chat maxd no longer has is left as a deleted one,
+    /// with the notice. Any other load that fails keeps the current chat
+    /// open and shows the error on it. A connection failure marks the chat lost
     /// instead: the engine is gone, and the watch takes over from here.
     ///
     /// The latest selection wins: an open that ends after another chat was
@@ -129,6 +131,10 @@ extension ChatSession {
         } catch {
             guard applies(ticket) else {
                 dropStaleLoad("chat open", failure: error)
+                return
+            }
+            if chatLoadFailure(for: error) == .gone {
+                await leaveDeletedChat(id: id)
                 return
             }
             if isConnectionError(error) {
@@ -163,6 +169,7 @@ extension ChatSession {
         isReadOnly = false
         cacheSavedAt = nil
         lastConnectionError = nil
+        forgetLoadFailures()
         writeCache()
         resumeOpenChat()
     }
@@ -175,17 +182,18 @@ extension ChatSession {
     }
 
     /// A chat was deleted on maxd: it leaves the cache, and when it was the
-    /// open one, the newest remaining chat opens in its place, or a new
-    /// chat when none is left. A list that cannot load also lands on a new
-    /// chat: the deleted transcript must not stay on screen. A chat the
-    /// owner selects while the list loads stays open, and so does one whose
-    /// open is already in flight: the deleted chat only leaves the cache,
-    /// and the latest selection stays the latest.
+    /// open one, or the one whose open is in flight, the newest remaining
+    /// chat opens in its place, or a new chat when none is left. A list
+    /// that cannot load also lands on a new chat: the deleted transcript
+    /// must not stay on screen. A chat the owner selects while the list
+    /// loads stays open, and so does another chat whose open is already in
+    /// flight: the deleted chat only leaves the cache, and the latest
+    /// selection stays the latest.
     public func conversationWasDeleted(id: String) async {
         forgetCachedConversation(id: id)
         dropPendingPosts(conversationID: id)
         if let selecting = selectingConversationID, selecting != id { return }
-        guard conversationID == id else { return }
+        guard (selectingConversationID ?? conversationID) == id else { return }
         let ticket = beginSelection()
         let conversations: [ConversationOut]
         do {

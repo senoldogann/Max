@@ -39,6 +39,12 @@ public struct ChatScreen: View {
     public var body: some View {
         transcript
             .background(MaxTheme.ColorToken.background.color)
+            .alert(
+                Text(verbatim: session.notice?.text ?? ""),
+                isPresented: noticeBinding
+            ) {
+                Button(String(localized: "OK", bundle: .module)) { session.dismissNotice() }
+            }
     }
 
     /// The composer and the status lines under it, in the bottom safe-area bar so the
@@ -96,16 +102,34 @@ public struct ChatScreen: View {
         )
     }
 
-    /// The saved-history line under the composer, with a way back to the live chat.
+    /// The read-only line under the composer, with a way back to the live
+    /// chat: the chat that could not be loaded, or the saved history.
     @ViewBuilder
     private var readOnlyStatus: some View {
-        if session.isReadOnly, let savedAt = session.cacheSavedAt {
+        if session.isReadOnly, let error = session.unloadableChatError {
             ChatOfflineRow(
-                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
+                sentence: error,
+                isRetrying: session.isLoading,
+                onRetry: { Task { await session.retryUnloadableChat() } }
+            )
+        } else if session.isReadOnly, let savedAt = session.cacheSavedAt {
+            ChatOfflineRow(
+                sentence: chatOfflineNotice(
+                    savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
+                    locale: locale
+                ),
                 isRetrying: session.isLoading,
                 onRetry: { Task { await session.start() } }
             )
         }
+    }
+
+    /// The session's one-time notice, as an alert the owner dismisses.
+    private var noticeBinding: Binding<Bool> {
+        Binding(
+            get: { session.notice != nil },
+            set: { isPresented in if !isPresented { session.dismissNotice() } }
+        )
     }
 
     /// The dictation download or failure, if any, under the composer.

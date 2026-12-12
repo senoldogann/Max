@@ -99,7 +99,8 @@ extension ChatSession {
     /// Coming back reloads the conversation first, so a reload that fails
     /// keeps the chat read-only and the next poll retries the return; a run
     /// that is still streaming is left alone, because its own stream
-    /// carries the rest. `saveCache` says whether the transcript on screen
+    /// carries the rest. See `returnLive()` for a chat that is gone or
+    /// keeps failing. `saveCache` says whether the transcript on screen
     /// may be saved: a send whose message never reached maxd passes false,
     /// so the unsent message is never stored as history.
     func applyConnectionSignal(
@@ -110,19 +111,7 @@ extension ChatSession {
         guard next != previous else { return }
         switch next {
         case .live:
-            let reload = await reloadAfterReconnect()
-            guard reload != .abandoned else { return }
-            connectionState = .live
-            isConnected = true
-            isReadOnly = false
-            cacheSavedAt = nil
-            lastConnectionError = nil
-            consecutiveFailures = 0
-            if reload == .reloaded {
-                writeCache()
-            }
-            followQueuedReplies()
-            flushPendingPosts()
+            guard await returnLive() else { return }
         case .lost:
             connectionState = .lost
             isConnected = false
@@ -161,13 +150,53 @@ extension ChatSession {
         )
     }
 
+    /// The return from a lost engine: the reload, then the flags. A chat
+    /// that is gone leaves through the delete path with the notice, live,
+    /// and is never loaded again. A chat whose reload keeps failing with
+    /// an answer from maxd stays on screen read-only with the error once
+    /// the reload stopped retrying, while everything else goes live.
+    /// Returns false when the return is abandoned and nothing changed.
+    private func returnLive() async -> Bool {
+        let reload = await reloadAfterReconnect()
+        switch reload {
+        case .abandoned:
+            return false
+        case .gone(let id):
+            becomeLive()
+            await leaveDeletedChat(id: id)
+        case .stoppedRetrying(let error):
+            becomeLive()
+            isReadOnly = true
+            unloadableChatError = error
+        case .reloaded, .kept:
+            forgetLoadFailures()
+            becomeLive()
+            if reload == .reloaded {
+                writeCache()
+            }
+            followQueuedReplies()
+            flushPendingPosts()
+        }
+        return true
+    }
+
+    /// The flags of a chat that reaches maxd again.
+    private func becomeLive() {
+        connectionState = .live
+        isConnected = true
+        isReadOnly = false
+        cacheSavedAt = nil
+        lastConnectionError = nil
+        consecutiveFailures = 0
+    }
+
     /// The reload coming back from a lost engine needs: the open chat's
     /// stored messages in place of what it showed, with its pending bubbles
     /// restored. A running transcript is left alone, before the fetch and
-    /// after it, because its own stream carries the rest. A fetch that
-    /// fails, or that ends after another chat was selected, abandons the
-    /// return and changes nothing: the next poll retries, and a newer
-    /// selection's own load sets the screen, the flags and the cache.
+    /// after it, because its own stream carries the rest. A fetch that ends
+    /// after another chat was selected abandons the return and changes
+    /// nothing: a newer selection's own load sets the screen, the flags and
+    /// the cache. A fetch that fails is sorted by `reloadFailed(_:id:)`.
     private func reloadAfterReconnect() async -> ReconnectReload {
         guard !transcript.isRunning, let id = conversationID else { return .kept }
         let ticket = continuingTicket()
@@ -182,7 +211,7 @@ extension ChatSession {
             chatCacheLogger.warning(
                 "Couldn't reload the chat after maxd came back: \(ownerFacingErrorText(for: error), privacy: .public)"
             )
-            return .abandoned
+            return await reloadFailed(error, id: id)
         }
         guard applies(ticket) else {
             dropStaleLoad("reload after reconnect", failure: nil)
@@ -192,6 +221,30 @@ extension ChatSession {
         transcript = .idle(messages: stored)
         restorePendingBubbles()
         return .reloaded
+    }
+
+    /// What a failed reload of the open chat does: a gone chat is left, a
+    /// transient failure is retried on the next poll, a rejected token or
+    /// another API version takes its own connection state, and any other
+    /// answer is retried until `reloadAttemptLimit` failures in a row.
+    private func reloadFailed(_ error: any Error, id: String) async -> ReconnectReload {
+        switch chatLoadFailure(for: error) {
+        case .gone:
+            return .gone(id)
+        case .transient:
+            return .abandoned
+        case .unauthorized:
+            await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
+            return .abandoned
+        case .updateNeeded:
+            await applyConnectionSignal(.updateNeeded(.app), error: error, saveCache: true)
+            return .abandoned
+        case .persistent:
+            let failures = countingReloadFailure(reloadFailures, conversationID: id)
+            reloadFailures = failures
+            guard failures.count >= Self.reloadAttemptLimit else { return .abandoned }
+            return .stoppedRetrying(ownerFacingErrorText(for: error))
+        }
     }
 
     /// The fixed reason a connection transition records for one signal.
@@ -213,4 +266,9 @@ private enum ReconnectReload: Equatable {
     case kept
     /// The return is not applied: the fetch failed, or it is stale.
     case abandoned
+    /// maxd no longer has the open chat.
+    case gone(String)
+    /// The reload failed `reloadAttemptLimit` times in a row with an
+    /// answer from maxd; the owner-facing error is kept for the chat.
+    case stoppedRetrying(String)
 }

@@ -47,6 +47,13 @@ public final class ChatSession {
     /// The last connection error's words, for the offline reason the roots
     /// show. Nil while live.
     public internal(set) var lastConnectionError: String?
+    /// A notice the chat shows once, such as the open chat having been
+    /// deleted on another device; nil after the owner dismisses it.
+    public internal(set) var notice: ChatSessionNotice?
+    /// Why the open chat could not be loaded after maxd came back, once
+    /// the reload stopped retrying: the chat stays read-only with this
+    /// sentence and "Try again". Nil otherwise.
+    public internal(set) var unloadableChatError: String?
     /// A conversation is loading: the first start, or a chat opened from
     /// the drawer or the feed. The screen shows a spinner instead of an
     /// empty transcript.
@@ -94,6 +101,9 @@ public final class ChatSession {
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
+    /// Persistent failures in a row of the reload after a reconnect, for
+    /// the chat they belong to; nil after a successful load.
+    var reloadFailures: ChatReloadFailures?
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
@@ -104,6 +114,9 @@ public final class ChatSession {
     /// the chat read-only on one dropped packet.
     static let watchPollInterval: Duration = .seconds(2)
     static let lostAfterFailures = 2
+    /// How many reloads in a row may fail with an answer from maxd before
+    /// the reconnect stops retrying and leaves the chat read-only.
+    static let reloadAttemptLimit = 3
     /// The typed text dictation started from, so partials join onto it.
     var draftBeforeDictation = ""
     /// The draft as dictation last left it; any other text means the owner edited it.
@@ -167,6 +180,7 @@ public final class ChatSession {
         approvalMode = nil
         approvalModeError = nil
         transcript = .idle(messages: [])
+        forgetLoadFailures()
         if connectionState == .live {
             isConnected = true
             isReadOnly = false

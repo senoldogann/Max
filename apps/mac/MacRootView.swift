@@ -197,6 +197,7 @@ struct MacRootView: View {
     /// A second call while one is in flight is a no-op. The draft the chat
     /// being replaced was holding survives the reconnect: it is read after
     /// the new connect, so text typed while maxd was coming back is kept too.
+    /// So does a notice it had not shown yet.
     func connect() async {
         guard !isConnecting else { return }
         isConnecting = true
@@ -232,6 +233,7 @@ struct MacRootView: View {
         }
         let draft = connection.session?.draft
         let dictated = connection.session?.draftIsDictated == true
+        let notice = connection.session?.notice
         connection.session?.stopWatching()
         // The new chat started inside the connect, and its watch runs whether
         // or not Max is frontmost: its poll is loopback, and the scene phase
@@ -239,6 +241,11 @@ struct MacRootView: View {
         connection = next
         if let draft, !draft.isEmpty {
             next.session?.restoreDraft(draft, dictated: dictated)
+        }
+        // A notice the replaced chat had not shown yet, such as its chat
+        // having been deleted on another device, shows on the new one.
+        if let notice {
+            next.session?.showNotice(notice)
         }
         await reloadSideChats()
     }

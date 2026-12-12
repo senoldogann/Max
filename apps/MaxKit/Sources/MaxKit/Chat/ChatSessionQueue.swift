@@ -151,14 +151,7 @@ extension ChatSession {
                 accepted = try await client.sendMessage(conversationID: post.conversationID, text: post.text)
             }
         } catch {
-            deferPendingForReview(attempt)
-            if conversationID == post.conversationID, draft.isEmpty {
-                restoreDraft(post.text, dictated: post.dictated)
-                retryPost = post
-            }
-            if isConnectionError(error) || isEngineStopping(error) {
-                await applyConnectionSignal(.unreachable, error: error, saveCache: false)
-            }
+            await postFailed(post, attempt: attempt, error: error)
             return
         }
         acknowledgePending(post.id)
@@ -174,6 +167,10 @@ extension ChatSession {
             do {
                 try await reloadAcceptedQueue(in: post.conversationID)
             } catch {
+                if chatLoadFailure(for: error) == .gone {
+                    await leaveDeletedChat(id: post.conversationID)
+                    return
+                }
                 if isConnectionError(error) {
                     await applyConnectionSignal(.unreachable, error: error, saveCache: true)
                 }
@@ -181,6 +178,28 @@ extension ChatSession {
         }
         followQueuedReplies()
         writeCache()
+    }
+
+    /// A post maxd did not accept. Into a chat maxd no longer has, the
+    /// owner's words go back to the composer and the chat is left as a
+    /// deleted one, so no message waits for review in a chat that is gone.
+    /// Otherwise the message waits for review and the draft offers it again.
+    private func postFailed(_ post: PendingChatSend, attempt: PendingChatSend, error: any Error) async {
+        if chatLoadFailure(for: error) == .gone {
+            if conversationID == post.conversationID, draft.isEmpty {
+                restoreDraft(post.text, dictated: post.dictated)
+            }
+            await leaveDeletedChat(id: post.conversationID)
+            return
+        }
+        deferPendingForReview(attempt)
+        if conversationID == post.conversationID, draft.isEmpty {
+            restoreDraft(post.text, dictated: post.dictated)
+            retryPost = post
+        }
+        if isConnectionError(error) || isEngineStopping(error) {
+            await applyConnectionSignal(.unreachable, error: error, saveCache: false)
+        }
     }
 
     private func acknowledgePending(_ id: UUID) {
@@ -280,6 +299,12 @@ extension ChatSession {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else {
                 transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
+                // A run maxd no longer has may have gone with its chat.
+                if chatLoadFailure(for: error) == .gone,
+                    await leaveChatIfGone(id: id, generation: generation)
+                {
+                    return
+                }
             }
         }
         publishPendingReply()
@@ -292,10 +317,20 @@ extension ChatSession {
     /// One read of the stored chat after a run's Done. The reply's cards are
     /// written with the stored message at the end of the run and no stream
     /// event carries them, so this refetch is what puts them under the reply
-    /// without leaving the chat. A failed read, or an engine that still has
-    /// no message stored, keeps what the stream drew.
+    /// without leaving the chat. A chat maxd no longer has is left as a
+    /// deleted one. Any other failed read, or an engine that still has no
+    /// message stored, keeps what the stream drew.
     private func reloadFinishedReply(in id: String, generation: UUID) async {
-        guard let stored = try? await client.messages(conversationID: id) else { return }
+        let stored: [MessageOut]
+        do {
+            stored = try await client.messages(conversationID: id)
+        } catch {
+            guard conversationID == id, replyGeneration == generation else { return }
+            if chatLoadFailure(for: error) == .gone {
+                await leaveDeletedChat(id: id)
+            }
+            return
+        }
         guard conversationID == id, replyGeneration == generation else { return }
         guard let messages = try? stored.map(chatMessage(from:)), !messages.isEmpty else { return }
         transcript.messages = messages
@@ -330,12 +365,6 @@ extension ChatSession {
 
 private func pendingSaveError() -> String {
     String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
-}
-
-/// Whether maxd answered 503 because it is shutting down.
-func isEngineStopping(_ error: Error) -> Bool {
-    guard let clientError = error as? MaxClientError, case .http(503, _) = clientError else { return false }
-    return true
 }
 
 /// The transcript after the reply stream dropped with the engine: nothing

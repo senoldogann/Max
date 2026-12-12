@@ -78,16 +78,16 @@ func startingEverySentenceUpper(_ text: String, locale: Locale) -> String {
     return result
 }
 
-/// The line under the composer while the chat shows saved history because
-/// Max on the Mac cannot be reached, with the way back.
+/// The line under the composer while the chat is read-only, with the way
+/// back: saved history because Max on the Mac cannot be reached, or a chat
+/// whose reload kept failing. `sentence` says which.
 ///
 /// The sentence and the button stay separate elements, so VoiceOver and
 /// the UI tests reach the sentence as text and "Try again" as a button.
 struct ChatOfflineRow: View {
-    let savedText: String
+    let sentence: String
     let isRetrying: Bool
     let onRetry: () -> Void
-    @Environment(\.locale) private var locale
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -98,9 +98,7 @@ struct ChatOfflineRow: View {
                 .frame(width: 16, height: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
-            MaxTheme.verbatim(
-                chatOfflineNotice(savedText: savedText, locale: locale), style: .caption
-            )
+            MaxTheme.verbatim(sentence, style: .caption)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             MaxStateButton(
