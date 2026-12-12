@@ -14,8 +14,6 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Page
 
-from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import GateDecision, ToolTarget
 from support.gates import FullAutoGate
 from support.vault_fill_fixture import (
     BANK_HOST,
@@ -183,71 +181,6 @@ def test_a_mismatched_fill_is_redacted_from_the_view(tmp_path: Path) -> None:
         asyncio.run(run(urls))
 
 
-def test_a_fill_is_refused_while_the_owner_has_control(tmp_path: Path) -> None:
-    """The owner takes control mid-fill: the tool re-checks owner
-    control right before the fill, and the field stays empty
-    (finding 9)."""
-
-    async def run(urls: FillUrls) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
-            tmp_path, urls.resolver_rules, FullAutoGate()
-        )
-        view = browser.view(run_context.run_id)
-        try:
-            first = await view.navigate(urls[0])
-            ref = ref_for(first, "textbox", "Password")
-            browser.owner_control.take_over(run_context.run_id, "test")
-            refused = await tools.fill_secret(run_context, {"ref": entry.id, "field": ref})
-            assert refused.is_error
-            assert refused.text.startswith("error [owner_has_control]:"), refused.text
-            assert (
-                await field_length(
-                    browser,
-                    run_context.run_id,
-                    "() => document.getElementById('password').value.length",
-                )
-                == 0
-            )
-            browser.owner_control.hand_back(run_context.run_id, "test")
-            result = await tools.fill_secret(run_context, {"ref": entry.id, "field": ref})
-            assert not result.is_error, result.text
-            assert await field_length(
-                browser,
-                run_context.run_id,
-                "() => document.getElementById('password').value.length",
-            ) == len(SECRET)
-        finally:
-            await browser.close()
-
-    with serve_https_pages(tmp_path) as urls:
-        asyncio.run(run(urls))
-
-
-class _LiveDiesGate:
-    """A gate whose live check dies after the first call.
-
-    The gate passes the fill, and the live check passes once more
-    for the tool's own refusal check — then the check dies, as a
-    Stop or a policy change to Block arriving while the secret is
-    read from the helper would kill it. The helper read is the only
-    await between the gate check and the fill, so the second live
-    call is the re-check inside the fill.
-    """
-
-    def __init__(self) -> None:
-        self._calls = 0
-
-    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        def live() -> bool:
-            self._calls += 1
-            return self._calls == 1
-
-        return GateDecision(True, live=live)
-
-    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
-        return False
-
-
 def test_a_fill_on_a_fragment_url_uses_the_isolated_world(tmp_path: Path) -> None:
     """A /login#signin page fills in the isolated world: CDP leaves
     the fragment out of the frame URL, so matching on the URL alone
@@ -375,70 +308,6 @@ def test_a_top_url_change_during_the_fill_is_refused(tmp_path: Path) -> None:
             result = await tools.fill_secret(run_context, {"ref": entry.id, "field": ref})
             assert result.is_error
             assert result.text.startswith("error [vault_host_mismatch]:"), result.text
-            assert (
-                await field_length(
-                    browser,
-                    run_context.run_id,
-                    "() => document.getElementById('password').value.length",
-                )
-                == 0
-            )
-        finally:
-            await browser.close()
-
-    with serve_https_pages(tmp_path) as urls:
-        asyncio.run(run(urls))
-
-
-def test_a_stop_during_the_helper_read_refuses_the_fill(tmp_path: Path) -> None:
-    """The owner stops the run while the secret is read from the
-    helper: the gate passed, but the fill re-checks the gate's live
-    check under the session lock, next to the owner-control check,
-    and refuses (second review, finding 5)."""
-
-    async def run(urls: FillUrls) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
-            tmp_path, urls.resolver_rules, _LiveDiesGate()
-        )
-        view = browser.view(run_context.run_id)
-        try:
-            first = await view.navigate(urls[0])
-            ref = ref_for(first, "textbox", "Password")
-            result = await tools.fill_secret(run_context, {"ref": entry.id, "field": ref})
-            assert result.is_error
-            assert result.text.startswith("error [vault_run_ended]:"), result.text
-            assert (
-                await field_length(
-                    browser,
-                    run_context.run_id,
-                    "() => document.getElementById('password').value.length",
-                )
-                == 0
-            )
-        finally:
-            await browser.close()
-
-    with serve_https_pages(tmp_path) as urls:
-        asyncio.run(run(urls))
-
-
-def test_a_block_during_the_helper_read_refuses_the_fill(tmp_path: Path) -> None:
-    """The policy changes to Block while the secret is read from the
-    helper: the gate passed, but the fill re-checks the gate's live
-    check under the session lock, next to the owner-control check,
-    and refuses (second review, finding 5)."""
-
-    async def run(urls: FillUrls) -> None:
-        tools, browser, _, run_context, entry, _ = await setup_vault_tools(
-            tmp_path, urls.resolver_rules, _LiveDiesGate()
-        )
-        view = browser.view(run_context.run_id)
-        try:
-            first = await view.navigate(urls[0])
-            ref = ref_for(first, "textbox", "Password")
-            result = await tools.fill_secret(run_context, {"ref": entry.id, "field": ref})
-            assert result.is_error
-            assert result.text.startswith("error [vault_run_ended]:"), result.text
             assert (
                 await field_length(
                     browser,

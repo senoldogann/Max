@@ -215,11 +215,20 @@ def ref_for(snapshot_text: str, role: str, name: str) -> str:
 
 
 async def setup_vault_tools(
-    tmp_path: Path, host_resolver_rules: str, gate: Gate
+    tmp_path: Path,
+    host_resolver_rules: str,
+    gate: Gate,
+    *,
+    helper: FakeVaultHelper | None = None,
+    run_context: RunContext | None = None,
 ) -> tuple[VaultTools, BrowserService, RunStore, RunContext, VaultEntry, VaultEntry]:
+    """Vault tools on a real browser; a test may bring its own
+    helper (to act while the secret is read) and its own run (the
+    real approval gate's, for a policy Block)."""
     database_path = tmp_path / "vault.db"
     initialize_database(database_path)
-    helper = FakeVaultHelper(protocol_version=1)
+    if helper is None:
+        helper = FakeVaultHelper(protocol_version=1)
     store = VaultStore(database_path, helper)
     entry = await store.create(
         kind="password",
@@ -253,10 +262,12 @@ async def setup_vault_tools(
     )
     browser = BrowserService(config, None, 600.0)
     runs = RunStore(database_path)
-    conversation = ConversationStore(database_path).create_conversation(None)
-    run = runs.create_run(conversation.id)
+    if run_context is None:
+        conversation = ConversationStore(database_path).create_conversation(None)
+        run = runs.create_run(conversation.id)
+        run_context = RunContext(run.id, "full_auto", None)
     tools = VaultTools(store, browser, runs, gate)
-    return tools, browser, runs, RunContext(run.id, "full_auto", None), entry, lookalike
+    return tools, browser, runs, run_context, entry, lookalike
 
 
 def assert_canary_absent(*texts: str) -> None:

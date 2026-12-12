@@ -10,7 +10,12 @@ from maxd.browser.driver.check_logic import (
     front_check,
     render_check,
 )
-from maxd.browser.driver.fill_secret import FILL_SECRET_CODES, FillSecretResult, fill_secret_field
+from maxd.browser.driver.fill_secret import (
+    FILL_SECRET_CODES,
+    FillSecretResult,
+    fill_secret_field,
+    origin_refusal,
+)
 from maxd.browser.driver.secret_fields import FieldFacts, is_secret_field
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import (
@@ -53,6 +58,7 @@ __all__ = [
     "fill_secret_field",
     "front_check",
     "is_secret_field",
+    "origin_refusal",
     "parse_snapshot_refs",
     "pass_human_check",
     "render_check",

@@ -75,30 +75,45 @@ class BrowserService:
         expected: ElementRef,
         host: str,
         secret: str,
-        live: Callable[[], bool] | None,
+        expected_url: str,
+        live: Callable[[], bool],
     ) -> FillSecretResult:
         """Fill a saved password into the field ``ref`` points at (task 310).
 
         The ref is resolved against the issuing snapshot, then one
         evaluate in the element's own frame asserts the frame, the
-        top-level host and the field before setting the value. The
-        owner may have taken control after the gate passed, so control
-        is re-checked inside ``on_page`` — under the session lock,
-        right before the evaluate — and a fill under owner control is
-        refused instead of filled. The gate's ``live`` check is
-        re-checked next to it: a Stop, or a policy change to Block
-        that arrived while the secret was being read, refuses the
-        fill the same way instead of filling it.
+        top-level host and the field before setting the value.
+        ``expected_url`` is the URL the gate judged; a page that
+        moved on is refused as changed. ``live`` is required: a
+        missing check must never silently skip the re-check. One
+        check function — owner control, then the gate's ``live`` —
+        runs inside ``on_page`` before the field is resolved, and
+        again immediately before the secret is sent, with no await
+        in between, so a Stop, a policy change to Block or the owner
+        taking control while the snapshot resolves still refuses
+        the fill instead of filling it.
         """
         session = await self.session()
 
-        async def _fill(page: Page) -> FillSecretResult:
+        def check() -> str | None:
             if self.owner_control.get(run_id).owners:
-                return FillSecretResult(False, "owner_control", None)
-            if live is not None and not live():
-                return FillSecretResult(False, "run_ended", None)
+                return "owner_control"
+            if not live():
+                return "run_ended"
+            return None
+
+        async def _fill(page: Page) -> FillSecretResult:
+            if refusal := check():
+                return FillSecretResult(False, refusal, None)
             return await fill_secret_field(
-                page, ref, {ref: expected}, self._config.action_timeout_ms, host, secret
+                page,
+                ref,
+                {ref: expected},
+                self._config.action_timeout_ms,
+                host,
+                secret,
+                expected_url,
+                check,
             )
 
         return await session.on_page(run_id, _fill)

@@ -35,6 +35,8 @@ class _FakeSession:
         self.outcome = FillSecretResult(True, None, 16)
         #: What the last fill call received: (ref, host, secret length).
         self.fills: list[tuple[str, str, int]] = []
+        #: The URL the gate judged, as the last fill call received it.
+        self.received_url: str | None = None
         #: The live check the last fill call received.
         self.received_live: Callable[[], bool] | None = None
 
@@ -48,9 +50,11 @@ class _FakeSession:
         expected: ElementRef | None,
         host: str,
         secret: str,
-        live: Callable[[], bool] | None,
+        expected_url: str,
+        live: Callable[[], bool],
     ) -> FillSecretResult:
         self.fills.append((ref, host, len(secret)))
+        self.received_url = expected_url
         self.received_live = live
         return self.outcome
 
@@ -93,10 +97,13 @@ class _FakeService:
         expected: ElementRef | None,
         host: str,
         secret: str,
-        live: Callable[[], bool] | None,
+        expected_url: str,
+        live: Callable[[], bool],
     ) -> FillSecretResult:
         assert self._session is not None
-        return await self._session.fill_secret(run_id, ref, expected, host, secret, live)
+        return await self._session.fill_secret(
+            run_id, ref, expected, host, secret, expected_url, live
+        )
 
 
 def _password_view() -> _FakeView:
@@ -150,7 +157,7 @@ class _RecordingGate:
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         self.calls.append((tool, target))
-        return GateDecision(True)
+        return GateDecision(True, live=lambda: True)
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         return False
@@ -226,6 +233,8 @@ def test_fill_secret_success_returns_only_filled_kind_host(tmp_path: Path) -> No
         assert not result.is_error
         assert json.loads(result.text) == {"filled": True, "kind": "password", "host": _HOST}
         assert session.fills == [("e5", _HOST, 16)]
+        # The URL the gate judged travels into the fill (item 5).
+        assert session.received_url == f"https://{_HOST}/login"
         # The trail records the fill and its length, never the value.
         events = runs.list_events(run_context.run_id, 0)
         assert len(events) == 1
@@ -316,6 +325,16 @@ def test_fill_secret_goes_through_the_gate_before_the_browser(tmp_path: Path) ->
         refused = await refusing.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
         assert refused.is_error
         assert refused.text.startswith("Blocked by permissions: web_browsing.")
+        assert session.fills == []
+        # An entry for another host refuses before the gate is asked,
+        # so an Ask card can never name this site while the fill
+        # lands on another (third review, item 5).
+        other = next(e for e in await store.list_entries() if e.host == "other.example")
+        recording.calls.clear()
+        mismatch = await tools.fill_secret(run_context, {"ref": other.id, "field": "e5"})
+        assert mismatch.is_error
+        assert mismatch.text.startswith("error [vault_host_mismatch]:"), mismatch.text
+        assert recording.calls == []
         assert session.fills == []
 
     asyncio.run(run())

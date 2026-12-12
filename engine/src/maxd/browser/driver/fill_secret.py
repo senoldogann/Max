@@ -31,14 +31,21 @@ filled length only — never the value.
 import logging
 import secrets
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import TypedDict, cast
-from urllib.parse import urlsplit
+from typing import cast
 
 from playwright.async_api import CDPSession, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
+from maxd.browser.driver.fill_secret_logic import (
+    FILL_SECRET_CODES,
+    ElementFacts,
+    FillCheck,
+    FillSecretResult,
+    checked_facts,
+    origin_refusal,
+    result_from,
+)
 from maxd.browser.driver.isolated import (
     IsolatedWorldError,
     call_in_isolated_world,
@@ -48,25 +55,6 @@ from maxd.browser.driver.types import ElementRef
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
-
-#: Fixed codes the evaluate can return; the tool maps each to one
-#: model-readable sentence.
-FILL_SECRET_CODES: frozenset[str] = frozenset(
-    {
-        "bad_frame",
-        "opaque_origin",
-        "cross_origin_frame",
-        "not_https",
-        "host_mismatch",
-        "bad_port",
-        "owner_control",
-        "run_ended",
-        "wrong_field",
-        "not_visible",
-        "fill_mismatch",
-        "fill_failed",
-    }
-)
 
 #: The marker attribute the isolated world uses to find the element:
 #: the value is random per fill, and the marker is removed afterwards.
@@ -157,93 +145,7 @@ _ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker, facts) {
 }"""
 
 
-class _ElementFacts(TypedDict):
-    tag: str
-    type: str
-    autocomplete: str
-    x: int
-    y: int
-    width: int
-    height: int
-
-
-@dataclass(frozen=True, slots=True)
-class FillSecretResult:
-    """The outcome of one fill: success with the filled length, or a fixed code."""
-
-    ok: bool
-    code: str | None
-    length: int | None
-
-
-def _origin_refusal(url: str, host: str) -> str | None:
-    """The refusal code for a top-level URL that is not the entry's origin, or ``None``.
-
-    The origin is scheme, host and port: a page on another port is
-    another origin, even on the same host. Checked in Python from the
-    browser's URL, never from a value page script could forge.
-    """
-    try:
-        parsed = urlsplit(url)
-    except ValueError:
-        return "bad_frame"
-    if parsed.scheme in ("about", "data", "blob", ""):
-        return "bad_frame"
-    if parsed.scheme != "https":
-        return "not_https"
-    if parsed.hostname != host:
-        return "host_mismatch"
-    try:
-        port = parsed.port
-    except ValueError:
-        return "bad_port"
-    if port is not None and port != 443:
-        return "bad_port"
-    return None
-
-
-def _result_from(raw: object) -> FillSecretResult:
-    """The evaluate result as a fill outcome; anything else is ``fill_failed``."""
-    if not isinstance(raw, dict):
-        return FillSecretResult(False, "fill_failed", None)
-    outcome = cast(dict[str, object], raw)
-    if outcome.get("ok") is True:
-        length = outcome.get("length")
-        if isinstance(length, int) and not isinstance(length, bool):
-            return FillSecretResult(True, None, length)
-        return FillSecretResult(False, "fill_failed", None)
-    code = outcome.get("code")
-    if isinstance(code, str) and code in FILL_SECRET_CODES:
-        return FillSecretResult(False, code, None)
-    return FillSecretResult(False, "fill_failed", None)
-
-
-def _checked_facts(raw: object) -> _ElementFacts | None:
-    """The mark evaluate's result as element facts, or ``None`` when its shape is wrong."""
-    if not isinstance(raw, dict):
-        return None
-    fields = cast(dict[str, object], raw)
-    tag, type_, autocomplete = fields.get("tag"), fields.get("type"), fields.get("autocomplete")
-    if not isinstance(tag, str) or not isinstance(type_, str) or not isinstance(autocomplete, str):
-        return None
-    box: list[int] = []
-    for key in ("x", "y", "width", "height"):
-        value = fields.get(key)
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            return None
-        box.append(int(value))
-    return {
-        "tag": tag,
-        "type": type_,
-        "autocomplete": autocomplete,
-        "x": box[0],
-        "y": box[1],
-        "width": box[2],
-        "height": box[3],
-    }
-
-
-async def _mark_element(locator: Locator, marker: str, timeout_ms: int) -> _ElementFacts:
+async def _mark_element(locator: Locator, marker: str, timeout_ms: int) -> ElementFacts:
     """Mark the resolved element and read its identity facts, in one evaluate.
 
     Raises :class:`IsolatedWorldError` when the marker cannot be
@@ -253,7 +155,7 @@ async def _mark_element(locator: Locator, marker: str, timeout_ms: int) -> _Elem
         raw = await locator.evaluate(_MARK_SCRIPT, marker, timeout=timeout_ms)
     except PlaywrightError as error:
         raise IsolatedWorldError from error
-    facts = _checked_facts(raw)
+    facts = checked_facts(raw)
     if facts is None:
         raise IsolatedWorldError
     return facts
@@ -296,6 +198,7 @@ async def _fill_isolated(
     secret: str,
     top_href: str,
     timeout_ms: int,
+    check: FillCheck,
 ) -> FillSecretResult:
     """Fill in an isolated world of the element's own frame.
 
@@ -316,15 +219,31 @@ async def _fill_isolated(
                 {"value": marker},
                 {"value": cast(JsonValue, dict(facts))},
             ]
+            # The last check before the secret leaves Python: no
+            # await between it and the send, so nothing — a Stop, a
+            # Block, the owner taking control — can land in between.
+            refusal = check()
+            if refusal is not None:
+                return FillSecretResult(False, refusal, None)
             raw = await call_in_isolated_world(
                 cdp,
                 context_id,
                 _ISOLATED_FILL_SCRIPT,
                 arguments,
             )
-            return _result_from(raw)
+            return result_from(raw)
         finally:
-            await cdp.detach()
+            try:
+                await cdp.detach()
+            except PlaywrightError as error:
+                # A detach failure must not un-fill a fill that
+                # worked (or turn a refusal into fill_failed): the
+                # result already produced stands, and only the
+                # error's type is logged.
+                _LOG.warning(
+                    "fill_secret_detach_failed",
+                    extra={"error": type(error).__name__},
+                )
     finally:
         await _unmark(locator, timeout_ms)
 
@@ -349,7 +268,7 @@ async def _element_frame_refusal(page: Page, locator: Locator, host: str) -> str
         return "fill_failed"
     if frame is page.main_frame:
         return None
-    if _origin_refusal(frame.url, host) is not None:
+    if origin_refusal(frame.url, host) is not None:
         return "cross_origin_frame"
     return None
 
@@ -361,15 +280,22 @@ async def fill_secret_field(
     timeout_ms: int,
     host: str,
     secret: str,
+    expected_url: str,
+    check: FillCheck,
 ) -> FillSecretResult:
     """Resolve ``ref`` against its issuing snapshot, then fill it in one evaluate.
 
-    A stale ref raises ``StaleRefError`` like any other act step; a
-    Playwright failure around the evaluate is ``fill_failed``. The
-    fill fails closed: any isolated-world setup failure is
-    ``fill_failed``, never a main-world retry.
+    ``expected_url`` is the top-level URL the gate judged: a page
+    that moved on since is ``changed``, as ``browser_act`` refuses.
+    ``check`` runs again immediately before the secret is sent (see
+    :data:`FillCheck`). A stale ref raises ``StaleRefError`` like
+    any other act step; a Playwright failure around the evaluate is
+    ``fill_failed``. The fill fails closed: any isolated-world
+    setup failure is ``fill_failed``, never a main-world retry.
     """
-    refusal = _origin_refusal(page.main_frame.url, host)
+    if page.main_frame.url != expected_url:
+        return FillSecretResult(False, "changed", None)
+    refusal = origin_refusal(page.main_frame.url, host)
     if refusal is not None:
         return FillSecretResult(False, refusal, None)
     top_href = page.main_frame.url
@@ -378,7 +304,7 @@ async def fill_secret_field(
     if frame_refusal is not None:
         return FillSecretResult(False, frame_refusal, None)
     try:
-        return await _fill_isolated(page, locator, secret, top_href, timeout_ms)
+        return await _fill_isolated(page, locator, secret, top_href, timeout_ms, check)
     except (IsolatedWorldError, PlaywrightError) as error:
         _LOG.warning(
             "fill_secret_isolated_failed",
@@ -387,4 +313,10 @@ async def fill_secret_field(
         return FillSecretResult(False, "fill_failed", None)
 
 
-__all__ = ["FILL_SECRET_CODES", "FillSecretResult", "fill_secret_field"]
+__all__ = [
+    "FILL_SECRET_CODES",
+    "FillCheck",
+    "FillSecretResult",
+    "fill_secret_field",
+    "origin_refusal",
+]

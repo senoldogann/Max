@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from maxd.agent.run_context import RunContext
 from maxd.main import debug_enables_password_logging
 
 
@@ -110,3 +111,27 @@ def test_debug_with_every_known_pw_namespace_disabled_still_refuses(
     # Disabling the whole pw: family takes the probe out too.
     monkeypatch.setenv("DEBUG", "*,-pw:*")
     assert not debug_enables_password_logging()
+
+
+def test_debugp_presence_refuses_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Playwright's transport prints every protocol message when
+    # DEBUGP is present, even empty: the fill's callFunctionOn
+    # argument is the secret (third review, item 1).
+    monkeypatch.delenv("DEBUG", raising=False)
+    monkeypatch.delenv("PWDEBUG", raising=False)
+    monkeypatch.setenv("DEBUGP", "")
+    assert debug_enables_password_logging()
+    monkeypatch.setenv("DEBUGP", "1")
+    assert debug_enables_password_logging()
+    monkeypatch.delenv("DEBUGP", raising=False)
+    assert not debug_enables_password_logging()
+
+
+def test_repr_of_a_run_never_shows_a_filled_secret() -> None:
+    # Printing a RunContext or its activity — a pytest assertion, a
+    # %r log line, a traceback with locals — must not show a filled
+    # password (third review, item 2).
+    run = RunContext("run-1", "full_auto", None)
+    run.activity.add_secret("canary-password-310")
+    assert "canary-password-310" not in repr(run)
+    assert "canary-password-310" not in repr(run.activity)

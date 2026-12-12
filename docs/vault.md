@@ -95,32 +95,43 @@ cannot hold a stable ACL either. Therefore:
   value with the native setter and dispatches `input`/`change`, then checks the final
   value length. Any failure in the isolated world — including a navigation, a frame detach
   or a renderer crash during setup — returns `fill_failed`; there is no main-world
-  fallback. Before the fill, the gate's live check is re-checked under the session lock,
-  next to the owner-control check, so a Stop or a policy change to Block that arrives
-  while the secret is read refuses the fill. Errors return as fixed codes, never
+  fallback. One check function — owner control, then the gate's live check — runs
+  before the field is resolved and again right after `Page.createIsolatedWorld`,
+  immediately before the call that carries the secret, with no await in between, so
+  a Stop, a policy change to Block or the owner taking control while the secret is
+  read or while the snapshot resolves the field still refuses the fill. The entry's
+  metadata is read before the gate (no secret), so a host mismatch refuses before
+  the gate is asked, and the URL the gate judged travels into the fill: a page that
+  moved on refuses as changed. Errors return as fixed codes, never
   Playwright text. This closes the check-to-type race of key-by-key typing after one
   focus. If a card field's formatting needs key events, the build task must say how it
   handles that inside the same atomic step; key-by-key typing of a secret is not
   acceptable.
 - The tool result is only `{filled: true, kind, host}`. The run keeps the filled value (or a
   hash plus its digit forms) in memory for redaction — it does not "drop it" — and a pure
-  redaction function strips the value, its digits-only form and its spaced/dashed forms from
+  redaction function strips the value and its encoded forms — WHATWG form encoding,
+  `quote_plus`, and JSON-escaped, the encoded forms matched case-insensitively — from
   every model-bound string for the rest of the run: snapshot, read, find, errors, URL, title,
-  approval text.
+  approval text. The digits-only, spaced and dashed forms are redacted only for
+  card-like values, not for passwords.
 - Limits, stated plainly: the redactor matches fixed literal forms of the filled value only
-  (the value, its digits-only form, its spaced/dashed forms, and their WHATWG urlencoded
-  forms). A page on the entry's own origin receives the value and can echo it in any form —
-  in page text, in a URL, in a request body — which no redactor can cover. The screenshot
-  mask covers fields, not page text: a value the page echoes outside a field is visible in
-  a screenshot. Non-UTF-8 charsets (for example Latin-1 form encoding) are not covered by
-  the redactor.
+  (the value, its encoded forms above, and — card-like values only — its digits-only,
+  spaced and dashed forms). A page on the entry's own origin receives the value and can
+  echo it in any form — in page text, in a URL, in a request body — which no redactor can
+  cover. The redaction list lives for one run only: a later run can see an echo the first
+  run left behind, for example a password a site left in a URL. The screenshot mask covers
+  fields, not page text: a value the page echoes outside a field is visible in a
+  screenshot, and `desktop_look` screenshots of the visible Max Chrome window are not
+  masked after a fill — their text goes through the redactor, the image does not.
+  Non-UTF-8 charsets (for example Latin-1 form encoding) are not covered by the redactor.
 - `hide_values` is wired for every `type=password` and `cc-*` field, always, not only after a
   fill. After any fill, every screenshot on a run with a registered secret uses
   `page.screenshot(mask=…)` over every password and filled secret field, and the
   screenshot is refused when the mask cannot be built. `desktop_look` on the browser
   app is refused after a card fill until the tab leaves the host or the run ends.
   Playwright tracing is never enabled, and maxd refuses to start with `DEBUG` containing
-  `pw:`.
+  `pw:`, with a non-empty `PWDEBUG`, or with `DEBUGP` present at all (Playwright's
+  transport then prints every protocol message, including the fill call).
 - Trail: one `run_events` row, type `vault_fill`, data `{ref, kind, host, field_role, length,
   approval_id?}` — length in the trail only. A canary test plants a secret and asserts it appears
   in no log, trail, approval or tool result.
@@ -199,7 +210,7 @@ Throwaway profile, fake login and fake card — never the owner's real Chrome da
   errors are fixed codes.
 - **Read-back**: `hide_values` always on for password/`cc-*` fields, run-long redaction of the
   filled value in all its forms, screenshot/`desktop_look` guards after a card fill, no tracing,
-  no `DEBUG=pw:`, canary test over log/trail/approval/tool results.
+  no `DEBUG=pw:`/`PWDEBUG`/`DEBUGP`, canary test over log/trail/approval/tool results.
 - **Same-user processes**: helper + access group instead of `/usr/bin/security` items; JSON over
   stdin/stdout, never argv; Keychain Access hard-denied to desktop control; stated honestly that
   same-user code can still launch the helper.
@@ -222,9 +233,10 @@ Throwaway profile, fake login and fake card — never the owner's real Chrome da
    https, the DOM type/autocomplete and visibility, then sets the value with the native
    setter and dispatches `input`/`change`); fixed error codes, never Playwright text;
    `hide_values` always on for `type=password` and `cc-*` fields; a pure redaction function
-   strips the filled value and its digits-only, spaced and dashed forms from every
-   model-bound string for the rest of the run; maxd refuses to start with `DEBUG`
-   containing `pw:`; Playwright tracing is never enabled; one `vault_fill` run event
+   strips the filled value and its encoded forms (digits-only, spaced and dashed forms
+   for card-like values only) from every model-bound string for the rest of the run;
+   maxd refuses to start with `DEBUG` containing `pw:`, a non-empty `PWDEBUG`, or
+   `DEBUGP` present; Playwright tracing is never enabled; one `vault_fill` run event
    `{ref, kind, host, field_role, length}`; both tools mapped in `activity/actions.py`
    and `EXPECTED_TOOLS`.
    The screenshot guard: every screenshot on a run with a registered secret uses

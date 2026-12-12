@@ -30,7 +30,10 @@ class RunActivity:
     presented: list[CardsItem] = field(default_factory=list)
     _in_flight: int = 0
     _lock: Lock = field(default_factory=Lock)
-    _secrets: list[str] = field(default_factory=list)
+    #: repr=False: printing a RunContext or its activity (a pytest
+    #: assertion, a %r log line, a traceback with locals) must never
+    #: show a filled password (task 310, third review).
+    _secrets: list[str] = field(default_factory=list, repr=False)
 
     def begin(self) -> bool:
         """Count one tool call and report whether another was already running."""

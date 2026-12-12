@@ -22,11 +22,12 @@ from urllib.parse import urlsplit
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_failures import log_browser_failure
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.browser.driver import BrowserDriverError, StaleRefError
+from maxd.browser.driver import BrowserDriverError, StaleRefError, origin_refusal
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.service import BrowserService
 from maxd.providers.base import VaultFill
@@ -97,6 +98,9 @@ FILL_REFUSALS: dict[str, str] = {
         "so the saved login was not filled."
     ),
     "run_ended": ("error [vault_run_ended]: This run has ended. The action was not taken."),
+    # The same words browser_act refuses with when the page moved on
+    # after the gate judged it.
+    "changed": TARGET_CHANGED,
 }
 
 
@@ -188,13 +192,19 @@ class VaultTools:
     async def _fill_checked(
         self, run: RunContext, args: _FillSecret, issued: ElementRef
     ) -> ToolResult:
-        """The fill after the ref check: gate, helper read, then the browser fill.
+        """The fill after the ref check: metadata, gate, helper read, fill.
 
-        The gate is checked before the secret is read from the helper,
-        and the gate's ``live`` check is re-checked inside the browser
-        fill (see :meth:`BrowserService.fill_secret`), so a Stop or a
-        policy change to Block that arrives during the helper read
-        refuses the fill instead of filling it.
+        The entry's metadata is read first (no secret), so a fill
+        whose entry belongs to another host refuses before the gate:
+        in Ask mode the card can then never name one site while the
+        fill lands on another. The gate is checked before the secret
+        is read from the helper, the URL it judged travels into the
+        fill, and the gate's ``live`` check is re-checked inside the
+        browser fill, immediately before the secret is sent (see
+        :meth:`BrowserService.fill_secret`), so a Stop or a policy
+        change to Block that arrives during the helper read — or
+        during the snapshot that resolves the field — refuses the
+        fill instead of filling it.
         """
         try:
             session = await self._browser.session()
@@ -205,6 +215,12 @@ class VaultTools:
                 extra={"run_id": run.run_id, "error": type(error).__name__},
             )
             return ToolResult("Open a page first.", True)
+        entry = await self._entry_metadata(args.ref)
+        if isinstance(entry, ToolResult):
+            return entry
+        assert entry.host is not None  # checked in _entry_metadata
+        if refusal := origin_refusal(url, entry.host):
+            return ToolResult(FILL_REFUSALS[refusal], True)
         # A fill can sign in, so it goes through the gate like any
         # browser act: category web_browsing, target the top-level
         # host. Ask mode and per-host Block rules apply, and the
@@ -214,6 +230,11 @@ class VaultTools:
         )
         if denied := decision.refusal("Max did not allow this fill."):
             return ToolResult(denied, True)
+        if decision.live is None:
+            # A fill without a live check cannot re-check a Stop or
+            # a Block before the secret is sent, so it fails closed
+            # instead of filling unchecked.
+            return ToolResult(FILL_REFUSALS["run_ended"], True)
         loaded = await self._load_password(args.ref)
         if isinstance(loaded, ToolResult):
             return loaded
@@ -222,7 +243,7 @@ class VaultTools:
         # so a refused fill — or a cancellation after the setter
         # ran — still redacts a page echo of it.
         run.activity.add_secret(secret)
-        return await self._run_fill(run, args, issued, decision, host, secret)
+        return await self._run_fill(run, args, issued, decision, host, secret, url)
 
     async def _run_fill(
         self,
@@ -232,11 +253,14 @@ class VaultTools:
         decision: GateDecision,
         host: str,
         secret: str,
+        url: str,
     ) -> ToolResult:
         """The browser fill and its fixed-code outcome as a tool result."""
+        live = decision.live
+        assert live is not None  # checked in _fill_checked, before the secret read
         try:
             outcome = await self._browser.fill_secret(
-                run.run_id, args.field, issued, host, secret, decision.live
+                run.run_id, args.field, issued, host, secret, url, live
             )
         except StaleRefError:
             return ToolResult("Look again and use an element from the latest browser view.", True)
@@ -257,6 +281,34 @@ class VaultTools:
             return ToolResult(FILL_REFUSALS["fill_failed"], True)
         await self._record_fill(run, args.ref, host, issued.role, outcome.length)
         return ToolResult(json.dumps({"filled": True, "kind": "password", "host": host}), False)
+
+    async def _entry_metadata(self, ref: str) -> VaultEntry | ToolResult:
+        """The entry's metadata row for ``ref``, or the refusal.
+
+        No secret is read here: an unknown ref and a non-password
+        entry refuse before the gate, so the gate only ever judges
+        a fill that could land on the page it names.
+        """
+        try:
+            entry = await self._store.metadata(ref)
+        except UnknownVaultEntryError:
+            return ToolResult(
+                "error [vault_unknown_entry]: No saved login with that ref. "
+                "List the saved logins for this site first.",
+                True,
+            )
+        if entry.kind != "password":
+            return ToolResult(
+                "error [vault_wrong_kind]: That saved entry is not a password. "
+                "Only passwords can be filled here.",
+                True,
+            )
+        if entry.host is None:
+            return ToolResult(
+                "error [vault_invalid_blob]: The saved login is damaged and cannot be filled.",
+                True,
+            )
+        return entry
 
     async def _load_password(self, ref: str) -> tuple[VaultEntry, str, str] | ToolResult:
         """The password entry, its secret and its host for ``ref``, or the refusal.

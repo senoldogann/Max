@@ -160,8 +160,15 @@ def debug_enables_password_logging() -> bool:
     ``*,-pw:*`` allows. A made-up ``pw:`` namespace is tested too,
     so a broad pattern that would enable a future namespace the
     fixed list does not know still refuses. Any non-empty PWDEBUG
-    refuses too.
+    refuses too, and so does the mere presence of DEBUGP, which
+    makes Playwright's transport print every protocol message —
+    including the fill call that carries the secret.
     """
+    if "DEBUGP" in os.environ:
+        # Playwright's transport prints every protocol message when
+        # DEBUGP is present, even empty: the fill's callFunctionOn
+        # argument is the secret, and stdout lands in agent.log.
+        return True
     if os.environ.get("PWDEBUG", "").strip():
         return True
     enables: list[str] = []
