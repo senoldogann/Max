@@ -54,6 +54,17 @@
   A row without its `title_kind` still fails to decode; a `title_kind` the
   apps do not know reads as unknown and shows the row's title as it arrived
   (see Versions).
+- **Progress watchdog:** every MCP tool result is judged by a pure
+  `observe(history, call, result)` over the run's earlier calls. The same call
+  failing three times in a row (or succeeding three times with the identical
+  result), two calls alternating A-B-A-B, or five tool failures in a row append
+  a nudge to the tool result; the pattern continuing appends an ask (stop
+  calling tools and ask the owner in the reply), then a stop: later tool calls
+  are refused without running and the run ends with a `no_progress` error whose
+  message is the reason Activity shows. A changed approach, a success, or a
+  changed result while polling clears the pattern. Separately, a silence watch
+  fails a run after 600 seconds with no provider output and no tool working
+  (`timed_out`); approval waits never count toward it.
 - **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read
   at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
   values. The engine speaks one JSON object per invocation over stdin/stdout (see

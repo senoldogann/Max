@@ -3168,7 +3168,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },
@@ -3627,7 +3628,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },

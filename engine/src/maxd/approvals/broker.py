@@ -63,6 +63,14 @@ class ApprovalBroker:
         finally:
             self._pending.pop(approval.id, None)
 
+    def waiting(self, run_id: str) -> bool:
+        """Whether ``run_id`` is waiting on an approval decision right now.
+
+        The silence watch reads this: an approval wait is the owner
+        thinking, not the run stalling, so it never counts as silence.
+        """
+        return any(pending.run_id == run_id for pending in self._pending.values())
+
     def decide(
         self,
         approval_id: str,
