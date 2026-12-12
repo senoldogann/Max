@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 
 from maxd.agent.prompt import (
     TOOL_FREE_BASE_PROMPT,
@@ -86,7 +87,7 @@ def served_tools() -> tuple[ToolSpec, ...]:
         memory = MemoryTools(
             MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR), gate, settings.data_dir
         )
-        desktop = DesktopService(MacDriver(settings.data_dir))
+        desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
         return tool_registry(settings, browser, desktop, gate, memory).specs
 
 
