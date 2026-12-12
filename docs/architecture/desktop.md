@@ -25,27 +25,25 @@
   So a Delete
   that pruned item grouping (unlabelled groups emit no line) leaves bare or in a wrapper of controls only
   beside the changed data, even a level or two above it, is printed, unless that wrapper is the window's
-  only bar or the Delete is a pressable part that shows text (known limits below), and a table whose
+  only bar or the Delete is a pressable part that shows text, and a table whose
   cells are its direct children prints whole when a cell of buttons sits beside the changed cell. When
   nothing encloses the changed line the context is the whole view, except for a focused text-entry
   control (text field, text area, combo box, search field), the typing case: with no other text-entry
   sibling it prints alone (a chat composer beside Send); among other fields it prints with the acting
   siblings between it and its neighbouring fields (a pruned to-do item's Delete, a form's Submit after
   the last field). A focused checkbox or button gets no exception. Change detection compares values
-  unclipped; the refs actable after a diff are those it prints and those issued before whose element is
-  still there, and a diff never crosses runs or windows. Known limits: the rule stops at the
-  outermost list, table or outline, so any control beside it (a toolbar's Delete, a bare Delete, a Send)
-  is carried over when a row inside changes; such a control is taken to act on the selection or the
-  window, and the marker says the selection is not shown. When exactly one toolbar or tab group, counted
-  together, sits directly in the window after pruning, that bar is taken to act on the selection or
-  the hovered item whatever it holds, so a change beside it does not widen; an item's own toolbar that
-  is the only bar at window level, such as a hover toolbar, keeps its refs and is not printed. In four
-  more shapes a changed item's control keeps its ref and is not printed: a control wrapped together with
-  a label, badge or shortcut text; a pressable part of an item that shows text (the item's own
-  pressable text, a text button such as a pressable static text "Delete", or a pressable group holding
-  its own text); a record that spans two rows,
-  and an expanded outline row whose detail row holds the control; a text field that is one item's editor
-  in a list whose other items are plain text. Task 396 will withdraw such refs.
+  before rendering clips them. Refs actually printed are issued. An unprinted ref stays issued only
+  if its element is still present and either outside all containers in both reads, or in the same
+  unchanged list, table, outline, grid, browser or scroll area. This uses the raw accessibility tree:
+  a pruned scroll area still owns its hover toolbar, and changes in nested areas also dirty their
+  enclosing areas. An unknown scope cannot carry a ref. A diff never crosses runs or windows.
+
+  Acting on a withdrawn ref returns “Look again.” The next look at that window shows a fresh full
+  view or skeleton once, even if the screen keeps changing. An unchanged repeat look also refreshes
+  when withdrawn refs remain. Otherwise changing views still get short diffs, and the marker gives
+  the new withdrawal count when there is room. Expansion issues only what it prints. A control
+  outside the outermost container, such as a true window toolbar button, can still act on the
+  window or its selection; the marker says the selection is not shown.
   The presentation rules are pure functions in
   `desktop/view/look.py`, the diff context rule in `desktop/view/context.py`. A search of the view exists in `desktop/view/render.py`, but no tool uses it yet.
 

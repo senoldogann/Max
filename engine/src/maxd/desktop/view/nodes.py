@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from maxd.desktop.view.scopes import ScopeIndex
+
 INTERACTIVE_ROLES: frozenset[str] = frozenset(
     {
         "AXButton",
@@ -154,3 +156,4 @@ class DesktopView:
     nodes: tuple[ViewNode, ...]
     truncated: bool
     limits: ViewLimits
+    scopes: ScopeIndex
