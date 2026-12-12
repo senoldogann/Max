@@ -20,6 +20,14 @@ _LAYER = "kCGWindowLayer"
 _PID = "kCGWindowOwnerPID"
 
 
+class _Url:
+    def __init__(self, path: str) -> None:
+        self._path = path
+
+    def path(self) -> str:
+        return self._path
+
+
 class _App:
     """An NSRunningApplication, as the window list's pid resolves to."""
 
@@ -35,6 +43,12 @@ class _App:
 
     def processIdentifier(self) -> int:
         return self.pid
+
+    def bundleURL(self) -> _Url:
+        return _Url(f"/Applications/{self.bundle}.app")
+
+    def activationPolicy(self) -> int:
+        return 0
 
 
 class _Windows:
@@ -93,7 +107,9 @@ def test_frontmost_app_reads_the_window_list_live() -> None:
     editor = _App("test.editor", pid=42)
     windows = _Windows([{_LAYER: 24, _PID: 90}, {_LAYER: 0, _PID: 42}])
     frontmost = FrontmostApp(windows, _Apps({42: editor}))
-    assert frontmost.frontmost_app() == AppInfo(42, "test.editor", "test.editor", "")
+    assert frontmost.frontmost_app() == AppInfo(
+        42, "test.editor", "test.editor", "", "/Applications/test.editor.app", True
+    )
     assert frontmost.front_pid() == 42
     assert windows.options == 1 | 16
 

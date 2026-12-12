@@ -12,10 +12,16 @@ from typing import Protocol
 from maxd.desktop.apps import AppInfo
 
 
+class _Url(Protocol):
+    def path(self) -> str | None: ...
+
+
 class RunningApp(Protocol):
     def bundleIdentifier(self) -> str | None: ...
     def localizedName(self) -> str | None: ...
     def processIdentifier(self) -> int: ...
+    def bundleURL(self) -> _Url | None: ...
+    def activationPolicy(self) -> int: ...
 
 
 class RunningAppClass(Protocol):
@@ -73,4 +79,15 @@ class FrontmostApp:
         running = self._apps.runningApplicationWithProcessIdentifier_(pid)
         if running is None:
             return None
-        return AppInfo(pid, running.localizedName() or "", running.bundleIdentifier(), "")
+        url = running.bundleURL()
+        path = url.path() if url is not None else None
+        # NSApplicationActivationPolicyRegular is 0; accessory and
+        # prohibited apps are background agents and helpers.
+        return AppInfo(
+            pid,
+            running.localizedName() or "",
+            running.bundleIdentifier(),
+            "",
+            path or "",
+            running.activationPolicy() == 0,
+        )

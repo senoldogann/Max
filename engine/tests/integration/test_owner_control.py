@@ -99,6 +99,9 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def resolve_open(self, app: str) -> str:
+        return app
+
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
 

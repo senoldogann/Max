@@ -50,6 +50,9 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def resolve_open(self, app: str) -> str:
+        return app
+
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Send"), False)
 
@@ -203,7 +206,13 @@ def test_self_control_is_hard_denied_at_the_gate(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         run = fixture.run("full_auto")
-        for bundle in ("dev.senoldogan.max", "dev.senoldogan.max.agent"):
+        # Wrong case too: Launch Services resolves IDs case-insensitively.
+        for bundle in (
+            "dev.senoldogan.max",
+            "dev.senoldogan.max.agent",
+            "Dev.Senoldogan.Max",
+            "DEV.SENOLDOGAN.MAX.AGENT",
+        ):
             refused = await fixture.gate.check(
                 run,
                 "desktop_act",

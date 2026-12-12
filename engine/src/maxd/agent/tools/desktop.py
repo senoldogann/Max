@@ -10,6 +10,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
+from maxd.desktop.app_id import NOT_AN_APP
 from maxd.desktop.input import Step
 from maxd.desktop.service import APP_STEPS, DesktopError, DesktopService, Target
 
@@ -156,13 +157,34 @@ class DesktopTools:
                 return _failed(error, completed, note)
         return ToolResult(f"{note}\n{view}" if note else view, False)
 
+    async def _targets(self, steps: list[Step]) -> list[Target]:
+        """Each step's target, app steps resolved to a real bundle ID.
+
+        An open selector (bundle ID or name) resolves to the installed
+        app it names and a focus selector to the running app's bundle,
+        so the gate and its refusals run on that ID, never on the raw
+        string Launch Services would resolve case-insensitively or by
+        name (task 323). Resolution launches nothing.
+        """
+        targets: list[Target] = []
+        async with self._desktop.actions:
+            for step in steps:
+                target = self._desktop.resolve(step)
+                if step.action == "open" and step.app is not None:
+                    bundle = await self._desktop.resolve_open(step.app)
+                    target = Target(bundle, target.action, None, None, target.epoch)
+                elif step.action == "focus" and step.app is not None:
+                    bundle = await self._desktop.identify(step.app)
+                    target = Target(bundle, target.action, None, None, target.epoch)
+                targets.append(target)
+        return targets
+
     async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             steps = _Act.model_validate(arguments).steps
-            async with self._desktop.actions:
-                targets = [self._desktop.resolve(step) for step in steps]
             if len(steps) > 1 and any(step.action in APP_STEPS for step in steps):
                 raise DesktopError("Open or focus an app on its own before using its references.")
+            targets = await self._targets(steps)
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
             ]
@@ -174,7 +196,11 @@ class DesktopTools:
                 if denied := decision.refusal("Desktop action was not approved."):
                     raise DesktopError(denied)
                 decisions.append(decision)
-        except ValidationError:
+        except ValidationError as error:
+            # A specific, actionable failure reaches the model as itself;
+            # only a shape error is the generic line (task 323).
+            if any(NOT_AN_APP in str(item.get("msg", "")) for item in error.errors()):
+                return ToolResult(NOT_AN_APP, True)
             return ToolResult("Give 1 to 25 valid desktop steps.", True)
         except Exception as error:
             return _failed(error, 0, None)

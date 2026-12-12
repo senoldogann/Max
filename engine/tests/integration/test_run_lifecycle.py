@@ -9,7 +9,7 @@ user Stop with a ``timed_out`` terminal event. Chat runs keep their own limit.
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,7 +18,6 @@ from typing import cast
 import pytest
 from pytest import MonkeyPatch
 
-from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
@@ -28,10 +27,8 @@ from maxd.api.run_execute import finish_existing_run
 from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RunLimits, timed_out_message
 from maxd.approvals.broker import ApprovalBroker
-from maxd.desktop.input import Step
 from maxd.desktop.keep_awake import disabled_keep_awake
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
-from maxd.desktop.view import AxNode
+from maxd.desktop.service import DesktopService
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.recovery import recover_interrupted_runs
@@ -44,6 +41,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.stopping_driver import StoppingDriver
 from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -81,39 +79,6 @@ def _only_run_id(settings: Settings) -> str:
 # --- B4: Stop during a multi-step act -------------------------------------
 
 
-class _Driver:
-    """One Save button; the first applied step stops the run, as Stop would."""
-
-    def __init__(self, stop: Callable[[], None]) -> None:
-        self.applied: list[str] = []
-        self._stop = stop
-
-    def identify(self, app: str | None) -> str:
-        return "test.editor"
-
-    def read(self, app: str | None) -> Snapshot:
-        return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
-
-    def focus(self, app: str) -> str:
-        self.applied.append("focus")
-        return app
-
-    def open(self, app: str) -> str:
-        self.applied.append("open")
-        return app
-
-    def restore_focus(self) -> str | None:
-        self.applied.append("restore_focus")
-        return None
-
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
-        def act() -> None:
-            self.applied.append(step.action)
-            self._stop()
-
-        return PreparedControl(ActionIdentity("test.editor", "AXButton", "Save", ()), act)
-
-
 @pytest.mark.parametrize("mode", ["full_auto", "ask_risky"])
 def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
     tmp_path: Path, mode: ApprovalMode
@@ -140,7 +105,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             tokens.revoke(token)
             RunStore(settings.database_path).try_interrupt_run(record.id, "Stopped by the owner.")
 
-        driver = _Driver(stop)
+        driver = StoppingDriver(stop)
         service = DesktopService(driver)
         try:
             tools = DesktopTools(service, gate).registry()

@@ -1,14 +1,27 @@
 """Lazy PyObjC driver. All methods run on the desktop worker."""
 
+import logging
 import re
 import sys
+import time
 from importlib import import_module
 from pathlib import Path
 from typing import cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity
-from maxd.desktop.app_id import NOT_AN_APP, is_app_identifier
-from maxd.desktop.apps import AppInfo, find_running, names_max, open_arguments
+from maxd.desktop.app_id import NOT_AN_APP, is_app_identifier, is_bundle_id
+from maxd.desktop.apps import (
+    AppInfo,
+    InstalledApp,
+    choose_installed,
+    find_running,
+    in_allowed_roots,
+    is_running,
+    names_max,
+    refusal_message,
+    same_bundle,
+    system_refused,
+)
 from maxd.desktop.ax import AX, Walk, app_element, attribute, read_node, set_timeout
 from maxd.desktop.focus import (
     bring_forward_needed,
@@ -19,7 +32,16 @@ from maxd.desktop.focus import (
 )
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
 from maxd.desktop.input import Step
-from maxd.desktop.launch import Apps, Front, LaunchServices, activate, wait_running
+from maxd.desktop.launch import (
+    Apps,
+    Front,
+    LaunchServices,
+    WorkspaceClass,
+    activate,
+    give_focus_back,
+    still_running,
+    wait_running,
+)
 from maxd.desktop.native_input import Events, click, keyboard, scroll
 from maxd.desktop.protected import (
     PROTECTED_INPUT_DENIED,
@@ -36,20 +58,8 @@ from maxd.desktop.service import (
 )
 from maxd.desktop.view import AxNode, label_of
 
+_LOG = logging.getLogger(__name__)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
-_PROTECTED = frozenset(
-    {
-        "com.apple.SecurityAgent",
-        "com.apple.CoreServicesUIAgent",
-        "com.apple.authorizationhost",
-        "com.apple.loginwindow",
-        "com.apple.ScreenSaver.Engine",
-        "com.apple.LocalAuthentication.UIAgent",
-        "com.apple.UserNotificationCenter",
-        "com.apple.systemuiserver",
-        "com.apple.controlcenter",
-    }
-)
 #: How long a focus step waits for the target to really be in front, and how
 #: often it looks. Activation is asynchronous and macOS may decline it.
 FOCUS_SETTLE_SECONDS = 1.0
@@ -64,6 +74,7 @@ class MacDriver:
     def __init__(self, data_dir: Path) -> None:
         # The loaded settings' data dir (MAX_DATA_DIR already applied).
         self._data_dir = data_dir
+        self._home = Path.home()
         self._native: tuple[AX, Events, DisplayAPI, Apps, Front] | None = None
         self._timeout_ready = False
         self._pid = 0
@@ -91,7 +102,7 @@ class MacDriver:
                 services,
                 cast(Events, quartz),
                 cast(DisplayAPI, quartz),
-                LaunchServices(services),
+                LaunchServices(services, cast(WorkspaceClass, appkit.NSWorkspace), self._home),
                 frontmost,
             )
         ax, _, display, _, _ = self._native
@@ -115,7 +126,7 @@ class MacDriver:
 
     def _bundle(self, app: AppInfo) -> str:
         bundle = app.bundle_id
-        if not bundle or not _ID.fullmatch(bundle) or bundle in _PROTECTED:
+        if not bundle or not _ID.fullmatch(bundle) or system_refused(bundle):
             raise DesktopError("This Mac app is not available for desktop control.")
         return bundle
 
@@ -123,11 +134,28 @@ class MacDriver:
         _, _, _, apps, frontmost = self._interfaces()
         return self._bundle(self._find(apps, frontmost, app))
 
+    def _resolve(self, apps: Apps, app: str) -> InstalledApp:
+        """The one installed app ``app`` may open; refusals run on its real ID."""
+        if not is_app_identifier(app):
+            raise DesktopError(NOT_AN_APP)
+        if names_max(app):
+            raise DesktopError(SELF_CONTROL_DENIED)
+        if is_bundle_id(app) and (refusal := refusal_message(app)) is not None:
+            # A refused ID is refused even when no copy is installed, so
+            # the answer stays "do not retry", never "not installed".
+            raise DesktopError(refusal)
+        return choose_installed(app, apps.installed(app), self._home)
+
+    def resolve_open(self, app: str) -> str:
+        """The bundle ID an open step resolves to, before the gate (task 323)."""
+        _, _, _, apps, _ = self._interfaces()
+        return self._resolve(apps, app).bundle_id
+
     def read(self, app: str | None) -> Snapshot:
         ax, _, _, apps, frontmost = self._interfaces()
         running = self._find(apps, frontmost, app)
         pid, bundle = running.pid, self._bundle(running)
-        if app is not None and bundle != app:
+        if app is not None and not same_bundle(bundle, app):
             raise DesktopError("This Mac app is no longer available. Look again.")
         root = app_element(ax, pid)
         window = attribute(ax, root, "AXFocusedWindow") or attribute(ax, root, "AXMainWindow")
@@ -184,7 +212,7 @@ class MacDriver:
         # remember it before waiting, so a late activation still gives focus back.
         if self._restore_to is None:
             self._restore_to = (owner, bundle)
-        if not activate(apps, frontmost, target, bundle, FOCUS_SETTLE_SECONDS):
+        if not activate(apps, frontmost, target, FOCUS_SETTLE_SECONDS, time.monotonic, time.sleep):
             raise DesktopError(f"{bundle} could not be brought forward. Try again.")
 
     def _bring_in(
@@ -196,8 +224,8 @@ class MacDriver:
             raise DesktopError(PROTECTED_INPUT_DENIED)
         self._require_not_max(front, target)
         plan = plan_focus("focus", bundle, front.bundle_id if front else None)
-        if not activate(apps, frontmost, target, bundle, settle_s):
-            raise DesktopError(f"{bundle} did not come to the front. Look again before acting.")
+        if not activate(apps, frontmost, target, settle_s, time.monotonic, time.sleep):
+            raise DesktopError(f"{bundle} could not be brought forward. Look again before acting.")
         # Only remember the owner's app when this step really moved focus.
         moved = front is not None and plan.restore_to is not None
         self._restore_to = (front, bundle) if moved and front is not None else None
@@ -207,31 +235,58 @@ class MacDriver:
         if app_refused(app):
             raise DesktopError(PROTECTED_INPUT_DENIED)
         _, _, _, apps, frontmost = self._interfaces()
-        if app in MAX_BUNDLE_IDS:
+        if any(same_bundle(app, bundle) for bundle in MAX_BUNDLE_IDS):
             raise DesktopError(SELF_CONTROL_DENIED)
         front = self._live_front(frontmost)
         running = self._find(apps, frontmost, app)
-        if app != self._bundle(running):
+        if not same_bundle(app, self._bundle(running)):
             raise DesktopError("Focus a running Mac app by its bundle ID.")
         return self._bring_in(apps, frontmost, front, running, FOCUS_SETTLE_SECONDS)
 
     def open(self, app: str) -> str:
-        """Launch ``app`` (a bundle ID or name) when it is not running, and activate it."""
-        if not is_app_identifier(app):
-            raise DesktopError(NOT_AN_APP)
-        if app_refused(app):
-            raise DesktopError(PROTECTED_INPUT_DENIED)
-        if app in MAX_BUNDLE_IDS or names_max(app):
-            raise DesktopError(SELF_CONTROL_DENIED)
-        if app in _PROTECTED:
-            raise DesktopError("This Mac app is not available for desktop control.")
+        """Launch ``app`` (a bundle ID or name) when it is not running, and activate it.
+
+        The selector resolves to one installed bundle first; the refusals
+        run on its real bundle ID, and only its exact path is launched, in
+        the background, before the checked activation. The owner's front
+        app is recorded first and given back on every failure after that.
+        """
         _, _, _, apps, frontmost = self._interfaces()
-        front = frontmost.frontmost_app()
-        running = find_running(apps.running(), app)
-        if running is None:
-            apps.launch(open_arguments(app))
-            running = wait_running(apps, app)
-        return self._bring_in(apps, frontmost, front, running, OPEN_SETTLE_SECONDS)
+        resolved = self._resolve(apps, app)
+        owner = frontmost.frontmost_app()
+        try:
+            running = find_running(apps.running(), resolved.bundle_id)
+            if (
+                running is not None
+                and running.path
+                and not in_allowed_roots(running.path, self._home)
+            ):
+                # A running debug build is not the installed app.
+                raise DesktopError(
+                    f"{resolved.bundle_id} is running from {running.path}, outside "
+                    "the folders Max may open apps from, so it was not opened."
+                )
+            if running is None:
+                apps.launch(resolved.path, True)
+                running = wait_running(apps, resolved.bundle_id, time.monotonic, time.sleep)
+                if not still_running(apps, running.pid):
+                    raise DesktopError(
+                        f"{resolved.bundle_id} quit right after starting. Try again."
+                    )
+            return self._bring_in(apps, frontmost, owner, running, OPEN_SETTLE_SECONDS)
+        except DesktopError as error:
+            note = give_focus_back(
+                apps,
+                frontmost,
+                owner,
+                resolved.bundle_id,
+                FOCUS_SETTLE_SECONDS,
+                time.monotonic,
+                time.sleep,
+            )
+            if note is None:
+                raise
+            raise DesktopError(f"{error}{note}") from None
 
     def restore_focus(self) -> str | None:
         """Put the app the owner had in front back in front; its bundle or None.
@@ -252,7 +307,17 @@ class MacDriver:
         bundle = owner.bundle_id
         if not bundle:
             return None
-        if not activate(apps, frontmost, owner, bundle, FOCUS_SETTLE_SECONDS):
+        if not is_running(apps.running(), owner.pid):
+            # Never relaunch the owner's app during a restore.
+            _LOG.warning(
+                "desktop_restore_skipped",
+                extra={"pid": owner.pid, "bundle_id": bundle, "reason": "not_running"},
+            )
+            raise DesktopError(
+                "The Mac app the owner had in front is no longer running, so it was left closed."
+            )
+        if not activate(apps, frontmost, owner, FOCUS_SETTLE_SECONDS, time.monotonic, time.sleep):
+            _LOG.warning("desktop_restore_failed", extra={"pid": owner.pid, "bundle_id": bundle})
             raise DesktopError("The Mac app the owner had in front could not be brought back.")
         return bundle
 

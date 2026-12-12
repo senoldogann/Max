@@ -1,6 +1,6 @@
 {
   "name": "desktop_act",
-  "description": "Act on Mac refs from desktop_look. Batch up to 25 steps. Send a risky step or app focus on its own.",
+  "description": "Act on Mac refs from desktop_look. Batch up to 25 steps. open starts an app by bundle ID or name; focus brings a running one forward. Send a risky step, open or focus on its own.",
   "input_schema": {
     "$defs": {
       "Step": {
@@ -12,7 +12,8 @@
               "type",
               "press",
               "scroll",
-              "focus"
+              "focus",
+              "open"
             ],
             "title": "Action",
             "type": "string"

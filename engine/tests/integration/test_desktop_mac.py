@@ -239,3 +239,56 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
     finally:
         for pid in _textedit_pids():
             _end_textedit(pid)
+
+
+def test_open_with_a_wrong_case_bundle_id_starts_textedit(tmp_path: Path) -> None:
+    """Task 323: Launch Services resolves bundle IDs case-insensitively, so a
+    wrong-case ID opens the app and reports success instead of "did not start".
+    TextEdit must be closed when it starts, as above.
+    """
+    if running := _textedit_pids():
+        pytest.skip(f"TextEdit is open (pids {sorted(running)}); close it to run this test.")
+
+    async def scenario() -> None:
+        service = DesktopService(MacDriver(tmp_path / "data"))
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            opened = await tools.call(
+                RunContext("fixture", "full_auto", None),
+                "desktop_act",
+                {"steps": [{"action": "open", "app": _BUNDLE.swapcase()}]},
+            )
+            if "System Settings → Privacy & Security" in opened.text:
+                pytest.fail(opened.text)
+            assert "Steps completed: 0" not in opened.text, opened.text
+            assert _textedit_pids(), "TextEdit is not running after the open step."
+        finally:
+            await service.close()
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        for pid in _textedit_pids():
+            _end_textedit(pid)
+
+
+def test_open_by_a_refused_name_is_refused_and_launches_nothing(tmp_path: Path) -> None:
+    """Task 323: the name Passwords resolves to com.apple.Passwords first, so
+    the refusal runs on the resolved bundle ID and nothing starts.
+    """
+
+    async def scenario() -> None:
+        service = DesktopService(MacDriver(tmp_path / "data"))
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            result = await tools.call(
+                RunContext("fixture", "full_auto", None),
+                "desktop_act",
+                {"steps": [{"action": "open", "app": "Passwords"}]},
+            )
+            assert result.is_error, result.text
+            assert "refused" in result.text, result.text
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())

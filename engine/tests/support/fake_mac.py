@@ -3,11 +3,18 @@
 One object plays both of the driver's app interfaces (``Apps`` and
 ``Front``). An accepted activation shows up in the window server only after
 ``lag`` reads, as macOS activates asynchronously.
+
+Like Launch Services, resolution is case-insensitive and by name, several
+installed copies of one bundle ID can sit at different paths, and a
+launched app can fail to appear, crash after appearing, steal focus while
+starting, or refuse activation (task 323).
 """
 
 from dataclasses import dataclass, field
 
-from maxd.desktop.apps import AppInfo
+from maxd.desktop.app_id import is_bundle_id
+from maxd.desktop.apps import AppInfo, InstalledApp
+from maxd.desktop.service import DesktopError
 
 
 @dataclass
@@ -20,21 +27,55 @@ class FakeApp:
     reopens: bool = True
     name: str = ""
     file_name: str = ""
+    #: Where this copy is installed; empty means /Applications/<name>.app.
+    path: str = ""
+    #: A regular app, not a background agent or UI-element helper.
+    regular: bool = True
+    #: Whether a launch ever lists it as running.
+    appears: bool = True
+    #: Whether it quits right after first appearing in the running list.
+    crashes: bool = False
+    #: Whether ``open`` itself fails for this copy.
+    launch_fails: bool = False
+    #: Whether starting it takes the front, even in the background.
+    steals_focus: bool = False
     #: Every AX raise and Launch Services open aimed at this app.
     activated: int = 0
+    appeared_once: bool = field(default=False, repr=False)
+
+    @property
+    def bundle_path(self) -> str:
+        leaf = self.file_name or self.name or self.bundle
+        return self.path or f"/Applications/{leaf}.app"
 
     def info(self) -> AppInfo:
-        return AppInfo(self.pid, self.name or self.bundle, self.bundle, self.file_name)
+        return AppInfo(
+            self.pid,
+            self.name or self.bundle,
+            self.bundle,
+            self.file_name,
+            self.bundle_path,
+            self.regular,
+        )
+
+    def installed(self) -> InstalledApp:
+        return InstalledApp(self.bundle_path, self.bundle, self.name or self.bundle, self.regular)
+
+    def matches_name(self, wanted: str) -> bool:
+        names = {self.name or self.bundle, self.file_name, self.bundle_path.rsplit("/", 1)[-1][:-4]}
+        return wanted.casefold() in {name.casefold() for name in names if name}
 
 
 @dataclass
 class FakeMac:
     running_apps: list[FakeApp]
     front: FakeApp | None
-    #: Apps Launch Services can start, by bundle ID and by name.
-    installed: list[FakeApp] = field(default_factory=list[FakeApp])
+    #: Apps Launch Services can start, by bundle ID and by name. Several
+    #: copies of one bundle ID may sit at different paths.
+    installed_apps: list[FakeApp] = field(default_factory=list[FakeApp])
     lag: int = 0
-    launches: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    #: Every launch, as (background, path) of the exact bundle opened.
+    launches: list[tuple[bool, str]] = field(default_factory=list[tuple[bool, str]])
     list_reads: int = 0
     _pending: FakeApp | None = None
     _reads_left: int = 0
@@ -50,24 +91,48 @@ class FakeMac:
                 self._reads_left -= 1
         return self.front
 
+    def _known(self) -> list[FakeApp]:
+        """Installed copies plus running ones, each object once."""
+        known = list(self.installed_apps)
+        known.extend(app for app in self.running_apps if app not in known)
+        return known
+
     # Apps
     def running(self) -> list[AppInfo]:
         self.list_reads += 1
+        # A crashing app is listed once, then gone: the liveness check
+        # after the launch is what catches it.
+        crashed = [app for app in self.running_apps if app.crashes and app.appeared_once]
+        for app in crashed:
+            self.running_apps.remove(app)
+        for app in self.running_apps:
+            app.appeared_once = True
         return [app.info() for app in self.running_apps]
 
-    def launch(self, arguments: tuple[str, str]) -> None:
-        self.launches.append(arguments)
-        flag, wanted = arguments
-        for app in [*self.running_apps, *self.installed]:
-            names = {app.bundle} if flag == "-b" else {app.name or app.bundle, app.file_name}
-            if wanted.casefold() not in {name.casefold() for name in names}:
+    def installed(self, selector: str) -> list[InstalledApp]:
+        """Resolve like Launch Services: case-insensitive, by ID or name."""
+        if is_bundle_id(selector):
+            found = [app for app in self._known() if app.bundle.casefold() == selector.casefold()]
+        else:
+            found = [app for app in self._known() if app.matches_name(selector)]
+        return [app.installed() for app in found]
+
+    def launch(self, path: str, background: bool) -> None:
+        self.launches.append((background, path))
+        for app in self._known():
+            if app.bundle_path != path:
                 continue
-            if app not in self.running_apps:
+            if app.launch_fails:
+                if app.steals_focus:
+                    self.front = app
+                raise DesktopError("The Mac app could not be opened.")
+            if app not in self.running_apps and app.appears:
                 self.running_apps.append(app)
             app.activated += 1
-            if app.reopens:
+            if app.steals_focus or (not background and app.reopens):
                 self._show(app)
             return
+        raise DesktopError("The Mac app could not be opened.")
 
     def raise_app(self, pid: int) -> None:
         for app in self.running_apps:

@@ -110,7 +110,7 @@ def test_a_focus_the_ax_raise_cannot_make_goes_through_launch_services(
 
     driver.focus("test.other")
     assert mac.front is other
-    assert mac.launches == [("-b", "test.other")]
+    assert mac.launches == [(False, "/Applications/test.other.app")]
     assert other.activated == 2
 
 
@@ -156,7 +156,7 @@ def test_a_focus_macos_never_shows_fails_and_restores_nothing(
     driver = _driver(monkeypatch, tmp_path, mac)
     _quick(monkeypatch)
 
-    with pytest.raises(DesktopError, match=r"test\.other did not come to the front"):
+    with pytest.raises(DesktopError, match=r"test\.other could not be brought forward"):
         driver.focus("test.other")
     assert other.activated == 2
     # Nothing moved, so nothing is put back and no focus is claimed.

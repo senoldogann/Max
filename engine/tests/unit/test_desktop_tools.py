@@ -30,7 +30,10 @@ class Driver:
         self.reads: list[str | None] = []
 
     def identify(self, app: str | None) -> str:
-        return "test.editor"
+        return app or "test.editor"
+
+    def resolve_open(self, app: str) -> str:
+        return self.opens_as.get(app, app)
 
     def read(self, app: str | None) -> Snapshot:
         self.reads.append(app)
@@ -280,8 +283,8 @@ def test_an_open_step_looks_at_the_bundle_it_opened() -> None:
             )
             assert driver.applied == ["open", "restore_focus"]
             assert driver.reads == ["com.apple.TextEdit"]
-            # Gated like focus: one desktop_act approval naming the app.
-            assert gate.targets == [ToolTarget("", "open", app_bundle_id="TextEdit")]
+            # Gated on the resolved bundle ID, never the raw name (task 323).
+            assert gate.targets == [ToolTarget("", "open", app_bundle_id="com.apple.TextEdit")]
         finally:
             await service.close()
 
@@ -328,6 +331,8 @@ def test_an_open_step_with_a_path_is_refused_before_the_gate() -> None:
                 {"steps": [{"action": "open", "app": "/Applications/Mail.app"}]},
             )
             assert result.is_error
+            # The specific refusal reaches the model, not the generic line.
+            assert "never a file, folder or link" in result.text
             assert gate.targets == []
             assert driver.applied == []
         finally:

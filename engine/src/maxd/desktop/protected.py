@@ -46,9 +46,16 @@ _BROWSER_PROFILES = (
 )
 
 
+_PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
+
+
 def app_refused(bundle_id: str | None) -> bool:
-    """Whether native input into this app is refused whatever it shows."""
-    return bundle_id in PROTECTED_APP_BUNDLE_IDS
+    """Whether native input into this app is refused whatever it shows.
+
+    Case-folded: Launch Services resolves bundle IDs case-insensitively,
+    so ``com.apple.passwords`` is the Passwords app (task 323).
+    """
+    return bundle_id is not None and bundle_id.casefold() in _PROTECTED_FOLDED
 
 
 def input_refused(bundle_id: str | None, document: object, home: Path, data_dir: Path) -> bool:

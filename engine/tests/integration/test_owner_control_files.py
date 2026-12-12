@@ -35,6 +35,9 @@ class _NoDesktop:
     def identify(self, app: str | None) -> str:
         raise AssertionError("desktop not used")
 
+    def resolve_open(self, app: str) -> str:
+        raise AssertionError("desktop not used")
+
     def read(self, app: str | None) -> Snapshot:
         raise AssertionError("desktop not used")
 

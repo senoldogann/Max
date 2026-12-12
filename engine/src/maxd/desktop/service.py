@@ -64,6 +64,7 @@ class PreparedControl:
 
 class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
+    def resolve_open(self, app: str) -> str: ...
     def read(self, app: str | None) -> Snapshot: ...
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
     def focus(self, app: str) -> str: ...
@@ -101,6 +102,15 @@ class DesktopService:
 
     async def identify(self, app: str | None) -> str:
         return await self._call(lambda: self._driver.identify(app))
+
+    async def resolve_open(self, app: str) -> str:
+        """The bundle ID an open step's selector resolves to, launching nothing.
+
+        The permission gate runs on this resolved ID, never on the raw
+        selector Launch Services would resolve case-insensitively or by
+        name (task 323).
+        """
+        return await self._call(lambda: self._driver.resolve_open(app))
 
     async def look(self, app: str | None) -> str:
         self.invalidate()
