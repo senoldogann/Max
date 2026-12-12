@@ -195,10 +195,10 @@ extension ChatSession {
         resumeOpenChat()
     }
 
-    /// Leaves the open chat when it was deleted while the selection that
-    /// just failed was in flight, and returns whether it did. A selection
-    /// made since then cleared the record, so this never acts for a stale
-    /// one.
+    /// Leaves the open chat when it was deleted while a selection was in
+    /// flight and the latest selection just failed, and returns whether it
+    /// did. The record outlives a newer selection and acts only while it
+    /// names the open chat; the reopen after a delete clears it.
     @discardableResult
     private func leaveChatDeletedDuringSelection(after error: any Error) async -> Bool {
         guard let deleted = deletedWhileSelecting, deleted == conversationID else { return false }
