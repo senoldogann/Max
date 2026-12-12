@@ -218,14 +218,9 @@ async def _stream_run(
     async with cleanup as stream:
         async for event in stream:
             if isinstance(event, Done):
-                # A private reply's commit writes (the ideas store fsyncs);
-                # keep it off the event loop, under that store's lock.
-                reply = (
-                    await asyncio.to_thread(plan.finish_private_reply)
-                    if plan.finish_private_reply
-                    else "".join(text)
-                )
-                return _Outcome(event, reply, run.activity.items())
+                # A private reply is committed later, in the shielded
+                # commit step (_commit_outcome), with the run's outcome.
+                return _Outcome(event, "".join(text), run.activity.items())
             if isinstance(event, Error):
                 if plan.finish_private_reply is not None:
                     event = Error(event.code, "The provider could not complete this job.")
@@ -337,28 +332,26 @@ async def execute_run(
             outcome = _Outcome(Error("transient", "provider failed"), "")
         finally:
             broker.end_run(run.run_id)
-    reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     desktop_failure = failure is not None and failure.desktop
     # Never publish a terminal event while its tool token is still
     # authorized: the lease above has ended before this commit starts.
-    # The committed outcome and its schedule bookkeeping are one durable
-    # step: a stop cancelling this task while the reply is being saved
-    # must not separate them, so the commit runs shielded and a cancel
-    # waits for it, as persist_event protects a write.
+    # The committed outcome, a private reply's own commit and the
+    # schedule bookkeeping are one durable step: a stop cancelling this
+    # task while they are saved must not separate them, so the commit
+    # runs shielded and a cancel waits for it, as persist_event protects
+    # a write.
     commit = asyncio.ensure_future(
         _commit_outcome(
             settings.database_path,
             record,
             outcome,
-            reply,
-            items_json,
-            items_schema,
+            plan.finish_private_reply,
             finalize,
             desktop_failure,
         )
     )
     try:
-        finalized, schedule_failures = await asyncio.shield(commit)
+        outcome, finalized, schedule_failures = await asyncio.shield(commit)
     except asyncio.CancelledError:
         await asyncio.wait({commit})
         if (commit_error := commit.exception()) is not None:
@@ -368,7 +361,7 @@ async def execute_run(
                 exc_info=commit_error,
             )
             raise
-        finalized, schedule_failures = commit.result()
+        outcome, finalized, schedule_failures = commit.result()
         if finalized:
             await _notify_ended(
                 notify, record, outcome, owner_visible, desktop_failure, schedule_failures
@@ -384,22 +377,51 @@ async def _commit_outcome(
     database_path: Path,
     record: Run,
     outcome: _Outcome,
-    reply: str,
-    items_json: str | None,
-    items_schema: int | None,
+    finish_private_reply: Callable[[], str] | None,
     finalize: FinalizeRun,
     desktop_failure: bool,
-) -> tuple[bool, int | None]:
-    """Commit the outcome and its schedule bookkeeping as one step."""
+) -> tuple[_Outcome, bool, int | None]:
+    """Commit a private reply, the outcome and its schedule bookkeeping as one step.
+
+    Returns the outcome as committed: a private reply's own commit turns
+    it into the reply that commit returned, or into ``malformed``.
+    """
+    if finish_private_reply is not None and isinstance(outcome.event, Done):
+        outcome = await _finish_private_reply(record.id, outcome, finish_private_reply)
+    reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     finalized = await asyncio.to_thread(
         finalize, database_path, record, outcome.event, reply, items_json, items_schema
     )
     if not finalized:
-        return False, None
+        return outcome, False, None
     failures = await asyncio.to_thread(
         record_schedule_outcome, database_path, record, outcome.event, desktop_failure
     )
-    return True, failures
+    return outcome, True, failures
+
+
+async def _finish_private_reply(
+    run_id: str, outcome: _Outcome, finish: Callable[[], str]
+) -> _Outcome:
+    """Commit a text job's validated reply (the ideas store fsyncs) off the loop.
+
+    A commit that cannot write ends the run with that reason: the provider
+    answered and maxd keeps running, so neither "provider failed" nor
+    "interrupted" would be true.
+    """
+    try:
+        reply = await asyncio.to_thread(finish)
+    except TextJobInvalid as error:
+        logger.warning("text_job_invalid_output", extra={"run_id": run_id})
+        return _Outcome(Error("malformed", str(error)), "")
+    except OSError as error:
+        logger.error(
+            "text_job_commit_failed",
+            extra={"run_id": run_id, "error": type(error).__name__},
+            exc_info=error,
+        )
+        return _Outcome(Error("transient", "the result could not be saved"), "")
+    return _Outcome(outcome.event, reply, outcome.items)
 
 
 async def _notify_ended(
