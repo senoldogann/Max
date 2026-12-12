@@ -7,9 +7,9 @@ let permissionPolicyTable = "PermissionPolicy"
 
 /// One enforced permission row, as the engine's wire catalog names it.
 ///
-/// The set is the seven IDs from `docs/permissions.md`, in catalog order.
+/// The set is the eight IDs from `docs/permissions.md`, in catalog order.
 /// An ID this build does not know keeps its raw string, so a newer engine
-/// still lists its rows; it is never folded into one of the seven.
+/// still lists its rows; it is never folded into one of the eight.
 public enum PolicyCategoryID: Hashable, Sendable {
     case webBrowsing
     case desktopControl
@@ -18,11 +18,13 @@ public enum PolicyCategoryID: Hashable, Sendable {
     case send
     case delete
     case systemSettings
+    case runCommands
     case unknown(String)
 
     /// The engine's catalog order: the order the rows show in.
     public static let catalogOrder: [PolicyCategoryID] = [
         .webBrowsing, .desktopControl, .memory, .payment, .send, .delete, .systemSettings,
+        .runCommands,
     ]
 
     public var rawValue: String {
@@ -34,6 +36,7 @@ public enum PolicyCategoryID: Hashable, Sendable {
         case .send: return "send"
         case .delete: return "delete"
         case .systemSettings: return "system_settings"
+        case .runCommands: return "run_commands"
         case .unknown(let raw): return raw
         }
     }
@@ -47,14 +50,15 @@ public enum PolicyCategoryID: Hashable, Sendable {
         case "send": self = .send
         case "delete": self = .delete
         case "system_settings": self = .systemSettings
+        case "run_commands": self = .runCommands
         default: self = .unknown(rawValue)
         }
     }
 
-    /// Ask Risky inherits Ask for these four; the other three inherit Allow.
+    /// Ask Risky inherits Ask for these five; the other three inherit Allow.
     public var isRisky: Bool {
         switch self {
-        case .payment, .send, .delete, .systemSettings: return true
+        case .payment, .send, .delete, .systemSettings, .runCommands: return true
         case .webBrowsing, .desktopControl, .memory, .unknown: return false
         }
     }

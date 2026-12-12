@@ -15,7 +15,7 @@ func policySentence(_ key: String.LocalizationValue, locale: Locale) -> String {
 }
 
 /// The policy rows in catalog order. A row this build does not know keeps
-/// its place after the seven, so a newer engine's row is never hidden.
+/// its place after the eight, so a newer engine's row is never hidden.
 public func policyRowsInCatalogOrder(_ policy: PermissionPolicy) -> [PolicyCategory] {
     let known = PolicyCategoryID.catalogOrder.compactMap { policy.category($0) }
     let unknown = policy.categories.filter {
@@ -104,11 +104,11 @@ public func policyLooseningPromptReason(
 }
 
 /// The one footer under the policy rows that says what Default means:
-/// it follows each chat's mode, which asks before the four risky kinds
+/// it follows each chat's mode, which asks before the five risky kinds
 /// of action (`PolicyCategoryID.isRisky`) or allows everything.
 public func policyDefaultFootnote(locale: Locale) -> String {
     policySentence(
-        "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting and changing system settings, and allows the rest. In “Full Auto”, it allows everything set to Default.",
+        "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting, changing system settings and running commands, and allows the rest. In “Full Auto”, it allows everything set to Default.",
         locale: locale
     )
 }

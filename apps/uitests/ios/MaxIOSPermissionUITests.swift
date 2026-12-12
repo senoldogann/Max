@@ -1,7 +1,7 @@
 import XCTest
 
 /// iOS permission flow (task 161) against a real local maxd: Settings →
-/// Permissions lists the seven policy rows in catalog order, Send tightens
+/// Permissions lists the eight policy rows in catalog order, Send tightens
 /// from Default to Block, the engine’s own policy shows send = block at
 /// revision 2, and the loosening choices are disabled with the footnote
 /// under the list.

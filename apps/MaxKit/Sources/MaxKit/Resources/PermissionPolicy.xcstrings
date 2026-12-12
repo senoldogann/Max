@@ -225,6 +225,38 @@
         }
       }
     },
+    "Run commands" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run commands"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komut çalıştırma"
+          }
+        }
+      }
+    },
+    "Running commands on your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running commands on your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’inde komut çalıştırma"
+          }
+        }
+      }
+    },
     "System settings" : {
       "localizations" : {
         "en" : {
@@ -481,18 +513,18 @@
         }
       }
     },
-    "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting and changing system settings, and allows the rest. In “Full Auto”, it allows everything set to Default." : {
+    "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting, changing system settings and running commands, and allows the rest. In “Full Auto”, it allows everything set to Default." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting and changing system settings, and allows the rest. In “Full Auto”, it allows everything set to Default."
+            "value" : "Default follows each chat’s mode. In “Ask before risky actions”, Max asks before payments, sending, deleting, changing system settings and running commands, and allows the rest. In “Full Auto”, it allows everything set to Default."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Varsayılan, her sohbetin moduna uyar. “Riskli işlemlerden önce sor” modunda Max ödeme, gönderim, silme ve sistem ayarı değişikliklerinden önce sorar, gerisine izin verir. “Tam Otomatik” modunda Varsayılan olan her şeye izin verir."
+            "value" : "Varsayılan, her sohbetin moduna uyar. “Riskli işlemlerden önce sor” modunda Max ödeme, gönderim, silme, sistem ayarı değişiklikleri ve komut çalıştırmadan önce sorar, gerisine izin verir. “Tam Otomatik” modunda Varsayılan olan her şeye izin verir."
           }
         }
       }

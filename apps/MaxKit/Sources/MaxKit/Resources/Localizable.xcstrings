@@ -65,6 +65,22 @@
         }
       }
     },
+    "Allow Max to run a command?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to run a command?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bir komut çalıştırsın mı?"
+          }
+        }
+      }
+    },
     "Allow Screen Recording for Max in System Settings." : {
       "localizations" : {
         "en" : {
@@ -445,6 +461,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Satır %1$lld, sütun %2$lld"
+          }
+        }
+      }
+    },
+    "Run commands" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run commands"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komut çalıştırma"
           }
         }
       }

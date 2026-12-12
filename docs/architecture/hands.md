@@ -1,7 +1,7 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 321–323), except conversation taint for its current sources
-and memory writes (task 319).
+and memory writes (task 319) and the `run_commands` category (task 320).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -40,7 +40,9 @@ cannot relax them below Ask, and a Block still refuses. The conversation routes 
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit".
+The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 22); no tool
+resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
+(`maxd.store.policy.gate_result`); Block still refuses.
 
 - In ask_risky it asks (`_ASK_RISKY_ASKS`).
 - Reads resolve to no category, so they never ask.

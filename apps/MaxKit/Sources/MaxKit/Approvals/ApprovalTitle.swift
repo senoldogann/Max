@@ -149,6 +149,8 @@ private func genericTitleText(category: ApprovalCategory, locale: Locale) -> Str
         return titleText("Allow Max to delete this?", locale: locale)
     case .systemSettings:
         return titleText("Allow Max to change system settings?", locale: locale)
+    case .runCommands:
+        return titleText("Allow Max to run a command?", locale: locale)
     case .unknown:
         return titleText("Approval needed", locale: locale)
     }

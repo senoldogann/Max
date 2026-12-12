@@ -1,4 +1,4 @@
-"""The permission policy store: seven category choices and one revision.
+"""The permission policy store: eight category choices and one revision.
 
 The approval gate reads this policy on every check and a paired device
 can tighten it (see ``docs/permissions.md``). A stored
@@ -32,6 +32,7 @@ type CategoryId = Literal[
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 ]
 type Choice = Literal["inherit", "allow", "ask", "block"]
 #: What a corrupt or unknown stored value is reported as; never writable.
@@ -47,11 +48,19 @@ CATEGORIES: tuple[CategoryId, ...] = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 CHOICES: tuple[Choice, ...] = ("inherit", "allow", "ask", "block")
 
 # Inherit under Ask Risky asks for these; the other three inherit Allow.
-_ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset({"payment", "send", "delete", "system_settings"})
+_ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
+    {"payment", "send", "delete", "system_settings", "run_commands"}
+)
+#: What a tainted conversation asks for even where the policy resolves to
+#: Allow, Full Auto included (docs/architecture/hands.md, task 319): a
+#: command an injected page could have written. Memory writes ask by tool
+#: name instead (``maxd.agent.taint``), since a memory read never asks.
+_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands"})
 _RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
 # Column names are fixed here, never built from request input.
 _COLUMNS: dict[CategoryId, str] = {category: f'"{category}"' for category in CATEGORIES}
@@ -136,6 +145,20 @@ def effective_result(
     if mode == "ask_risky" and category in _ASK_RISKY_ASKS:
         return "ask"
     return "allow"
+
+
+def gate_result(
+    category: CategoryId, choice: StoredChoice, mode: ApprovalMode, tainted: bool
+) -> EffectiveResult:
+    """What the gate does for one category in a run: the policy's effect,
+    raised from Allow to Ask where a tainted conversation must ask.
+
+    Taint never weakens a result: Block and Ask stay as they are.
+    """
+    result = effective_result(category, choice, mode)
+    if tainted and result == "allow" and category in _TAINT_ASKS:
+        return "ask"
+    return result
 
 
 def allows_web_search(policy: Policy, mode: ApprovalMode) -> bool:

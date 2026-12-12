@@ -2,8 +2,8 @@ import Foundation
 
 /// One category an approval covers: the tool's own policy category
 /// (`web_browsing`, `desktop_control`, `memory`) and the resolved risk
-/// category (`payment`, `send`, `delete`, `system_settings`), mirroring
-/// the catalog in `docs/permissions.md`.
+/// category (`payment`, `send`, `delete`, `system_settings`,
+/// `run_commands`), mirroring the catalog in `docs/permissions.md`.
 ///
 /// An unknown raw value decodes as `.unknown` instead of failing, so one new
 /// category from a newer engine never drops the whole approvals list over
@@ -17,6 +17,7 @@ public enum ApprovalCategory: OpenEnum {
     case send
     case delete
     case systemSettings
+    case runCommands
     case unknown(raw: String)
 
     public init(rawValue: String) {
@@ -28,6 +29,7 @@ public enum ApprovalCategory: OpenEnum {
         case "send": self = .send
         case "delete": self = .delete
         case "system_settings": self = .systemSettings
+        case "run_commands": self = .runCommands
         default: self = .unknown(raw: rawValue)
         }
     }
@@ -42,6 +44,7 @@ public enum ApprovalCategory: OpenEnum {
         case .send: return "send"
         case .delete: return "delete"
         case .systemSettings: return "system_settings"
+        case .runCommands: return "run_commands"
         case .unknown(let raw): return raw
         }
     }
@@ -69,6 +72,7 @@ public enum ApprovalCategory: OpenEnum {
         case .send: key = "Send"
         case .delete: key = "Delete"
         case .systemSettings: key = "System settings"
+        case .runCommands: key = "Run commands"
         case .unknown: key = "Unknown"
         }
         return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))

@@ -33,6 +33,7 @@ from maxd.store.policy import (
     PolicyCorruptError,
     PolicyStore,
     effective_result,
+    gate_result,
 )
 
 _RISK: dict[RiskCategory, CategoryId] = {
@@ -132,7 +133,9 @@ class ApprovalGate:
         except PolicyCorruptError:
             return False
         results = {
-            category: effective_result(category, policy.choice_for(category), run.approval_mode)
+            category: gate_result(
+                category, policy.choice_for(category), run.approval_mode, run.taint.is_set()
+            )
             for category in categories
         }
         return results.get(risk) == "ask" and "block" not in results.values()
@@ -167,14 +170,15 @@ class ApprovalGate:
                 "The permission policy is unreadable, so this is blocked "
                 f"({categories[0]}). Do not retry this or an equivalent action.",
             )
+        tainted = run.taint.is_set()
         results: dict[CategoryId, EffectiveResult] = {
-            category: effective_result(category, policy.choice_for(category), mode)
+            category: gate_result(category, policy.choice_for(category), mode, tainted)
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return GateDecision(False, _blocked_reason(blocking))
-        forced = _always_asks(tool, target) or asks_when_tainted(tool, run.taint.is_set())
+        forced = _always_asks(tool, target) or asks_when_tainted(tool, tainted)
         if not forced and ("ask" not in results.values() or _never_asks(tool)):
             if not live():
                 return GateDecision(False, _ENDED)

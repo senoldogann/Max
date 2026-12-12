@@ -25,6 +25,7 @@ public func approvalCategoryIcon(_ category: ApprovalCategory) -> MaxIcon {
     case .send: return .send
     case .delete: return .fileText
     case .systemSettings: return .settings
+    case .runCommands: return .laptop
     case .unknown: return .more
     }
 }

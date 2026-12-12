@@ -40,6 +40,7 @@ _CATEGORY_LABELS = {
     "send": "Send",
     "delete": "Delete",
     "system_settings": "System settings",
+    "run_commands": "Run commands",
 }
 #: Stored rows are read back cut to 300 characters, so a card row stays under it.
 _EXCERPT_LIMIT = 280

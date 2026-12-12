@@ -5,7 +5,7 @@ from typing import Literal, cast
 
 from maxd.json_types import JsonObject
 
-#: The seven permission categories (docs/permissions.md), in catalog order.
+#: The eight permission categories (docs/permissions.md), in catalog order.
 type ApprovalCategory = Literal[
     "web_browsing",
     "desktop_control",
@@ -14,6 +14,7 @@ type ApprovalCategory = Literal[
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 ]
 APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "web_browsing",
@@ -23,6 +24,7 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
@@ -155,6 +157,7 @@ def category_of(raw: object) -> ApprovalCategory:
             | "send"
             | "delete"
             | "system_settings"
+            | "run_commands"
         ):
             return cast(ApprovalCategory, raw)
         case _:

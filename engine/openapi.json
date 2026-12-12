@@ -2207,7 +2207,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ApprovalDetailEvent": {
@@ -2742,7 +2743,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ChallengeOut": {

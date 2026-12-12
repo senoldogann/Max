@@ -1,6 +1,6 @@
 import XCTest
 
-/// The permission steps both surfaces share (task 161): the seven policy
+/// The permission steps both surfaces share (task 161): the eight policy
 /// rows in catalog order, one tightening from Default to Block, the
 /// engine's own answer, and the disabled loosening choices with their
 /// footnote.
@@ -13,10 +13,10 @@ import XCTest
 @MainActor
 enum PermissionFlow {
 
-    /// The seven policy rows, in the engine's catalog order.
+    /// The eight policy rows, in the engine's catalog order.
     static let catalogOrder = [
         "web_browsing", "desktop_control", "memory", "payment", "send", "delete",
-        "system_settings",
+        "system_settings", "run_commands",
     ]
 
     /// The screen is up: its identifier exists and the first row is there.
@@ -32,7 +32,7 @@ enum PermissionFlow {
         )
     }
 
-    /// The seven rows exist and sit in catalog order, top to bottom.
+    /// The eight rows exist and sit in catalog order, top to bottom.
     static func assertRows(in app: XCUIApplication) {
         var previous: XCUIElement?
         for id in catalogOrder {

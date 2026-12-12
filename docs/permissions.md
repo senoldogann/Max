@@ -1,7 +1,7 @@
 # Permissions: engine policy
 
 **Status: engine policy and device proof built.** The engine stores the policy
-(a revision and the seven category choices), serves the read/tighten API below, and
+(a revision and the eight category choices), serves the read/tighten API below, and
 enforces the stored policy in the approval gate: explicit Ask and Block apply in every
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
@@ -18,7 +18,7 @@ Existing chats and schedules keep their stored approval mode. New chats still de
 Full Auto and new schedules to Ask Risky. V1 does not add goal modes, exact-origin site
 rules, form-submit rules, “Always allow this site,” or a policy audit log.
 
-Mac and iPhone show the same seven enforced rows. These IDs are the wire catalog, not
+Mac and iPhone show the same eight enforced rows. These IDs are the wire catalog, not
 labels. Areas without a policy ID (files, messages, connectors) are not shown until they
 have one. Each row shows its title, one line on what it covers, and its choice; one footer
 under the rows says what Default means in each chat mode.
@@ -32,10 +32,11 @@ under the rows says what Default means in each chat mode.
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
 | `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
+| `run_commands` | Run commands / Komut çalıştırma | Reserved for the shell and file writes outside the Max workspace ([Hands](architecture/hands.md), tasks 321 and 322); no tool resolves to it yet. Ask Risky asks; Full Auto allows unless the conversation is tainted, where it asks even under Allow. Deletes stay `delete` and network sends stay `send`. An app older than this category shows the row and its cards as unknown, with Deny only. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
 “Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky
-asks for Payment, Send, Delete and System settings, while the other three inherit Allow.
+asks for Payment, Send, Delete, System settings and Run commands, while the other three inherit Allow.
 Full Auto inherits Allow, but **explicit Ask and Block apply in every mode**. For several
 applicable categories, Block beats Ask, which beats Allow. For example, allowing general
 Mac control does not override an Ask on a recognized send button. Category IDs come from
