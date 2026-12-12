@@ -14,7 +14,9 @@ the model can still act on what it saw before without looking again.
 Every presentation fits ``view.limits.max_chars`` whole, marker included. The
 marker is Max's own instruction line, kept apart in
 :attr:`Presentation.marker` so the service can put it outside the untrusted
-fence; ``text`` is the marker and the screen-derived body together.
+fence; ``text`` is the marker and the screen-derived body together. Screen
+text that would close that fence is escaped before fitting, so the escape
+cannot push a fitted presentation past the budget.
 """
 
 import re
@@ -34,6 +36,7 @@ _TEXT_ROLE: str = "AXStaticText"
 _REGION_LABEL_CHARS: int = 40
 
 _REF_LINE: re.Pattern[str] = re.compile(r"^\s*\[(a[0-9]+)\]", re.MULTILINE)
+_FENCE_CLOSE: re.Pattern[str] = re.compile(r"</(?=untrusted-desktop)", re.IGNORECASE)
 
 Kind = Literal["full", "skeleton", "diff", "expanded"]
 
@@ -44,6 +47,9 @@ class Presentation:
 
     ``marker`` is Max's own instruction line (empty for a full view), also
     the first line of ``text``; the rest of ``text`` is screen-derived.
+    ``skeleton_presented`` says the model is working from a skeleton of this
+    window (this look, an expansion of it, or a diff since), so a diff must
+    keep saying where its lines sit until a full view is shown.
     """
 
     kind: Kind
@@ -51,6 +57,7 @@ class Presentation:
     marker: str
     issued: frozenset[str]
     expandable: frozenset[str]
+    skeleton_presented: bool = False
 
 
 def _refs_in(text: str) -> frozenset[str]:
@@ -61,6 +68,41 @@ def _body_budget(view: DesktopView, marker: str) -> int:
     """Room for the screen-derived body inside the character budget, once
     the marker line and its newline are counted."""
     return max(0, view.limits.max_chars - len(marker) - 1)
+
+
+def _escaped(lines: tuple[Line, ...]) -> tuple[Line, ...]:
+    """Lines with any fence-closing tag in screen text escaped, before fitting."""
+    return tuple(replace(line, text=_FENCE_CLOSE.sub(r"<\\/", line.text)) for line in lines)
+
+
+def _subtree_end(view: DesktopView, start: int) -> int:
+    end: int = start + 1
+    while end < len(view.nodes) and view.nodes[end].indent > view.nodes[start].indent:
+        end += 1
+    return end
+
+
+def _root_ref(view: DesktopView, bones: DesktopView) -> int | None:
+    """The skeleton bone that is the view's root, or ``None``: only a first
+    bone whose subtree spans the whole view is the root. An untitled window
+    emits no line, so its first region (a toolbar, say) is a real region,
+    expandable like the rest, not a root that can never be read inside."""
+    if not bones.nodes:
+        return None
+    first: ViewNode = bones.nodes[0]
+    start: int = next(at for at, node in enumerate(view.nodes) if node.ref == first.ref)
+    if start == 0 and _subtree_end(view, start) == len(view.nodes):
+        return first.ref
+    return None
+
+
+def _expandable_regions(view: DesktopView, regions_shown: frozenset[str]) -> frozenset[str]:
+    """The non-root skeleton regions of the fresh ``view`` that were already
+    shown to the model: what a diff may make expandable again, recomputed
+    from the current view rather than carried from before an act."""
+    bones: DesktopView = skeleton(view)
+    root_ref: int | None = _root_ref(view, bones)
+    return frozenset(f"a{bone.ref}" for bone in bones.nodes if bone.ref != root_ref) & regions_shown
 
 
 def _skeleton(view: DesktopView, marker: str) -> Presentation | None:
@@ -74,22 +116,25 @@ def _skeleton(view: DesktopView, marker: str) -> Presentation | None:
     if len(bones.nodes) < 2 or len(bones.nodes) * _SKELETON_CUT > len(view.nodes):
         return None
     at_by_ref: dict[int, int] = {node.ref: at for at, node in enumerate(view.nodes)}
-    root_ref: int = bones.nodes[0].ref
+    root_ref: int | None = _root_ref(view, bones)
+    regions: tuple[ViewNode, ...] = tuple(bone for bone in bones.nodes if bone.ref != root_ref)
     covered: set[int] = set()
-    for bone in bones.nodes[1:]:
+    for bone in regions:
         start: int = at_by_ref[bone.ref]
-        end: int = start + 1
-        while end < len(view.nodes) and view.nodes[end].indent > bone.indent:
-            end += 1
-        covered.update(range(start, end))
+        covered.update(range(start, _subtree_end(view, start)))
     bone_refs: set[int] = {bone.ref for bone in bones.nodes}
     shown: list[tuple[int, ViewNode]] = [(at_by_ref[bone.ref], bone) for bone in bones.nodes]
+    # The focused node is always shown, even inside a region: it is where
+    # typing would go, and the skeleton must not hide it. Other uncovered
+    # interactive and text nodes are shown so no top-level control is hidden.
     shown.extend(
         (at, node)
         for at, node in enumerate(view.nodes)
-        if at not in covered
-        and node.ref not in bone_refs
-        and (node.focused or node.role in INTERACTIVE_ROLES or node.role == _TEXT_ROLE)
+        if node.ref not in bone_refs
+        and (
+            node.focused
+            or (at not in covered and (node.role in INTERACTIVE_ROLES or node.role == _TEXT_ROLE))
+        )
     )
     shown.sort(key=lambda pair: pair[0])
     lines_view = DesktopView(
@@ -97,14 +142,12 @@ def _skeleton(view: DesktopView, marker: str) -> Presentation | None:
         truncated=view.truncated,
         limits=view.limits,
     )
-    body, omitted = fit_lines(render_lines(lines_view), _body_budget(view, marker))
+    body, omitted = fit_lines(_escaped(render_lines(lines_view)), _body_budget(view, marker))
     if omitted:
         return None
     issued: frozenset[str] = _refs_in(body)
-    expandable: frozenset[str] = (
-        frozenset(f"a{bone.ref}" for bone in bones.nodes if bone.ref != root_ref) & issued
-    )
-    return Presentation("skeleton", f"{marker}\n{body}", marker, issued, expandable)
+    expandable: frozenset[str] = frozenset(f"a{bone.ref}" for bone in regions) & issued
+    return Presentation("skeleton", f"{marker}\n{body}", marker, issued, expandable, True)
 
 
 def _region_of(view: DesktopView, regions: dict[int, ViewNode], line: Line) -> str:
@@ -118,9 +161,7 @@ def _region_of(view: DesktopView, regions: dict[int, ViewNode], line: Line) -> s
     for node in view.nodes[: at + 1]:
         del stack[node.indent :]
         stack.append(node)
-    region: ViewNode | None = next(
-        (node for node in reversed(stack[1:]) if node.ref in regions), None
-    )
+    region: ViewNode | None = next((node for node in reversed(stack) if node.ref in regions), None)
     if region is None:
         return ""
     label: str = region.label[:_REGION_LABEL_CHARS]
@@ -131,9 +172,9 @@ def _region_of(view: DesktopView, regions: dict[int, ViewNode], line: Line) -> s
 def _diff(
     view: DesktopView,
     previous: DesktopView,
-    previous_kind: Kind | None,
+    skeleton_presented: bool,
     previous_issued: frozenset[str],
-    previous_expandable: frozenset[str],
+    regions_shown: frozenset[str],
 ) -> Presentation | None:
     """The diff presentation of ``view`` against ``previous``, or ``None`` when
     the delta rule prefers the whole view, either view was truncated (a diff
@@ -142,13 +183,16 @@ def _diff(
     actable, and the next diff would no longer show them). A previously
     issued ref is carried only when its line was not printed: a printed line
     means its enclosing row, cell or group changed, and the ref is actable
-    again only as shown here, beside the data it now acts on."""
+    again only as shown here, beside the data it now acts on. Expandable
+    regions are recomputed from the fresh view (its non-root skeleton
+    regions that were already shown), so a region stops being expandable
+    after an act but becomes so again on the next look's diff."""
     if previous.truncated or view.truncated:
         return None
     view_delta: ViewDelta = delta(previous, view)
     if not prefers_delta(view_delta, view):
         return None
-    after_skeleton: bool = previous_kind == "skeleton"
+    after_skeleton: bool = skeleton_presented
     unchanged: str = (
         f"{view_delta.unchanged} unchanged elsewhere in the window"
         if after_skeleton
@@ -160,8 +204,8 @@ def _diff(
             f"selection is not shown ({unchanged})"
         )
         issued = previous_issued & {f"a{node.ref}" for node in view.nodes}
-        expandable = previous_expandable & {f"a{node.ref}" for node in view.nodes}
-        return Presentation("diff", marker, marker, issued, expandable)
+        expandable = _expandable_regions(view, regions_shown)
+        return Presentation("diff", marker, marker, issued, expandable, skeleton_presented)
     parts: list[str] = []
     if view_delta.changed:
         parts.append(f"{len(view_delta.changed)} new/changed lines")
@@ -171,41 +215,48 @@ def _diff(
     marker = f"# changed since your previous look: {', '.join(parts)}"
     changed: tuple[Line, ...] = view_delta.changed
     if after_skeleton:
-        regions: dict[int, ViewNode] = {node.ref: node for node in skeleton(view).nodes}
+        bones: DesktopView = skeleton(view)
+        root_ref: int | None = _root_ref(view, bones)
+        regions: dict[int, ViewNode] = {
+            node.ref: node for node in bones.nodes if node.ref != root_ref
+        }
         changed = tuple(
             replace(line, text=line.text + _region_of(view, regions, line)) for line in changed
         )
-    body, omitted = fit_lines(changed, _body_budget(view, marker))
+    body, omitted = fit_lines(_escaped(changed), _body_budget(view, marker))
     if omitted:
         return None
     changed_refs: frozenset[str] = frozenset(f"a{line.ref}" for line in changed)
     present_refs: frozenset[str] = frozenset(f"a{node.ref}" for node in view.nodes)
     issued = (previous_issued & (present_refs - changed_refs)) | _refs_in(body)
-    expandable = previous_expandable & present_refs
+    expandable = _expandable_regions(view, regions_shown)
     text: str = f"{marker}\n{body}" if body else marker
-    return Presentation("diff", text, marker, issued, expandable)
+    return Presentation("diff", text, marker, issued, expandable, skeleton_presented)
 
 
 def present(
     view: DesktopView,
     previous: DesktopView | None,
-    previous_kind: Kind | None,
+    skeleton_presented: bool,
     previous_issued: frozenset[str],
-    previous_expandable: frozenset[str],
+    regions_shown: frozenset[str],
 ) -> Presentation:
     """Present a fresh look. ``previous`` is the same run's previous look at
     the same window, or ``None`` for a first look (the caller checks the run
-    and the window; a diff never crosses either). ``previous_kind`` is how
-    that look was presented, so a diff after a skeleton can say where its
-    changed lines sit. Dense means the fitted full view would omit lines:
-    a window of many short controls that fits whole is read whole."""
+    and the window; a diff never crosses either). ``skeleton_presented`` says
+    the model is still working from a skeleton of this window (no full view
+    since), so a diff keeps saying where its changed lines sit, and
+    ``regions_shown`` the region refs it has been shown, so the diff can
+    make the ones still present expandable again. Dense means the fitted
+    full view would omit lines: a window of many short controls that fits
+    whole is read whole."""
     if previous is not None:
         shown: Presentation | None = _diff(
-            view, previous, previous_kind, previous_issued, previous_expandable
+            view, previous, skeleton_presented, previous_issued, regions_shown
         )
         if shown is not None:
             return shown
-    body, omitted = fit_lines(render_lines(view), view.limits.max_chars)
+    body, omitted = fit_lines(_escaped(render_lines(view)), view.limits.max_chars)
     if omitted:
         marker = (
             f"# dense window ({len(view.nodes)} elements): skeleton of its regions; "
@@ -251,7 +302,7 @@ def expand_presentation(
         limits=view.limits,
     )
     marker = f"# expanded region [{ref}] from the skeleton"
-    body, omitted = fit_lines(render_lines(subtree), _body_budget(view, marker))
+    body, omitted = fit_lines(_escaped(render_lines(subtree)), _body_budget(view, marker))
     if omitted:
         dense_marker = (
             f"# expanded region [{ref}], still dense ({len(subtree.nodes)} elements): "
@@ -265,7 +316,8 @@ def expand_presentation(
                 shown.marker,
                 issued | shown.issued,
                 expandable | shown.expandable,
+                True,
             )
     return Presentation(
-        "expanded", f"{marker}\n{body}", marker, issued | _refs_in(body), expandable
+        "expanded", f"{marker}\n{body}", marker, issued | _refs_in(body), expandable, True
     )

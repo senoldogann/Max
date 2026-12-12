@@ -123,7 +123,7 @@ def value_of(node: AxNode) -> str:
     a menu item's mark and shortcut as the adapter composed them. The text is carried whole:
     rendering clips it for display, and a diff compares it unclipped, so typing at the end
     of a long field is a change. A secure field's value is never read into a view, and a
-    huge text area is counted, not carried."""
+    huge text value is counted, not carried, whatever text role holds it."""
     if node.secure():
         return ""
     if node.role in _TOGGLE_NAMES:
@@ -134,7 +134,7 @@ def value_of(node: AxNode) -> str:
         return clean(node.value) if isinstance(node.value, str) else ""
     if node.role not in _TEXT_ROLES or not isinstance(node.value, str):
         return ""
-    if node.role == "AXTextArea" and len(node.value) > _LARGE_TEXT_CHARS:
+    if len(node.value) > _LARGE_TEXT_CHARS:
         return f"<{len(node.value)} chars>"
     return clean(node.value)
 

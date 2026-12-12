@@ -77,7 +77,7 @@ def test_a_skeleton_shows_controls_no_region_covers() -> None:
     outside every region, so the skeleton hid them and expanding the window
     returned the same skeleton."""
     view, _refs = view_of(compose_window(0))
-    shown: Presentation = present(view, None, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, False, frozenset(), frozenset())
     assert shown.kind == "skeleton"
     assert '"Send"' in shown.text
     assert '"To"' in shown.text and "focused" in shown.text
@@ -97,7 +97,7 @@ def test_a_skeleton_that_cannot_show_uncovered_controls_falls_back_to_full() -> 
     """#319 review: when the uncovered controls do not fit beside the regions,
     the fitted full view wins instead of hiding them."""
     view, _refs = view_of(compose_window(200))
-    shown: Presentation = present(view, None, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, False, frozenset(), frozenset())
     assert shown.kind == "full"
     assert '"Send"' in shown.text
     assert '"To"' in shown.text
@@ -133,11 +133,13 @@ def test_a_diff_prints_the_whole_row_a_changed_line_sits_in() -> None:
     buttons kept refs issued beside the old data, unseen in the diff."""
     texts = tuple(f"Invoice {index}" for index in range(20))
     view, refs = view_of(invoice_window(texts))
-    first: Presentation = present(view, None, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, False, frozenset(), frozenset())
     assert first.kind == "full"
     moved = ("Invoice 3", "Invoice 4", "Invoice 5", *texts[3:])
     changed, _refs = view_of(invoice_window(moved), refs)
-    shown: Presentation = present(changed, view, first.kind, first.issued, first.expandable)
+    shown: Presentation = present(
+        changed, view, first.skeleton_presented, first.issued, first.expandable
+    )
     assert shown.kind == "diff"
     deletes: list[str] = delete_refs(first.text)
     # The changed rows print whole: each Delete is shown beside its new data.
@@ -154,7 +156,7 @@ def test_a_diff_prints_a_row_a_line_was_removed_from() -> None:
     """#319 review: a line gone from a row changes what its controls act on."""
     texts = tuple(f"Invoice {index}" for index in range(20))
     view, refs = view_of(invoice_window(texts))
-    first: Presentation = present(view, None, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, False, frozenset(), frozenset())
     root = invoice_window(texts)
     table = root.children[0]
     rows = (
@@ -162,7 +164,9 @@ def test_a_diff_prints_a_row_a_line_was_removed_from() -> None:
         *table.children[1:],
     )
     changed, _refs = view_of(replace(root, children=(replace(table, children=rows),)), refs)
-    shown: Presentation = present(changed, view, first.kind, first.issued, first.expandable)
+    shown: Presentation = present(
+        changed, view, first.skeleton_presented, first.issued, first.expandable
+    )
     assert shown.kind == "diff"
     assert "1 gone" in shown.text
     assert f"[{delete_refs(first.text)[0]}]" in shown.text
@@ -187,9 +191,11 @@ def test_a_change_beyond_the_clipped_value_is_a_change() -> None:
         )
 
     view, refs = view_of(window("x" * 200))
-    first: Presentation = present(view, None, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, False, frozenset(), frozenset())
     changed, _refs = view_of(window("x" * 199 + "y"), refs)
-    shown: Presentation = present(changed, view, first.kind, first.issued, first.expandable)
+    shown: Presentation = present(
+        changed, view, first.skeleton_presented, first.issued, first.expandable
+    )
     assert shown.kind == "diff"
     assert "no change" not in shown.text
     assert "value changed: now 200 chars" in shown.text
@@ -219,7 +225,7 @@ def test_many_short_controls_that_fit_are_presented_in_full() -> None:
     root = AxNode(role="AXWindow", key=1, title="Options", children=groups)
     view, _refs = view_of(root)
     assert len(view.nodes) == 265
-    shown: Presentation = present(view, None, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, False, frozenset(), frozenset())
     assert shown.kind == "full"
     assert shown.text.count("checkbox") == 261
 
@@ -255,7 +261,7 @@ def test_a_window_of_long_lines_under_the_old_threshold_is_dense() -> None:
     )
     view, _refs = view_of(root)
     assert len(view.nodes) < 250
-    shown: Presentation = present(view, None, None, frozenset(), frozenset())
+    shown: Presentation = present(view, None, False, frozenset(), frozenset())
     assert shown.kind == "skeleton"
 
 
@@ -263,7 +269,7 @@ def test_a_diff_after_a_skeleton_says_where_the_change_sits() -> None:
     """#319 review: a diff after a skeleton counted lines the model never saw
     as plain unchanged and did not say which region a changed line sits in."""
     view, refs = dense()
-    first: Presentation = present(view, None, None, frozenset(), frozenset())
+    first: Presentation = present(view, None, False, frozenset(), frozenset())
     assert first.kind == "skeleton"
     changed_root: AxNode = mail_window(120)
     sidebar = changed_root.children[1].children[0]
@@ -283,7 +289,9 @@ def test_a_diff_after_a_skeleton_says_where_the_change_sits() -> None:
         ),
     )
     changed, _refs = view_of(changed_root, refs)
-    shown: Presentation = present(changed, view, first.kind, first.issued, first.expandable)
+    shown: Presentation = present(
+        changed, view, first.skeleton_presented, first.issued, first.expandable
+    )
     assert shown.kind == "diff"
     assert "unchanged elsewhere in the window" in shown.text
     assert '"Inbox (3)"' in shown.text

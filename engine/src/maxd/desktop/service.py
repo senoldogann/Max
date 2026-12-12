@@ -13,7 +13,6 @@ from maxd.desktop.input import Step
 from maxd.desktop.view import (
     AxNode,
     DesktopView,
-    Kind,
     Presentation,
     RefTable,
     ViewLimits,
@@ -73,10 +72,11 @@ class _LookBase:
     A diff is only ever against the same run's look at the same window (the
     app, its pid and the window element's key), so one run never reads a diff
     against a view it never saw, and a new window in the same app is a first
-    look again. ``kind`` is how the look was last presented (an expansion
-    updates it), ``taken_at`` when the snapshot was read, on the injected
-    monotonic clock: an expand older than :data:`EXPAND_MAX_AGE_SECONDS`
-    is refused.
+    look again. ``skeleton_presented`` keeps the fact that the model is
+    working from a skeleton of this window across expansions and diffs,
+    until a full view is shown. ``taken_at`` is when the snapshot was read,
+    on the injected monotonic clock: an expand older than
+    :data:`EXPAND_MAX_AGE_SECONDS` is refused.
     """
 
     run_id: str | None
@@ -84,7 +84,7 @@ class _LookBase:
     pid: int
     root_key: int
     view: DesktopView
-    kind: Kind
+    skeleton_presented: bool
     taken_at: float
 
 
@@ -96,6 +96,7 @@ class PreparedControl:
 
 class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
+    def window_key(self, app: str | None) -> int | None: ...
     def read(self, app: str | None) -> Snapshot: ...
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
     def focus(self, app: str) -> None: ...
@@ -113,6 +114,11 @@ class DesktopService:
         self._refs = RefTable()
         self._issued: set[str] = set()
         self._expandable: set[str] = set()
+        # Region refs the model has been shown in a skeleton of the current
+        # window. Kept apart from ``_expandable``: an act clears expandable
+        # (the held snapshot is stale) but not this, so the next look's diff
+        # can make the regions still present expandable again.
+        self._regions_shown: set[str] = set()
         self._base: _LookBase | None = None
         self._epoch = 0
 
@@ -133,6 +139,7 @@ class DesktopService:
         self._view = None
         self._issued.clear()
         self._expandable.clear()
+        self._regions_shown.clear()
         self._base = None
 
     async def identify(self, app: str | None) -> str:
@@ -173,7 +180,7 @@ class DesktopService:
         full view. Without a ``run_id`` every look is a first look, so bench
         scripts that search the view never get a diff."""
         previous, previous_issued = self._base, frozenset(self._issued)
-        previous_expandable = frozenset(self._expandable)
+        previous_regions = frozenset(self._regions_shown)
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
         limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
@@ -192,28 +199,35 @@ class DesktopService:
         presentation = present(
             view,
             previous.view if same_window and previous is not None else None,
-            previous.kind if same_window and previous is not None else None,
+            previous.skeleton_presented if same_window and previous is not None else False,
             previous_issued if same_window else frozenset(),
-            previous_expandable if same_window else frozenset(),
+            previous_regions if same_window else frozenset(),
         )
         self._snapshot, self._view = snapshot, view
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
+        self._regions_shown = (
+            set(previous_regions | presentation.expandable)
+            if same_window
+            else set(presentation.expandable)
+        )
         self._base = _LookBase(
             run_id,
             snapshot.app,
             snapshot.pid,
             snapshot.root.key,
             view,
-            presentation.kind,
+            presentation.skeleton_presented,
             self._clock(),
         )
         return self._fenced(snapshot.app, presentation, view.truncated)
 
-    def expand(self, app: str | None, run_id: str | None, ref: str) -> str:
+    async def expand(self, app: str | None, run_id: str | None, ref: str) -> str:
         """Read inside region ``ref`` of the skeleton the same run was last
-        shown, from the snapshot already held: no new accessibility read. The
-        caller has already gated ``app`` as the app that skeleton came from."""
+        shown, from the snapshot already held: no new accessibility walk. The
+        caller has already gated ``app`` as the app that skeleton came from,
+        but the same app may have another window in front by now, so the
+        current window's key must still be the snapshot's root key."""
         base, snapshot, view = self._base, self._snapshot, self._view
         if (
             base is None
@@ -225,6 +239,8 @@ class DesktopService:
             or self._clock() - base.taken_at > EXPAND_MAX_AGE_SECONDS
         ):
             raise DesktopError(EXPAND_STALE)
+        if await self._call(lambda: self._driver.window_key(app)) != base.root_key:
+            raise DesktopError(EXPAND_STALE)
         presentation = expand_presentation(
             view, ref, frozenset(self._issued), frozenset(self._expandable)
         )
@@ -232,7 +248,7 @@ class DesktopService:
             raise DesktopError("Expand a region reference from the latest skeleton view.")
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
-        self._base = replace(base, kind=presentation.kind)
+        self._regions_shown |= presentation.expandable
         return self._fenced(snapshot.app, presentation, view.truncated)
 
     def resolve(self, step: Step) -> Target:
@@ -292,6 +308,8 @@ class DesktopService:
             raise
         # The act changed the app, so the held snapshot no longer shows what
         # an expansion would read: regions stop being expandable until a
-        # fresh look presents a skeleton again. The batch's remaining steps
-        # were resolved before the first one ran, so they are unaffected.
+        # fresh look. ``_regions_shown`` is kept, so that look's diff can
+        # make the regions still present expandable again from its fresh
+        # snapshot. The batch's remaining steps were resolved before the
+        # first one ran, so they are unaffected.
         self._expandable.clear()

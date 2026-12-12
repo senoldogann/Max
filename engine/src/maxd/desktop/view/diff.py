@@ -14,7 +14,11 @@ A changed line also changes its context: the nearest enclosing row (else cell, e
 counts as changed as a whole and all its lines are printed. Tables reuse row elements, so a
 row can come to show another item's data while its controls keep their refs; printing the
 whole row puts every control in it beside the data it now acts on, and a ref is carried over
-only when nothing in its enclosing row, cell or group changed.
+only when nothing in its enclosing row, cell or group changed. A line in none of those (the
+items of a list are often unlabelled groups, which emit no line) falls back to its nearest
+emitted ancestor below the window, such as the list itself: printing that whole subtree, or
+falling back to a full view when it is too big for a diff, is what stops a control beside
+changed data being carried over unseen.
 """
 
 from dataclasses import dataclass, replace
@@ -62,7 +66,8 @@ def _ancestors(nodes: tuple[ViewNode, ...]) -> list[tuple[int, ...]]:
 
 def _context(nodes: tuple[ViewNode, ...], ancestors: list[tuple[int, ...]], at: int) -> int:
     """The index of the row, cell or group a node sits in (itself when it is
-    one), or the node itself when it sits in none."""
+    one); failing that, its nearest emitted ancestor below the window (the
+    list an unlabelled group item sits in); failing that, the node itself."""
     chain: tuple[int, ...] = (*ancestors[at], at)
     for roles in _CONTEXT_ROLES:
         found: int | None = next(
@@ -70,6 +75,9 @@ def _context(nodes: tuple[ViewNode, ...], ancestors: list[tuple[int, ...]], at: 
         )
         if found is not None:
             return found
+    for each in reversed(ancestors[at]):
+        if nodes[each].role not in {"AXWindow", "AXApplication"}:
+            return each
     return at
 
 

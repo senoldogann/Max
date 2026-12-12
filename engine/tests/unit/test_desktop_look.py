@@ -19,7 +19,7 @@ class DenseDriver:
 
     def __init__(self) -> None:
         self.applied: list[str] = []
-        self.window_key = 514
+        self.window_key_value = 514
         self.status = "Inbox"
         self.front = "test.editor"
         self.truncated = False
@@ -29,6 +29,9 @@ class DenseDriver:
 
     def identify(self, app: str | None) -> str:
         return self.front
+
+    def window_key(self, app: str | None) -> int | None:
+        return self.window_key_value
 
     def focus(self, app: str) -> None:
         self.applied.append("focus")
@@ -111,7 +114,7 @@ class DenseDriver:
         )
         root = AxNode(
             "AXWindow",
-            self.window_key,
+            self.window_key_value,
             title="Inbox - Mail",
             children=(
                 toolbar,
@@ -125,7 +128,7 @@ class DenseDriver:
         if self.flat:
             root = AxNode(
                 "AXWindow",
-                self.window_key,
+                self.window_key_value,
                 title="Flat",
                 children=tuple(
                     AxNode(
@@ -201,7 +204,7 @@ def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
             fresh = await tools.call(other, "desktop_look", {})
             assert "# dense window" in fresh.text
             # Nor does the same run at a different window of the same app.
-            driver.window_key = 999
+            driver.window_key_value = 999
             moved = await tools.call(_RUN, "desktop_look", {})
             assert "# dense window" in moved.text
         finally:

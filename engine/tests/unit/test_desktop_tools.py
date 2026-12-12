@@ -30,6 +30,9 @@ class Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def read(self, app: str | None) -> Snapshot:
         if self.look_error is not None:
             raise self.look_error

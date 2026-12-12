@@ -83,7 +83,7 @@ class DesktopTools:
                     return ToolResult(denied, True)
                 if request.expand is not None:
                     return ToolResult(
-                        self._desktop.expand(bundle, run.run_id, request.expand), False
+                        await self._desktop.expand(bundle, run.run_id, request.expand), False
                     )
                 return ToolResult(await self._desktop.look(bundle, run.run_id), False)
         except ValidationError:
