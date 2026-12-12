@@ -37,11 +37,12 @@ func chatLoadApplies(
 
 extension ChatSession {
     /// Starts a new selection: every load already in flight becomes stale,
-    /// and the returned ticket is the one whose result may apply.
+    /// and the returned ticket is the one whose result may apply. The record
+    /// of an open chat deleted meanwhile stays: the deleted chat is still
+    /// the open one, whichever selection fails.
     func beginSelection() -> ChatLoadTicket {
         selectionGeneration += 1
         selectingConversationID = nil
-        deletedWhileSelecting = nil
         return ChatLoadTicket(generation: selectionGeneration, scope: .selecting)
     }
 

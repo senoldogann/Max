@@ -217,6 +217,9 @@ extension ChatSession {
     /// cannot load.
     private func reopenAfterDelete() async {
         let ticket = beginSelection()
+        // The deleted chat is being left now: an open this reopen starts
+        // and that fails must not start the reopen again.
+        deletedWhileSelecting = nil
         let conversations: [ConversationOut]
         do {
             conversations = try await client.conversations(query: nil)

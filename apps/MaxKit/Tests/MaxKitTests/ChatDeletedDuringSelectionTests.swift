@@ -6,7 +6,8 @@ import XCTest
 /// flight, and B's open then fails (task 348, re-check 2, finding 1): the
 /// deleted chat must not stay on screen with a working composer, whatever
 /// the failure. The session leaves it the way it leaves a deleted open chat
-/// with no selection in flight.
+/// with no selection in flight, also when the owner made another selection
+/// between the delete and the failure (re-check 3, finding 1).
 @MainActor
 final class ChatDeletedDuringSelectionTests: StaleLoadTestCase {
 
@@ -80,6 +81,37 @@ final class ChatDeletedDuringSelectionTests: StaleLoadTestCase {
         }
         await sending.value
         XCTAssertEqual(session.posts.map(\.conversationID), ["N"])
+    }
+
+    /// The owner selects C after the delete, before B answers, and C's open
+    /// answers 500: the record of the deleted chat outlives the newer
+    /// selection, so the newest remaining chat still opens in A's place and
+    /// C's failure is not shown on the deleted chat.
+    func testASecondSelectionMadeAfterTheDeleteStillLeavesTheDeletedChat() async throws {
+        let (session, store) = try makeSession()
+        let (openB, messagesB) = try await deleteAWhileOpeningB(session)
+        let openC = Task { await session.open(conversationID: "C") }
+        await until("C is being selected") { session.selectingConversationID == "C" }
+        messagesB.answer(messagesJSON("B", text: "from B"))
+        await openB.value
+        try await answerMode("C")
+
+        try await held("GET /v1/conversations/C/messages")
+            .answer(status: 500, body: #"{"detail":"boom"}"#)
+        if await reopenAfterDeleteStarted(session) {
+            try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("D"))]")
+            try await answerOpen("D")
+        }
+        await openC.value
+
+        XCTAssertNotEqual(session.openConversationID, "A", "the deleted chat stayed open")
+        XCTAssertEqual(session.openConversationID, "D")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from D"])
+        XCTAssertNil(session.transcript.failure, "C's failure shows on the open chat")
+        XCTAssertFalse(session.isLoading)
+        XCTAssertFalse(session.isReadOnly)
+        await assertComposerSends(session, into: "D")
+        try await assertCache(store, holds: "D", texts: ["from D"], after: session)
     }
 
     /// Opens A, starts opening B and deletes A while B loads, the delete's
