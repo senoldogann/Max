@@ -339,6 +339,8 @@ async def execute_run(
             broker.end_run(run.run_id)
     reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     desktop_failure = failure is not None and failure.desktop
+    # Never publish a terminal event while its tool token is still
+    # authorized: the lease above has ended before this commit starts.
     # The committed outcome and its schedule bookkeeping are one durable
     # step: a stop cancelling this task while the reply is being saved
     # must not separate them, so the commit runs shielded and a cancel

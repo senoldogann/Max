@@ -143,7 +143,7 @@ class RunStopper:
         ``False`` for a run this stop did end. That is not a natural
         finish: when the retry returns ``False`` after a failed first
         try, the run's terminal event decides, and this finalization's
-        own event (same code) means it ended the run, so the caller
+        own event (code and message) means it ended the run, so the caller
         still reports ``stopped`` and a timeout still feeds its streak.
         """
         try:
@@ -156,7 +156,10 @@ class RunStopper:
         if await asyncio.to_thread(run_store.try_end_run, run_id, event):
             return True
         terminal = await asyncio.to_thread(run_store.terminal_error, run_id)
-        return terminal is not None and terminal.code == event.code
+        # The whole event, not only its code: crash recovery also writes
+        # ``interrupted``, with its own message, and that run was not
+        # ended by this stop.
+        return terminal == event
 
     def _done(self, run_id: str, finalization: asyncio.Task[StopOutcome]) -> None:
         if self._finalizations.get(run_id) is finalization:

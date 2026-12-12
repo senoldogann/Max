@@ -444,7 +444,10 @@ class RunLauncher:
         # gathering until none is active; its queue advance is paused
         # while closing, so nothing new starts. Every run task cancelled
         # here is recorded first, so that stop knows shutdown already
-        # cancelled it and does not cancel it a second time.
+        # cancelled it and does not cancel it a second time. A finalization
+        # can end without ending its run task (the run had already
+        # finished, or the finalization failed), so the next pass takes
+        # that task: shutdown never returns with a run task still running.
         while True:
             finalizing = self._stopper.finalizing()
             run_tasks = tuple(
@@ -459,7 +462,7 @@ class RunLauncher:
             await asyncio.gather(
                 *run_tasks, *watchdogs, *self._stopper.active(), return_exceptions=True
             )
-            if not self._stopper.active():
+            if not self._stopper.active() and not self._run_tasks:
                 break
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here

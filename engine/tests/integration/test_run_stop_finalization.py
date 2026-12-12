@@ -31,6 +31,7 @@ from support.run_stop import (
     AppendGate,
     GetRunGate,
     HeldProvider,
+    HeldPush,
     TryEndGate,
     WatchdogGate,
     WatchdogLog,
@@ -250,7 +251,8 @@ def test_watchdog_and_owner_stop_overlap_first_caller_wins(
         provider = HeldProvider({prompt}, True, False)
         gate = AppendGate(monkeypatch)
         limits = stop_limits(0.53125, 60) if kind == "chat" else stop_limits(60, 0.53125)
-        launcher = stop_launcher(settings, provider, limits, None)
+        push = HeldPush()
+        launcher = stop_launcher(settings, provider, limits, push)
         watchdog = WatchdogGate(monkeypatch, 0.53125)
         watchdog_log = WatchdogLog()
         logger = logging.getLogger("maxd.api.run_watchdogs")
@@ -295,6 +297,10 @@ def test_watchdog_and_owner_stop_overlap_first_caller_wins(
                 schedule = ScheduleStore(settings.database_path).get(schedule_id)
                 assert schedule is not None
                 assert schedule.consecutive_failures == (0 if owner_first else 1)
+            # One timeout push, only for a schedule and only when the
+            # timeout won; the joined caller adds none.
+            timeout_won = schedule_id is not None and not owner_first
+            assert push.calls == ([run_id] if timeout_won else [])
         finally:
             watchdog.release.set()
             logger.removeHandler(watchdog_log)

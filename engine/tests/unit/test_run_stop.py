@@ -20,6 +20,7 @@ from pytest import MonkeyPatch
 
 from maxd.api.run_stop import RunStopper
 from maxd.providers.base import Error
+from maxd.run_error_detail import INTERRUPTED_MESSAGE
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import accept_chat_message
 from support.run_stop import entered, stop_settings
@@ -158,6 +159,13 @@ def test_a_stop_during_an_expiring_inner_timeout_still_cancels(
         # timeout expires and cancels the run task, then the finalization
         # resumes before the run task does. The deadline stays in the
         # future so rescheduling arms a timer instead of firing inline.
+        # Both timers share one deadline. The read result is armed first
+        # and is the loop's earliest timer, so it is the heap's root when
+        # the timeout is armed, and an equal deadline never displaces
+        # the root: the read result runs first whatever the load. Were
+        # the order ever to flip, the run would survive and this test
+        # would fail with or without the fix; it cannot pass for the
+        # wrong reason.
         now = loop.time() + 0.05
         loop.call_at(now, read_result.set_result, run)
         timeouts[0].reschedule(now)
@@ -226,5 +234,52 @@ def test_a_terminal_write_that_commits_then_raises_still_reports_stopped(
         assert outcome == "stopped"
         assert calls == 2
         assert advanced == [chat.id]
+
+    asyncio.run(scenario())
+
+
+def test_a_run_crash_recovery_ended_before_the_retry_reports_finished(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """The retry's False can also be somebody else's terminal write.
+
+    The first ``try_end_run`` raises before it commits; before the retry,
+    crash recovery ends the run. It also writes ``interrupted``, with its
+    own message. Comparing only the code reported ``stopped`` for a run
+    this stop did not end (round 3 review); the whole event tells them
+    apart.
+    """
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        chat = ConversationStore(settings.database_path).create_conversation("chat")
+        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None)
+        assert run_id is not None
+        original = RunStore.try_end_run
+        calls = 0
+
+        def raise_then_lose(store: RunStore, ended_id: str, event: Error) -> bool:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise sqlite3.OperationalError("failed before the commit")
+            recovered = Error(code="interrupted", message=INTERRUPTED_MESSAGE)
+            assert original(store, ended_id, recovered)
+            return original(store, ended_id, event)
+
+        monkeypatch.setattr(RunStore, "try_end_run", raise_then_lose)
+        advanced: list[str] = []
+        stopper = RunStopper(
+            settings.database_path,
+            lambda _run_id: None,
+            lambda _task: False,
+            lambda _run_id: None,
+            advanced.append,
+            _timed_out,
+        )
+        outcome = await stopper.end(run_id, Error(code="interrupted", message="Stopped."))
+        assert outcome == "finished"
+        assert calls == 2
+        assert advanced == []
 
     asyncio.run(scenario())
