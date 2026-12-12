@@ -18,6 +18,7 @@ from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName as EngineProviderName
 from maxd.store import ConversationStore
+from maxd.store.conversation_delete import delete_conversation
 from maxd.store.goals import ScheduleStore
 
 
@@ -114,12 +115,20 @@ def _accept(
 
     if launcher.provider is None:
         raise HTTPException(503, detail="No provider is available.")
+    # A restarting engine refuses admission; check before the chat exists,
+    # and delete it if the restart begins between here and admission, so
+    # a refused accept leaves no empty titled chat behind.
+    launcher.refuse_when_closing()
     conversations = ConversationStore(launcher.settings.database_path)
     chat = conversations.create_conversation(spec.title)
-    if conversations.update_conversation(chat.id, None, "ask_risky") is None:
-        raise HTTPException(409, detail="The new conversation is unavailable.")
-    run_id = launcher.interactive(chat.id, spec.prompt, None)
+    try:
+        updated = conversations.update_conversation(chat.id, None, "ask_risky")
+        run_id = None if updated is None else launcher.interactive(chat.id, spec.prompt, None)
+    except EngineClosing:
+        _ = delete_conversation(launcher.settings.database_path, chat.id)
+        raise
     if run_id is None:
+        _ = delete_conversation(launcher.settings.database_path, chat.id)
         raise HTTPException(409, detail="The new conversation is unavailable.")
     return AcceptedChatIdea(kind="chat", conversation_id=chat.id, run_id=run_id)
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import cast
@@ -11,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.run_launch import RunLauncher
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.ideas.store import IdeaStore
 from maxd.json_types import JsonObject
@@ -212,6 +214,44 @@ def test_a_corrupt_ideas_file_ends_the_run_as_unsaved_not_malformed(
         # The routes still answer 503 for the same corrupt file.
         assert client.get("/v1/ideas").status_code == 503
         assert client.post("/v1/ideas/refresh").status_code == 503
+
+
+def test_accepting_a_chat_idea_as_the_engine_closes_leaves_no_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 473 item 4, from the review of PR #338: an idea accepted while
+    the engine restarts answered 503 and was restored to the list, but
+    the empty titled chat created before admission stayed behind."""
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, FakeIdeas())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
+        first, _, _ = _model_ideas(client)
+
+        original = RunLauncher.interactive
+
+        def closing_interactive(
+            launcher: RunLauncher, conversation_id: str, text: str, message_id: str | None
+        ) -> str | None:
+            # The restart begins after the chat exists, before admission.
+            launcher.begin_closing()
+            return original(launcher, conversation_id, text, message_id)
+
+        monkeypatch.setattr(RunLauncher, "interactive", closing_interactive)
+        refused = client.post(f"/v1/ideas/{first['id']}/accept")
+        assert refused.status_code == 503
+        assert first["id"] in [idea["id"] for idea in _model_ideas(client)]
+        # The empty chat is not listed, but its row must not stay behind.
+        with sqlite3.connect(settings.database_path) as connection:
+            rows = connection.execute(
+                "SELECT count(*) FROM conversations WHERE title = ?", (first["title"],)
+            ).fetchone()
+        assert rows == (0,)
 
 
 def test_refresh_with_an_unreadable_zone_says_why(
