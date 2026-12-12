@@ -41,6 +41,7 @@ extension ChatSession {
     func beginSelection() -> ChatLoadTicket {
         selectionGeneration += 1
         selectingConversationID = nil
+        deletedWhileSelecting = nil
         return ChatLoadTicket(generation: selectionGeneration, scope: .selecting)
     }
 
@@ -62,6 +63,7 @@ extension ChatSession {
         if ticket.generation == selectionGeneration {
             isLoading = false
             selectingConversationID = nil
+            deletedWhileSelecting = nil
         }
     }
 

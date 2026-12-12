@@ -117,6 +117,25 @@ final class ChatStaleRunTests: StaleLoadTestCase {
         XCTAssertNotNil(session.transcript.failure)
     }
 
+    /// A's stop is still being sent when the owner opens B and then A again,
+    /// and the engine answers 500: the failure shows on A, the chat it was
+    /// for, open again by then (re-check 2, finding 2).
+    func testAFailedStopShowsOnTheStoppedChatOpenedAgain() async throws {
+        let (session, _) = try makeSession()
+        _ = try await openRunning(session, "A", runID: "run-a")
+        let stopping = Task { await session.stopCurrentRun() }
+        let stop = try await held("POST /v1/runs/run-a/stop")
+
+        try await open(session, "B")
+        _ = try await openRunning(session, "A", runID: "run-a")
+        stop.answer(status: 500, body: #"{"detail":"boom"}"#)
+        await stopping.value
+
+        XCTAssertEqual(session.openConversationID, "A")
+        XCTAssertNotNil(session.transcript.failure, "the stop failure was dropped while A was open")
+        XCTAssertFalse(session.isStoppingRun)
+    }
+
     /// A's approval switch fails after the owner opened B: B keeps its own
     /// mode and shows no switch error.
     func testAFailedApprovalSwitchOfTheOldChatDoesNotShowOnTheNewChat() async throws {
