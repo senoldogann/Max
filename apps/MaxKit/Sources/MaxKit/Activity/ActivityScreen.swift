@@ -86,8 +86,9 @@ public struct ActivityScreen: View {
         #endif
         // Reloads on every appearance, not only the first: a row left from an
         // earlier visit could still say a run waits, and open an approval the
-        // owner already answered.
-        .task {
+        // owner already answered. Keyed on the session too, so the fresh
+        // session a reconnect builds loads once (task 304).
+        .task(id: ObjectIdentifier(session)) {
             await session.load()
         }
     }
