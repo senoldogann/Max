@@ -93,7 +93,9 @@ engine and registers the login item at launch.
 The Mac build is signed ad hoc, so the script builds it with
 `MAX_MAC_ENTITLEMENTS=`: the keychain access group in
 `mac/MaxMac.entitlements` needs a provisioning profile, and macOS
-refuses to launch an ad hoc app that claims one.
+refuses to launch an ad hoc app that claims one. It also passes
+`MAX_DEVELOPMENT_TEAM=`, so a team exported in the shell does not sign
+the test build.
 
 To run one scheme by hand, start maxd yourself and pass the data directory
 through the `TEST_RUNNER_` prefix, which `xcodebuild` strips before handing

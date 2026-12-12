@@ -90,6 +90,9 @@ jobs:
       - name: Check the UI test phase summary logic
         run: apps/scripts/test-ui-test-phases-record.sh
 
+      - name: Check the Mac signing guard
+        run: apps/scripts/test-check-mac-entitlements.sh
+
       - name: End-to-end UI tests (Mac) against a scripted maxd
         run: apps/scripts/run-ui-tests.sh mac
 

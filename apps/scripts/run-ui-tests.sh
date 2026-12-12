@@ -253,13 +253,16 @@ fi
 # Build each platform's scheme once, into the derived data the workflow's
 # build steps use, so the phases below only run tests on that build, and
 # no phase compiles or links anything (task 115).
-# No team here, so the Mac app is signed ad hoc: without the keychain access
-# group, which needs a provisioning profile (see project.yml). With it,
-# macOS refuses to launch the app at all.
+# The Mac app is signed ad hoc: without the keychain access group, which
+# needs a provisioning profile (see project.yml). With it, macOS refuses to
+# launch the app at all. The team is emptied because xcodebuild also reads
+# build settings from the environment: a MAX_DEVELOPMENT_TEAM exported in
+# the shell would sign this build for the team.
 build_mac() {
   xcodebuild build-for-testing \
     -project Max.xcodeproj -scheme MaxMac \
     -destination 'platform=macOS' \
+    MAX_DEVELOPMENT_TEAM= \
     MAX_MAC_ENTITLEMENTS=
 }
 
