@@ -2,7 +2,7 @@ import SwiftUI
 import MaxKit
 
 /// The one header of every settings page and of the report sheet: a centered
-/// `sheetTitle` and one 44 pt circle, pinned in a top safe-area inset outside
+/// `sheetTitle` and one 44 pt circle, pinned in a top safe-area bar outside
 /// the scroll view, with the system navigation bar hidden.
 ///
 /// The root puts its close circle on the trailing edge; a pushed page puts its back
@@ -13,7 +13,9 @@ import MaxKit
 ///
 /// The header has no fill of its own, like the main chrome: the page's grouped
 /// background shows through, and each page softens its scroll view's top edge, so
-/// rows fade under the title instead of being cut by a hard line.
+/// rows fade under the title instead of being cut by a hard line. That fade only
+/// draws under a safe-area bar, never under a plain inset, which is why the header
+/// is a bar: as an inset it left the content hard under the title.
 private struct SettingsHeader: ViewModifier {
 
     let title: String
@@ -25,7 +27,7 @@ private struct SettingsHeader: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .safeAreaBar(edge: .top, spacing: 0) {
                 header
             }
             .toolbar(.hidden, for: .navigationBar)

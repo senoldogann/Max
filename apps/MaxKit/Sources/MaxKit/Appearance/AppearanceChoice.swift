@@ -30,3 +30,18 @@ public func colorScheme(for choice: AppearanceChoice) -> ColorScheme? {
     case .dark: return .dark
     }
 }
+
+/// The AppKit appearance name a choice pins, or nil when Max follows the
+/// system.
+///
+/// The Mac app sets its windows' appearance from this, not with
+/// `preferredColorScheme`: that one is a one-way pin on the Mac, so a switch
+/// from Light back to System left the windows light while macOS was dark.
+/// `NSApp.appearance` takes nil, which is what "System" means.
+public func appearanceName(for choice: AppearanceChoice) -> String? {
+    switch choice {
+    case .system: return nil
+    case .light: return "NSAppearanceNameAqua"
+    case .dark: return "NSAppearanceNameDarkAqua"
+    }
+}
