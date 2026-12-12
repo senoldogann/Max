@@ -11,17 +11,18 @@ from pathlib import Path
 from types import ModuleType
 
 
-def _load() -> ModuleType:
+def _load(name: str) -> ModuleType:
     scripts = Path(__file__).resolve().parents[2] / "scripts"
     sys.path.insert(0, str(scripts))
-    spec = importlib.util.spec_from_file_location("upgrade_data", scripts / "upgrade_data.py")
+    spec = importlib.util.spec_from_file_location(name, scripts / f"{name}.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-upgrade_data = _load()
+upgrade_data = _load("upgrade_data")
+upgrade_manifest = _load("upgrade_manifest")
 
 
 def test_the_old_script_covers_every_seeded_run() -> None:
@@ -49,10 +50,10 @@ def test_transcript_hashing_ignores_ids_and_timestamps() -> None:
         {"role": "assistant", "text": "hello", "run_state": "done", "failure": None, "id": "b"},
     ]
     after = [dict(message, id="changed", created_at="later") for message in before]
-    assert upgrade_data.canonical_hash(upgrade_data.transcript(before)) == (
-        upgrade_data.canonical_hash(upgrade_data.transcript(after))
+    assert upgrade_manifest.canonical_hash(upgrade_manifest.transcript(before)) == (
+        upgrade_manifest.canonical_hash(upgrade_manifest.transcript(after))
     )
     dropped = before[:1]
-    assert upgrade_data.canonical_hash(upgrade_data.transcript(dropped)) != (
-        upgrade_data.canonical_hash(upgrade_data.transcript(before))
+    assert upgrade_manifest.canonical_hash(upgrade_manifest.transcript(dropped)) != (
+        upgrade_manifest.canonical_hash(upgrade_manifest.transcript(before))
     )
