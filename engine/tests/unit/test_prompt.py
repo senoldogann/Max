@@ -308,3 +308,17 @@ def test_the_prompt_strips_hidden_characters_from_the_memory_files() -> None:
     for char in prompt:
         assert not (0xE0000 <= ord(char) <= 0xE0FFF), hex(ord(char))
     assert "\u2800" not in prompt and "\u3164" not in prompt and "\ufe0f" not in prompt
+
+
+def test_the_prompt_strips_other_category_c_characters_from_the_memory_files() -> None:
+    """Task 319 round-3 review: memory_section stripped only the hidden
+    set, so other format, private-use and unassigned characters (U+FFF9,
+    U+0600, U+1343F, U+F0041) survived into the prompt; category C goes
+    too, except newline and tab."""
+    planted = "a\ufff9b\u0600c\U0001343fd\U000f0041e\tf\ng"
+    prompt = build_system_prompt(
+        "Base.\n", _contents(planted, planted), "<context>\nNow\n</context>"
+    )
+    assert "abcde\tf\ng" in prompt
+    for char in ("\ufff9", "\u0600", "\U0001343f", "\U000f0041"):
+        assert char not in prompt

@@ -29,6 +29,7 @@ from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.presentation import change_fits_card, stored_text_fits_card
+from maxd.hidden_text import strip_hidden_characters
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation, back_up
 from maxd.memory.diff import line_change
@@ -54,8 +55,8 @@ _SOUL_TOO_LARGE = (
     "This SOUL.md change is too large for the owner to see in full on the approval "
     "card, or it hides characters the card cannot show, so nothing was written. "
     "Make one small SOUL.md change per memory_write: add, edit or remove one "
-    "short line of plain text with no hidden or control characters, then write "
-    "the next change."
+    "short line of plain text with single spaces and no hidden or control "
+    "characters, then write the next change."
 )
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
@@ -111,10 +112,14 @@ def _memory_result(prefix: str, byte_count: int) -> ToolResult:
 
 
 def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
-    """Nothing was written: hand the run the file's current text, as it is on
-    disk, inside a fence its text cannot forge, to read again."""
+    """Nothing was written: hand the run the file's current text inside a
+    fence its text cannot forge, to read again. Hidden characters are
+    stripped (task 319 round 3), so a payload stored before the card
+    check, or written by hand, does not reach the run raw; the revision
+    still names the file on disk."""
     revision = current.revision
-    fenced = section(file, current.data.decode("utf-8").strip(), revision)
+    text = strip_hidden_characters(current.data.decode("utf-8")).strip()
+    fenced = section(file, text, revision)
     return ToolResult(
         f"{_FILE_NAME[file]} changed since you read it, so nothing was written. "
         f"Read it again: its current text is below, revision {revision}, and only "

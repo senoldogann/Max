@@ -18,7 +18,7 @@ import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from maxd.hidden_text import strip_hidden_characters
+from maxd.hidden_text import strip_prompt_characters
 from maxd.memory.files import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.settings import ProviderName
@@ -342,12 +342,13 @@ def cap_memory_text(text: str) -> str:
 def memory_section(file: MemoryFile, text: str, revision: str) -> str:
     """One file's section for the system prompt, tag-like text escaped.
     MEMORY.md's copy is capped at the budget; SOUL.md goes in whole.
-    Hidden characters are stripped from the prompt copy (the same set
-    the approval card refuses, task 319 round 2), so text stored before
-    that check, or written by hand, cannot carry a hidden payload into
-    a later chat; only the prompt copy changes, never the file."""
+    Hidden and category-C characters are stripped from the prompt
+    copy (the set the approval card refuses, and more, task 319
+    rounds 2 and 3), so text stored before that check, or written by
+    hand, cannot carry a hidden payload into a later chat; only the
+    prompt copy changes, never the file."""
     body = cap_memory_text(text) if file == "memory" else text.strip()
-    return section(file, neutralize_section_tags(strip_hidden_characters(body)), revision)
+    return section(file, neutralize_section_tags(strip_prompt_characters(body)), revision)
 
 
 def build_system_prompt(base: str, contents: MemoryContents, context: str) -> str:

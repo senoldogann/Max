@@ -11,6 +11,7 @@ from maxd.approvals.presentation import (
     stored_text_fits_card,
 )
 from maxd.approvals.types import ApprovalCategory
+from maxd.hidden_text import is_hidden_character
 from maxd.json_types import JsonObject
 from maxd.memory.diff import LineChange, LineCounts, line_change
 
@@ -215,7 +216,10 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
 def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
     assert stored_text_fits_card("x" * 280)
     assert not stored_text_fits_card("x" * 281)
-    assert stored_text_fits_card("two  spaces\nand a break")
+    # Round 3 of task 319: whitespace the card collapses to one space
+    # no longer fits; the stored text must be exactly what the card
+    # shows (see the whitespace cases below).
+    assert not stored_text_fits_card("two  spaces\nand a break")
     # Hidden characters the card would drop: zero-width, a Unicode tag
     # character and a direction override never fit (task 319).
     assert not stored_text_fits_card("pay\u200bnow")
@@ -252,8 +256,20 @@ def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
         0xFFA0,  # halfwidth Hangul filler
         0xFFF0,  # interlinear annotation anchor range start
         0xFFF8,  # interlinear annotation anchor range end
+        # Round 3 of task 319: blank-looking characters that passed.
+        0x303F,  # ideographic half fill space
+        0xA8F9,  # Devanagari gap filler
+        0x1144E,  # Newa gap filler
+        0x11945,  # Dives Akuru gap filler
+        0x11C44,  # Bhaiksuki gap filler-1
+        0x11C45,  # Bhaiksuki gap filler-2
+        0x11F48,  # Kawi punctuation space filler
+        0x13441,  # Egyptian hieroglyph full blank
+        0x13442,  # Egyptian hieroglyph half blank
+        0x16FE4,  # Khitan small script filler
         0x1BCA0,  # shorthand format letter overlap
         0x1BCA3,  # shorthand format up step
+        0x1D159,  # musical symbol null notehead
         0x1D173,  # musical begin beam
         0x1D17A,  # musical end phrase
         0xE0000,  # language tag range start
@@ -273,3 +289,46 @@ def test_stored_text_with_a_plain_emoji_fits_the_card() -> None:
     # Only the variation selector is refused, not the emoji itself.
     assert stored_text_fits_card("Owner likes tea \U0001f600")
     assert not stored_text_fits_card("Owner likes tea \u2764\ufe0f")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Owner\tlikes tea",  # tab
+        "Owner\u00a0likes tea",  # no-break space
+        "Owner  likes tea",  # a run of spaces
+        "Owner\u2028likes tea",  # line separator
+        "Owner\u3000likes tea",  # ideographic space
+        "Owner likes tea\n",  # trailing newline
+        " Owner likes tea",  # leading space
+        "Owner likes\ntea",  # a second line
+    ],
+)
+def test_stored_text_whitespace_must_be_exactly_what_the_card_shows(text: str) -> None:
+    """Task 319 round-3 review: the card collapsed every whitespace run
+    to one space, so hundreds of whitespace characters spelling a hidden
+    payload fit the card and reached the prompt; while tainted the
+    stored text must be one line, single spaces, nothing at the ends."""
+    assert not stored_text_fits_card(text)
+    assert stored_text_fits_card("Owner likes tea")
+
+
+def test_the_hidden_set_holds_exactly_the_enumerated_code_points() -> None:
+    """Task 319 round-3 review: eleven blank-looking code points passed
+    the card check; the hidden set is pinned by its enumerated count so
+    a range edit cannot silently drop or add characters."""
+    assert sum(1 for code in range(0x110000) if is_hidden_character(chr(code))) == 4186
+
+
+def test_emoji_costs_while_tainted_are_the_documented_ones() -> None:
+    """Task 319 round-3 review: keycap emoji and subdivision flags are
+    refused while tainted (variation selector and tag characters), as
+    is U+FE0E; country flags, skin tones and plain emoji pass."""
+    assert not stored_text_fits_card("Owner likes 1\ufe0f\u20e3")
+    assert not stored_text_fits_card(
+        "Owner likes \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f"
+    )
+    assert not stored_text_fits_card("Owner likes \u2764\ufe0e")
+    assert stored_text_fits_card("Owner likes \U0001f1fa\U0001f1f8")
+    assert stored_text_fits_card("Owner likes \U0001f44d\U0001f3fd")
+    assert stored_text_fits_card("Owner likes \U0001f600")

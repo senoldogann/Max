@@ -163,21 +163,22 @@ def _joined(lines: tuple[str, ...]) -> str:
 def stored_text_fits_card(text: str) -> bool:
     """True when a card row shows ``text`` whole, hiding nothing.
 
-    The cleaned row must fit the excerpt limit and equal the text with
-    only its whitespace collapsed: ``clean_label`` also drops control
-    and format characters (direction overrides, zero-width and Unicode
-    tag characters), and a text whose cleaning removed anything could
-    hide characters the owner never sees (task 319). Default-ignorable
-    and blank-rendering characters in other Unicode categories --
-    variation selectors, Hangul fillers, the blank Braille pattern --
-    survive ``clean_label``, so they are refused by the shared hidden
-    rule as well (task 319 round 2); that also refuses an emoji written
-    with U+FE0F while tainted, an accepted cost.
+    The cleaned row must fit the excerpt limit and equal the text
+    exactly: ``clean_label`` drops control and format characters and
+    collapses whitespace runs to one space, and a text whose cleaning
+    changed anything could hide characters the owner never sees (task
+    319). Default-ignorable and blank-rendering characters in other
+    categories survive ``clean_label``, so the shared hidden rule
+    refuses them too (round 2; U+FE0F emoji refused while tainted, an
+    accepted cost). Whitespace likewise (round 3): one line, single
+    U+0020 spaces between words, nothing at either end.
     """
     if any(is_hidden_character(char) for char in text):
         return False
+    if text != " ".join(text.split()):
+        return False
     cleaned = clean_label(text, _EXCERPT_LIMIT + 1)
-    return len(cleaned) <= _EXCERPT_LIMIT and cleaned == " ".join(text.split())
+    return len(cleaned) <= _EXCERPT_LIMIT and cleaned == text
 
 
 def change_fits_card(change: LineChange | LineCounts) -> bool:

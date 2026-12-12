@@ -372,6 +372,38 @@ final class ApprovalTests: XCTestCase {
         )
     }
 
+    func testListRowShowsDetailsWhenTheSummaryDoesNotNameTheAction() {
+        // Task 319 round 3: a notification's Open lands on the approvals
+        // list, whose row offered Allow beside only the summary; for
+        // every kind the notification may not allow, the row shows the
+        // detail rows in full first.
+        for key: ApprovalTitleKey in [
+            .memoryAppend, .memoryEdit, .goalUpdate, .generic,
+            .unknown("schedule_create"), .unknown("a_newer_kind"),
+        ] {
+            XCTAssertTrue(approvalListRowShowsDetails(key), key.rawValue)
+        }
+        XCTAssertTrue(approvalListRowShowsDetails(nil))
+        for key: ApprovalTitleKey in [
+            .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
+            .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead,
+        ] {
+            XCTAssertFalse(approvalListRowShowsDetails(key), key.rawValue)
+        }
+    }
+
+    func testNotificationAllowIsRecheckedFromTheCarriedTitleKind() {
+        // Task 319 round 3: the Mac handler allowed anything carrying
+        // the Allow action, including a notification an older app
+        // posted before the open-only category existed.
+        XCTAssertTrue(approvalNotificationAllowPermitted(titleKeyRawValue: "browser_open_site"))
+        XCTAssertTrue(approvalNotificationAllowPermitted(titleKeyRawValue: "goal_read"))
+        XCTAssertFalse(approvalNotificationAllowPermitted(titleKeyRawValue: "memory_append"))
+        XCTAssertFalse(approvalNotificationAllowPermitted(titleKeyRawValue: "schedule_create"))
+        XCTAssertFalse(approvalNotificationAllowPermitted(titleKeyRawValue: "a_newer_kind"))
+        XCTAssertFalse(approvalNotificationAllowPermitted(titleKeyRawValue: nil))
+    }
+
     func testStoredTextDetailLabelsLocalize() {
         let labels = [
             "Title", "Prompt", "Progress note", "When", "Timezone", "Goal category", "Status",

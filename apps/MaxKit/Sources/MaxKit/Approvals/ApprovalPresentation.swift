@@ -205,6 +205,25 @@ public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bo
     }
 }
 
+/// Whether a pending-approval list row shows the approval's detail rows
+/// in full before its Allow button (task 319 round 3). A notification's
+/// Open lands on the approvals list, not the chat card, so for every
+/// kind whose notification may not offer Allow -- the summary alone
+/// does not name the whole action -- the list row itself must show
+/// what the owner is allowing, uncut, exactly as the card does.
+public func approvalListRowShowsDetails(_ titleKey: ApprovalTitleKey?) -> Bool {
+    !approvalNotificationOffersAllow(titleKey)
+}
+
+/// Whether an Allow tapped on a notification may decide the approval,
+/// from the title kind the notification carries (task 319 round 3).
+/// The Mac re-checks this when the action arrives, as iOS does: a
+/// notification an older app posted, with no title kind in it, opens
+/// the app instead of allowing from the summary alone.
+public func approvalNotificationAllowPermitted(titleKeyRawValue: String?) -> Bool {
+    approvalNotificationOffersAllow(titleKeyRawValue.map { ApprovalTitleKey(rawValue: $0) })
+}
+
 private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     let key: String.LocalizationValue?
     switch label {

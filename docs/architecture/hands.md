@@ -46,20 +46,29 @@ fails closed through the same path as any other failed run, so a scheduled run s
 failure streak and pushes. While the latch is set, `memory_append`, `memory_write`, `goal_create`,
 `goal_update_progress` and `schedule_create` ask in every mode: an Allow or Full Auto cannot relax them
 below Ask, and a Block still refuses; a tainted goal or schedule write carries the Memory category for that
-check, and a tainted write whose stored text does not fit the card whole (280 characters per field, no
-hidden or control characters) is refused before the gate. The conversation routes carry `tainted: bool`.
+check, and a tainted write whose stored text does not fit the card whole (280 characters per field, one
+line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry `tainted: bool`.
 
 Hidden means default-ignorable or blank-rendering, not only Unicode category C (`maxd.hidden_text`, one
 rule for the card check and the prompt): variation selectors, Hangul fillers and the blank Braille pattern
 are refused too, so a payload spelled in variation selectors after an emoji cannot reach MEMORY.md. That
 also refuses an emoji written with U+FE0F while tainted, and a ZWJ emoji sequence with it; the cost is
-accepted, and the refusal tells the model to write plain text. The prompt copy of SOUL.md and MEMORY.md
-strips the same set, so text stored before this check, or written by hand, cannot carry it into a later
-chat either. A stored-text approval (memory, goal and schedule writes, the SOUL.md write among them) has
-no Allow action on a notification, whose body is only the summary: its notification category offers Open
-and Deny only, on the Mac and in the push payload, and so does any title kind the app does not know; an
-older app that does not know the new category shows the notification with no action buttons. The card
-collapses whitespace, so a multi-line goal note shows as one line on it; that is left as it is.
+accepted, and the refusal tells the model to write plain text. Two more emoji costs while tainted, also
+accepted: a keycap emoji (1️⃣, which carries U+FE0F) and a subdivision flag (built from tag characters)
+are refused, as is U+FE0E; country flags, skin tones and plain emoji pass. Whitespace is held to the same
+rule (round 3): the card collapses every whitespace run to one space, so while tainted the stored text
+must be exactly what the card shows -- one line, single spaces between words, nothing at either end -- and
+a multi-line note or schedule prompt is refused, with the refusal telling the model to write one line
+with single spaces; that cost is accepted too. Every prompt read of SOUL.md and MEMORY.md strips the
+hidden set -- the system prompt copy strips Unicode category C as well, except newline and tab -- so text
+stored before this check, or written by hand, cannot carry it into a later chat either. A stored-text
+approval (memory, goal and schedule writes, the SOUL.md write among them) has no Allow action on a
+notification, whose body is only the summary: its notification category offers Open and Deny only, on the
+Mac and in the push payload, and so does any title kind the app does not know; an older app that does not
+know the new category shows the notification with no action buttons. Open lands on the approvals list, so
+for those kinds the list row shows the card's detail rows in full before its Allow, on iOS and the Mac
+(round 3); and the Mac re-checks the title kind a notification carries when Allow arrives, so a
+notification an older app posted opens the app instead of allowing from the summary.
 
 ## The `run_commands` permission category (task 320)
 
