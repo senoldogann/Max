@@ -265,7 +265,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     configure_logging(logging.INFO, settings.log_dir)
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)
-    # One maxd per data directory, taken before the first write: a second
+    # One maxd per data directory, taken before the store is opened: a second
     # process must not migrate the store, interrupt the live runs or sweep
     # the prompt files of the engine that already serves this directory.
     # MaxAgent serializes its own launches; `uv run maxd` does not.

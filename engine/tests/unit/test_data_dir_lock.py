@@ -1,4 +1,4 @@
-"""A second maxd on one data directory stops before it writes anything.
+"""A second maxd on one data directory stops before it opens the store.
 
 Before the lock, a second start ran the migrations, marked the live runs of
 the serving engine interrupted and deleted their prompt files, and only then
@@ -7,6 +7,8 @@ factory, so tests and benchmarks still build apps in-process on directories
 of their own.
 """
 
+import errno
+import fcntl
 import json
 import sqlite3
 import subprocess
@@ -26,6 +28,12 @@ from maxd.store import ConversationStore, RunStore
 def _schema_version(database_path: Path) -> int:
     with sqlite3.connect(database_path) as connection:
         return int(connection.execute("PRAGMA user_version").fetchone()[0])
+
+
+def _entries(data_dir: Path) -> list[tuple[str, int, int]]:
+    """Every entry of the data directory the refused start must leave alone."""
+    kept = (path for path in data_dir.iterdir() if path.name not in {LOCK_FILE_NAME, "logs"})
+    return sorted((path.name, path.stat().st_mtime_ns, path.stat().st_mode) for path in kept)
 
 
 def test_second_maxd_on_a_held_data_dir_exits_before_writing(
@@ -48,11 +56,13 @@ def test_second_maxd_on_a_held_data_dir_exits_before_writing(
 
     held = DataDirLock(tmp_path)
     assert held.acquire()
+    before = _entries(tmp_path)
 
     with pytest.raises(SystemExit) as raised:
         main([])
 
     assert raised.value.code == 1
+    assert _entries(tmp_path) == before
     running = store.get_run(created.id)
     assert running is not None
     assert running.status == "running"
@@ -63,6 +73,20 @@ def test_second_maxd_on_a_held_data_dir_exits_before_writing(
     errors = [line for line in lines if line["level"] == "error"]
     assert [line["message"] for line in errors] == ["data_dir_in_use"]
     assert errors[0]["data_dir"] == str(tmp_path)
+
+
+def test_a_failing_lock_call_is_raised_not_reported_as_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_locks_left(_descriptor: int, _operation: int) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", no_locks_left)
+
+    with pytest.raises(OSError) as raised:
+        DataDirLock(tmp_path).acquire()
+
+    assert raised.value.errno == errno.ENOLCK
 
 
 def test_lock_is_released_on_exit(tmp_path: Path) -> None:
