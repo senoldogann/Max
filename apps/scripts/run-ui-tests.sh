@@ -19,6 +19,12 @@
 # Support/Max, Caches/Max and login item, so run the Mac suite only on a
 # Mac without an installed Max.
 #
+# The engine environment is built once, before the phases, as its own logged
+# step, and each phase starts maxd with --no-sync. Inside the first phase's
+# readiness wait that build took 27.5 s on a CI runner and the wait gave up
+# on a maxd that was still starting (task 475). Both start waits are deadline
+# checks of MAX_E2E_START_SECONDS (default 90) against the clock.
+#
 # Each scheme is built once (build-for-testing) into the derived data the
 # workflow uses, the simulator boots next to the iOS build, and every phase
 # runs test-without-building: a fresh maxd and data directory per phase.
@@ -182,20 +188,14 @@ start_maxd() {
 start_maxd_on() {
   "$apps_dir/scripts/e2e-maxd.sh" "$1" "$data_dir" >"$ready_file" &
   maxd_script=$!
+  wait_for_maxd "$maxd_script" "${MAX_E2E_START_SECONDS:-90}" \
+    "$data_dir/maxd.log" phase_maxd_ready || exit 1
+}
 
-  attempt=0
-  until [ -s "$ready_file" ]; do
-    if ! kill -0 "$maxd_script" 2>/dev/null; then
-      echo "e2e maxd exited before it was ready" >&2
-      exit 1
-    fi
-    attempt=$((attempt + 1))
-    if [ "$attempt" -gt 120 ]; then
-      echo "e2e maxd was not ready after 60 s" >&2
-      exit 1
-    fi
-    sleep 0.5
-  done
+# phase_maxd_ready: e2e-maxd.sh prints the data directory on stdout only once
+# its own maxd answered an authenticated request.
+phase_maxd_ready() {
+  [ -s "$ready_file" ]
 }
 
 # run_phase <fixture> <command...>: start a fresh maxd on the fixture, run
@@ -241,6 +241,21 @@ raise SystemExit("no available iPhone simulator")
 fi
 
 cd "$apps_dir"
+
+# build_engine: build the engine environment once, before any phase, and log
+# how long it took. The phases then start maxd with E2E_MAXD_NO_SYNC=1, so no
+# phase builds the environment inside its start wait.
+build_engine() {
+  engine_dir=$(cd "$apps_dir/../engine" && pwd)
+  echo "=== Building the engine environment" >&2
+  build_started=$(date +%s)
+  (cd "$engine_dir" && uv sync --frozen --compile-bytecode)
+  echo "=== Engine environment ready in $(($(date +%s) - build_started)) s" >&2
+  E2E_MAXD_NO_SYNC=1
+  export E2E_MAXD_NO_SYNC
+}
+
+build_engine
 
 # Boot the iPhone simulator in the background: a cold boot on a CI runner
 # spends minutes in data migration, and neither the build nor the Mac
@@ -319,9 +334,10 @@ run_pairing() {
   unset TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
 }
 
-# The phase functions live in their own file, and the phase recorder in
-# another, sourced here so the helpers above and the dispatch below stay in
-# one place.
+# The phase functions live in their own file, the phase recorder in another,
+# and the start wait in a third, sourced here so the helpers above and the
+# dispatch below stay in one place.
+. "$apps_dir/scripts/ui-test-maxd-wait.sh"
 . "$apps_dir/scripts/ui-test-phases-record.sh"
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
 

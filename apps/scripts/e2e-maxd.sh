@@ -11,11 +11,13 @@
 # once our own maxd proves itself: an authenticated GET with the token from
 # <data-dir>/local-device-token must succeed, so a foreign maxd already
 # listening on 8770/8771 can never be mistaken for ours. If anything already
-# listens on either port the script refuses to start at all. Logs go to
-# stderr. MAX_PORT and MAX_TAILNET_PORT move both ports (default 8770 and
-# 8771; maxd honours MAX_PORT in test mode only), so the suites can run
-# beside the owner's maxd. Run it in the background and kill it to stop
-# maxd. The offline
+# listens on either port the script refuses to start at all. maxd's own log
+# goes to <data-dir>/maxd.log, and its tail is printed when the start fails.
+# The start is bounded by MAX_E2E_START_SECONDS (default 90) on the clock,
+# not by a count of sleeps. MAX_PORT and MAX_TAILNET_PORT move both ports
+# (default 8770 and 8771; maxd honours MAX_PORT in test mode only), so the
+# suites can run beside the owner's maxd. Run it in the background and
+# kill it to stop maxd. The offline
 # phase kills the pid this script writes to <data-dir>/e2e-maxd.pid (its
 # own pid, written only after the port-refusal check above, so it can
 # never name a foreign maxd); the trap then stops maxd and keeps the
@@ -30,6 +32,8 @@ case "$script_file" in
   *) script_file="$PWD/$script_file" ;;
 esac
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
+scripts_dir=$(cd "$(dirname "$0")" && pwd)
+. "$scripts_dir/ui-test-maxd-wait.sh"
 
 port_in_use() {
   if command -v lsof >/dev/null 2>&1; then
@@ -78,36 +82,43 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 cd "$repo_root/engine"
-MAX_TEST_MODE=1 \
-MAX_PROVIDER=scripted \
-MAX_SCRIPTED_PROVIDER_FILE="$script_file" \
-MAX_DATA_DIR="$data_dir" \
-MAX_LOG_DIR="$data_dir/logs" \
-MAX_PORT="$port" \
-MAX_TAILNET_PORT="$tailnet_port" \
-  uv run maxd >&2 &
-maxd_pid=$!
+log_file="$data_dir/maxd.log"
 
-attempt=0
-while [ "$attempt" -lt 100 ]; do
-  if [ -s "$token_file" ]; then
-    token=$(cat "$token_file")
-    if [ -n "$token" ] && curl -fsS \
-      -H "Authorization: Bearer $token" \
-      -H "X-Max-API: 3" \
-      "http://127.0.0.1:$port/v1/conversations" >/dev/null 2>&1; then
-      echo "$data_dir"
-      wait "$maxd_pid"
-      exit $?
-    fi
-  fi
-  if ! kill -0 "$maxd_pid" 2>/dev/null; then
-    echo "maxd exited before becoming ready" >&2
-    exit 1
-  fi
-  attempt=$((attempt + 1))
-  sleep 0.2
-done
+# run_maxd <command...>: start maxd in the background with the e2e settings.
+# Its output goes to log_file, so a failed start can print the tail.
+run_maxd() {
+  MAX_TEST_MODE=1 \
+  MAX_PROVIDER=scripted \
+  MAX_SCRIPTED_PROVIDER_FILE="$script_file" \
+  MAX_DATA_DIR="$data_dir" \
+  MAX_LOG_DIR="$data_dir/logs" \
+  MAX_PORT="$port" \
+  MAX_TAILNET_PORT="$tailnet_port" \
+    "$@" >>"$log_file" 2>&1 &
+  maxd_pid=$!
+}
 
-echo "maxd did not answer an authenticated request in time" >&2
-exit 1
+# E2E_MAXD_NO_SYNC=1: run-ui-tests.sh builds the environment once before its
+# phases, so maxd must not build it again inside the readiness wait.
+if [ "${E2E_MAXD_NO_SYNC:-0}" = "1" ]; then
+  run_maxd uv run --no-sync maxd
+else
+  run_maxd uv run maxd
+fi
+
+# maxd_ready: our own maxd answers an authenticated request with the token
+# it wrote, so a foreign maxd on the same port can never be mistaken for it.
+maxd_ready() {
+  [ -s "$token_file" ] || return 1
+  token=$(cat "$token_file")
+  [ -n "$token" ] || return 1
+  curl -fsS \
+    -H "Authorization: Bearer $token" \
+    -H "X-Max-API: 3" \
+    "http://127.0.0.1:$port/v1/conversations" >/dev/null 2>&1
+}
+
+wait_for_maxd "$maxd_pid" "${MAX_E2E_START_SECONDS:-90}" "$log_file" maxd_ready || exit 1
+echo "$data_dir"
+wait "$maxd_pid"
+exit $?

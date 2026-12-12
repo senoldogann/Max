@@ -1,11 +1,15 @@
 #!/bin/sh
 # Checks ui-test-phases-record.sh: a failed, unrun, unrecorded or misnamed
 # phase must fail the summary, and a phase that fails part-way must be
-# recorded as failed even though later commands in it would succeed.
+# recorded as failed even though later commands in it would succeed. Also
+# checks ui-test-maxd-wait.sh: a maxd that stays silent gives up after its
+# seconds with the tail of its log, and one that is gone says it exited.
 # Runs no UI test and starts nothing. Usage: apps/scripts/test-ui-test-phases-record.sh
 set -eu
 
-. "$(cd "$(dirname "$0")" && pwd)/ui-test-phases-record.sh"
+scripts_dir=$(cd "$(dirname "$0")" && pwd)
+. "$scripts_dir/ui-test-phases-record.sh"
+. "$scripts_dir/ui-test-maxd-wait.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ui-phases-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -97,6 +101,51 @@ check "an outcome other than exactly 'passed' fails" fail "$odd" 2
 twice="$work/twice"
 printf 'one\tpassed\t\none\tpassed\t\n' >"$twice"
 check "one phase recorded twice does not stand in for another" fail "$twice" 2
+
+# The start wait: a maxd that never answers must fail on its deadline with
+# the wait message and the tail of its log, and a maxd that is gone must say
+# it exited, never that the wait gave up.
+check_text() {
+  case_description=$1
+  case_output=$2
+  case_wanted=$3
+  case_unwanted=$4
+  if printf '%s' "$case_output" | grep -F -q "$case_wanted" &&
+    ! printf '%s' "$case_output" | grep -F -q "$case_unwanted"; then
+    echo "ok   $case_description"
+  else
+    echo "FAIL $case_description: output was: $case_output"
+    failures=$((failures + 1))
+  fi
+}
+
+check_status() {
+  if [ "$2" -eq "$3" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: status $2, expected $3"
+    failures=$((failures + 1))
+  fi
+}
+
+printf 'maxd: starting\n' >"$work/slow.log"
+slow_output=$(wait_for_maxd $$ 1 "$work/slow.log" false 2>&1) && slow_status=0 || slow_status=$?
+check_status "a maxd that never answers fails the wait" "$slow_status" 1
+check_text "the wait says the runner gave up and after how many seconds" \
+  "$slow_output" "gave up waiting for maxd after 1 s" "exited"
+check_text "the wait prints the tail of maxd's log" \
+  "$slow_output" "maxd: starting" "exited"
+
+(exit 0) &
+gone_pid=$!
+wait "$gone_pid" || true
+: >"$work/gone.log"
+gone_output=$(wait_for_maxd "$gone_pid" 5 "$work/gone.log" false 2>&1) && gone_status=0 || gone_status=$?
+check_status "a maxd that is gone fails the wait" "$gone_status" 1
+check_text "a maxd that is gone is said to have exited" \
+  "$gone_output" "e2e maxd exited before it was ready" "gave up"
+check_text "an empty log is named as empty" \
+  "$gone_output" "maxd printed nothing" "gave up"
 
 ran=$(wc -l <"$cleanups" | tr -d ' ')
 if [ "$ran" -eq 7 ]; then

@@ -73,6 +73,16 @@ mutate engine state:
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
 
+The script builds the engine environment once, before the phases, with
+`uv sync --frozen --compile-bytecode` in `engine/`, and logs how long it
+took. Each phase then starts maxd with `--no-sync`, so no phase builds the
+environment inside its start wait. Both start waits (the script's and the
+phase runner's) are deadlines of 90 s against the clock, not a count of
+sleeps (`MAX_E2E_START_SECONDS` changes them). A start that runs out or
+exits prints the tail of `<data-dir>/maxd.log`; "exited" is said only when
+the process is gone. A cold run therefore pays the build once, not per
+phase.
+
 On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
 `MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in
 test mode only (`MAX_TEST_MODE=1`), so a `MAX_PORT` left in the host
