@@ -22,7 +22,7 @@ async def wait_for_editor(service: DesktopService) -> str:
     deadline = monotonic() + 8
     while monotonic() < deadline:
         try:
-            view = await service.look(None)
+            view = await service.look(None, None)
         except DesktopError as error:
             if "Accessibility" in str(error):
                 raise
@@ -44,7 +44,7 @@ async def measure() -> int:
             ref = await wait_for_editor(service)
             for _ in range(_SAMPLES):
                 started = perf_counter()
-                await service.look(None)
+                await service.look(None, None)
                 looks.append((perf_counter() - started) * 1000)
                 step = Step(action="press", ref=ref, key="right")
                 target = service.resolve(step)

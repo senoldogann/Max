@@ -58,7 +58,7 @@ async def _look_at_textedit(service: DesktopService) -> Step:
     print(f"front app: {front}")
     if front != _TEXTEDIT:
         raise SystemExit(f"FAIL: expected TextEdit frontmost, identify said {front}.")
-    view = await service.look(None)
+    view = await service.look(None, None)
     print(view.splitlines()[0])
     return Step(action="click", ref=_textarea_ref(view))
 
