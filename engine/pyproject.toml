@@ -36,6 +36,7 @@ packages = ["src/maxd"]
 dev = [
     "basedpyright>=1.21",
     "pytest>=8.3",
+    "pytest-timeout>=2.3",
     "ruff>=0.8",
 ]
 
@@ -59,6 +60,10 @@ include = ["src", "tests"]
 extraPaths = ["src", "tests"]
 
 [tool.pytest.ini_options]
+# A hung test fails with a traceback instead of hanging CI or a local run. Twice the
+# tests' own hang guard (HANG_GUARD_SECONDS in tests/support/waits.py), so a wait that
+# gives up fails with its own message before this plugin cuts the test off.
+timeout = 120
 testpaths = ["tests"]
 pythonpath = ["tests"]
 markers = ["mac: macOS-only tests", "live: calls a real model provider; skipped when it is not set up"]

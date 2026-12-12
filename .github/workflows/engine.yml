@@ -3,6 +3,9 @@ name: engine
 # Runs on every pull request so the "engine" check can be required on main: when
 # no engine inputs changed, the jobs are skipped, and skipped jobs pass. The
 # packaged defaults live under engine/src/maxd/defaults/, inside engine/.
+# On a push to main, "changed" means changed since the last successful run of this
+# workflow on main (verified_base.sh), so a failed, cancelled or replaced run is
+# always covered by the next one, whatever that push touches.
 on:
   pull_request:
   push:
@@ -13,21 +16,46 @@ permissions:
 
 concurrency:
   group: engine-${{ github.ref }}
+  # Cancelling is safe on main too: the newer run diffs against the last
+  # successful run, which is older than the cancelled one, so it tests the
+  # cancelled run's changes as well.
   cancel-in-progress: true
 
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # verified_base.sh reads this workflow's past runs on main
     outputs:
       engine: ${{ steps.diff.outputs.engine }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: echo "sha=$(.github/scripts/verified_base.sh engine.yml)" >> "$GITHUB_OUTPUT"
+      # engine/ holds everything the jobs read, plus the problem-report fixture
+      # the engine tests share with MaxKit (test_problem_report_fixture.py).
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: .github/scripts/changed.sh "$BASE" engine engine/ .github/workflows/engine.yml .github/scripts/
+          BASE: ${{ steps.base.outputs.sha }}
+        run: >-
+          .github/scripts/changed.sh "$BASE" engine
+          engine/ apps/MaxKit/Tests/MaxKitTests/Fixtures/problem-report.json
+          .github/workflows/engine.yml .github/scripts/changed.sh .github/scripts/verified_base.sh
+
+  # The tests for changed.sh and verified_base.sh: cheap, so they run every time.
+  ci-scripts:
+    name: ci script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/test_changed.sh
 
   engine:
     needs: changes
@@ -46,7 +74,21 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --locked
-      - run: uv run playwright install --with-deps chromium
+      # apt mirrors fail now and then (exit code 100 on main, run 48930976656):
+      # retry with a backoff, at most three attempts, then fail.
+      - name: Install Chromium for Playwright
+        run: |
+          for attempt in 1 2 3; do
+            if uv run playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "::warning::playwright install failed (attempt $attempt of 3)"
+            if ((attempt < 3)); then
+              sleep $((attempt * 30))
+            fi
+          done
+          echo "::error::playwright install failed after 3 attempts"
+          exit 1
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run basedpyright
