@@ -37,12 +37,14 @@ from maxd.browser.failures import closed_hint, is_closed, log_browser_failure
 #: overrides the getters can lie about them (round 9, accepted). A
 #: lie that makes the input look unusable (one file only, a folder,
 #: detached) only refuses. The other way round: a one-file input
-#: that claims ``multiple``, or a folder input that hides
-#: ``webkitdirectory``, gets past the card, and Playwright then
-#: raises before setting anything, which reads as unconfirmed; a
-#: detached input that claims to be connected is filled, a success
-#: the page's visible input never sees. None of these gives a page a
-#: file the owner did not approve for it.
+#: that claims ``multiple`` and is given several files, or a folder
+#: input that hides ``webkitdirectory``, gets past the card, and
+#: Playwright then raises before setting anything, which reads as
+#: unconfirmed. Two lies end in a success the page's visible input
+#: never sees: a detached input that claims to be connected is
+#: filled, and an input of another type that claims ``type``
+#: ``file`` has nothing set while Playwright reports no error. None
+#: of these gives a page a file the owner did not approve for it.
 _FILE_INPUT_CHECK = (
     "(node) => !(node instanceof HTMLInputElement) || node.type !== 'file' ? null"
     " : !node.isConnected ? 'detached'"

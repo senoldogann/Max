@@ -55,9 +55,9 @@
   errors before setting anything and they must not read as "the page may already have the files". The
   fill's two steps are bounded separately and the refusal is read again between them; after that last
   check a file can still land within one bounded step (the action timeout, 5 s by default). A take-over
-  during that step puts its note on the result. A Stop cancels the call (the file may still land). A policy change to Block in that
-  window is not reported. A file rewritten in place (same inode, same size) after the plan is sent with its new
-  bytes, by design. Hidden files and files in
+  during that step puts its note on the result. A Stop cancels the call (the file may still land). A
+  policy change to Block in that window is not reported. A file rewritten in place (same inode, same
+  size) after the plan is sent with its new bytes, by design. Hidden files and files in
   hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
   cannot show exactly as spelled (a double space, a tab, a control character, or run-download names
   that together overflow the card's Files row) are refused before the gate,
