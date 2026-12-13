@@ -2,7 +2,8 @@ import Foundation
 import MaxKit
 import Observation
 
-/// The Mac app's quick-ask wiring: one shortcut, one panel, one sink.
+/// The Mac app's quick-ask wiring: one shortcut, one panel, one queue of
+/// questions for the main window's chat.
 ///
 /// The controller owns the registration for the whole run of the app, so the
 /// shortcut works with no window open. Settings changes the store and calls
@@ -17,17 +18,20 @@ final class QuickAskController {
     /// Where the shortcut is stored; Settings writes it.
     let store: QuickAskShortcutStore
 
+    /// The questions the panel sent, waiting for the main window's chat. The
+    /// window opens when one arrives and takes it with `take()`.
+    let pending: PendingQuickAskStore
+
     private let hotKey = GlobalHotKey()
     private let panel: QuickAskPanel
-    private let sink: QuickAskSink
 
     /// - Parameters:
     ///   - store: the shortcut stored on this Mac.
-    ///   - sink: where the panel hands its question.
-    init(store: QuickAskShortcutStore, sink: QuickAskSink) {
+    ///   - pending: where the panel hands its question.
+    init(store: QuickAskShortcutStore, pending: PendingQuickAskStore) {
         self.store = store
-        self.sink = sink
-        panel = QuickAskPanel(sink: sink)
+        self.pending = pending
+        panel = QuickAskPanel(sink: pending)
     }
 
     /// The shortcut in force.

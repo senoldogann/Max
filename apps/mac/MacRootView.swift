@@ -22,6 +22,9 @@ struct MacRootView: View {
     @State var highlightedApprovalID: String?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
+    /// Questions the quick-ask panel sent. The chat sends the waiting one
+    /// as soon as it has a connected session.
+    let quickAsk: PendingQuickAskStore
     let engineConnectionGeneration: Int
     /// The app's problem-report center: the root keeps its context
     /// current and flushes its outbox whenever Max is usable.
@@ -75,6 +78,12 @@ struct MacRootView: View {
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)
+        }
+        .onChange(of: quickAsk.revision, initial: true) { _, _ in
+            sendQuickAskQuestion()
+        }
+        .onChange(of: connection.session.map { ObjectIdentifier($0) }) { _, _ in
+            sendQuickAskQuestion()
         }
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
@@ -160,6 +169,24 @@ struct MacRootView: View {
     func composeInChat(_ text: String) {
         selection = .chat
         connection.session?.insertIntoComposer(text)
+    }
+
+    /// Sends the question the quick-ask panel left, in the open chat, once
+    /// the chat has a session. Before that (maxd still starting) the
+    /// question waits in the store, so it is neither lost nor sent twice.
+    /// The Chat destination shows the message and its reply; when the
+    /// composer holds the owner's own draft the question joins it there
+    /// instead (see `ChatSession.sendQuickAsk(_:language:)`).
+    private func sendQuickAskQuestion() {
+        guard let session = connection.session, let submission = quickAsk.take() else { return }
+        selection = .chat
+        Task {
+            await session.sendQuickAsk(
+                submission.question,
+                language: storedDictationLocaleIdentifier(defaults: .standard)
+            )
+            await reloadSideChats()
+        }
     }
 
     /// Starts a new chat in the Chat destination and refreshes the list, so
@@ -316,6 +343,7 @@ struct MacRootView: View {
 #Preview {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
+        quickAsk: PendingQuickAskStore(),
         engineConnectionGeneration: 0,
         reportCenter: MacReportCenter(),
         showInspector: .constant(false),

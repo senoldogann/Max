@@ -6,19 +6,20 @@ import SwiftUI
 /// The panel the quick-ask shortcut opens.
 ///
 /// It is a floating, non-activating panel: it shows over the owner's current
-/// app on every Space, full-screen ones included, and a click on it never
-/// brings Max's windows forward. Typing still needs the app to be active, so
-/// `show` activates Max, and `hide` gives the app that had the keyboard its
-/// focus back. That app is remembered when the panel opens, not when it
+/// app on every Space, full-screen ones included, becomes key to take typing
+/// and never activates Max, so Max's own windows stay where they are and the
+/// owner's app stays the active one underneath. `hide` still gives that app
+/// the focus explicitly. It is remembered when the panel opens, not when it
 /// closes, so nothing the owner clicks meanwhile can change where focus
-/// returns.
+/// returns. A question that is sent is the exception: the main window comes
+/// forward to show the reply, so the panel closes without returning focus.
 @MainActor
 final class QuickAskPanel: NSObject, NSWindowDelegate {
     private let panel: QuickAskPanelWindow
     private let model: QuickAskModel
 
     /// The app that was frontmost when the panel opened.
-    private weak var previousApp: NSRunningApplication?
+    private var previousApp: NSRunningApplication?
 
     init(sink: QuickAskSink) {
         let model = QuickAskModel(sink: sink)
@@ -46,6 +47,7 @@ final class QuickAskPanel: NSObject, NSWindowDelegate {
         super.init()
         panel.delegate = self
         model.onClose = { [weak self] in self?.hide() }
+        model.onSent = { [weak self] in self?.stepAside() }
         panel.onCancel = { [weak self] in self?.hide() }
     }
 
@@ -71,25 +73,24 @@ final class QuickAskPanel: NSObject, NSWindowDelegate {
             )
         }
         panel.orderFrontRegardless()
-        NSApp.activate()
         panel.makeKey()
     }
 
-    /// Closes the panel and gives the keyboard back to the app that had it.
+    /// Closes the panel and gives the keyboard back to the app that had it,
+    /// unless that app is Max itself.
     func hide() {
-        dismiss(restoringFocus: true)
+        let app = previousApp
+        stepAside()
+        if let app, app.bundleIdentifier != Bundle.main.bundleIdentifier {
+            _ = app.activate()
+        }
     }
 
-    /// Closes the panel, and returns the keyboard to the app that had it only
-    /// when Max closed the panel. When the owner clicked another app the
-    /// panel steps aside and leaves that app where it is.
-    private func dismiss(restoringFocus: Bool) {
+    /// Closes the panel and forgets the app that had the keyboard. It leaves
+    /// focus alone: the owner clicked another app, or the main window is
+    /// about to come forward with the reply.
+    private func stepAside() {
         panel.orderOut(nil)
-        if restoringFocus, let previousApp,
-            previousApp.bundleIdentifier != Bundle.main.bundleIdentifier
-        {
-            _ = previousApp.activate()
-        }
         previousApp = nil
     }
 
@@ -97,7 +98,7 @@ final class QuickAskPanel: NSObject, NSWindowDelegate {
     /// the owner moved on to.
     func windowDidResignKey(_ notification: Notification) {
         guard panel.isVisible else { return }
-        dismiss(restoringFocus: false)
+        stepAside()
     }
 
     /// Every screen, in AppKit's coordinates, as the placement math reads it.
@@ -145,8 +146,11 @@ final class QuickAskModel {
     var text = ""
     /// The shortcut to show in the panel's corner.
     private(set) var shortcutDisplay = QuickAskShortcut.standard.display
-    /// Called when the panel should close.
+    /// Called when the panel should close and give focus back.
     @ObservationIgnored var onClose: (@MainActor () -> Void)?
+    /// Called when a question was handed to the sink and the panel should
+    /// close without giving focus back, because the main window takes it.
+    @ObservationIgnored var onSent: (@MainActor () -> Void)?
 
     private let sink: QuickAskSink
 
@@ -174,7 +178,7 @@ final class QuickAskModel {
     func submit() {
         guard let submission = draft.submission() else { return }
         text = ""
-        onClose?()
+        onSent?()
         Task { await sink.submit(submission) }
     }
 

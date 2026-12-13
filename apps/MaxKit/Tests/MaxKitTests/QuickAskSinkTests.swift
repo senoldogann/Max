@@ -23,4 +23,14 @@ final class QuickAskSinkTests: XCTestCase {
         XCTAssertNil(store.pending)
         XCTAssertNil(store.take())
     }
+
+    func testEverySubmissionChangesTheRevisionEvenWhenTheTextRepeats() async {
+        let store = PendingQuickAskStore()
+        XCTAssertEqual(store.revision, 0)
+        await store.submit(QuickAskSubmission(question: "same"))
+        await store.submit(QuickAskSubmission(question: "same"))
+        XCTAssertEqual(store.revision, 2)
+        _ = store.take()
+        XCTAssertEqual(store.revision, 2)
+    }
 }

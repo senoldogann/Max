@@ -39,7 +39,7 @@ struct MaxMacApp: App {
         pairingNotifier.start()
         _pairingNotifier = State(initialValue: pairingNotifier)
         let quickAsk = QuickAskController(
-            store: QuickAskShortcutStore(), sink: PendingQuickAskStore()
+            store: QuickAskShortcutStore(), pending: PendingQuickAskStore()
         )
         quickAsk.start()
         _quickAsk = State(initialValue: quickAsk)
@@ -54,6 +54,7 @@ struct MaxMacApp: App {
             MaxWindowContent(minHeight: 480) {
                 MacRootView(
                     approvalNotifier: approvalNotifier,
+                    quickAsk: quickAsk.pending,
                     engineConnectionGeneration: engineInstall.connectionGeneration,
                     reportCenter: reportCenter,
                     showInspector: $showInspector,
@@ -132,8 +133,26 @@ struct MaxMacApp: App {
         } label: {
             Image(nsImage: menuSession.status.icon.templateImage(size: 16))
                 .accessibilityLabel(menuSession.status.title)
+                // The label lives as long as the app, so a question sent
+                // from the panel opens the window even when none is open.
+                .modifier(QuickAskWindowOpener(pending: quickAsk.pending))
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Brings the main window forward when the quick-ask panel sends a question:
+/// the question is sent in that window's chat and the reply shows there. A
+/// view of its own, because `openWindow` lives in a view's environment.
+private struct QuickAskWindowOpener: ViewModifier {
+    let pending: PendingQuickAskStore
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onChange(of: pending.revision) { _, _ in
+            openWindow(id: "main")
+            NSApp.activate()
+        }
     }
 }
 
