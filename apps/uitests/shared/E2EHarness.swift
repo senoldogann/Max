@@ -107,9 +107,10 @@ enum E2EHarness {
     /// `-onboardingDismissed YES` keeps the Mac first-launch window closed;
     /// it is the same `UserDefaults` key the onboarding launcher reads.
     /// With `dark`, `-appearance dark` pins the app's own appearance mode
-    /// (the legacy defaults key `AppearanceSettingsStore` migrates into
-    /// its settings on first launch), so the variant does not depend on
-    /// the simulator or system appearance. The Mac app launches without
+    /// for this launch, over whatever `AppearanceSettingsStore` has stored
+    /// (an earlier run's JSON included), so the variant does not depend on
+    /// the simulator or system appearance, and the launch leaves the stored
+    /// settings alone. The Mac app launches without
     /// the windows of an earlier launch (`withoutWindowRestoration`), and
     /// the launch fails unless its main window is the only one.
     static func launch(dataDirectory: String, dark: Bool = false) -> XCUIApplication {
