@@ -104,7 +104,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `proof_key`, true when the device enrolled a proof key, so the owner sees before approving whether
   that device will later be able to loosen permissions; the key itself is never sent. `POST /v1/pairing/exchange` is available on both
   listeners. It rate-limits attempts before parsing, caps requests at 4 KiB, and returns a pending credential. It cannot call the API
-  until approved; denial or two minutes without approval revokes it. `GET /v1/devices` lists active
+  until approved; denial or two minutes without approval revokes it. A device is active, waiting,
+  expired or revoked; `engine/src/maxd/store/device_status.py` is the one place that decides which.
+  `GET /v1/devices` lists active
   devices. `DELETE /v1/devices/{id}` removes a paired device from the Mac, or from the device itself,
   and closes its open run and live streams. The Mac credential cannot be removed through this route.
 - **Problem reports (API 2):** Local and paired devices may submit `PUT /v1/reports/{id}`.

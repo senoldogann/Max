@@ -17,6 +17,7 @@ from maxd.live.desktop_capture import DesktopLiveError
 from maxd.live.frames import StreamKind
 from maxd.live.handoff import Holder, OwnerControl, holder
 from maxd.pairing.sessions import DeviceSessions
+from maxd.store.device_status import is_active
 
 # The browser could not start (or died and could not restart): the watcher
 # gets a JSON error, then the socket closes with this code instead of 1011.
@@ -122,7 +123,7 @@ async def _authenticate_live(websocket: WebSocket, sessions: DeviceSessions) -> 
         auth = None
     token = auth.get("token") if auth is not None else None
     device = sessions.store.lookup(token) if isinstance(token, str) else None
-    if device is not None and device.pending_until is None:
+    if device is not None and is_active(device.pending_until, device.revoked_at):
         sessions.authenticated(device, sessions.now())
         return device.id
     await websocket.close(code=4401)
