@@ -234,7 +234,7 @@ def test_a_held_chats_end_retry_ends_the_row_without_advancing_it(
         first = _queued(settings, chat.id, "first")
         second = _queued(settings, chat.id, "second")
         break_first_history_read(monkeypatch)
-        interrupt = FlakyInterrupt(monkeypatch, first, failures=1)
+        interrupt = FlakyInterrupt(monkeypatch, first, failures=2)
         failing_end = FailingEnd(monkeypatch)
         try:
             launcher.resume_queue()
@@ -245,10 +245,18 @@ def test_a_held_chats_end_retry_ends_the_row_without_advancing_it(
             with pytest.raises(run_launch.StopAllIncomplete) as raised:
                 await launcher.stop_all()
             assert sorted(raised.value.run_ids) == sorted([first, second])
-            # The store recovers; the held end retry now ends the row.
+            # The store recovers for stop everything, but the held end
+            # retry fails once more and reschedules: the hold survives
+            # the reschedule, so the row is still running and nothing
+            # started (task 471 round 3, R5).
             failing_end.run_ids.clear()
             timers.fire_all()
             assert interrupt.calls == 2
+            assert _status(settings, first) == "running"
+            assert _status(settings, second) == "queued"
+            assert provider.prompts == []
+            timers.fire_all()
+            assert interrupt.calls == 3
             assert _status(settings, first) == "error"
             assert run_events(settings, first) == [("error", "interrupted")]
             # Held: the waiting message did not start by itself.
@@ -323,6 +331,11 @@ def test_a_resume_retry_keeps_every_held_chat(monkeypatch: MonkeyPatch) -> None:
         advances.resume_failed(frozenset({"z"}), resume, 1, error)
         timers.fire_all()
         assert resumed == [(frozenset({"x", "y", "z"}), 2)]
+        # That retry has fired, so a later failure's held set is its
+        # own: the old chats are not carried into it (round 3, R3).
+        advances.resume_failed(frozenset({"w"}), resume, 1, error)
+        timers.fire_all()
+        assert resumed[-1] == (frozenset({"w"}), 2)
 
     asyncio.run(scenario())
 

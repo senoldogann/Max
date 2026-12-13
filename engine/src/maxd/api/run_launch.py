@@ -380,6 +380,11 @@ class RunLauncher:
             self.settings.database_path, conversation_id, text, self.settings.provider, message_id
         )
         if run_id is not None:
+            # The owner's message un-holds the chat stop everything held
+            # back, even while its failed start's end write is still
+            # retrying: that retry then advances the oldest waiting
+            # message first. Only an owner message releases.
+            self.advances.release(conversation_id)
             self._advance(conversation_id)
         return run_id
 
@@ -406,9 +411,15 @@ class RunLauncher:
                     "chat_run_start_failed",
                     extra={"run_id": run.id, "error_type": type(error.__cause__).__name__},
                 )
-                # While the end write is still retrying the row stays
-                # ``running``, so the next claim refuses and the loop
-                # ends; the retry that ends the row advances the chat.
+                # While the end write is still retrying, do not claim
+                # again: the row is still ``running``, and a claim
+                # against the store that just refused the end write can
+                # block on its busy timeout and then raise, answering
+                # the owner's durable POST with a failure. The retry
+                # that ends the row advances the chat, unless stop
+                # everything has held it back since.
+                if self.advances.end_retrying(conversation_id):
+                    return
                 continue
             return
 

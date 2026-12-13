@@ -192,8 +192,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the waiting chats when the queue resumes, and that resume drains the scheduled queue whatever its chat
   part did, with a chat held back by a failed stop everything staying held across resume retries. If stop
   everything held a chat whose failed start's end write is still retrying, that retry still ends the row
-  but starts none of the chat's waiting messages: they then wait for the owner's next message (the oldest
-  waiting message first), a stop or a restart. A claimed run that still cannot be ended is logged as
+  but starts none of the chat's waiting messages by itself: they then wait for the owner's next message
+  (the oldest waiting message first), a stop or a restart. A message the owner sends inside that retry
+  window un-holds the chat at once, so the retry that ends the row advances the oldest waiting message
+  first and the owner's new message after it. A claimed run that still cannot be ended is logged as
   `chat_failed_start_end_failed` with its run id; its chat then moves only when the owner stops that run
   by hand or maxd restarts, because a next message queues behind the still-running row.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as

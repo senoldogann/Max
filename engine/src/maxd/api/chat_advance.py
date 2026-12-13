@@ -29,7 +29,10 @@ class ChatAdvances:
     unless stop everything has since held the chat back (``cancel``):
     the retry still ends the row, because cancelling it would leave the
     row ``running`` with no task and no way for the next message to
-    start anything, but it does not advance the held chat. A row that
+    start anything, but it does not advance the held chat; the owner's
+    next message to that chat un-holds it (``release``), even one sent
+    while the retry is still pending, so the retry that ends the row
+    then advances the oldest waiting message first. A row that
     still cannot be ended is logged once as
     ``chat_failed_start_end_failed`` with its run id. And listing the
     waiting chats in ``resume_queue`` (``resume_failed``): the retry
@@ -124,6 +127,28 @@ class ChatAdvances:
     def retrying(self) -> frozenset[str]:
         """The conversations with an advance retry scheduled."""
         return frozenset(self._pending)
+
+    def end_retrying(self, conversation_id: str) -> bool:
+        """Whether a failed start's end write is still retrying for
+        ``conversation_id``: its row is still ``running``, and the store
+        that refused the end write may refuse a claim the same way."""
+        return any(
+            chat == conversation_id for chat, _handle, _advance in self._end_pending.values()
+        )
+
+    def release(self, conversation_id: str) -> None:
+        """Un-hold ``conversation_id``: the owner sent it a new message.
+
+        A pending end retry stop everything marked held advances the
+        chat again once it ends the row, so a message sent inside the
+        retry window starts the oldest waiting message first instead
+        of sitting behind a retry that ends the row and stops. Only an
+        owner message releases; a scheduled run and the resume retry
+        never call this.
+        """
+        for run_id, (chat, handle, _advance) in list(self._end_pending.items()):
+            if chat == conversation_id:
+                self._end_pending[run_id] = (chat, handle, True)
 
     def cancel(self, conversation_id: str) -> None:
         """Hold ``conversation_id`` back: its waiting messages start none
