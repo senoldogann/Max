@@ -1,3 +1,4 @@
+import CoreSpotlight
 import Foundation
 import MaxKit
 import SwiftUI
@@ -99,6 +100,10 @@ struct MacRootView: View {
         // offer coming back: both carry the same route.
         .onContinueUserActivity(MaxHandoffActivity.chat) { continueHandoff($0) }
         .onContinueUserActivity(MaxHandoffActivity.screen) { continueHandoff($0) }
+        // A chat result the owner taps in Spotlight.
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let id = activity.maxSpotlightConversationID { openSideChat(id) }
+        }
     }
 
     // MARK: - Sidebar
@@ -163,8 +168,11 @@ struct MacRootView: View {
     }
 
     /// Makes Spotlight hold exactly the chats the side list holds: the open
-    /// one is in that list, so it is findable too.
+    /// one is in that list, so it is findable too. A search narrows the list
+    /// to its matches, and the list is not there before the first connect;
+    /// neither is the set of chats Max has, so neither is indexed.
     private func indexChatsForSpotlight() async {
+        guard sideChatList != nil, sideChatSearchQuery(chatSearchText) == nil else { return }
         let now = Date()
         let chats = (sideChatList?.rows ?? []).compactMap { spotlightChat(from: $0, now: now) }
         await spotlightIndex.replaceAll(with: chats)

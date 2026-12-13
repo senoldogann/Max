@@ -11,6 +11,8 @@ public protocol SpotlightChatIndexing: Sendable {
     func index(_ chats: [SpotlightChat]) async
     /// Removes the results of these conversations.
     func remove(conversationIDs: [String]) async
+    /// Removes every chat result Max ever indexed, in every run.
+    func removeAllChats() async
 }
 
 /// Keeps Spotlight in step with the chats the app knows: indexes the ones
@@ -21,8 +23,9 @@ public protocol SpotlightChatIndexing: Sendable {
 /// changed its title is replaced under the same identifier.
 public actor SpotlightChatIndex {
     private let sink: any SpotlightChatIndexing
-    /// The conversations this run believes are indexed.
-    private var indexed: Set<String> = []
+    /// The conversations this run believes are indexed; nil until the first
+    /// list arrives, because results from an earlier run are unknown.
+    private var indexed: Set<String>?
 
     public init(sink: any SpotlightChatIndexing) {
         self.sink = sink
@@ -30,10 +33,17 @@ public actor SpotlightChatIndex {
 
     /// Makes Spotlight hold exactly `chats`: the conversations that left
     /// the list are removed first, then every chat is indexed.
+    ///
+    /// The first list of a run clears the whole domain before indexing: a
+    /// chat deleted while the app was closed (from the phone, say) left a
+    /// result this run never heard of, and it would open a chat that is gone.
     public func replaceAll(with chats: [SpotlightChat]) async {
         let current = uniqueChats(chats)
         let ids = Set(current.map(\.conversationID))
-        let removed = indexed.subtracting(ids).sorted()
+        if indexed == nil {
+            await sink.removeAllChats()
+        }
+        let removed = (indexed ?? []).subtracting(ids).sorted()
         if !removed.isEmpty {
             await sink.remove(conversationIDs: removed)
         }
@@ -46,16 +56,14 @@ public actor SpotlightChatIndex {
     /// Forgets every chat result, for unpairing: the results would open
     /// chats this device can no longer reach.
     public func removeAll() async {
-        let removed = indexed.sorted()
-        guard !removed.isEmpty else { return }
-        await sink.remove(conversationIDs: removed)
+        await sink.removeAllChats()
         indexed = []
     }
 
     /// The conversations this index believes Spotlight holds. For tests and
     /// diagnostics only.
     public func indexedConversationIDs() -> [String] {
-        indexed.sorted()
+        (indexed ?? []).sorted()
     }
 }
 

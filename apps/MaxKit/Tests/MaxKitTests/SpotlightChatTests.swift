@@ -1,3 +1,4 @@
+import CoreSpotlight
 import Foundation
 import XCTest
 @testable import MaxKit
@@ -126,5 +127,21 @@ final class SpotlightChatTests: XCTestCase {
 
         let blank = DrawerSideChat(id: " ", title: "x", preview: nil, activityAt: nil)
         XCTAssertNil(spotlightChat(from: blank, now: now))
+    }
+
+    /// A tapped result arrives as a Spotlight activity: only one of Max's
+    /// own chat identifiers opens a chat.
+    func testATappedResultNamesTheChatItWasIndexedUnder() {
+        let tapped = NSUserActivity(activityType: CSSearchableItemActionType)
+        tapped.userInfo = [CSSearchableItemActivityIdentifier: spotlightChatIdentifier(for: "abc")]
+        XCTAssertEqual(tapped.maxSpotlightConversationID, "abc")
+
+        let foreign = NSUserActivity(activityType: CSSearchableItemActionType)
+        foreign.userInfo = [CSSearchableItemActivityIdentifier: "other.abc"]
+        XCTAssertNil(foreign.maxSpotlightConversationID)
+
+        let wrongType = NSUserActivity(activityType: "dev.senoldogan.max.chat")
+        wrongType.userInfo = [CSSearchableItemActivityIdentifier: spotlightChatIdentifier(for: "abc")]
+        XCTAssertNil(wrongType.maxSpotlightConversationID)
     }
 }

@@ -13,6 +13,17 @@ final class SpotlightChatIndexTests: XCTestCase {
         SpotlightChat(conversationID: id, title: title, excerpt: nil, updatedAt: date)!
     }
 
+    /// Results from an earlier run are unknown to this one, so the first
+    /// list clears the domain once; later lists never do.
+    func testTheFirstListClearsOlderResultsOnceAndLaterListsDoNot() async {
+        let sink = RecordingSpotlightSink()
+        let index = SpotlightChatIndex(sink: sink)
+        await index.replaceAll(with: [chat("a")])
+        await index.replaceAll(with: [chat("a")])
+        let cleared = await sink.clearedAll
+        XCTAssertEqual(cleared, 1)
+    }
+
     func testTheFirstListIndexesEveryChatAndRemovesNothing() async {
         let sink = RecordingSpotlightSink()
         let index = SpotlightChatIndex(sink: sink)
@@ -81,18 +92,14 @@ final class SpotlightChatIndexTests: XCTestCase {
     }
 
     /// Unpairing takes every result away, because they would open chats this
-    /// device can no longer reach. An empty index calls nothing.
-    func testRemoveAllRemovesTheIndexedChatsOnce() async {
+    /// device can no longer reach, including ones an earlier run indexed.
+    func testRemoveAllClearsTheDomainAndForgetsTheChats() async {
         let sink = RecordingSpotlightSink()
         let index = SpotlightChatIndex(sink: sink)
-        await index.removeAll()
-        var removed = await sink.removed
-        XCTAssertEqual(removed, [])
-
         await index.replaceAll(with: [chat("b"), chat("a")])
         await index.removeAll()
-        removed = await sink.removed
-        XCTAssertEqual(removed, [["a", "b"]], "sorted, so the call is the same every run")
+        let cleared = await sink.clearedAll
+        XCTAssertEqual(cleared, 2, "once for the first list, once for removeAll")
         let held = await index.indexedConversationIDs()
         XCTAssertEqual(held, [])
     }
@@ -102,6 +109,7 @@ final class SpotlightChatIndexTests: XCTestCase {
 private actor RecordingSpotlightSink: SpotlightChatIndexing {
     private(set) var indexed: [[SpotlightChat]] = []
     private(set) var removed: [[String]] = []
+    private(set) var clearedAll = 0
 
     func index(_ chats: [SpotlightChat]) async {
         indexed.append(chats)
@@ -109,5 +117,9 @@ private actor RecordingSpotlightSink: SpotlightChatIndexing {
 
     func remove(conversationIDs: [String]) async {
         removed.append(conversationIDs)
+    }
+
+    func removeAllChats() async {
+        clearedAll += 1
     }
 }
