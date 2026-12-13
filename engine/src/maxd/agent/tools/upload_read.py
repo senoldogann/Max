@@ -5,7 +5,9 @@ The tool names files; this adapter resolves them on disk, judges them with
 inode, under one cap on the total, handing the browser buffers, never
 paths, so a swap of the path after the checks cannot change what the page
 gets. The on-disk spelling of a path comes from the disk itself on macOS,
-where names are case-insensitive.
+where names are case-insensitive. A file with any hard link besides the one
+it is uploaded by is refused, both when the plan is made and on the open
+descriptor before any bytes are read (task 395).
 
 No file I/O of an upload path runs on the event loop: resolving, stating,
 re-spelling and reading all run on one dedicated single-worker executor

@@ -112,6 +112,32 @@ def test_read_checks_the_open_files_link_count_before_opening_a_buffer(
     assert exc.value.errno == errno.EBADF
 
 
+def test_a_real_hard_link_in_an_allowed_folder_is_refused_at_the_plan(tmp_path: Path) -> None:
+    """Task 395: a second name in the same allowed folder is a second link,
+    so the plan refuses the file rather than judge it by its visible path."""
+    root = tmp_path.resolve()
+    data_dir = root / "data"
+    downloads = data_dir / "downloads"
+    downloads.mkdir(parents=True)
+    file = root / "notes.txt"
+    file.write_bytes(b"fixture")
+    os.link(file, root / "alias.txt")
+    adapter = UploadFiles.on_this_mac(root, data_dir)
+    plan = asyncio.run(adapter.plan([str(file)], downloads))
+    assert isinstance(plan, str)
+    assert "exactly one hard link" in plan
+
+
+def test_a_real_hard_link_is_refused_at_the_read(tmp_path: Path) -> None:
+    """Task 395: the open file's own link count catches a link made after the plan."""
+    file = tmp_path / "notes.txt"
+    file.write_bytes(b"fixture")
+    planned = _named(file)
+    os.link(file, tmp_path / "alias.txt")
+    refused = read_upload(planned, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    assert isinstance(refused, str) and "exactly one hard link" in refused
+
+
 def test_a_file_over_the_cap_is_refused_naming_the_limit(tmp_path: Path) -> None:
     file = tmp_path / "big.bin"
     file.write_bytes(b"x" * 20)
