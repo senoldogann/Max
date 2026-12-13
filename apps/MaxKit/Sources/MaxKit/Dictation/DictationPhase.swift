@@ -12,19 +12,19 @@ public enum DictationState: Equatable, Sendable {
     case finishing
 }
 
-/// The one dictation a `Dictation` runs, from the first tap to the final text. The id
-/// names that dictation, so work begun for it never acts on a later one.
+/// The one dictation a `Dictation` runs, from the first tap to the final text. Only the
+/// recording carries its capture; the other phases need nothing more, since a start runs
+/// only from idle and a stop only from recording.
 enum DictationPhase {
     case idle
-    case starting(UUID)
-    case downloading(UUID)
+    case starting
+    case downloading
     case recording(DictationCapture)
-    case finishing(UUID)
+    case finishing
 }
 
 /// A running capture and the task that folds its pieces into the transcript.
 struct DictationCapture {
-    let id: UUID
     let session: any DictationCaptureSession
     let resultsTask: Task<Void, Never>
 }
@@ -37,22 +37,5 @@ func dictationState(of phase: DictationPhase) -> DictationState {
     case .downloading: .downloading
     case .recording: .recording
     case .finishing: .finishing
-    }
-}
-
-/// The dictation a start is still running for: the id while starting or downloading.
-func startingDictationID(of phase: DictationPhase) -> UUID? {
-    switch phase {
-    case .starting(let id), .downloading(let id): id
-    case .idle, .recording, .finishing: nil
-    }
-}
-
-/// The dictation whose capture is live: the id while recording or finishing.
-func capturingDictationID(of phase: DictationPhase) -> UUID? {
-    switch phase {
-    case .recording(let capture): capture.id
-    case .finishing(let id): id
-    case .idle, .starting, .downloading: nil
     }
 }

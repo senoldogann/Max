@@ -48,8 +48,9 @@ public struct Composer: View {
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
     ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
-    ///   - dictation: Where dictation stands. While it records or finishes, the field is
-    ///     uneditable and the mic control stops it instead of starting it.
+    ///   - dictation: Where dictation stands. While it records, the mic control stops it;
+    ///     while it starts, downloads or finishes, the mic takes no tap. The field is
+    ///     uneditable while it records or finishes.
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
     public init(

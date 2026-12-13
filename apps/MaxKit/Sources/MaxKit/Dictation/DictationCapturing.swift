@@ -29,6 +29,7 @@ protocol DictationCaptureSession: AnyObject {
     var pieces: AsyncThrowingStream<DictationPiece, any Error> { get }
     /// Stops the microphone and finalizes the recognizer, so the last pieces arrive.
     func finish() async throws
-    /// Stops the microphone and drops the recognition.
+    /// Stops the microphone, drops the recognition and ends `pieces` at once. `Dictation`
+    /// calls it when `finish()` throws, so a failed finish cannot leave the stream open.
     func cancel()
 }

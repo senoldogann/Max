@@ -18,12 +18,11 @@ final class DictationPhaseTests: XCTestCase {
         await signal(capturing.firstMicrophoneRequest)
 
         await session.toggleDictation()
-        capturing.answerFirstMicrophoneRequest()
+        capturing.answerFirstMicrophoneRequest(granted: true)
         await firstTap.value
 
         XCTAssertEqual(capturing.microphoneRequests, 1)
         XCTAssertEqual(capturing.captures.count, 1)
-        XCTAssertEqual(capturing.captures.first?.cancelCount, 0)
         XCTAssertEqual(session.dictation.state, .recording)
         XCTAssertNil(session.dictationError)
     }
@@ -36,7 +35,7 @@ final class DictationPhaseTests: XCTestCase {
         session.setDraft("note:")
         let tapToStart = Task { await session.toggleDictation() }
         await signal(capturing.firstMicrophoneRequest)
-        capturing.answerFirstMicrophoneRequest()
+        capturing.answerFirstMicrophoneRequest(granted: true)
         await tapToStart.value
         let capture = try XCTUnwrap(capturing.captures.first)
         capture.recognize(DictationPiece(text: "buy milk", isFinal: true))
@@ -63,13 +62,57 @@ final class DictationPhaseTests: XCTestCase {
 
         let tapToStart = Task { await session.toggleDictation() }
         await signal(capturing.firstMicrophoneRequest)
-        capturing.answerFirstMicrophoneRequest()
+        capturing.answerFirstMicrophoneRequest(granted: true)
         await tapToStart.value
         XCTAssertEqual(session.avatarState, .voiceLive)
 
         capturing.captures.first?.endFirstFinish()
         await session.toggleDictation()
         XCTAssertEqual(session.avatarState, .idle)
+    }
+
+    /// A start that fails after it claimed the phase gives the phase back, so a denied
+    /// microphone leaves the mic usable: the next tap asks for the microphone again.
+    func testDeniedMicrophoneLeavesDictationIdle() async {
+        let capturing = FakeDictationCapturing()
+        let session = makeSession(capturing: capturing)
+        let firstTap = Task { await session.toggleDictation() }
+        await signal(capturing.firstMicrophoneRequest)
+        capturing.answerFirstMicrophoneRequest(granted: false)
+        await firstTap.value
+
+        XCTAssertEqual(session.dictation.state, .idle)
+        XCTAssertEqual(session.dictationError, .microphoneDenied)
+        await session.toggleDictation()
+        XCTAssertEqual(capturing.microphoneRequests, 2)
+    }
+
+    /// A finish that throws cancels the capture, so its pieces end even when the
+    /// recognizer would never end them: the phase returns to idle, the failure shows, and
+    /// the draft keeps the text finalized before it.
+    func testFailedFinishCancelsTheCaptureAndReturnsToIdle() async throws {
+        let capturing = FakeDictationCapturing()
+        let session = makeSession(capturing: capturing)
+        session.setDraft("note:")
+        let tapToStart = Task { await session.toggleDictation() }
+        await signal(capturing.firstMicrophoneRequest)
+        capturing.answerFirstMicrophoneRequest(granted: true)
+        await tapToStart.value
+        let capture = try XCTUnwrap(capturing.captures.first)
+        capture.recognize(DictationPiece(text: "buy milk", isFinal: true))
+        capture.failFinish(with: FakeFinishError())
+
+        let tapToStop = Task { await session.toggleDictation() }
+        await signal(capture.finishFailed)
+        XCTAssertEqual(capture.cancelCount, 1)
+        // Ends the pieces when the cancel above did not, so a regression fails here
+        // instead of hanging in the stop.
+        capture.endPieces()
+        await tapToStop.value
+
+        XCTAssertEqual(session.dictation.state, .idle)
+        XCTAssertEqual(session.dictationError, .stopFailed(FakeFinishError().localizedDescription))
+        XCTAssertEqual(session.draft, "note: buy milk")
     }
 
     /// Waits for the fake's next signal.
@@ -109,8 +152,8 @@ private final class FakeDictationCapturing: DictationCapturing {
         (firstMicrophoneRequest, firstMicrophoneRequestContinuation) = AsyncStream.makeStream(of: Void.self)
     }
 
-    func answerFirstMicrophoneRequest() {
-        heldAnswer?.resume(returning: true)
+    func answerFirstMicrophoneRequest(granted: Bool) {
+        heldAnswer?.resume(returning: granted)
         heldAnswer = nil
     }
 
@@ -134,8 +177,8 @@ private final class FakeDictationCapturing: DictationCapturing {
     }
 }
 
-/// Holds the first finish until the test ends it; later finishes end at once. Every
-/// finish and cancel is counted.
+/// Holds the first finish until the test ends it; later finishes end at once. A finish
+/// set to fail throws at once and leaves the pieces open. Every finish and cancel is counted.
 @MainActor
 private final class FakeCaptureSession: DictationCaptureSession {
     let pieces: AsyncThrowingStream<DictationPiece, any Error>
@@ -147,10 +190,24 @@ private final class FakeCaptureSession: DictationCaptureSession {
     private let firstFinishContinuation: AsyncStream<Void>.Continuation
     private var heldFinish: CheckedContinuation<Void, Never>?
     private var firstFinishEnded = false
+    /// Yields once a finish set to fail is about to throw.
+    let finishFailed: AsyncStream<Void>
+    private let finishFailedContinuation: AsyncStream<Void>.Continuation
+    private var finishFailure: FakeFinishError?
 
     init() {
         (pieces, piecesContinuation) = AsyncThrowingStream.makeStream(of: DictationPiece.self)
         (firstFinish, firstFinishContinuation) = AsyncStream.makeStream(of: Void.self)
+        (finishFailed, finishFailedContinuation) = AsyncStream.makeStream(of: Void.self)
+    }
+
+    /// Makes every later finish throw `error` without ending the pieces.
+    func failFinish(with error: FakeFinishError) {
+        finishFailure = error
+    }
+
+    func endPieces() {
+        piecesContinuation.finish()
     }
 
     func recognize(_ piece: DictationPiece) {
@@ -166,6 +223,10 @@ private final class FakeCaptureSession: DictationCaptureSession {
 
     func finish() async throws {
         finishCount += 1
+        if let finishFailure {
+            finishFailedContinuation.yield()
+            throw finishFailure
+        }
         if finishCount == 1, !firstFinishEnded {
             await withCheckedContinuation { continuation in
                 heldFinish = continuation
@@ -179,6 +240,11 @@ private final class FakeCaptureSession: DictationCaptureSession {
         cancelCount += 1
         piecesContinuation.finish()
     }
+}
+
+/// The failure a fake finish throws.
+private struct FakeFinishError: Error, LocalizedError {
+    var errorDescription: String? { "the recognizer could not finalize" }
 }
 
 /// Speaks nothing: these tests send nothing.

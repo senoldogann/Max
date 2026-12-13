@@ -51,6 +51,7 @@ final class SpeechDictationCaptureSession: DictationCaptureSession {
     private let analyzer: SpeechAnalyzer
     private let analysisTask: Task<CMTime?, any Error>
     private let resultsTask: Task<Void, Never>
+    private let piecesContinuation: AsyncThrowingStream<DictationPiece, any Error>.Continuation
 
     init(
         feed: DictationAudioFeed,
@@ -60,6 +61,7 @@ final class SpeechDictationCaptureSession: DictationCaptureSession {
     ) {
         let (pieces, continuation) = AsyncThrowingStream.makeStream(of: DictationPiece.self)
         self.pieces = pieces
+        piecesContinuation = continuation
         self.feed = feed
         self.analyzer = analyzer
         resultsTask = Task {
@@ -88,9 +90,12 @@ final class SpeechDictationCaptureSession: DictationCaptureSession {
         }
     }
 
+    /// Stops the microphone and the analysis, and ends `pieces` here rather than waiting
+    /// for the transcriber's results to notice the cancellation.
     func cancel() {
         analysisTask.cancel()
         resultsTask.cancel()
         feed.stop()
+        piecesContinuation.finish()
     }
 }
