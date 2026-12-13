@@ -71,7 +71,7 @@ public struct ChatScreen: View {
                 onMic: { Task { await session.toggleDictation() } },
                 // A second tap while the stop is in flight is ignored by the session.
                 onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
-                isRecording: session.dictation.state == .recording,
+                dictation: session.dictation.state,
                 focusRequested: session.isComposerFocusRequested,
                 onFocused: { session.composerFocusHandled() }
             )
