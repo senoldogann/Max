@@ -17,6 +17,15 @@ struct IOSRootView: View {
     /// state and sessions below are internal, not private, because the
     /// connection logic lives in `IOSRootView+Connection.swift`.
     @State var reconnectGate = ReconnectGate()
+    /// Whether the first connect, run by the push hooks' `.task`, has not
+    /// ended yet. True from the start: the root always runs it, and a tap
+    /// handed over before that `.task` begins waits for it like a tap
+    /// during it.
+    @State var isFirstConnectRunning = true
+    /// A tap on the update notice waiting for the running connect or
+    /// reconnect to end, to open Approvals then unless the app became
+    /// unavailable. Consumed by `openApprovalsIfTapWaits()`.
+    @State var opensApprovalsAfterAttempt = false
     /// The device token the current session holds, so a reconnect after a
     /// rejection can tell a fresh token from the rejected one.
     @State var currentToken: String?
@@ -89,7 +98,7 @@ struct IOSRootView: View {
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .modifier(IOSPushHooks(
             push: push,
-            onStart: { await connectAndStart() },
+            onStart: { await runFirstConnect() },
             connectedClient: {
                 if case .connected(let client, _) = connection { return client }
                 return nil
@@ -276,15 +285,9 @@ struct IOSRootView: View {
     /// profile sheet on Approvals, a finished run the Feed tab, a blocked
     /// or failed run the profile sheet on Activity, and a schedule that
     /// switched itself off the profile sheet on Schedules. A notice
-    /// that a 426 refused the owner's answer never forces the
-    /// update-needed state (task 390 round 2): a warm tap runs the same
-    /// reconnect and version gate "Try again" uses, so the update
-    /// screen shows only when it is still true, and then Approvals
-    /// opens; on a cold launch the gate has already run, so the tap
-    /// opens Approvals directly.
-    private func openPushedDestination(
-        _ destination: PushDestination, coldLaunch: Bool
-    ) {
+    /// that a 426 refused the owner's answer opens Approvals through the
+    /// version gate, as `handleUpdateNoticeTap()` carries out.
+    private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
         case .approvals:
@@ -300,25 +303,10 @@ struct IOSRootView: View {
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
-        case .approvalsAfterReconnect:
+        case .approvalsAfterVersionGate:
             isSettingsPresented = false
-            if coldLaunch {
-                openApprovalsUnlessUnavailable()
-            } else {
-                Task {
-                    await reconnect(trigger: .engineBack)
-                    openApprovalsUnlessUnavailable()
-                }
-            }
+            handleUpdateNoticeTap()
         }
-    }
-
-    /// Opens Approvals, unless the connection is unavailable: its
-    /// screen (the update-needed one included) is what the owner
-    /// must see, and a sheet would only cover it.
-    private func openApprovalsUnlessUnavailable() {
-        if case .unavailable = connection { return }
-        profileSheetSegment = .approvals
     }
 
     /// Opens one conversation in the Chat tab, from a feed row.

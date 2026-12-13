@@ -11,11 +11,10 @@ struct IOSPushHooks: ViewModifier {
     /// The paired client once `onStart` has run. Read here, not passed in,
     /// because connecting can change the connection after the body is built.
     let connectedClient: () -> MaxClient?
-    /// Opens the screen the tap asked for. The flag is whether this is
-    /// the cold-launch tap taken after `onStart`: its version gate has
-    /// already run, so a 426 notice opens Approvals directly instead
-    /// of reconnecting again (task 390 round 2).
-    let onDestination: (PushDestination, Bool) -> Void
+    /// Opens the screen the tap asked for. The root decides from its own
+    /// state whether a connect is still running, so a tap is handed over
+    /// the same way whenever it comes.
+    let onDestination: (PushDestination) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -27,15 +26,16 @@ struct IOSPushHooks: ViewModifier {
                         isPaired: (try? PairedDeviceStore.load()) != nil
                     )
                 }
-                open(coldLaunch: true)
             }
-            .onChange(of: push.navigationCount) { _, _ in open(coldLaunch: false) }
+            .onChange(of: push.navigationCount, initial: true) { _, _ in open() }
     }
 
-    /// Takes the tap that is waiting, if any. A tap that arrives before this
-    /// runs stays queued in the registrar, so a cold launch still lands on it.
-    private func open(coldLaunch: Bool) {
+    /// Takes the tap that is waiting, if any: the one place a tap is handed
+    /// over. A tap that arrives before the view appears stays queued in the
+    /// registrar, and `initial: true` takes it when the view appears, so a
+    /// cold launch still lands on it.
+    private func open() {
         guard let destination = push.consumeDestination() else { return }
-        onDestination(destination, coldLaunch)
+        onDestination(destination)
     }
 }

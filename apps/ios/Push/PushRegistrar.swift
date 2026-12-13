@@ -215,7 +215,7 @@ final class PushRegistrar: NSObject {
     /// notice `approvalDecisionFailureNotice(for:)` decides — a 426 names
     /// the side to update, the rest say the answer could not be sent —
     /// never only a log line, and never a blind retry against a possibly
-    /// decided approval (task 390). An allow from a device with a proof
+    /// decided approval. An allow from a device with a proof
     /// key asks for Face ID when maxd answers 403 `needs_device_proof`; a
     /// deny never does. A failed or cancelled proof, or a 403
     /// `needs_device_key` (this phone has no key while another device has
@@ -298,10 +298,9 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         completionHandler([.banner, .list, .sound])
     }
 
-    /// The async form, awaited by iOS (task 390 round 2): a Deny from
-    /// the lock screen used to run in a detached Task after the
-    /// completion handler, so iOS could suspend the app before the
-    /// POST or the failure notice. The decision is awaited here.
+    /// The async form, awaited by iOS: a Deny from the lock screen is
+    /// sent, and its failure notice posted, before iOS may suspend the
+    /// app.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse

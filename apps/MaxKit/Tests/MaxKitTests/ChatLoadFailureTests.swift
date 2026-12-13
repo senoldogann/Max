@@ -37,9 +37,8 @@ final class ChatLoadFailureTests: XCTestCase {
         XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 401, body: "")), .unauthorized)
     }
 
-    /// Task 390 round 2: the side the 426 body names travels with the
-    /// failure, for both shapes, instead of the app side being
-    /// hardcoded where the reload applies it.
+    /// The side the 426 body names travels with the failure, for both
+    /// error shapes.
     func testAnotherAPIVersionNeedsAnUpdate() {
         let oldEngine =
             #"{"detail":{"code":"api_version_mismatch","error":"x","api_version":2}}"#

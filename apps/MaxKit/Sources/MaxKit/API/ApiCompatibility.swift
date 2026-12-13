@@ -84,9 +84,10 @@ public func compatibility(server: VersionOut, client: ClientVersion) -> Compatib
 /// this app updates, an older engine means Max on the Mac updates. A body
 /// without a readable version, or one naming this build's own version,
 /// falls back to this app: the engine refused this build, and its own
-/// sentence defaults the same way when it cannot tell the sides apart
-/// (task 390, found by the task 365 design review). The fallback is
-/// never silent: it logs one warning with the body (task 390 round 2).
+/// sentence defaults the same way when it cannot tell the sides apart.
+/// The fallback is never silent: it logs one warning with the first
+/// `loggedBodyLimit` characters of the body, since a 426 from a proxy can
+/// be a whole page.
 public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide {
     struct Envelope: Decodable {
         struct Detail: Decodable {
@@ -100,7 +101,7 @@ public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide 
     }
     guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(body.utf8)) else {
         apiCompatibilityLogger.warning(
-            "426 body has no readable api_version, naming this app: \(body, privacy: .public)"
+            "426 body has no readable api_version, naming this app: \(loggedBody(body), privacy: .public)"
         )
         return .app
     }
@@ -109,10 +110,19 @@ public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide 
     }
     if envelope.detail.apiVersion == client.apiVersion {
         apiCompatibilityLogger.warning(
-            "426 body names this build's own api_version, naming this app: \(body, privacy: .public)"
+            "426 body names this build's own api_version, naming this app: \(loggedBody(body), privacy: .public)"
         )
     }
     return .app
+}
+
+/// How many characters of a 426 body the fallback warning logs.
+let loggedBodyLimit = 512
+
+/// The part of a 426 body the fallback warning logs: its first
+/// `loggedBodyLimit` characters.
+func loggedBody(_ body: String) -> String {
+    String(body.prefix(loggedBodyLimit))
 }
 
 /// The sentence for an update-needed state, naming the side to update:

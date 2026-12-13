@@ -50,9 +50,9 @@ public enum PushKind: Equatable, Sendable {
     /// The owner's notification answer could not be sent; tapping opens
     /// Approvals, where the approval still waits.
     case approvalDecisionFailed(id: String)
-    /// A 426 refused the owner's notification answer; tapping reconnects
-    /// through the version gate and opens Approvals, so the update
-    /// screen shows only when it is still true (task 390 round 2).
+    /// A 426 refused the owner's notification answer; tapping opens
+    /// Approvals through the version gate, so the update screen shows
+    /// only when it is still true.
     case approvalDecisionUpdateNeeded(id: String, side: UpdateSide)
 }
 
@@ -113,13 +113,12 @@ public enum PushDestination: Equatable, Sendable {
     case activity
     /// The profile sheet on its Schedules segment.
     case schedules
-    /// Approvals, after the same reconnect and version gate "Try again"
-    /// uses: a tap on the notice that a 426 refused the owner's answer
+    /// Approvals, through the version gate as `updateNoticeTapAction`
+    /// decides: a tap on the notice that a 426 refused the owner's answer
     /// must not force the update-needed state, because an old notice
     /// tapped after the owner updated would drop every session on a
-    /// phone and Mac that match (task 390 round 2). On a cold launch
-    /// the gate has already run, so the tap opens Approvals directly.
-    case approvalsAfterReconnect
+    /// phone and Mac that match.
+    case approvalsAfterVersionGate
 }
 
 /// The destination a tapped notification of this kind opens.
@@ -134,6 +133,6 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
     case .scheduleDisabled:
         return .schedules
     case .approvalDecisionUpdateNeeded:
-        return .approvalsAfterReconnect
+        return .approvalsAfterVersionGate
     }
 }

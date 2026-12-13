@@ -13,8 +13,7 @@ enum ChatLoadFailure: Equatable, Sendable {
     /// maxd answered 401: this device's token is no longer accepted.
     case unauthorized
     /// maxd answered 426: it speaks another API version, and the side
-    /// the 426 body names must update (task 390 round 2: the body used
-    /// to be dropped here and the app side hardcoded downstream).
+    /// the 426 body names must update.
     case updateNeeded(UpdateSide)
     /// Any other answer, any other 404 included (a route an older engine
     /// does not have, or a proxy's), or an answer that does not decode.

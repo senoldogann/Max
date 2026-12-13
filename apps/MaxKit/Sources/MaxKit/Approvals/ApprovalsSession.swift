@@ -76,14 +76,19 @@ public final class ApprovalsSession {
         }
     }
 
+    /// How many pending approvals one load asks for.
+    private static let pendingPageLimit = 30
+
     private func fetch() async throws {
-        async let pendingRows = client.listApprovals(status: .pending, limit: 30)
+        async let pendingRows = client.listApprovals(
+            status: .pending, limit: Self.pendingPageLimit
+        )
         async let allowedRows = client.listApprovals(status: .allowed, limit: 30)
         async let deniedRows = client.listApprovals(status: .denied, limit: 30)
         async let expiredRows = client.listApprovals(status: .expired, limit: 30)
         pending = try await pendingRows
         await removeStaleApprovalDecisionFailureNotices(
-            pendingApprovalIDs: pending.map(\.id)
+            pendingApprovalIDs: pending.map(\.id), pendingLimit: Self.pendingPageLimit
         )
         history = mergedApprovalHistory([
             try await allowedRows,

@@ -5,14 +5,14 @@ import Foundation
 
 /// The local notification an answer tapped on an approval notification
 /// earns when sending it fails, decided here as a pure function of the
-/// error so the app adapter only posts what this returns (task 390,
-/// found by the task 365 design review: the failure used to reach only
-/// a log line, and the run kept waiting until the card expired).
+/// error so the app adapter only posts what this returns. Without it the
+/// owner would see nothing while the run kept waiting until the card
+/// expired.
 public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
     /// A 426 refused the answer: one side speaks another API version.
     /// The body is the same update-needed sentence the screens show,
-    /// naming the side to update, and tapping reconnects through the
-    /// version gate and opens Approvals (task 390 round 2).
+    /// naming the side to update, and tapping opens Approvals through
+    /// the version gate (`updateNoticeTapAction`).
     case updateNeeded(side: UpdateSide)
     /// The answer could not be sent for any other reason. Tapping opens
     /// Approvals, where the approval still waits for the owner.
@@ -117,11 +117,13 @@ public func approvalDecisionFailureNoticeIdentifier(approvalID: String) -> Strin
 /// Which delivered notices to take down when the Approvals list loads:
 /// the failed-answer notices of approvals that are no longer pending.
 /// Other notifications are never named, and a still-pending approval
-/// keeps its notice. Pure, so the rule is tested without a
-/// notification center (task 390 round 2).
+/// keeps its notice. A pending page as long as its limit may have left
+/// pending approvals out, so it names nothing: the list is not known to
+/// be complete. Pure, so the rule is tested without a notification center.
 public func staleApprovalDecisionNoticeIdentifiers(
-    pendingApprovalIDs: [String], deliveredIdentifiers: [String]
+    pendingApprovalIDs: [String], pendingLimit: Int, deliveredIdentifiers: [String]
 ) -> [String] {
+    guard pendingApprovalIDs.count < pendingLimit else { return [] }
     let pending = Set(pendingApprovalIDs.map(approvalDecisionFailureNoticeIdentifier))
     return deliveredIdentifiers.filter {
         $0.hasPrefix("approval-decision-failed-") && !pending.contains($0)
@@ -130,7 +132,7 @@ public func staleApprovalDecisionNoticeIdentifiers(
 
 /// Takes one approval's failed-answer notice down: the approval was
 /// decided successfully, from any path, so the notice saying the
-/// answer could not be sent is no longer true (task 390 round 2).
+/// answer could not be sent is no longer true.
 /// The notice is an iOS local notification; on the Mac there is none
 /// to take down.
 public func removeApprovalDecisionFailureNotice(approvalID: String) {
@@ -143,17 +145,19 @@ public func removeApprovalDecisionFailureNotice(approvalID: String) {
 }
 
 /// Takes down the failed-answer notices of approvals that are no
-/// longer pending, when the Approvals list loads (task 390 round 2):
-/// an approval decided on another device, or one that timed out,
-/// leaves no notice behind sending the owner to an empty list.
+/// longer pending, when the Approvals list loads: an approval decided on
+/// another device, or one that timed out, leaves no notice behind
+/// sending the owner to an empty list. `pendingLimit` is the limit the
+/// pending page was asked with.
 public func removeStaleApprovalDecisionFailureNotices(
-    pendingApprovalIDs: [String]
+    pendingApprovalIDs: [String], pendingLimit: Int
 ) async {
     #if os(iOS)
         let center = UNUserNotificationCenter.current()
         let delivered = await center.deliveredNotifications()
         let stale = staleApprovalDecisionNoticeIdentifiers(
             pendingApprovalIDs: pendingApprovalIDs,
+            pendingLimit: pendingLimit,
             deliveredIdentifiers: delivered.map(\.request.identifier)
         )
         if !stale.isEmpty {

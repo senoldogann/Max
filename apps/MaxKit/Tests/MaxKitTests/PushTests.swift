@@ -113,11 +113,10 @@ extension PushTests {
 
 extension PushTests {
 
-    // MARK: - Failed notification answers (task 390)
+    // MARK: - Failed notification answers
 
-    /// Found by the task 365 design review: an answer from a
-    /// notification on an outdated app got a 426 and only a log line,
-    /// so the owner saw nothing while the run kept waiting. The notice
+    /// An answer from a notification that a 426 refuses earns a
+    /// notice, so the owner sees it while the run waits. The notice
     /// names the side the 426 body names, in the update sentence the
     /// screens show.
     func testA426AnswerEarnsAnUpdateNoticeNamingTheSide() {
@@ -227,7 +226,7 @@ extension PushTests {
 
 extension PushTests {
 
-    // MARK: - Tap destinations (task 390 round 2)
+    // MARK: - Tap destinations
 
     /// A tap never forces the update-needed state: the 426 notice
     /// reconnects through the version gate and opens Approvals, so an
@@ -245,11 +244,11 @@ extension PushTests {
         XCTAssertEqual(pushDestination(for: .scheduleDisabled), .schedules)
         XCTAssertEqual(
             pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .app)),
-            .approvalsAfterReconnect
+            .approvalsAfterVersionGate
         )
         XCTAssertEqual(
             pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .mac)),
-            .approvalsAfterReconnect
+            .approvalsAfterVersionGate
         )
     }
 
@@ -266,6 +265,7 @@ extension PushTests {
         XCTAssertEqual(
             staleApprovalDecisionNoticeIdentifiers(
                 pendingApprovalIDs: ["still-pending"],
+                pendingLimit: 30,
                 deliveredIdentifiers: delivered
             ),
             [
@@ -278,9 +278,35 @@ extension PushTests {
         XCTAssertEqual(
             staleApprovalDecisionNoticeIdentifiers(
                 pendingApprovalIDs: [],
+                pendingLimit: 30,
                 deliveredIdentifiers: ["some-other-notification"]
             ),
             []
+        )
+    }
+
+    /// A pending page as long as its limit may have left pending
+    /// approvals out, so it takes no notice down; one row fewer is
+    /// known to be complete and does.
+    func testAFullPendingPageTakesNoNoticeDown() {
+        let delivered = [
+            approvalDecisionFailureNoticeIdentifier(approvalID: "beyond-the-page")
+        ]
+        XCTAssertEqual(
+            staleApprovalDecisionNoticeIdentifiers(
+                pendingApprovalIDs: ["a", "b", "c"],
+                pendingLimit: 3,
+                deliveredIdentifiers: delivered
+            ),
+            []
+        )
+        XCTAssertEqual(
+            staleApprovalDecisionNoticeIdentifiers(
+                pendingApprovalIDs: ["a", "b"],
+                pendingLimit: 3,
+                deliveredIdentifiers: delivered
+            ),
+            delivered
         )
     }
 }
