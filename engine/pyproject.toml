@@ -58,6 +58,10 @@ include = [
     "tests",
     # The upgrade smoke's seed scripts (task 364): standard library only,
     # run under the installed engine's Python against the old build too.
+    "scripts/capture_decode_fixtures.py",
+    "scripts/decode_fixture_engine.py",
+    "scripts/decode_fixture_synth.py",
+    "scripts/decode_fixture_table.py",
     "scripts/seed_upgrade_data.py",
     "scripts/upgrade_checks.py",
     "scripts/upgrade_client.py",

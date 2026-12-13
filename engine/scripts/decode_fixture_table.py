@@ -1,0 +1,245 @@
+"""The decode-fixture route and enum table.
+
+One row per route MaxKit calls, derived from the ``perform`` call
+sites in the MaxClient sources. The table is explicit on purpose:
+``engine/tests/unit/test_decode_fixture_table.py`` extracts the
+routes MaxKit calls and every response enum in ``engine/openapi.json``
+and fails when either has no row here, so a new route or a new enum
+value cannot ship without a fixture that carries it.
+
+``swift_type`` names the type the decode test decodes the fixture as;
+it is the type MaxClient's own call returns. ``void`` routes answer
+with no body to decode, so their fixture records the status only.
+The run-event stream is ``sse``: its fixture is the raw event stream.
+
+Enum slots name a base fixture and the field inside it, in the same
+shape the open-response-fields list uses. Every value of every slot
+must appear in some fixture: live when the seeded engine produces
+it, otherwise in a synthesised variant of the base fixture, marked
+synthesised in the manifest. Rare values the seed cannot drive (a
+memory recall, a skipped late schedule, a chat timeout) are covered
+that way rather than by driving a real run for each one.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Route:
+    name: str
+    method: str
+    template: str
+    swift_type: str
+    kind: str
+
+
+def _route(name: str, method: str, template: str, swift_type: str, kind: str) -> Route:
+    return Route(name, method, template, swift_type, kind)
+
+
+ROUTES: tuple[Route, ...] = (
+    _route("health", "GET", "/v1/health", "HealthOut", "json"),
+    _route("version", "GET", "/v1/version", "VersionOut", "json"),
+    _route("permissions", "GET", "/v1/permissions", "Permissions", "json"),
+    _route("conversations-create", "POST", "/v1/conversations", "ConversationOut", "json"),
+    _route("conversations", "GET", "/v1/conversations", "[ConversationOut]", "json"),
+    _route(
+        "conversation-rename", "PATCH", "/v1/conversations/{conversation_id}",
+        "ConversationOut", "json",
+    ),
+    _route(
+        "conversation-approval-mode", "PATCH", "/v1/conversations/{conversation_id}",
+        "ConversationOut", "json",
+    ),
+    _route("conversation-delete", "DELETE", "/v1/conversations/{conversation_id}", "Void", "void"),
+    _route("conversation", "GET", "/v1/conversations/{conversation_id}", "ConversationOut", "json"),
+    _route(
+        "messages", "GET", "/v1/conversations/{conversation_id}/messages",
+        "[MessageOut]", "json",
+    ),
+    _route(
+        "message-send", "POST", "/v1/conversations/{conversation_id}/messages",
+        "CreatedRun", "json",
+    ),
+    _route(
+        "message-send-queued", "PUT", "/v1/conversations/{conversation_id}/messages/{message_id}",
+        "CreatedRun", "json",
+    ),
+    _route("approvals", "GET", "/v1/approvals", "[Approval]", "json"),
+    _route("approval-decision", "POST", "/v1/approvals/{approval_id}/decision", "Approval", "json"),
+    _route("goals", "GET", "/v1/goals", "[Goal]", "json"),
+    _route("goal-create", "POST", "/v1/goals", "Goal", "json"),
+    _route("goal-update", "PATCH", "/v1/goals/{goal_id}", "Goal", "json"),
+    _route("goal-delete", "DELETE", "/v1/goals/{goal_id}", "Void", "void"),
+    _route("schedules", "GET", "/v1/schedules", "[Schedule]", "json"),
+    _route("schedule-create", "POST", "/v1/schedules", "Schedule", "json"),
+    _route("schedule-update", "PATCH", "/v1/schedules/{schedule_id}", "Schedule", "json"),
+    _route("schedule-approval-mode", "PATCH", "/v1/schedules/{schedule_id}", "Schedule", "json"),
+    _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
+    _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
+    _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
+    _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
+    _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
+    _route("idea-dismiss", "POST", "/v1/ideas/{idea_id}/dismiss", "Void", "void"),
+    _route("memory", "GET", "/v1/memory/{file}", "MemoryDocument", "json"),
+    _route("memory-write", "PUT", "/v1/memory/{file}", "MemoryDocument", "json"),
+    _route("runs-active", "GET", "/v1/runs/active", "[ActiveRun]", "json"),
+    _route("run-stop", "POST", "/v1/runs/{run_id}/stop", "Void", "void"),
+    _route("runs-stop", "POST", "/v1/runs/stop", "StoppedRuns", "json"),
+    _route("run-events", "GET", "/v1/runs/{run_id}/events", "RunEvent", "sse"),
+    _route("policy", "GET", "/v1/policy", "PermissionPolicy", "json"),
+    _route(
+        "policy-category", "PATCH", "/v1/policy/categories/{category_id}",
+        "PermissionPolicy", "json",
+    ),
+    _route("policy-challenge", "POST", "/v1/policy/challenges", "PolicyChallenge", "json"),
+    _route("proof-key", "PUT", "/v1/devices/self/proof-key", "Void", "void"),
+    _route("pairing-create", "POST", "/v1/pairing", "PairingCode", "json"),
+    _route("pairing-pending", "GET", "/v1/pairing/pending", "[PendingDevice]", "json"),
+    _route("pairing-decision", "POST", "/v1/pairing/pending/{device_id}/decision", "Void", "void"),
+    _route("devices", "GET", "/v1/devices", "[Device]", "json"),
+    _route("device-revoke", "DELETE", "/v1/devices/{device_id}", "Void", "void"),
+    _route("device-rename", "PATCH", "/v1/devices/{device_id}", "Void", "void"),
+    _route("push-token", "PUT", "/v1/devices/me/push-token", "Void", "void"),
+    _route("report", "PUT", "/v1/reports/{id}", "Void", "void"),
+)
+
+#: Routes in the schema MaxKit does not call. Each needs its reason;
+#: a route MaxKit starts calling must move into ROUTES, and the
+#: table test fails until it does.
+NOT_CALLED: dict[tuple[str, str], str] = {
+    ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
+    ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
+    ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
+    ("GET", "/v1/settings"): "settings are read by the Mac app, not MaxKit",
+    ("PUT", "/v1/settings"): "settings are written by the Mac app, not MaxKit",
+    ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
+    ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
+}
+
+
+@dataclass(frozen=True)
+class EnumSlot:
+    fixture: str
+    field: str
+    values: tuple[str, ...]
+
+
+def _slot(fixture: str, field: str, values: tuple[str, ...]) -> EnumSlot:
+    return EnumSlot(fixture, field, values)
+
+
+_CATEGORIES = (
+    "web_browsing", "desktop_control", "memory", "payment",
+    "send", "delete", "system_settings",
+)
+_DETAIL_KINDS = (
+    "owner_stopped", "engine_restarted", "schedule_provider_mismatch",
+    "desktop_locked", "display_asleep", "allow_accessibility",
+    "allow_screen_recording", "quota", "timed_out_chat",
+    "timed_out_scheduled", "timed_out_tidy", "timed_out_text_job",
+)
+_ERROR_CODES = (
+    "auth", "entitlement", "quota", "reset", "transient", "malformed",
+    "unavailable", "interrupted", "timed_out", "too_late",
+)
+_PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
+_RUN_STATES = ("queued", "running", "done", "error")
+_TEXT_KINDS = ("ideas_prompt", "ideas_ready", "memory_tidy_prompt")
+
+ENUM_SLOTS: tuple[EnumSlot, ...] = (
+    _slot("activity", "[].kind", ("chat", "scheduled", "interrupted", "failed")),
+    _slot("activity", "[].title_kind", ("prompt", "scheduled", "chat", "restarted", "memory_tidy")),
+    _slot("activity", "[].icon", ("chat", "clock", "alert")),
+    _slot("activity", "[].state", ("waiting", "running", "finished", "failed", "interrupted")),
+    _slot("activity", "[].engine_title_kind", ("ideas", "memory_tidy")),
+    _slot("activity", "[].actions[]", (
+        "browsed_web", "used_mac", "read_goals", "updated_goals",
+        "read_memory", "updated_memory", "replied",
+    )),
+    _slot("activity", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot("approvals", "[].category", _CATEGORIES),
+    _slot("approvals", "[].categories[]", _CATEGORIES),
+    _slot("approvals", "[].status", ("pending", "allowed", "denied", "expired")),
+    _slot("approvals", "[].icon", (
+        "browser", "desktop", "mail", "github", "memory", "goal",
+        "settings", "generic",
+    )),
+    _slot("approvals", "[].title_key", (
+        "browser_open_site", "browser_read_site", "browser_use_control",
+        "browser_submit_form", "desktop_read_app", "desktop_control_app",
+        "settings_change", "memory_append", "memory_edit", "goal_read",
+        "goal_update", "generic",
+    )),
+    _slot("approvals", "[].decided_credential_kind", ("bearer", "device_proof")),
+    _slot("conversations", "[].origin", ("chat", "scheduled")),
+    _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
+    _slot("conversations", "[].preview_kind", _TEXT_KINDS),
+    _slot("conversations", "[].approval_mode", ("full_auto", "ask_risky")),
+    _slot("messages", "[].run_state", _RUN_STATES),
+    _slot("messages", "[].text_kind", _TEXT_KINDS),
+    _slot("messages", "[].failure.code", _ERROR_CODES),
+    _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
+    _slot("devices", "[].kind", ("local", "paired")),
+    _slot("feed", "[].status", ("done", "failed", "interrupted")),
+    _slot("feed", "[].title_kind", ("prompt", "scheduled")),
+    _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot("goals", "[].status", ("tracking", "active", "done")),
+    _slot("ideas", "[].kind", ("chat", "schedule")),
+    _slot("memory", ".file", ("soul", "memory")),
+    _slot("permissions", ".accessibility", ("granted", "denied")),
+    _slot("permissions", ".screen_recording", ("granted", "denied")),
+    _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
+    _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
+    _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
+    _slot("policy", ".categories[].id", _CATEGORIES),
+    _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),
+    _slot("policy", ".categories[].effective.ask_risky", ("allow", "ask", "block")),
+    _slot("policy", ".categories[].effective.full_auto", ("allow", "ask", "block")),
+    _slot("runs-active", "[].status", ("queued", "running")),
+    _slot("schedules", "[].kind", ("cron", "once")),
+    _slot("schedules", "[].approval_mode", ("full_auto", "ask_risky")),
+    _slot("schedules", "[].provider", _PROVIDERS),
+    _slot("schedules", "[].blocked.provider", _PROVIDERS),
+    _slot("message-send", ".run_state", _RUN_STATES),
+)
+
+#: The run-event stream is not in the schema, so its enum fields are
+#: listed from the event decoder: one synthesised event per value.
+EVENT_SLOTS: tuple[EnumSlot, ...] = (
+    _slot("run-events", "type", (
+        "started", "text_delta", "tool_call", "usage", "done", "error",
+        "approval_requested", "approval_resolved",
+    )),
+    _slot("run-events", "error.code", _ERROR_CODES),
+    _slot("run-events", "error.error_detail.kind", _DETAIL_KINDS),
+    _slot("run-events", "approval_requested.category", _CATEGORIES),
+    _slot("run-events", "approval_resolved.status", ("allowed", "denied", "expired")),
+)
+
+#: One fixture per error code the app formats, and per code-and-detail
+#: pair it words specifically. A meaning change with the same shape
+#: (a timeout code reused for another kind of run) is invisible to
+#: the schema gate; these fixtures pin the words each pair produces.
+RUN_ERROR_CODES: tuple[str, ...] = _ERROR_CODES
+RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
+    ("interrupted", "owner_stopped"),
+    ("interrupted", "engine_restarted"),
+    ("timed_out", "timed_out_chat"),
+    ("timed_out", "timed_out_scheduled"),
+    ("timed_out", "timed_out_tidy"),
+    ("timed_out", "timed_out_text_job"),
+    ("unavailable", "schedule_provider_mismatch"),
+    ("unavailable", "desktop_locked"),
+    ("unavailable", "display_asleep"),
+    ("unavailable", "allow_accessibility"),
+    ("unavailable", "allow_screen_recording"),
+)
+
+#: HTTP error codes the app formats by name: the policy refusal
+#: reasons and the version refusal. Fixtures carry the status and
+#: the engine's error envelope.
+POLICY_ERROR_CODES: tuple[str, ...] = (
+    "stale_revision", "needs_device_proof", "needs_device_key",
+    "unknown_category", "unknown_choice", "precondition_required",
+)

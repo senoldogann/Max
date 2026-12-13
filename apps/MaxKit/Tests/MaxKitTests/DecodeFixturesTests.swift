@@ -1,0 +1,205 @@
+import Foundation
+import MaxKit
+import XCTest
+
+/// Decodes captured engine responses with this build's MaxKit.
+///
+/// The fixtures are captured from a seeded engine by
+/// `engine/scripts/capture_decode_fixtures.py` and named in its
+/// manifest with the type MaxClient decodes each route as. The same
+/// file runs in three pairings: this build against its own engine,
+/// the baseline tag's MaxKit against this engine's fixtures (the
+/// file is copied into a worktree at the tag, so it uses only
+/// MaxKit's public API), and this build against the baseline
+/// engine's fixtures. A value this build reads as a closed enum and
+/// does not know fails the decode, which is the point: the pairing
+/// would break on the owner's devices the same way.
+///
+/// The capture job sets `MAX_DECODE_FIXTURES_DIR` and
+/// `MAX_DECODE_FIXTURES_REQUIRED=1`. Without them the test skips, so
+/// a plain `swift test` needs no captured fixtures; with the
+/// required flag a missing or empty manifest fails instead.
+final class DecodeFixturesTests: XCTestCase {
+
+    private struct Manifest: Decodable {
+        struct Entry: Decodable {
+            let name: String
+            let file: String
+            let route: String
+            let swiftType: String
+            let kind: String
+            let source: String
+            let status: Int
+
+            enum CodingKeys: String, CodingKey {
+                case name, file, route, kind, source, status
+                case swiftType = "swift_type"
+            }
+        }
+
+        let apiVersion: Int
+        let entries: [Entry]
+        let enumCoverage: [String: [String: String]]
+
+        enum CodingKeys: String, CodingKey {
+            case entries
+            case apiVersion = "api_version"
+            case enumCoverage = "enum_coverage"
+        }
+    }
+
+    private struct StoppedRuns: Decodable {
+        let stopped: [String]
+    }
+
+    func testEveryCapturedFixtureDecodes() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
+            if environment["MAX_DECODE_FIXTURES_REQUIRED"] == "1" {
+                XCTFail("MAX_DECODE_FIXTURES_REQUIRED is set but no fixtures directory is")
+            } else {
+                throw XCTSkip("no captured decode fixtures; the capture job provides them")
+            }
+            return
+        }
+        let root = URL(fileURLWithPath: directory)
+        let manifest = try JSONDecoder().decode(
+            Manifest.self,
+            from: Data(contentsOf: root.appendingPathComponent("manifest.json"))
+        )
+        XCTAssertFalse(manifest.entries.isEmpty, "the fixture manifest is empty")
+        XCTAssertFalse(manifest.enumCoverage.isEmpty, "the manifest names no enum coverage")
+        let names = Set(manifest.entries.map(\.name))
+        for (slot, carried) in manifest.enumCoverage {
+            for (value, fixture) in carried {
+                XCTAssertTrue(
+                    names.contains(fixture),
+                    "\(slot)=\(value) names fixture \(fixture), which the manifest lacks"
+                )
+            }
+        }
+        for entry in manifest.entries {
+            let data = try Data(contentsOf: root.appendingPathComponent(entry.file))
+            do {
+                try check(entry, data)
+            } catch {
+                XCTFail(
+                    "\(entry.name) (\(entry.route), \(entry.source)) does not decode "
+                        + "as \(entry.swiftType): \(error)"
+                )
+            }
+        }
+    }
+
+    /// The update-needed behaviour for a pairing whose API versions
+    /// differ: the app names the side to update instead of decoding
+    /// a contract it does not speak. Active pairings share a version
+    /// and decode every fixture above; this table is what a
+    /// mismatched pairing is checked against.
+    func testAMismatchedPairingAsksForTheRightUpdate() {
+        let current = ClientVersion.current.apiVersion
+        let newer = VersionOut(apiVersion: current + 1, engineVersion: "fixture")
+        let older = VersionOut(apiVersion: current - 1, engineVersion: "fixture")
+        XCTAssertEqual(compatibility(server: newer, client: .current), .updateApp)
+        XCTAssertEqual(updateSide(compatibility(server: newer, client: .current)), .app)
+        XCTAssertEqual(compatibility(server: older, client: .current), .updateMac)
+        XCTAssertEqual(updateSide(compatibility(server: older, client: .current)), .mac)
+        XCTAssertEqual(ownerFacingFailure(forStatus: 426), .updateNeeded)
+    }
+
+    private func check(_ entry: Manifest.Entry, _ data: Data) throws {
+        switch entry.kind {
+        case "json":
+            try decode(entry.swiftType, data)
+        case "void":
+            XCTAssertTrue((200..<300).contains(entry.status), "\(entry.name) answered \(entry.status)")
+        case "sse":
+            try checkEventStream(data)
+        case "event":
+            _ = try JSONDecoder().decode(RunEvent.self, from: data)
+        case "run_error":
+            let failure = try JSONDecoder().decode(MessageFailureOut.self, from: data)
+            let text = runErrorText(for: failure, locale: Locale(identifier: "en"))
+            XCTAssertFalse(text.isEmpty, "\(entry.name) formats as empty text")
+            XCTAssertNotEqual(
+                text, failure.message,
+                "\(entry.name) falls back to the engine text; the app words this pair itself"
+            )
+        case "http_error":
+            try checkPolicyError(entry, data)
+        case "update_needed":
+            XCTAssertEqual(entry.status, 426)
+            XCTAssertEqual(ownerFacingFailure(forStatus: entry.status), .updateNeeded)
+        default:
+            XCTFail("\(entry.name) has unknown fixture kind \(entry.kind)")
+        }
+    }
+
+    private func checkEventStream(_ data: Data) throws {
+        let text = String(decoding: data, as: UTF8.self)
+        var decoded = 0
+        for line in text.split(separator: "\n") where line.hasPrefix("data:") {
+            let payload = Data(line.dropFirst("data:".count).utf8)
+            do {
+                _ = try JSONDecoder().decode(RunEvent.self, from: payload)
+                decoded += 1
+            } catch let error as RunEventDecodingError {
+                // An event type this build does not know is skipped
+                // by the stream, as the client skips it.
+                if case .unknownType = error { continue }
+                throw error
+            }
+        }
+        XCTAssertGreaterThan(decoded, 0, "the captured event stream decoded no event")
+    }
+
+    private func checkPolicyError(_ entry: Manifest.Entry, _ data: Data) throws {
+        struct Envelope: Decodable {
+            struct Detail: Decodable {
+                let code: String
+                let error: String
+            }
+            let detail: Detail
+        }
+        let envelope = try JSONDecoder().decode(Envelope.self, from: data)
+        let failure = PolicyFailure(
+            statusCode: entry.status, code: envelope.detail.code,
+            message: envelope.detail.error
+        )
+        XCTAssertNotEqual(
+            failure.reason, .unexpected,
+            "\(entry.name) code \(envelope.detail.code) is not a reason the app formats"
+        )
+    }
+
+    private func decode(_ swiftType: String, _ data: Data) throws {
+        let decoder = JSONDecoder()
+        switch swiftType {
+        case "HealthOut": _ = try decoder.decode(HealthOut.self, from: data)
+        case "VersionOut": _ = try decoder.decode(VersionOut.self, from: data)
+        case "Permissions": _ = try decoder.decode(Permissions.self, from: data)
+        case "ConversationOut": _ = try decoder.decode(ConversationOut.self, from: data)
+        case "[ConversationOut]": _ = try decoder.decode([ConversationOut].self, from: data)
+        case "[MessageOut]": _ = try decoder.decode([MessageOut].self, from: data)
+        case "CreatedRun": _ = try decoder.decode(CreatedRun.self, from: data)
+        case "[Approval]": _ = try decoder.decode([Approval].self, from: data)
+        case "Approval": _ = try decoder.decode(Approval.self, from: data)
+        case "[Goal]": _ = try decoder.decode([Goal].self, from: data)
+        case "Goal": _ = try decoder.decode(Goal.self, from: data)
+        case "[Schedule]": _ = try decoder.decode([Schedule].self, from: data)
+        case "Schedule": _ = try decoder.decode(Schedule.self, from: data)
+        case "[ActivityItem]": _ = try decoder.decode([ActivityItem].self, from: data)
+        case "[FeedItem]": _ = try decoder.decode([FeedItem].self, from: data)
+        case "[Idea]": _ = try decoder.decode([Idea].self, from: data)
+        case "MemoryDocument": _ = try decoder.decode(MemoryDocument.self, from: data)
+        case "[ActiveRun]": _ = try decoder.decode([ActiveRun].self, from: data)
+        case "StoppedRuns": _ = try decoder.decode(StoppedRuns.self, from: data)
+        case "PermissionPolicy": _ = try decoder.decode(PermissionPolicy.self, from: data)
+        case "PolicyChallenge": _ = try decoder.decode(PolicyChallenge.self, from: data)
+        case "PairingCode": _ = try decoder.decode(PairingCode.self, from: data)
+        case "[PendingDevice]": _ = try decoder.decode([PendingDevice].self, from: data)
+        case "[Device]": _ = try decoder.decode([Device].self, from: data)
+        default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
+        }
+    }
+}
