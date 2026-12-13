@@ -9,8 +9,9 @@ public enum ComposerSendRule {
     }
 }
 
-/// The message composer: a capsule with the field, `mic` or send, and stop
-/// while Max replies.
+/// The message composer: one raised surface with the field, `mic` or send, and stop
+/// while Max replies. It is a capsule while the draft is one line, and grows into a
+/// rounded rectangle with the same corners up to five lines.
 ///
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
 /// through the binding, and the closures say what the controls do. While recording, the
@@ -20,13 +21,27 @@ public enum ComposerSendRule {
 /// and the field is empty, a filled stop circle follows the mic; typed text still sends,
 /// and the engine queues it behind the reply.
 ///
-/// The round controls draw at 36 pt inside a 44 pt touch target, so the capsule is 48 pt
+/// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
 /// so its edge shows on the light background too.
 public struct Composer: View {
 
     /// The diameter of the round controls on the right.
     private static let controlSize: CGFloat = 36
+
+    /// The composer's height while the draft is one line: a touch target with 2 pt above
+    /// and below it.
+    private static let oneLineHeight: CGFloat = MaxTheme.Spacing.minTouchTarget + 4
+
+    /// The surface's corners: half the one-line height, so one line draws as a capsule.
+    /// They stay this size as the draft grows. A capsule's corners grow with its height,
+    /// and at four lines they cut the first and the last line off the surface.
+    private static let cornerRadius: CGFloat = oneLineHeight / 2
+
+    /// The room above and below the draft's text. With one line of body text the field
+    /// is as tall as a touch target, so the first line keeps its place as lines are added
+    /// and a long draft never touches the surface's top or bottom edge.
+    private static let fieldVerticalPadding: CGFloat = 11
 
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
@@ -38,9 +53,13 @@ public struct Composer: View {
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
     private let dictation: DictationState
+    /// The screen's focus on the field, when it passed one. The chat uses it
+    /// so the Mac number keys answer a question only while the owner is not
+    /// typing.
+    private let isFocused: FocusState<Bool>.Binding?
     private let focusRequested: Bool
     private let onFocused: () -> Void
-    @FocusState private var isFocused: Bool
+    @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
@@ -53,6 +72,7 @@ public struct Composer: View {
     ///     uneditable while it records or finishes.
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
+    ///   - isFocused: The screen's focus state for the field; nil when it needs none.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
@@ -61,7 +81,8 @@ public struct Composer: View {
         onStop: (() -> Void)?,
         dictation: DictationState,
         focusRequested: Bool = false,
-        onFocused: @escaping () -> Void = {}
+        onFocused: @escaping () -> Void = {},
+        isFocused: FocusState<Bool>.Binding? = nil
     ) {
         _text = text
         self.placeholder = placeholder
@@ -69,32 +90,24 @@ public struct Composer: View {
         self.onMic = onMic
         self.onStop = onStop
         self.dictation = dictation
+        self.isFocused = isFocused
         self.focusRequested = focusRequested
         self.onFocused = onFocused
     }
 
     public var body: some View {
         HStack(spacing: 6) {
-            TextField(localized("Message"), text: $text,
-                prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
-                axis: .vertical
-            )
-                .textFieldStyle(.plain)
-                .lineLimit(1...5)
-                .font(MaxTheme.TextStyle.body.font)
-                .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
-                .onSubmit { send() }
-                .disabled(isRecording)
-                .focused($isFocused)
-                .accessibilityLabel(Text(localized("Message")))
-                .accessibilityIdentifier("chat-composer-field")
+            focusedField
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
         .padding(.trailing, 2)
         .padding(.vertical, 2)
-        .frame(minHeight: MaxTheme.Spacing.minTouchTarget + 4)
-        .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
+        .frame(minHeight: Self.oneLineHeight)
+        .maxRaisedSurface(
+            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous),
+            fill: .surface, border: .separator
+        )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
     }
@@ -104,9 +117,41 @@ public struct Composer: View {
     private func takeFocusIfRequested() {
         guard focusRequested else { return }
         Task { @MainActor in
-            isFocused = true
+            if let isFocused {
+                isFocused.wrappedValue = true
+            } else {
+                fieldFocused = true
+            }
             onFocused()
         }
+    }
+
+    /// The field, wired to the screen's focus when it passed one, and to the
+    /// composer's own focus otherwise so a focus request still lands without
+    /// a screen binding.
+    @ViewBuilder
+    private var focusedField: some View {
+        if let isFocused {
+            field.focused(isFocused)
+        } else {
+            field.focused($fieldFocused)
+        }
+    }
+
+    private var field: some View {
+        TextField(localized("Message"), text: $text,
+            prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
+            axis: .vertical
+        )
+            .textFieldStyle(.plain)
+            .lineLimit(1...5)
+            .font(MaxTheme.TextStyle.body.font)
+            .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
+            .onSubmit { send() }
+            .disabled(isRecording)
+            .accessibilityLabel(Text(localized("Message")))
+            .accessibilityIdentifier("chat-composer-field")
+            .padding(.vertical, Self.fieldVerticalPadding)
     }
 
     /// Dictation holds the field: recording, or finalizing the last words.
